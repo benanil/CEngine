@@ -319,7 +319,7 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
             p = WInt(p, (s64)rec.sparseIdx);
             p = WInt(p, (s64)rec.bodyType);
             p = WInt(p, (s64)rec.shapeType);
-            p = WInt(p, (s64)rec.lockBits);
+            p = WInt(p, (s64)rec.fixedRotation);
             p = WFlt(p, rec.friction);
             p = WFlt(p, rec.restitution);
             p = WFlt(p, rec.density);
@@ -603,7 +603,7 @@ static s32 ParseSceneFile(const char* path, SceneFileData* data)
         p = RU32(p, &rec->sparseIdx);
         p = RU32(p, &rec->bodyType);
         p = RU32(p, &rec->shapeType);
-        p = RU32(p, &rec->lockBits);
+        p = RU32(p, &rec->fixedRotation);
         p = RFlt(p, &rec->friction);
         p = RFlt(p, &rec->restitution);
         p = RFlt(p, &rec->density);

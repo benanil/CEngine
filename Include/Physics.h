@@ -35,7 +35,7 @@ typedef struct ScenePhysicsRecord_
     u32 sparseIdx;
     u32 bodyType;
     u32 shapeType;
-    u32 lockBits;
+    u32 fixedRotation;
     f32 friction, restitution, density;
     f32 linearDamping, angularDamping, gravityScale, sleepThreshold;
 } ScenePhysicsRecord;

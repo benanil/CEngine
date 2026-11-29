@@ -273,19 +273,9 @@ static void SceneInspectorPhysicsUI(Scene* scene, Entity* entity)
             b3Shape_SetDensity(shapeId, density, true);
     }
 
-    // Motion locks, collapsible; each axis triple is laid out horizontally.
-    scenePhysicsLocksOpen ^= UICollapsingHeader(CLAY_ID("InspectorPhysicsLocksHeader"), CLAY_STRING("Motion Locks"), scenePhysicsLocksOpen);
-    if (scenePhysicsLocksOpen)
-    {
-        b3MotionLocks locks = b3Body_GetMotionLocks(body);
-        bool locksChanged = UIPhysicsLockRow(CLAY_ID("InspectorPhysLockLinRow"), CLAY_STRING("Position"),
-                                             &locks.linearX, &locks.linearY, &locks.linearZ);
-
-        locksChanged |= UIPhysicsLockRow(CLAY_ID("InspectorPhysLockAngRow"), CLAY_STRING("Rotation"),
-                                         &locks.angularX, &locks.angularY, &locks.angularZ);
-        if (locksChanged)
-            b3Body_SetMotionLocks(body, locks);
-    }
+    bool isFixedRotation = b3Body_IsFixedRotation(body);
+    if (UICheckbox("FixedRotation", &isFixedRotation))
+        b3Body_SetFixedRotation(body, isFixedRotation);
 }
 
 void SceneInspectorUI(Scene* scene)
@@ -366,7 +356,7 @@ void SceneInspectorUI(Scene* scene)
     if (!sceneObjectSelection.skinned) return;
     if (sceneObjectSelection.bundleIdx >= scene->numBundles) return;
     const SceneBundle* bundle = scene->skinnedSet.bundles[sceneObjectSelection.bundleIdx];
-    const SceneBundleRef* ref = scene->bundleRefs + Scene_BundleIdx(scene, bundle);
+    const SceneBundleRef* ref = (const SceneBundleRef*)scene->bundleRefs + Scene_BundleIdx(scene, bundle);
     if (!bundle || bundle->numAnimations <= 0) return;
 
     UIDivider(CLAY_ID("InspectorAnimDivider"));

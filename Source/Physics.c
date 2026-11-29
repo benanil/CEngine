@@ -661,12 +661,10 @@ bool Physics_GetEntityOverride(const Scene* scene, u32 sparseIdx, ScenePhysicsRe
     // nothing to persist for the default static-mesh collider
     if (bodyType == (u32)b3_staticBody && shapeType == (u32)b3_meshShape) return false;
     
-    b3MotionLocks locks = b3Body_GetMotionLocks(body);
     out->sparseIdx = sparseIdx;
     out->bodyType  = bodyType;
     out->shapeType = shapeType;
-    out->lockBits  = (u32)locks.linearX | ((u32)locks.linearY << 1) | ((u32)locks.linearZ << 2)
-                   | ((u32)locks.angularX << 3) | ((u32)locks.angularY << 4) | ((u32)locks.angularZ << 5);
+    out->fixedRotation = b3Body_IsFixedRotation(body);
     out->friction       = hasShape ? b3Shape_GetFriction(shape) : 0.0f;
     out->restitution    = hasShape ? b3Shape_GetRestitution(shape) : 0.0f;
     out->density        = hasShape ? b3Shape_GetDensity(shape) : 0.0f;
@@ -708,12 +706,7 @@ void Physics_ApplyPendingOverrides(Scene* scene)
         b3Body_SetGravityScale(body, rec->gravityScale);
         b3Body_SetSleepThreshold(body, rec->sleepThreshold);
         
-        b3MotionLocks locks = {
-            .linearX  = (rec->lockBits >> 0) & 1u, .linearY  = (rec->lockBits >> 1) & 1u,
-            .linearZ  = (rec->lockBits >> 2) & 1u, .angularX = (rec->lockBits >> 3) & 1u,
-            .angularY = (rec->lockBits >> 4) & 1u, .angularZ = (rec->lockBits >> 5) & 1u
-        };
-        b3Body_SetMotionLocks(body, locks);
+        b3Body_SetFixedRotation(body, rec->fixedRotation);
         
         // SetType recomputes mass (from density for primitives); a dynamic mesh still
         // reads zero mass, so give it the same default box mass as the inspector.

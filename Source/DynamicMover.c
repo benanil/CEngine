@@ -169,9 +169,7 @@ void DynamicMover_Create( DynamicMover* mover, b3WorldId worldId, const DynamicM
 	bodyDef.type = b3_dynamicBody;
 	bodyDef.position = def->position;
 	bodyDef.gravityScale = mover->gravityScale;
-	bodyDef.motionLocks.angularX = true;
-	bodyDef.motionLocks.angularY = true;
-	bodyDef.motionLocks.angularZ = true;
+    bodyDef.fixedRotation = true; 
 	bodyDef.enableSleep = false;
 	bodyDef.name = "mover";
     bodyDef.userData = (void*)(((u64)PhysBit_Player) << 32ull); // PhysBit_Player
