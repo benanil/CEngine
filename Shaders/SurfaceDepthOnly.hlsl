@@ -52,15 +52,15 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     o.position = mul(uViewProj, float4(finalWorldPos, 1.0));
     o.texCoords = input.aTexCoords;
     o.vertexColor = f16_4_io(UnpackAVertexColor(input.aPos));
-    o.materialIndex = PrimitiveGroup_MaterialIndex(group);
+    o.materialIndex = PrimitiveGroup_MaterialIndex(group) | (lod << 30);
     return o;
 }
 
 float frag(VSOutput input) : SV_Target0
 {
-    MaterialGPU material = sMaterials[input.materialIndex];
+    MaterialGPU material = sMaterials[input.materialIndex & 0x03FFFFFFu];
 	u16 flags = (u16)(material.metallicRoughnessDescriptorAndFlags >> 16);
-	if (MaterialIsAlphaMasked(flags))
+	if ((input.materialIndex >> 30) < 1 && MaterialIsAlphaMasked(flags))
     {
         TextureDescriptor albedo = sTextureDescriptors[material.AlbedoNormalDescriptor & 0xFFFF];
         f16_4 albedoSample = SampleTexturePageRGBA(AlbedoPages, Sampler, albedo, float2(input.texCoords), f16_4(1.0, 1.0, 1.0, 1.0));

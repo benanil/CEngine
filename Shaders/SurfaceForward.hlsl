@@ -79,11 +79,8 @@ struct VSOutput
     float    viewDepth   : TEXCOORD6;
     float3   worldPos    : TEXCOORD11;
     nointerpolation f16_4_io vertexColor : COLOR0;
-    nointerpolation float3  cascadeSplits : TEXCOORD7;
-    nointerpolation uint    materialIndex : TEXCOORD8;
-    #if LOD_VISUALIZE == 1
-    nointerpolation uint lod : TEXCOORD10;
-    #endif
+    nointerpolation float3   cascadeSplits : TEXCOORD7;
+    nointerpolation uint     materialIndexLod : TEXCOORD8;
 };
 
 VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("DrawIndex")]] uint drawID : DRAWINDEX)
@@ -117,22 +114,19 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     o.bitangent = tbn[0];
     o.vertexColor = f16_4_io(UnpackAVertexColor(input.aPos));
     o.worldPos  = finalWorldPos;
-    #if LOD_VISUALIZE == 1
-    o.lod = lod;
-    #endif
     ShadowCascadeBuffer cascades = sShadowCascades[0];
     o.shadowPos0 = MulShadowCascade(cascades, 0u, float4(finalWorldPos, 1.0));
     o.shadowPos1 = MulShadowCascade(cascades, 1u, float4(finalWorldPos, 1.0));
     o.shadowPos2 = MulShadowCascade(cascades, 2u, float4(finalWorldPos, 1.0));
     o.viewDepth = dot(finalWorldPos - uCameraPosition.xyz, uCameraForward.xyz);
     o.cascadeSplits = cascades.splitDistances.xyz;
-    o.materialIndex = PrimitiveGroup_MaterialIndex(group);
+    o.materialIndexLod = PrimitiveGroup_MaterialIndex(group) | (lod << 30);
     return o;
 }
 
 float4 frag(VSOutput input) : SV_Target0
 {
-    MaterialGPU material = sMaterials[input.materialIndex];
+    MaterialGPU material = sMaterials[input.materialIndexLod & 0x03FFFFFFu];
     TextureDescriptor albedo = sTextureDescriptors[material.AlbedoNormalDescriptor & 0xFFFF];
     TextureDescriptor normalDesc = sTextureDescriptors[(material.AlbedoNormalDescriptor >> 16)];
     TextureDescriptor mrDesc = sTextureDescriptors[material.metallicRoughnessDescriptorAndFlags & 0xFFFF];
@@ -143,13 +137,22 @@ float4 frag(VSOutput input) : SV_Target0
     f16_4 albedoSample = SampleTexturePageRGBA(AlbedoPages, Sampler, albedo, float2(input.texCoords), f16_4(1.0, 1.0, 1.0, 1.0));
     f16_4 baseFactor = UnpackColor4UintF16(material.baseColorFactor);
     f16_4 vertexColor = f16_4(input.vertexColor);
-    AlphaClipMaterial(material, float(albedoSample.a * vertexColor.a));
+    if ((input.materialIndexLod >> 30) < 1)
+    {
+        AlphaClipMaterial(material, float(albedoSample.a * vertexColor.a));
+    }
+    else
+    {
+        albedoSample.a = 1.0f;
+        baseFactor.a   = 1.0f;
+        vertexColor.a = 1.0f;
+    }
+    
     f16_3 baseColor = SRGBToLinear(albedoSample.rgb) * f16_3(baseFactor.rgb) * f16_3(vertexColor.rgb);
     float alpha = float(albedoSample.a * baseFactor.a * vertexColor.a);
-
-    float3 tangentNormal = DecodeNormalRG(float2(SampleTexturePageRG(NormalPages, Sampler, normalDesc, float2(input.texCoords), f16_2(0.5f, 0.5f))));
     f16_2 mr = SampleTexturePageRG(MetallicRoughnessPages, Sampler, mrDesc, float2(input.texCoords), f16_2(1.0, 1.0));
-
+    // mr.x = 1.0f - mr.x;
+    float3 tangentNormal = DecodeNormalRG(float2(SampleTexturePageRG(NormalPages, Sampler, normalDesc, float2(input.texCoords), f16_2(0.5f, 0.5f))));
     float3 N = normalize(tangentNormal.x * normalize(float3(input.tangent)) +
                          tangentNormal.y * normalize(float3(input.bitangent)) +
                          tangentNormal.z * normalize(float3(input.normal)));
