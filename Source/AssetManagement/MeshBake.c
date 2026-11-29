@@ -263,6 +263,108 @@ static void SetPrimitiveLODFallback(APrimitive* primitive, u32 vertexOffset)
     }
 }
 
+static void GenerateSweepHullLODForPrimitive(APrimitive* primitive, u32 vertexBase,
+                                             u32** lodWrite, u32* lodIndexCursor, u32 indexRangeEnd, f32 lodBudgetScale, bool isFoliage)
+{
+    const float3* positions = (const float3*)primitive->Attributes[AAttribIdx_POSITION];
+    const u32 numTris = (u32)primitive->numIndices / 3u;
+    if (!positions || primitive->numVertices <= 0 || numTris == 0 || !isFoliage)
+        return;
+
+    const u32 lod = MESH_LOD_COUNT - 1u;
+    const u32 invalid = ~0u;
+
+    f32 target = Maxf32(0.15f * lodBudgetScale, 0.04f);
+    u32 targetTris = (u32)((f32)numTris * target);
+    if (targetTris < 8u) targetTris = 8u;
+
+    u32 targetCells = targetTris / 2u;
+    u32 layers = (u32)Sqrtf((f32)targetCells * 0.5f);
+    if (layers < 2u) layers = 2u;
+    u32 sectors = targetCells / layers;
+    if (sectors < 3u) sectors = 3u;
+    u32 cellCount = layers * sectors;
+
+    u32 indexSpace = indexRangeEnd > *lodIndexCursor ? indexRangeEnd - *lodIndexCursor : 0u;
+    u32 maxIndices = cellCount * 3u < indexSpace ? cellCount * 3u : indexSpace;
+    if (maxIndices < 3u)
+    {
+        AX_WARN("sweep hull lod skipped: bundle index range exceeded lod=%d", lod);
+        return;
+    }
+
+    const f32 minY    = primitive->min[1];
+    const f32 invY    = 1.0f / Maxf32(primitive->max[1] - minY, 1.0e-6f);
+    const f32 centerX = (primitive->min[0] + primitive->max[0]) * 0.5f;
+    const f32 centerZ = (primitive->min[2] + primitive->max[2]) * 0.5f;
+    const f32 invTau  = 1.0f / 6.28318530718f;
+
+    u32* rep = (u32*)ArenaPushGlobal((u64)cellCount * sizeof(u32));
+    f32* repRadius = (f32*)ArenaPushGlobal((u64)cellCount * sizeof(f32));
+    for (u32 c = 0; c < cellCount; c++)
+    {
+        rep[c] = invalid;
+        repRadius[c] = -1.0f;
+    }
+
+    for (u32 v = 0; v < (u32)primitive->numVertices; v++)
+    {
+        f32 dx = positions[v].x - centerX;
+        f32 dz = positions[v].z - centerZ;
+        f32 radius = dx * dx + dz * dz;
+
+        f32 fy = (positions[v].y - minY) * invY;
+        f32 fa = (ATan2(dz, dx) + 3.14159265359f) * invTau;
+
+        u32 layer  = (u32)(fy * (f32)layers);
+        u32 sector = (u32)(fa * (f32)sectors);
+        if (layer >= layers)   layer = layers - 1u;
+        if (sector >= sectors) sector = sectors - 1u;
+
+        u32 cell = layer * sectors + sector;
+        if (radius > repRadius[cell])
+        {
+            repRadius[cell] = radius;
+            rep[cell] = v;
+        }
+    }
+
+    u32* out = *lodWrite;
+    u32 written = 0;
+    for (u32 l = 0; l + 1u < layers && written + 3u <= maxIndices; l++)
+    {
+        for (u32 s = 0; s < sectors && written + 3u <= maxIndices; s++)
+        {
+            u32 sNext = s + 1u == sectors ? 0u : s + 1u;
+            u32 a = rep[l * sectors + s];
+            u32 b = rep[l * sectors + sNext];
+            u32 c = rep[(l + 1u) * sectors + s];
+            // u32 d = rep[(l + 1u) * sectors + sNext];
+            if (a == invalid || b == invalid || c == invalid)
+                continue;
+
+            out[written + 0u] = vertexBase + a;
+            out[written + 1u] = vertexBase + b;
+            out[written + 2u] = vertexBase + c;
+            // out[written + 3u] = vertexBase + b;
+            // out[written + 4u] = vertexBase + d;
+            // out[written + 5u] = vertexBase + c;
+            written += 3u;
+        }
+    }
+
+    ArenaPopGlobal((u64)cellCount * sizeof(f32));
+    ArenaPopGlobal((u64)cellCount * sizeof(u32));
+
+    if (written < 6u)
+        return;
+
+    primitive->lodIndexOffset[lod] = (int)*lodIndexCursor;
+    primitive->lodNumIndices[lod]  = (int)written;
+
+    *lodWrite += written;
+    *lodIndexCursor += written;
+}
 // Reorder a primitive's base (LOD0) triangles for the post-transform vertex cache. This only
 // permutes triangles within the primitive's own index range, so vertex order, offsets, bounds,
 // generated LODs and the BVH triangle set are all unaffected. Indices in the mega-buffer are
@@ -310,7 +412,7 @@ static void BuildSkinSimplifyAttributes(const ASkinedVertex* vertices, f32* attr
 }
 
 static void GenerateStaticLODsForPrimitive(APrimitive* primitive, const u32* globalIndices, u32 vertexBase,
-                                           u32** lodWrite, u32* lodIndexCursor, u32 indexRangeEnd, f32 lodBudgetScale)
+                                           u32** lodWrite, u32* lodIndexCursor, u32 indexRangeEnd, f32 lodBudgetScale, bool isFoliage)
 {
     const float3* positions = (const float3*)primitive->Attributes[AAttribIdx_POSITION];
     if (!positions || primitive->numVertices <= 0 || primitive->numIndices < 3)
@@ -327,7 +429,7 @@ static void GenerateStaticLODsForPrimitive(APrimitive* primitive, const u32* glo
 
     const float baseTargets[MESH_LOD_COUNT] = { 1.0f, 0.50f, 0.25f };
     const float errors[MESH_LOD_COUNT]  = { 0.0f, 0.20f, 0.50f };
-    for (u32 lod = 1; lod < MESH_LOD_COUNT; lod++)
+    for (u32 lod = 1; lod < MESH_LOD_COUNT-isFoliage; lod++)
     {
         f32 target = Maxf32(baseTargets[lod] * lodBudgetScale, 0.04f);
         u32 targetIndexCount = RoundTriangleIndexCount((size_t)((f32)numIndices * target));
@@ -517,6 +619,7 @@ s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, voi
 
     AMesh* meshes    = gltf->meshes;
     bool isSkinned = gltf->numSkins > 0;
+    bool isFoliage = gltf->numImages > 0 && StringContains(gltf->images[0].path, "Foliage");
     GeometryBufferKind vertexKind = isSkinned ? GeometryBuffer_SkinnedVertex : GeometryBuffer_SurfaceVertex;
 
     // lods append indices (and vertices for skinned meshes) of unknown size,
@@ -626,7 +729,8 @@ s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, voi
             else
             {
                 GenerateStaticLODsForPrimitive(primitive, currIndices, primitiveVertexCursor, &lodWrite, &lodIndexCursor,
-                                               indexRangeEnd, lodBudgetScale);
+                                               indexRangeEnd, lodBudgetScale, isFoliage);
+                GenerateSweepHullLODForPrimitive(primitive, vertexBase, &lodWrite, &lodIndexCursor, indexRangeEnd, lodBudgetScale, isFoliage);
                 vertexCursor += primitive->numVertices;
             }
 
