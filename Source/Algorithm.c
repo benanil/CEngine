@@ -400,6 +400,37 @@ int aCountIf(const void* arr, const void* val, int n, size_t elemSize, int (*cmp
     return count;
 }
 
+// https://en.wikipedia.org/wiki/Bitap_algorithm
+const char* BitapFuzzyMatch(const char *text, const char *pattern)
+{
+    int m = StringLength(pattern);
+    unsigned long long R;
+    unsigned long long pattern_mask[256+1];
+    int i;
+ 
+    if (m == 0 || text[0] == '\0') return text;
+    if (m > 63) m = 63;
+    /* Initialize the bit array R */
+    R = ~1ull;
+ 
+    /* Initialize the pattern bitmasks */
+    for (i = 0; i <= 256; ++i)
+        pattern_mask[i] = ~0;
+    for (i = 0; i < m; ++i)
+        pattern_mask[pattern[i]] &= ~(1ull << i);
+ 
+    for (i = 0; text[i] != '\0'; ++i) {
+        /* Update the bit array */
+        R |= pattern_mask[text[i]];
+        R <<= 1;
+ 
+        if (0 == (R & (1ull << m)))
+            return (text + i - m) + 1;
+    }
+ 
+    return NULL;
+}
+
 bool StringContains(const char* name, const char* search)
 {
     if (!*search) return true;

@@ -90,6 +90,8 @@ int aIndexOf(const void* arr, const void* val, int n, size_t elemSize, int (*cmp
 // count how many times val appears
 int aCountIf(const void* arr, const void* val, int n, size_t elemSize, int (*cmp)(const void*, const void*));
 
+const char* BitapFuzzyMatch(const char *text, const char *pattern);
+
 #define StrCMP16(_str, _otr) StrCmp16(_str, _otr, sizeof(_otr) - 1)
 
 static inline bool StrCmp16(const char* a, const char* b, uint64_t n)
