@@ -365,8 +365,8 @@ void SceneInspectorUI(Scene* scene)
 
     if (!sceneObjectSelection.skinned) return;
     if (sceneObjectSelection.bundleIdx >= scene->numBundles) return;
-    const SceneBundleRef* ref = &scene->bundleRefs[sceneObjectSelection.bundleIdx];
-    const SceneBundle* bundle = ref->bundle;
+    const SceneBundle* bundle = scene->skinnedSet.bundles[sceneObjectSelection.bundleIdx];
+    const SceneBundleRef* ref = scene->bundleRefs + Scene_BundleIdx(scene, bundle);
     if (!bundle || bundle->numAnimations <= 0) return;
 
     UIDivider(CLAY_ID("InspectorAnimDivider"));

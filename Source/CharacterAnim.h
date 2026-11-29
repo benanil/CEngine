@@ -56,11 +56,10 @@ typedef struct ChrAnim_
     f32  squeeze;
     u16  actionClip;
 
-    f32  airTime;
     f32  airWeight;
     f32  fallPhase;
-    bool airborne;
-    u16  fall, fallToIdle;
+    u16  fall;
+    u16  carve;
 
     s16  atack, jump;
     u16  idle, lookAround, walk, jogRun;
@@ -71,7 +70,6 @@ typedef struct ChrAnim_
     u16  jointOffset;
     u16  rightHandJoint;
     bool jumpRequested;
-    bool wantsMove;
 } cAnim;
 
 void cAnimInit(cAnim* an, const Scene* scene, u32 characterId);

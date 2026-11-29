@@ -116,6 +116,7 @@ typedef struct DynamicMover
 	float  slideDuration;
 	bool   onGround;
 	bool   walkable;
+    bool   groundClose;
 	bool   jumping;
     // Casts an octagon skirt of rays around the capsule when the central ray misses or
 	// lands on a surface too steep to walk, so the mover can stand on a ledge or a thin

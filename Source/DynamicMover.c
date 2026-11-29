@@ -48,10 +48,10 @@ DynamicMoverDef DefaultDynamicMoverDef( void )
 	def.stopSpeed = 3.0f;
 	def.accelerate = 20.0f;
 	def.airSteer = 0.25f;
-	def.friction = 12.0f;
+	def.friction = 20.0f;
 	def.gravityScale = 1.7f;
-	def.maxGroundForce = 8000.0f;
-	def.maxAirForce = 1000.0f;
+	def.maxGroundForce = 13000.0f;
+	def.maxAirForce = 2000.0f;
 	def.pogoRestLength = 0.9f;
 	def.pogoHertz = 3.0f;
 	def.pogoDampingRatio = 0.8f;
@@ -269,6 +269,7 @@ void DynamicMover_Update( DynamicMover* mover, float timeStep, b3Vec3 forward, b
 	b3Vec3 pogoOffset = b3Vec3_zero;
 
 	bool centerWalkable = mover->castResult.hit && mover->castResult.normal.y >= mover->minGroundNormalY;
+    bool groundClose = false;
 	if ( centerWalkable == false && mover->enableSkirtPogo )
 	{
 		b3Vec3 moverVelocity = b3Body_GetLinearVelocity( mover->moverId );
@@ -282,6 +283,7 @@ void DynamicMover_Update( DynamicMover* mover, float timeStep, b3Vec3 forward, b
 		b3Vec3 side = { -heading.z, 0.0f, heading.x };
 
 		float bestDisplacement = FLT_MAX;
+        translation.y *= 2.0f; // test with two times bigger ray to do landing animation
 		for ( int i = 0; i < DYNAMIC_MOVER_SKIRT_COUNT; ++i )
 		{
 			b3CosSin cs = b3ComputeCosSin( 2.0f * B3_PI * i / DYNAMIC_MOVER_SKIRT_COUNT );
@@ -290,14 +292,19 @@ void DynamicMover_Update( DynamicMover* mover, float timeStep, b3Vec3 forward, b
 			b3Pos skirtOrigin = b3OffsetPos( origin, offset );
 			CastContext skirtContext = { .moverId = mover->moverId };
 			b3World_CastRay( mover->worldId, skirtOrigin, translation, queryFilter, CastCallback, &skirtContext );
-			const DynamicMoverCastResult* result = &skirtContext.result;
+			DynamicMoverCastResult* result = &skirtContext.result;
 
-			mover->probes[mover->probeCount] =
+            float hitDst = result->fraction * rayLength * 2.0f;
+            groundClose |= result->hit;
+            result->hit &= hitDst < rayLength;
+            result->fraction *= 2.0f; // revert 2x longer ray 
+            mover->probes[mover->probeCount] =
 				( DynamicMoverProbe ){ skirtOrigin, translation, result->hit ? result->fraction : 1.0f, result->hit };
+            mover->probes[mover->probeCount].translation.y *= 0.5f;
 
-			if ( result->hit && result->normal.y >= mover->minGroundNormalY )
+			if ( result->hit && result->normal.y >= mover->minGroundNormalY && hitDst < rayLength)
 			{
-				float displacement = b3AbsFloat( result->fraction * rayLength - mover->pogoRestLength );
+				float displacement = b3AbsFloat( hitDst - mover->pogoRestLength );
 				if ( displacement < bestDisplacement )
 				{
 					bestDisplacement = displacement;
@@ -344,6 +351,7 @@ void DynamicMover_Update( DynamicMover* mover, float timeStep, b3Vec3 forward, b
 		mover->walkable = false;
 		mover->timeSliding = b3MaxFloat( mover->timeSliding - timeStep, 0.0f );
 	}
+    mover->groundClose = groundClose || mover->onGround;
 
 	b3BodyId baseId = mover->groundId;
 	if ( mover->castResult.hit && mover->platformMaterialId != 0 && mover->castResult.userMaterialId == mover->platformMaterialId &&

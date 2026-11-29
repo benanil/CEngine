@@ -37,11 +37,6 @@ void SpawnCharacter(Character* ch, Scene* scene, Entity* entity, u32 bundleId)
     ch->groundNormal  = (b3Vec3){ 0.0f,  1.0f, 0.0f };
     ch->position      = (b3Vec3){ 0.0f, 10.0f, 0.0f };
     ch->velocity      = (b3Vec3){ 0.0f,  0.0f, 0.0f };
-    ch->jumpSpeed     = 15.0f;
-    ch->acceleration  = 20.0f;
-    ch->decceleration = 10.0f;
-    ch->speed         = 8.0f;
-    ch->verticalSpeed = 0.0f;
     ch->currentSpeed  = 0.0f;
     ch->yRotation     = ch->xRotation = 0.0f;
     ch->grounded = ch->active = ch->jumped = false;
@@ -52,10 +47,6 @@ void SpawnCharacter(Character* ch, Scene* scene, Entity* entity, u32 bundleId)
     def.capsule  = MakeMover(ch->size, VecGetZ(ch->size));
     def.filter.categoryBits = PhysBit_Player;
     def.filter.maskBits     = ~0ull;
-    def.jumpSpeed  = ch->jumpSpeed;
-    def.maxSpeed   = ch->speed;
-    def.accelerate = ch->acceleration;
-    def.friction   = ch->decceleration;
 
     DynamicMover_Init(&ch->mover);
     DynamicMover_Create(&ch->mover, Physics_GetWorld(), &def);
@@ -96,7 +87,7 @@ void CharacterMovement(Gameplay* gp, Entity* character, f32 dt)
     if (ch->grounded && ch->anim.jumpRequested)
     {
         jumpNow = DynamicMover_Jump(&ch->mover);
-        if (jumpNow) cPlayOnce(&ch->anim, ch->anim.jump, 0.1f, 1.0f, false);
+        // if (jumpNow) cPlayOnce(&ch->anim, ch->anim.jump, 0.1f, 1.0f, false);
     }
     ch->anim.jumpRequested = false;
     ch->jumped = jumpNow;
@@ -140,8 +131,8 @@ void CharacterApplyTransform(Gameplay* gp)
     b3Vec3 previous = ch->position;
     ch->position = b3Body_GetPosition(DynamicMover_GetBodyId(&ch->mover));
     ch->velocity = b3Body_GetLinearVelocity(ch->mover.moverId); //b3Sub(ch->position, previous);
-    ch->verticalSpeed = ch->mover.velocity.y;
     ch->grounded = ch->mover.onGround;
+    ch->groundClose = ch->mover.groundClose;
     ch->groundNormal = (ch->grounded && ch->mover.castResult.hit) ? ch->mover.castResult.normal : (b3Vec3){ 0.0f, 1.0f, 0.0f };
     cAnimate(gp->scene, ch, GetDeltaTime());
 

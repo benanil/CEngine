@@ -946,9 +946,6 @@
 				<Children></Children>
 			</Folder>
 			<File>
-				<Path>PhysicsSettings.txt</Path>
-			</File>
-			<File>
 				<Path>crash.txt</Path>
 			</File>
 			<Folder>
@@ -991,6 +988,9 @@
 				<IncludeFilesWithoutExt>false</IncludeFilesWithoutExt>
 				<Children></Children>
 			</Folder>
+			<File>
+				<Path>PhysicsSettings.txt</Path>
+			</File>
 		</Children>
 	</Workspace>
 </N10X>

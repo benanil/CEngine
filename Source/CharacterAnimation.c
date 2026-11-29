@@ -38,7 +38,7 @@
 #define FIDGET_MAX_DELAY     9.0f
 #define AIR_ENTER_DELAY      0.15f
 #define AIR_IN_RATE          8.0f
-#define AIR_OUT_RATE         10.0f
+#define AIR_OUT_RATE         8.0f
 #define LAND_MIN_AIR_TIME    0.3f
 #define LAND_MOVE_SPEED      0.3f
 #define LAND_MIX_TIME        0.08f
@@ -112,14 +112,14 @@ void cAnimInit(cAnim* an, const Scene* scene, u32 characterId)
     an->clips = scene->animSystem.animData;
     an->jointOffset = an->animAlloc->skinSlot * MAX_BONES;
 
-    an->headJoint      = an->jointOffset + nodeToJoint[Maxs32(FindANodeFromName(bundle, "Head"), 0)];
+    an->headJoint      = an->jointOffset + nodeToJoint[Maxs32(FindANodeFromName(bundle, "mixamorig:Head"), 0)];
     an->rightHandJoint = an->jointOffset + nodeToJoint[Maxs32(FindANodeFromName(bundle, "RightHand"), 0)];
     const char* upperBones[] = { "Head", "Arm", "Shoulder", "Hand", "Neck", "Spine" };
     FilterJoints(an->upperJoints, bundle, upperBones, ARRAY_SIZE(upperBones));
 
     an->jumpRequested = false;
     u16 animOffset = an->animAlloc->animOffset;
-    an->idle         = animOffset + FindAnimIndex(bundle, "BreathingIdle0");
+    an->idle         = animOffset + FindAnimIndex(bundle, "BreathingIdle");
     an->walk         = animOffset + FindAnimIndex(bundle, "Walk");
     an->jogRun       = animOffset + FindAnimIndex(bundle, "Run");
     an->atack        = animOffset + FindAnimIndex(bundle, "Shash");
@@ -129,8 +129,8 @@ void cAnimInit(cAnim* an, const Scene* scene, u32 characterId)
     an->strafeRight  = animOffset + FindAnimIndex(bundle, "StrafeRight");
     an->jogLeft      = animOffset + FindAnimIndex(bundle, "JogStrafeLeft");
     an->jogRight     = animOffset + FindAnimIndex(bundle, "JogStrafeRight");
-    an->fall         = animOffset + FindAnimIndex(bundle, "Falling");
-    an->fallToIdle   = animOffset + FindAnimIndex(bundle, "FallToIdle");
+    an->fall         = animOffset + FindAnimIndex(bundle, "FallingIdle");
+    an->carve        = animOffset + FindAnimIndex(bundle, "Carve");
 
     BuildLocomotionGrid(an);
 
@@ -147,9 +147,7 @@ void cAnimInit(cAnim* an, const Scene* scene, u32 characterId)
     an->animSpeed = 1.5f;
     an->speed = an->dirAngle = an->lookTurn = an->locoPhase = an->idlePhase = 0.0f;
     an->moveX = an->moveY = 0.0f;
-    an->airTime = an->airWeight = an->fallPhase = 0.0f;
-    an->wantsMove = false;
-    an->airborne = false;
+    an->airWeight = an->fallPhase = 0.0f;
 
     an->fidgetClip    = an->idle;
     an->fidgetPhase   = 0.0f;
@@ -233,8 +231,8 @@ static void UpdateMotion(Character* ch, f32 dt)
 {
     cAnim* an = &ch->anim;
     float3 velocity = B3VecToFloat3(ch->velocity);
-    f32 horizontal = Sqrtf((velocity.x * velocity.x) + (velocity.z * velocity.z));
-    f32 targetSpeed = horizontal > ch->speed * 0.05f ? horizontal / ch->speed : 0.0f;
+    f32 lenSq = (velocity.x * velocity.x) + (velocity.z * velocity.z);
+    f32 targetSpeed = (lenSq > MATH_Epsilon ? Sqrtf(lenSq) : 0.0f) / ch->mover.maxSpeed;
     f32 acceleration = targetSpeed < an->speed ? 8.0f : 32.0f;
     if (!ch->grounded) acceleration *= 0.4f;
     an->speed = MoveTowardsS(an->speed, targetSpeed, acceleration * dt);
@@ -253,7 +251,6 @@ static void UpdateMotion(Character* ch, f32 dt)
     }
 
     float2 move = GetMovementAxis();
-    an->wantsMove = F2LenSq(move) > MOVE_INPUT_DEADZONE * MOVE_INPUT_DEADZONE;
     f32 inputX = fps ? move.x : 0.0f;
     f32 inputY = fps ? move.y : 0.0f;
     f32 targetLook = fps ? GetLookAxis().x : 0.0f;
@@ -274,45 +271,11 @@ static void UpdateMotion(Character* ch, f32 dt)
 static void UpdateAir(Character* ch, f32 dt)
 {
     cAnim* an = &ch->anim;
-    bool jumping = an->actionState != ActionState_None && an->actionClip == (u16)an->jump;
-
-    if (!ch->grounded)
-    {
-        an->airTime += dt;
-        if (an->airTime > AIR_ENTER_DELAY || jumping) an->airborne = true;
-    }
-    else
-    {
-        if (an->airborne)
-        {
-            bool hardLanding = an->airTime > LAND_MIN_AIR_TIME;
-            bool moving = an->wantsMove || an->speed > LAND_MOVE_SPEED;
-            if (hardLanding && !moving && an->actionState == ActionState_None)
-                cPlayOnce(an, an->fallToIdle, LAND_MIX_TIME, 1.0f, false);
-        }
-        an->airborne = false;
-        an->airTime = 0.0f;
-    }
-
-    if (an->wantsMove && an->actionClip == an->fallToIdle)
-    {
-        if (an->actionState == ActionState_Squeeze)
-        {
-            an->actionState = ActionState_Release;
-        }
-        else if (an->actionState == ActionState_MixIn || an->actionState == ActionState_Play)
-        {
-            an->actionFade = 1.0f / LAND_CANCEL_TIME;
-            an->actionState = ActionState_MixOut;
-        }
-    }
-
-    bool landing = (an->actionState == ActionState_Squeeze || an->actionState == ActionState_MixIn)
-        && an->actionClip == an->fallToIdle;
-    bool holdFall = an->airborne || landing;
-    f32 rate = an->airborne ? AIR_IN_RATE : AIR_OUT_RATE;
-    an->airWeight = MoveTowards(an->airWeight, holdFall ? 1.0f : 0.0f, dt * rate);
-
+    if (an->actionClip == an->jump) an->airWeight = 1.0f;
+    // if we are going down early detect 2x larger ray
+    bool grounded = ch->velocity.y < 0.0f ? ch->groundClose : ch->grounded;
+    an->airWeight = Saturatef32((grounded ? -1.0f : 1.0f) * 8.0f * dt + an->airWeight);
+    
     if (an->airWeight > 0.0f)
         an->fallPhase = Fractf32(an->fallPhase + dt / an->clips[an->fall].duration);
 }
@@ -331,7 +294,7 @@ static void UpdateFidget(cAnim* an, f32 dt)
 {
     bool still = an->speed < FIDGET_SPEED_LIMIT
         && an->actionState == ActionState_None
-        && !an->airborne && an->airWeight <= 0.0f
+        && an->airWeight <= 0.01f
         && Absf32(an->lookTurn) < LOOK_TURN_STILL;
     an->fidgetGate = MoveTowards(an->fidgetGate, still ? 1.0f : 0.0f, dt * FIDGET_GATE_RATE);
 

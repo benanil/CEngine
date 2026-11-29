@@ -21,7 +21,7 @@ extern SDL_GPUDevice* g_GPUDevice;
 Gameplay g_Gameplay;
 
 static const char* modelPaths[NumTools] = {
-    "Assets/Meshes/Character/Character.gltf",
+    "Assets/Meshes/BukraCharacter/BukraAnimated.gltf",
     "Assets/Meshes/Axe/scene.gltf",
     "Assets/Meshes/Pickaxe/scene.gltf",
     "Assets/Meshes/Shovel/scene.gltf"
@@ -137,11 +137,18 @@ static void HandleInputs(Character* ch, Gameplay* gp)
     if (GetKeyPressed(SDLK_L) || GetGamepadButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))
         cPlayOnce(&ch->anim, ch->anim.atack, 0.35f, 1.0f, true);
 
+    if (GetKeyPressed(SDLK_T) || GetGamepadButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER))
+        cPlayOnce(&ch->anim, ch->anim.carve, 0.35f, 1.0f, true);
+
     if (GetKeyPressed(SDLK_J) || GetKeyPressed(SDLK_K))
     {
+        DynamicMover_Launch(&ch->mover);
+        b3Body_SetTransform(ch->mover.moverId, ch->position, b3Quat_identity);
+        ch->rotation = QIdentity();
+        ch->xRotation = 0.0f;
+        ch->yRotation = 0.0f;
         ch->active = !ch->active;
         ch->position = (b3Vec3){ 0.0f, 10.0f, 0.0f };
-        ch->verticalSpeed = 0.0f;
         ch->grounded = false;
         CameraMode wantedMode = GetKeyPressed(SDLK_K) ? CameraMode_FPS : CameraMode_TPS;
         wantedMode = ch->active ? wantedMode : CameraMode_Fly;
@@ -172,8 +179,6 @@ static void CharacterUI(Character* ch, Gameplay* gp)
                         &open, UIWindowFlags_NoClose))
     {
         UIText("Character Settings");
-        UIEditFloat("speed", &ch->speed, 0.0f, 100.0f, 0.2f, 2);
-        UIEditFloat("jump force", &ch->jumpSpeed, 0.0f, 100.0f, 0.2f, 2);
         UIEditFloatN("cameraOffset", &gp->cameraOffset.x, 3, -4.0f, 4.0f, 3);
         UIEditFloat("cameraXRot", &gp->cameraXRotation, 0.0f, 100.0f, 0.1f, 3);
         UIReadonlyRow(CLAY_ID("CharVelocityR"), "velocity", UIFmtV3(&ch->velocity.x, 3));
@@ -318,7 +323,7 @@ void Gameplay_Init()
     g_Gameplay.gravity            = -25.0f;
     g_Gameplay.groundMinNormalY   = 0.7f;
     g_Gameplay.moveTolerance      = 0.001f;
-    g_Gameplay.cameraOffset       = (float3){ 0.0f, -0.0, 0.3f };
+    g_Gameplay.cameraOffset       = (float3){ 0.0f, -0.0, 0.43f };
     g_Gameplay.cameraXRotation    = MATH_HalfPI;
     g_Gameplay.boneTransfer       = NULL;
     g_Gameplay.character.scale    = 1.8f;
@@ -368,7 +373,7 @@ void Gameplay_Update(f32 dt)
     }
     g_Camera.target = g_Camera.position;
 
-    DynamicMover_Draw(&ch->mover);
+    // DynamicMover_Draw(&ch->mover);
     // GizmoSetLineWidth(0.02f);
     // GizmoDrawCapsuleAt(B3VecTov128f(ch->position), VecGetY(ch->size), VecGetZ(ch->size), 0xFF0000FFu);
     // DebugSphere(&g_Gameplay, character);

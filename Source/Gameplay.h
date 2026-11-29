@@ -26,11 +26,6 @@ typedef struct Character_
     b3Vec3 position;
     b3Vec3 velocity;
 
-    f32 verticalSpeed;
-    f32 speed;
-    f32 jumpSpeed;
-    f32 acceleration;
-    f32 decceleration;
     f32 currentSpeed;
     f32 scale;
 
@@ -39,6 +34,7 @@ typedef struct Character_
     f32  yRotation;
     u32  numEntities;
     bool grounded;
+    bool groundClose; // 2x longer ray check to ground than grounded
     bool active;
     bool jumped;
 } Character;
