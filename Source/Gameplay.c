@@ -18,6 +18,7 @@
 
 extern Camera g_Camera;
 extern SDL_GPUDevice* g_GPUDevice;
+extern SDL_Window*     g_SDLWindow;
 Gameplay g_Gameplay;
 
 static const char* modelPaths[NumTools] = {
@@ -153,9 +154,16 @@ static void HandleInputs(Character* ch, Gameplay* gp)
         CameraMode wantedMode = GetKeyPressed(SDLK_K) ? CameraMode_FPS : CameraMode_TPS;
         wantedMode = ch->active ? wantedMode : CameraMode_Fly;
         CameraSwitchMode(&g_Camera, wantedMode);
+        
+        SDL_SetWindowRelativeMouseMode(g_SDLWindow, ch->active);
 
         if (ch->active == false)
             g_Camera.position = F3Sub(g_Camera.position, F3MulF(g_Camera.front, 6.0f));
+    }
+
+    if (GetKeyPressed(SDLK_LALT))
+    {
+        SDL_SetWindowRelativeMouseMode(g_SDLWindow, !SDL_GetWindowRelativeMouseMode(g_SDLWindow));
     }
 
     f32 shift = GetKeyDown(SDLK_LSHIFT) ? -1.0f : 1.0f;
@@ -271,24 +279,35 @@ void Gameplay_UseBones(SDL_GPUFence* fence)
     Gameplay* gp = &g_Gameplay;
     Character* ch = &gp->character;
     Entity* character = RenderSet_GetEntity(&gp->scene->skinnedSet, gp->character.entity);
-    if (!character || !fence) return;
+    if (!character) { if (fence) SDL_ReleaseGPUFence(g_GPUDevice, fence); return; }
 
-    if (gp->boneTransfer && SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1))
+    if (fence)
     {
-        void* mapped = SDL_MapGPUTransferBuffer(g_GPUDevice, gp->boneTransfer, false);
-        if (mapped)
+        if (gp->boneTransfer && SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1))
         {
-            gp->headBoneMat = GetBone(mapped, ch->anim.headJoint, ch, character);
-            gp->handBoneMat = GetBone(mapped, ch->anim.rightHandJoint, ch, character);
-            SDL_UnmapGPUTransferBuffer(g_GPUDevice, gp->boneTransfer);
+            void* mapped = SDL_MapGPUTransferBuffer(g_GPUDevice, gp->boneTransfer, false);
+            if (mapped)
+            {
+                gp->headBoneMat = GetBone(mapped, ch->anim.headJoint, ch, character);
+                gp->handBoneMat = GetBone(mapped, ch->anim.rightHandJoint, ch, character);
+                SDL_UnmapGPUTransferBuffer(g_GPUDevice, gp->boneTransfer);
+            }
         }
         SDL_ReleaseGPUFence(g_GPUDevice, fence);
     }
-    else
-        SDL_ReleaseGPUFence(g_GPUDevice, fence);
 
     if (ch->active)
-        g_Camera.position = F3Add(M44ExtractPosition(gp->headBoneMat), g_Camera.position);
+    {
+        float3 cameraOffset = gp->cameraOffset;
+        if (g_Camera.mode != CameraMode_FPS)
+        {
+            cameraOffset.x = cameraOffset.y = 0;
+            cameraOffset.y = VecGetY(ch->size) * 0.7f;
+        }
+        float3 base = F3Add(B3VecToFloat3(ch->position), QMulVec3(cameraOffset, ch->rotation));
+        g_Camera.position = F3Add(base, M44ExtractPosition(gp->headBoneMat));
+        g_Camera.target = g_Camera.position;
+    }
 
     if (gp->currentTool != ToolNone)
     {
@@ -363,15 +382,6 @@ void Gameplay_Update(f32 dt)
     HandleInputs(ch, &g_Gameplay);
     
     CharacterMovement(&g_Gameplay, character, dt);
-
-    // must come after character movement because ch->rotation
-    if (ch->active)
-    {
-        float3 cameraOffset = gp->cameraOffset;
-        if (g_Camera.mode != CameraMode_FPS) cameraOffset.y += VecGetY(ch->size) * 0.7f;
-        g_Camera.position = F3Add(B3VecToFloat3(ch->position), QMulVec3(cameraOffset, ch->rotation));
-    }
-    g_Camera.target = g_Camera.position;
 
     // DynamicMover_Draw(&ch->mover);
     // GizmoSetLineWidth(0.02f);

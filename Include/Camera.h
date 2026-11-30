@@ -253,7 +253,6 @@ static inline void CameraUpdateTPS(Camera* camera, f32 dt, float2 mousePos)
 
 static inline void CameraSwitchMode(Camera* camera, CameraMode mode)
 {
-    // SDL_SetWindowRelativeMouseMode(g_SDLWindow, mode != CameraMode_Fly);
     camera->mode = mode;
 }
 

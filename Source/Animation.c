@@ -185,10 +185,10 @@ void AnimationSystem_FlushInstances(AnimationSystem* anims)
 {
     if (!anims || !anims->instanceBuffer || anims->instanceDirtyStart >= anims->instanceDirtyEnd) return;
     u32 count = anims->instanceDirtyEnd - anims->instanceDirtyStart;
-    UpdateGPUBuffer(anims->instanceBuffer,
+    UpdateGPUBufferCycle(anims->instanceBuffer,
                     anims->instances + anims->instanceDirtyStart,
                     count * sizeof(GPUAnimationInstance),
-                    anims->instanceDirtyStart * sizeof(GPUAnimationInstance));
+                    anims->instanceDirtyStart * sizeof(GPUAnimationInstance), true);
     anims->instanceDirtyStart = MAX_ANIM_INSTANCES;
     anims->instanceDirtyEnd = 0u;
 }

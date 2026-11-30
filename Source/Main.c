@@ -110,12 +110,12 @@ static void MainLoopTick(void)
         EditorPickingUpdate(&g_Camera);
 
     Gameplay_Update(PlatformCtx.DeltaTime);
-    tUpdate();
-    GraphicsEditorUI();
     DemoScene_Update(PlatformCtx.DeltaTime);
     Scene_Update(PlatformCtx.DeltaTime);
     SDL_GPUFence* animFence = RendererUploadAnimations(GetActiveScene(), g_Gameplay.character.sparse, g_Gameplay.boneTransfer);
     EditorSceneHotkeys();
+    tUpdate();
+    GraphicsEditorUI();
     
     Gameplay_UseBones(animFence);
     

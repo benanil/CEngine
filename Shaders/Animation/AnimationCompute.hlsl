@@ -134,7 +134,8 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
 
     uint ratio = anim.animRatio[0] & 0xFFFFu;
     f32 animT = UnpackUnorm16(ratio) * float(data.numFrames);
-    uint2 frameABIdx = uint2(uint(Floorf(animT)), uint(Ceilf(animT)) % uint(data.numFrames));
+    uint fa = min(uint(Floorf(animT)), data.numFrames - 1u);
+    uint2 frameABIdx = uint2(fa, (fa + 1u) % data.numFrames);
     f16 progress = f16(Fractf(animT));
 
     for (uint i = 0; i < data.numNodes; i++)
@@ -149,7 +150,8 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
         uint packed = (anim.animRatio[a >> 1u] >> ((a & 1u) * 16u)) & 0xFFFFu;
         animT = UnpackUnorm16(packed) * float(layer.numFrames);
 
-        frameABIdx = uint2(uint(Floorf(animT)), uint(Ceilf(animT)) % uint(layer.numFrames));
+        fa = min(uint(Floorf(animT)), layer.numFrames - 1u);
+        frameABIdx = uint2(fa, (fa + 1u) % layer.numFrames);
         progress = f16(Fractf(animT));
 
         for (uint i = 0; i < min(data.numNodes, layer.numNodes); i++)

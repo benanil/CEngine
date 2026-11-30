@@ -506,7 +506,7 @@ static GPUAnimationInstance ComposeInstance(const cAnim* an, const BlendSet* set
     instance.ratioUnorm16x4[0] = (u32)PackUnorm16(phase[0]) | ((u32)PackUnorm16(phase[1]) << 16);
     instance.ratioUnorm16x4[1] = (u32)PackUnorm16(phase[2]) | ((u32)PackUnorm16(phase[3]) << 16);
     instance.Idx8x4 = clip[0] | (clip[1] << 8) | (clip[2] << 16) | (clip[3] << 24);
-    instance.weightsUnorm8x4 = PackColor4PtrToUint(weight); //  PackWeights(weight);
+    instance.weightsUnorm8x4 = PackColor4PtrToUintV(VecNorm(VecLoad(weight))); //  PackWeights(weight);
     return instance;
 }
 
