@@ -61,6 +61,7 @@ typedef struct Gameplay_
     struct SDL_GPUTransferBuffer* boneTransfer;
     Scene* scene;
     mat4x4 headBoneMat;
+    mat4x4 headTopBoneMat;
     mat4x4 handBoneMat;
 
     float3 cameraOffset;     // { 0.0f, -1.33, 0.3f };

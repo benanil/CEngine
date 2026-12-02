@@ -4,7 +4,7 @@
 
 #define LOCO_DIRECTIONS 8
 #define LOCO_SPEED_ROWS 3
-#define MAX_FIDGETS     4
+#define MAX_FIDGETS     6
 
 typedef enum ActionState_
 {
@@ -62,11 +62,12 @@ typedef struct ChrAnim_
     u16  carve;
 
     s16  atack, jump;
-    u16  idle, lookAround, walk, jogRun;
+    u16  idle, walk, jogRun;
     u16  strafeRight, jogLeft;
     u16  strafeLeft, jogRight;
 
     u16  headJoint;
+    u16  headTopJoint;
     u16  jointOffset;
     u16  rightHandJoint;
     bool jumpRequested;

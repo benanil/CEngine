@@ -4,6 +4,7 @@
 #include <box3d/box3d.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_mouse.h>
 
 #include "Include/Scene.h"
 #include "Include/Terrain.h"
@@ -22,7 +23,7 @@ extern SDL_Window*     g_SDLWindow;
 Gameplay g_Gameplay;
 
 static const char* modelPaths[NumTools] = {
-    "Assets/Meshes/BukraCharacter/BukraAnimated.gltf",
+    "Assets/Meshes/Biker/Biker.gltf",
     "Assets/Meshes/Axe/scene.gltf",
     "Assets/Meshes/Pickaxe/scene.gltf",
     "Assets/Meshes/Shovel/scene.gltf"
@@ -288,7 +289,8 @@ void Gameplay_UseBones(SDL_GPUFence* fence)
             void* mapped = SDL_MapGPUTransferBuffer(g_GPUDevice, gp->boneTransfer, false);
             if (mapped)
             {
-                gp->headBoneMat = GetBone(mapped, ch->anim.headJoint, ch, character);
+                gp->headBoneMat    = GetBone(mapped, ch->anim.headJoint, ch, character);
+                gp->headTopBoneMat = GetBone(mapped, ch->anim.headTopJoint, ch, character);
                 gp->handBoneMat = GetBone(mapped, ch->anim.rightHandJoint, ch, character);
                 SDL_UnmapGPUTransferBuffer(g_GPUDevice, gp->boneTransfer);
             }
@@ -302,10 +304,11 @@ void Gameplay_UseBones(SDL_GPUFence* fence)
         if (g_Camera.mode != CameraMode_FPS)
         {
             cameraOffset.x = cameraOffset.y = 0;
-            cameraOffset.y = VecGetY(ch->size) * 0.7f;
+            // cameraOffset.y = VecGetY(ch->size) * 0.7f;
         }
         float3 base = F3Add(B3VecToFloat3(ch->position), QMulVec3(cameraOffset, ch->rotation));
-        g_Camera.position = F3Add(base, M44ExtractPosition(gp->headBoneMat));
+        v128f eyePos = VecLerp(M44ExtractPositionV(gp->headBoneMat), M44ExtractPositionV(gp->headTopBoneMat), 0.5f);
+        g_Camera.position = F3Add(base, Vec3Get(eyePos));
         g_Camera.target = g_Camera.position;
     }
 
@@ -342,7 +345,7 @@ void Gameplay_Init()
     g_Gameplay.gravity            = -25.0f;
     g_Gameplay.groundMinNormalY   = 0.7f;
     g_Gameplay.moveTolerance      = 0.001f;
-    g_Gameplay.cameraOffset       = (float3){ 0.0f, -0.0, 0.43f };
+    g_Gameplay.cameraOffset       = (float3){ 0.0f, -0.0, 0.3f };
     g_Gameplay.cameraXRotation    = MATH_HalfPI;
     g_Gameplay.boneTransfer       = NULL;
     g_Gameplay.character.scale    = 1.8f;

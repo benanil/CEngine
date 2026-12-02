@@ -32,11 +32,11 @@
 #define LOOK_TURN_STILL      0.5f
 #define WEIGHT_EPSILON       0.0001f
 #define FIDGET_SPEED_LIMIT   0.02f
-#define FIDGET_FADE_TIME     0.35f
+#define FIDGET_FADE_TIME     0.55f
 #define FIDGET_GATE_RATE     6.0f
 #define FIDGET_MIN_DELAY     4.0f
 #define FIDGET_MAX_DELAY     9.0f
-#define AIR_ENTER_DELAY      0.15f
+#define AIR_ENTER_DELAY      0.1f
 #define AIR_IN_RATE          8.0f
 #define AIR_OUT_RATE         8.0f
 #define LAND_MIN_AIR_TIME    0.3f
@@ -112,34 +112,39 @@ void cAnimInit(cAnim* an, const Scene* scene, u32 characterId)
     an->clips = scene->animSystem.animData;
     an->jointOffset = an->animAlloc->skinSlot * MAX_BONES;
 
-    an->headJoint      = an->jointOffset + nodeToJoint[Maxs32(FindANodeFromName(bundle, "mixamorig:Head"), 0)];
+    an->headJoint    = an->jointOffset + nodeToJoint[Maxs32(FindANodeFromName(bundle, "Head"), 0)];
+    an->headTopJoint = an->jointOffset + nodeToJoint[Maxs32(FindANodeFromName(bundle, "HeadTop_End"), 0)];
+
     an->rightHandJoint = an->jointOffset + nodeToJoint[Maxs32(FindANodeFromName(bundle, "RightHand"), 0)];
+    if (an->headJoint == UINT16_MAX) an->headJoint = 0; 
+    if (an->headTopJoint == UINT16_MAX) an->headTopJoint = an->headJoint; 
+    if (an->rightHandJoint == UINT16_MAX) an->rightHandJoint = 0;
+
     const char* upperBones[] = { "Head", "Arm", "Shoulder", "Hand", "Neck", "Spine" };
     FilterJoints(an->upperJoints, bundle, upperBones, ARRAY_SIZE(upperBones));
 
     an->jumpRequested = false;
     u16 animOffset = an->animAlloc->animOffset;
-    an->idle         = animOffset + FindAnimIndex(bundle, "BreathingIdle");
-    an->walk         = animOffset + FindAnimIndex(bundle, "Walk");
-    an->jogRun       = animOffset + FindAnimIndex(bundle, "Run");
+    an->idle         = animOffset + FindAnimIndex(bundle, "Breathing Idle"); // "Breathing Idle");
+    an->walk         = animOffset + FindAnimIndex(bundle, "walking");
+    an->jogRun       = animOffset + FindAnimIndex(bundle, "standard run");
     an->atack        = animOffset + FindAnimIndex(bundle, "Shash");
-    an->lookAround   = animOffset + FindAnimIndex(bundle, "Idle");
-    an->jump         = animOffset + FindAnimIndex(bundle, "Jump");
-    an->strafeLeft   = animOffset + FindAnimIndex(bundle, "StrafeLeft");
-    an->strafeRight  = animOffset + FindAnimIndex(bundle, "StrafeRight");
-    an->jogLeft      = animOffset + FindAnimIndex(bundle, "JogStrafeLeft");
-    an->jogRight     = animOffset + FindAnimIndex(bundle, "JogStrafeRight");
-    an->fall         = animOffset + FindAnimIndex(bundle, "FallingIdle");
+    an->jump         = animOffset + FindAnimIndex(bundle, "jump");
+    an->strafeLeft   = animOffset + FindAnimIndex(bundle, "Walk Strafe Left");
+    an->strafeRight  = animOffset + FindAnimIndex(bundle, "Walk Strafe Right");
+    an->jogLeft      = animOffset + FindAnimIndex(bundle, "Jog Forward Diagonal Left");
+    an->jogRight     = animOffset + FindAnimIndex(bundle, "Jog Forward Diagonal");
+    an->fall         = animOffset + FindAnimIndex(bundle, "falling idle");
     an->carve        = animOffset + FindAnimIndex(bundle, "Carve");
 
     BuildLocomotionGrid(an);
 
-    const char* fidgetNames[] = { "Idle", "Idle1" };
+    const char* fidgetNames[] = { "idle", "idle (1)", "idle (2)", "idle (3)" };
     an->numFidgets = 0;
     for (s32 i = 0; i < (s32)ARRAY_SIZE(fidgetNames); i++)
     {
         s32 idx = (s32)FindAnimIndex(bundle, fidgetNames[i]);
-        if (idx >= 0 && an->numFidgets < MAX_FIDGETS)
+        if (idx != 0 && an->numFidgets < MAX_FIDGETS)
             an->fidgets[an->numFidgets++] = animOffset + idx;
     }
 

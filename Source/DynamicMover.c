@@ -40,7 +40,7 @@ DynamicMoverDef DefaultDynamicMoverDef( void )
 	DynamicMoverDef def = { 0 };
 	def.position = b3Pos_zero;
 	def.capsule = ( b3Capsule ){ { 0.0f, -0.5f, 0.0f }, { 0.0f, 0.5f, 0.0f }, 0.3f };
-	def.density = 200.0f;
+	def.density = 100.0f;
 	def.filter = b3DefaultFilter();
 	def.jumpSpeed = 10.0f;
 	def.maxSpeed = 6.0f;
@@ -49,8 +49,8 @@ DynamicMoverDef DefaultDynamicMoverDef( void )
 	def.accelerate = 20.0f;
 	def.airSteer = 0.25f;
 	def.friction = 20.0f;
-	def.gravityScale = 1.7f;
-	def.maxGroundForce = 13000.0f;
+	def.gravityScale = 1.0f;
+	def.maxGroundForce = 43000.0f;
 	def.maxAirForce = 2000.0f;
 	def.pogoRestLength = 0.9f;
 	def.pogoHertz = 3.0f;
@@ -95,7 +95,7 @@ void DynamicMover_Init( DynamicMover* mover )
 	mover->pogoTensionScale = def.pogoTensionScale;
 	mover->enableSkirtPogo = def.enableSkirtPogo;
 	mover->platformMaterialId = def.platformMaterialId;
-	mover->minGroundNormalY = 0.6f;
+	mover->minGroundNormalY = 0.5f;
 
 	mover->capsule = def.capsule;
 	mover->filter = def.filter;
