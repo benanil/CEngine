@@ -85,7 +85,7 @@ static void OnBeforeDestroyScene(void* ctx, void* scene)
     Scene_RemoveEntity((Scene*)scene, gp->character.entity);
     for (s32 i = 1; i < NumTools; i++)
         Scene_RemoveEntity((Scene*)scene, gp->tools[i-1].id);
-    gp->character.entity = gp->sphereID = gp->axe.id = gp->pickAxe.id = INVALID_ENTITY;
+    gp->character.entity = gp->axe.id = gp->pickAxe.id = INVALID_ENTITY;
 }
 
 static s32 LoadObjectAsync(void* userData)
@@ -99,9 +99,6 @@ static void OnOpenScene(void* g, void* sc)
 {
     Gameplay* gp = (Gameplay*)g;
     gp->scene = (Scene*)sc;
-    u32 sphereBundle = Scene_AddBundleCached(gp->scene, GetUnitRock(), "Rock");
-    gp->sphereID = EntityIDFromSparseData(gp->scene,
-        Scene_Spawn(gp->scene, sphereBundle, VecZero(), QIdentity(), VecOne(), EntityFlags_None).sparse);
     
     for (u64 i = 0; i < NumTools; i++)
         AsyncRun(toolNames[i], LoadObjectAsync, NULL, (void*)i);
@@ -259,29 +256,21 @@ static void CharacterUI(Character* ch, Gameplay* gp)
     }
 }
 
-static void DebugSphere(Gameplay* gp, Entity* character)
+static void DebugLight(Gameplay* gp, Entity* character)
 {
-    Entity* sphereEntity = Scene_GetEntity(gp->scene, gp->sphereID);
-    if (sphereEntity)
-    {
-        v128f neckPos = VecAdd(EntityGetPosV(character), M44ExtractPositionV(gp->headBoneMat));
-        // EntitySetPositionV(sphereEntity, neckPos);
-        EntitySetScaleV(sphereEntity, VecSet1(0.07f));
-        LightGPU light;
-        MemsetZero(&light, sizeof(LightGPU));
-        neckPos = VecAddf(neckPos, 3.4f);
-        Vec3Store(light.positionRadius, neckPos);
-        light.positionRadius[3] = 7.0f;
-        f32 directionCone[4] = { 0.0f, -1.0f, 0.0f, 0.0f };
-        f32 color[3] = { 1.0f, 0.9f, 0.75f };
-        LightGPU_SetDirectionCone(&light, directionCone);
-        LightGPU_SetColor3(&light, color);
-        LightGPU_SetIntensity(&light, 16.5f);
-        light.type = LightType_Point;
-        light.flags = LIGHT_FLAG_SHADOWED;
-        light.shadowIndex = 0;
-        RendererSetLights(&light, 1);
-    }
+    LightGPU light;
+    MemsetZero(&light, sizeof(LightGPU));
+    Vec3Store(light.positionRadius, character->position);
+    light.positionRadius[3] = 7.0f;
+    f32 directionCone[4] = { 0.0f, -1.0f, 0.0f, 0.0f };
+    f32 color[3] = { 1.0f, 0.9f, 0.75f };
+    LightGPU_SetDirectionCone(&light, directionCone);
+    LightGPU_SetColor3(&light, color);
+    LightGPU_SetIntensity(&light, 16.5f);
+    light.type = LightType_Point;
+    light.flags = LIGHT_FLAG_SHADOWED;
+    light.shadowIndex = 0;
+    RendererSetLights(&light, 1);
 }
 
 void HoldTool(mat4x4 hand, Gameplay* gp, const Tool* tool)
@@ -386,7 +375,6 @@ void Gameplay_Init()
     g_Gameplay.character.scale    = 1.8f;
     g_Gameplay.character.rotation = QIdentity();
     g_Gameplay.character.entity   = INVALID_ENTITY;
-    g_Gameplay.sphereID           = INVALID_ENTITY;
     g_Gameplay.axe.id             = INVALID_ENTITY;
     g_Gameplay.pickAxe.id         = INVALID_ENTITY;
     g_Gameplay.boneTransfer = NULL;
@@ -424,7 +412,7 @@ void Gameplay_Update(f32 dt)
     // DynamicMover_Draw(&ch->mover);
     // GizmoSetLineWidth(0.02f);
     // GizmoDrawCapsuleAt(B3VecTov128f(ch->position), VecGetY(ch->size), VecGetZ(ch->size), 0xFF0000FFu);
-    // DebugSphere(&g_Gameplay, character);
+    // DebugLight(&g_Gameplay, character);
 }
 
 void Gameplay_Destroy()

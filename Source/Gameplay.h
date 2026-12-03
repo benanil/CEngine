@@ -71,7 +71,6 @@ typedef struct Gameplay_
     float  cameraXRotation;  // MATH_HalfPI;
     
     ToolID  currentTool;
-    EntityID sphereID;
     float    padd[3];
 
     Character character;
