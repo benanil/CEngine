@@ -128,7 +128,7 @@ void cAnimInit(cAnim* an, const Scene* scene, u32 characterId)
     an->idle         = animOffset + FindAnimIndex(bundle, "Breathing Idle"); // "Breathing Idle");
     an->walk         = animOffset + FindAnimIndex(bundle, "walking");
     an->jogRun       = animOffset + FindAnimIndex(bundle, "standard run");
-    an->atack        = animOffset + FindAnimIndex(bundle, "Shash");
+    an->cut          = animOffset + FindAnimIndex(bundle, "Cut");
     an->jump         = animOffset + FindAnimIndex(bundle, "jump");
     an->strafeLeft   = animOffset + FindAnimIndex(bundle, "Walk Strafe Left");
     an->strafeRight  = animOffset + FindAnimIndex(bundle, "Walk Strafe Right");
@@ -136,6 +136,7 @@ void cAnimInit(cAnim* an, const Scene* scene, u32 characterId)
     an->jogRight     = animOffset + FindAnimIndex(bundle, "Jog Forward Diagonal");
     an->fall         = animOffset + FindAnimIndex(bundle, "falling idle");
     an->carve        = animOffset + FindAnimIndex(bundle, "Carve");
+    an->dig          = animOffset + FindAnimIndex(bundle, "Dig");
 
     BuildLocomotionGrid(an);
 

@@ -35,7 +35,7 @@ static const char* toolNames[NumTools] = {
 
 static SceneBundleStage* loadedModels[NumTools] = { 0, 0, 0, 0 };
 
-static void OnObjectLoaded(ModelID modelId)
+static void OnObjectLoaded(ToolID modelId)
 {
     SceneBundleStage* stage = loadedModels[modelId];
     loadedModels[modelId] = NULL;
@@ -65,6 +65,17 @@ static void OnObjectLoaded(ModelID modelId)
         Tool* tool = gp->tools + modelId - 1;
         tool->numEntity = sparseResult.numEntityAdded;
         tool->id = id;
+    }
+}
+
+static inline u16 GetToolAnim(ToolID tool, cAnim* anim)
+{
+    switch (tool)
+    {
+        case ToolAxe:     return anim->cut;
+        case ToolPickaxe: return anim->carve;
+        case ToolShovel:  return anim->dig;
+        default: return anim->fall;
     }
 }
 
@@ -133,51 +144,75 @@ static mat4x4 GetBone(void* mapped, u32 joint, Character* ch, Entity* character)
 
 static void HandleInputs(Character* ch, Gameplay* gp)
 {
+    f32 shift = GetKeyDown(SDLK_LSHIFT) ? -1.0f : 1.0f;
+    bool playing = ch->active;
+    bool mouseLocked = SDL_GetWindowRelativeMouseMode(g_SDLWindow);
+
     if (GetKeyPressed(SDLK_SPACE) || GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_SOUTH))
         ch->anim.jumpRequested = true;
 
-    if (GetKeyPressed(SDLK_L) || GetGamepadButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))
-        cPlayOnce(&ch->anim, ch->anim.atack, 0.35f, 1.0f, true);
+    if (playing && GetMousePressed(MouseButton_Left) || GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))
+    {
+        u16 anim = GetToolAnim(gp->currentTool, &ch->anim);
+        cPlayOnce(&ch->anim, anim, 0.35f, 1.0f, false);
+    }
 
-    if (GetKeyPressed(SDLK_T) || GetGamepadButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER))
-        cPlayOnce(&ch->anim, ch->anim.carve, 0.35f, 1.0f, true);
+    if (GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT))
+    {
+        if (gp->currentTool == 0) gp->currentTool = NumTools - 1;
+        else gp->currentTool--;
+    }
 
-    if (GetKeyPressed(SDLK_J) || GetKeyPressed(SDLK_K))
+    if (GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
+    {
+        gp->currentTool = (gp->currentTool + 1) % NumTools;
+    }
+
+    if (GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_START) || (shift == -1.0f && GetKeyPressed(SDLK_RETURN)))
     {
         DynamicMover_Launch(&ch->mover);
         b3Body_SetTransform(ch->mover.moverId, ch->position, b3Quat_identity);
         ch->rotation = QIdentity();
         ch->xRotation = 0.0f;
         ch->yRotation = 0.0f;
-        ch->active = !ch->active;
         ch->position = (b3Vec3){ 0.0f, 10.0f, 0.0f };
         ch->grounded = false;
-        CameraMode wantedMode = GetKeyPressed(SDLK_K) ? CameraMode_FPS : CameraMode_TPS;
-        wantedMode = ch->active ? wantedMode : CameraMode_Fly;
-        CameraSwitchMode(&g_Camera, wantedMode);
-        
+        ch->active = !ch->active;
         SDL_SetWindowRelativeMouseMode(g_SDLWindow, ch->active);
-
+        CameraSwitchMode(&g_Camera, CameraMode_TPS);
+        
         if (ch->active == false)
+        {
             g_Camera.position = F3Sub(g_Camera.position, F3MulF(g_Camera.front, 6.0f));
+            CameraSwitchMode(&g_Camera, CameraMode_Fly);
+        }
     }
 
-    if (GetKeyPressed(SDLK_LALT))
+    if (GetKeyPressed(SDLK_F) || GetKeyPressed(SDLK_T))
     {
-        SDL_SetWindowRelativeMouseMode(g_SDLWindow, !SDL_GetWindowRelativeMouseMode(g_SDLWindow));
+        CameraSwitchMode(&g_Camera, GetKeyPressed(SDLK_F) ? CameraMode_FPS : CameraMode_TPS);
     }
 
-    f32 shift = GetKeyDown(SDLK_LSHIFT) ? -1.0f : 1.0f;
-    if (GetKeyDown(SDLK_0) && shift == -1.0f) gp->currentTool = ToolNone;
-    if (GetKeyDown(SDLK_1) && shift == -1.0f) gp->currentTool = ToolAxe;
-    if (GetKeyDown(SDLK_2) && shift == -1.0f) gp->currentTool = ToolPickaxe;
-    if (GetKeyDown(SDLK_3) && shift == -1.0f) gp->currentTool = ToolShovel;
+    if (GetKeyPressed(SDLK_LALT)) // toggle mouse visibility and lock
+    {
+        SDL_SetWindowRelativeMouseMode(g_SDLWindow, !mouseLocked);
+    }
 
-    const f32 delta = 0.01f;
-    if (GetKeyDown(SDLK_KP_1)) gp->cameraOffset.x  += delta * shift;
-    if (GetKeyDown(SDLK_KP_2)) gp->cameraOffset.y  += delta * shift;
-    if (GetKeyDown(SDLK_KP_3)) gp->cameraOffset.z  += delta * shift;
-    if (GetKeyDown(SDLK_KP_4)) gp->cameraXRotation += delta * shift * MATH_PI;
+    // when we are dealing with UI disable tool choosing, non mouse platforms always can change
+    // Disable tool selection while interacting with UI.
+    bool canChooseTool = !SDL_HasMouse() || mouseLocked;
+    if (canChooseTool)
+    {
+        if (GetKeyPressed(SDLK_0)) gp->currentTool = ToolNone;
+        if (GetKeyPressed(SDLK_1)) gp->currentTool = ToolAxe;
+        if (GetKeyPressed(SDLK_2)) gp->currentTool = ToolPickaxe;
+        if (GetKeyPressed(SDLK_3)) gp->currentTool = ToolShovel;
+    }
+    // const f32 delta = 0.01f;
+    // if (GetKeyDown(SDLK_KP_1)) gp->cameraOffset.x  += delta * shift;
+    // if (GetKeyDown(SDLK_KP_2)) gp->cameraOffset.y  += delta * shift;
+    // if (GetKeyDown(SDLK_KP_3)) gp->cameraOffset.z  += delta * shift;
+    // if (GetKeyDown(SDLK_KP_4)) gp->cameraXRotation += delta * shift * MATH_PI;
 }
 
 static void CharacterUI(Character* ch, Gameplay* gp)
@@ -357,17 +392,17 @@ void Gameplay_Init()
     g_Gameplay.boneTransfer = NULL;
     g_Gameplay.currentTool  = ToolNone;
     
-    g_Gameplay.axe.scale    = 0.0025f;
+    g_Gameplay.axe.scale    = 0.0035f;
     g_Gameplay.axe.offset   = VecSetR(-0.05, 0.4f, -0.176f, 0.0f);
     g_Gameplay.axe.euler    = (float3){-142.0f , 91.0f , 140.0f };
     
-    g_Gameplay.pickAxe.scale  = 0.5f;
+    g_Gameplay.pickAxe.scale  = 0.6f;
     g_Gameplay.pickAxe.offset = VecSetR(-0.15f, 0.4f, 0.05f, 0.0f);
     g_Gameplay.pickAxe.euler  = (float3){ 0.0f, 0.0f, -90.0f };
 
     g_Gameplay.shovel.scale  = 1.5f;
-    g_Gameplay.shovel.offset = VecSetR(0.18f, -1.0f, 0.05f, 0.0f);
-    g_Gameplay.shovel.euler  = (float3){ 10.0f, 0.0f, 90.0f };
+    g_Gameplay.shovel.offset = VecSetR(0.1f, -1.0f, -0.1f, 0.0f);
+    g_Gameplay.shovel.euler  = (float3){ 10.0f, -0.0f, 90.0f };
 }
 
 void Gameplay_Update(f32 dt)

@@ -11,7 +11,7 @@ enum {
     ToolShovel,
     NumTools
 };
-typedef u32 ModelID;
+typedef u32 ToolID;
 
 typedef struct Character_
 {
@@ -70,7 +70,7 @@ typedef struct Gameplay_
     float  moveTolerance;    // 0.001f;
     float  cameraXRotation;  // MATH_HalfPI;
     
-    ModelID  currentTool;
+    ToolID  currentTool;
     EntityID sphereID;
     float    padd[3];
 

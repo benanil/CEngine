@@ -53,16 +53,16 @@ typedef struct ChrAnim_
     f32  actionElapsed;
     f32  actionSpeed;
     f32  actionFade;
+
     f32  squeeze;
     u16  actionClip;
 
     f32  airWeight;
     f32  fallPhase;
     u16  fall;
-    u16  carve;
 
-    s16  atack, jump;
-    u16  idle, walk, jogRun;
+    u16  carve, dig, cut; 
+    u16  idle, walk, jogRun, jump;
     u16  strafeRight, jogLeft;
     u16  strafeLeft, jogRight;
 
