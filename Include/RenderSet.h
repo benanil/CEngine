@@ -65,6 +65,9 @@ typedef struct RenderSet_
     u32 numGroups;
     u32 numBundles; // watermark: highest used bundle slot + 1, slots below may be empty
     u32 skinned;
+    // dense entities or group ranges moved since the last upload. the gpu copy has to be
+    // refreshed before it is culled with the new counts, the renderer clears this
+    u32 layoutDirty;
     struct Scene_* hookScene;
 } RenderSet;
 

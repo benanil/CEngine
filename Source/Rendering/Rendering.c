@@ -768,14 +768,26 @@ void Render(void)
     Scene* scene = GetActiveScene();
     if (scene)
     {
-        if (scene->renderDataDirty)
+        if (scene->renderDataDirty || scene->skinnedSet.layoutDirty || scene->surfaceSet.layoutDirty)
         {
             UploadRenderSetStatics(&scene->skinnedSet, &scene->skinnedBuffers);
             UploadRenderSetStatics(&scene->surfaceSet, &scene->surfaceBuffers);
+            scene->skinnedSet.layoutDirty = scene->surfaceSet.layoutDirty = 0;
             scene->renderDataDirty = 0;
         }
         UploadRenderSetEntities(&scene->skinnedSet, &scene->skinnedBuffers);
         UploadRenderSetEntities(&scene->surfaceSet, &scene->surfaceBuffers);
+
+        // foliage lives in its own scene, uploaded here so shadow and camera passes of this
+        // frame never cull a stale gpu copy with the current entity counts
+        Scene* foliageScene = Foliage_GetScene();
+        if (foliageScene && (foliageScene->renderDataDirty || foliageScene->surfaceSet.layoutDirty))
+        {
+            UploadRenderSetStatics(&foliageScene->surfaceSet, &foliageScene->surfaceBuffers);
+            UploadRenderSetEntities(&foliageScene->surfaceSet, &foliageScene->surfaceBuffers);
+            foliageScene->surfaceSet.layoutDirty = 0;
+            foliageScene->renderDataDirty = 0;
+        }
 
         // Consume the previous frame's light-visibility readback if the GPU has
         // finished it (non-blocking: if not ready, keep last frame's data). This
@@ -818,21 +830,12 @@ void Render(void)
         if (enableHiZ) cullFlags |= CullDrawFlag_EnableHiZ;
         CullScene(cmd, cameraFrustum, hiZViewProj, cullFlags);
 
-        // foliage lives in its own scene (separate render sets/textures), not merged into
-        // SceneManager::ActiveScene, so it needs the same per-frame upload+cull step done by hand here.
+        // foliage is not merged into SceneManager::ActiveScene, so it is culled by hand here.
         // RenderDepth/RenderSceneForward draw it as an extra pass alongside the main scene.
-        Scene* foliageScene = Foliage_GetScene();
         if (foliageScene && foliageScene->surfaceSet.numGroups > 0)
         {
-            if (foliageScene->renderDataDirty)
-            {
-                UploadRenderSetStatics(&foliageScene->surfaceSet, &foliageScene->surfaceBuffers);
-                UploadRenderSetEntities(&foliageScene->surfaceSet, &foliageScene->surfaceBuffers);
-            }
-
             DispatchCullDrawArgsCompute(cmd, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
                                         cameraFrustum, hiZViewProj, cullFlags, 1u, NULL);
-            foliageScene->renderDataDirty = 0;
         }
 
         RenderDepth(cmd, &(DepthPassContext){

@@ -237,6 +237,7 @@ static u32 LeaveSpaceForEntities(RenderSet* set, u32 primitiveIdx, u32 numAdded)
         set->primitiveGroups[i].entityOffset = set->primitiveGroups[i].entityOffset + numAdded;
 
     set->numEntities += numAdded;
+    set->layoutDirty = 1;
     return entityStart;
 }
 
@@ -308,6 +309,7 @@ void BatchLeaveSpacePrimitives(RenderSet* set, u32 primitiveStart, u32 numPrimit
     }
 
     set->numEntities += totalEntityAdded;
+    set->layoutDirty = 1;
 }
 
 u32 CountNumEntities(const RenderSet* set, u32 bundleIdx, u32 numScenes, u32* primitiveCounts, bool wantSkinned)
@@ -546,6 +548,7 @@ void RenderSet_CompactEntities(RenderSet* set)
         group->numEntities = writeEntity - group->entityOffset;
     }
     set->numEntities = writeEntity;
+    set->layoutDirty = 1;
 }
 
 void SparseDataRemoveFromParent(RenderSet* set, SparseData* sparseData)
@@ -644,6 +647,7 @@ static void ShiftEntitiesLeft(RenderSet* set, u32 firstRemoved, u32 count)
     }
 
     set->numEntities -= count;
+    set->layoutDirty = 1;
 }
 
 u32 RenderSet_RemoveEntities(RenderSet* set, u32 groupIdx, u32 localStartIdx, u32 count)
@@ -765,12 +769,14 @@ void RenderSet_ClearEntities(RenderSet* set)
     }
 
     set->numEntities = 0;
+    set->layoutDirty = 1;
 }
 
 void RenderSet_Clear(RenderSet* set)
 {
     RenderSet_RemoveGroupsCallback(set, 0u, set->numGroups);
     set->numEntities = 0;
+    set->layoutDirty = 1;
     set->numGroups   = 1;
     set->numBundles  = 0;
 

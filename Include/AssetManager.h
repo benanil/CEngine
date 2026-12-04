@@ -53,7 +53,7 @@ typedef struct RockDesc_
 typedef struct RockMeshes_
 {
     MeshBuilder visual;
-    MeshBuilder pieces[ROCK_MAX_PIECES];
+    MeshBuilder pieces[ROCK_MAX_PIECES]; // primitives of one shared bundle, pieces[0].bundle
     u32         pieceCount;
 } RockMeshes;
 
@@ -109,6 +109,8 @@ void SaveSceneImagesAsync(SceneBundle* scene, const char* savePath, bool deleteR
 // set vertices, set indices -> Scene_AddRuntimeBundle -> Scene_Spawn
 // cache the b.result and use it later
 MeshBuilder MeshBuilder_Create(s32 numVertex, s32 numIndex, const char* name);
+// one bundle, one mesh, numParts primitives sharing allocator and material slots
+void MeshBuilder_CreateParts(MeshBuilder* parts, u32 numParts, const u32* numVertex, const u32* numIndex, const char* name);
 SceneBundle* GenerateSphere(float radius, u32 ringCount, u32 sliceCount);
 SceneBundle* GenerateCylinder(float radius, float height, u32 sliceCount);
 SceneBundle* GenerateCone(float height, float radius, u32 sliceCount);

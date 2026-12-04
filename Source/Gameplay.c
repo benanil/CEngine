@@ -1,5 +1,6 @@
 
 #include "Gameplay.h"
+#include "Harvest.h"
 
 #include <box3d/box3d.h>
 #include <SDL3/SDL_gpu.h>
@@ -13,6 +14,7 @@
 #include "Include/BVH.h"
 #include "Include/AssetManager.h"
 #include "Include/Editor.h"
+#include "Include/Debris.h"
 #include "Include/Rendering.h" // light
 
 #include "Include/UIWindow.h"
@@ -111,30 +113,6 @@ static void OnOpenScene(void* g, void* sc)
         AsyncRun(toolNames[i], LoadObjectAsync, NULL, (void*)i);
 }
 
-static void AxeHitTest()
-{
-    BVHHit hit = {};
-    v128f origin = Vec3Load(&g_Camera.position.x);
-    v128f direction = VecNorm(Vec3Load(&g_Camera.front));
-    hit.hit.t = FLT_MAX;
-
-    if ((GetMousePressed(MouseButton_Left) || GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) 
-        && Physics_PhysicsRaycastPick(origin, direction, 10.0f, &hit, PhysBit_Foliage))
-    {
-        RenderSet* rs = &Foliage_GetScene()->surfaceSet;
-        SparseData* sparse = &rs->sparseData[hit.entityID & 0x00FFFFFFu];
-        if (sparse->parent) sparse -= sparse->parent;
-        Entity* entity = &rs->entities[sparse->id];
-        b3BodyId body = Physics_GetPhysicsBody(Foliage_GetScene(), entity);
-
-        b3ShapeId shapeId;
-        b3Body_GetShapes(body, &shapeId, 1);
-        b3Body_SetType(body, b3_dynamicBody);
-        Physics_ApplyDefaultDynamicMass(body, shapeId);
-        b3Body_ApplyForceToCenter(body, (b3Vec3){0.0f, 100.0f, 1.0f}, true);
-    }
-}
-
 static mat4x4 GetBone(void* mapped, u32 joint, Character* ch, Entity* character)
 {
     ALIGNSIMD u32 buffer[AnimMtxNumF32];
@@ -155,11 +133,8 @@ static void HandleInputs(Character* ch, Gameplay* gp)
     if (GetKeyPressed(SDLK_SPACE) || GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_SOUTH))
         ch->anim.jumpRequested = true;
 
-    if (playing && GetMousePressed(MouseButton_Left) || GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))
-    {
-        u16 anim = GetToolAnim(gp->currentTool, &ch->anim);
-        cPlayOnce(&ch->anim, anim, 0.35f, 1.0f, false);
-    }
+    if (playing && (GetMousePressed(MouseButton_Left) || GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)))
+        Harvest_Swing(ch, gp->currentTool, GetToolAnim(gp->currentTool, &ch->anim));
 
     if (GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT))
     {
@@ -239,6 +214,7 @@ static void CharacterUI(Character* ch, Gameplay* gp)
             UIEditFloatN("tool offset", (f32*)&tool->offset, 3, -1.5f, 1.5f, 3);
             UIEditFloatN("tool euler", (f32*)&tool->euler, 3, -180.0f, 180.0f, 3);
             UIEditFloat("tool scale", (f32*)&tool->scale, -1.0f, 1.0f, 0.01f, 3);
+            UIEditFloat("impact phase", Harvest_ImpactPhase(toolIdx), 0.0f, 1.0f, 0.01f, 2);
         }
         UISpacing(CLAY_ID("CharacterMovementDevider"), 10);
         
@@ -402,7 +378,7 @@ void Gameplay_Init()
 
 void Gameplay_Update(f32 dt)
 {
-    AxeHitTest();
+    Debris_Update(dt);
     for (s32 i = 0; i < NumTools; i++)
         if (loadedModels[i]) OnObjectLoaded(i);
     
@@ -415,6 +391,7 @@ void Gameplay_Update(f32 dt)
     HandleInputs(ch, &g_Gameplay);
     
     CharacterMovement(&g_Gameplay, character, dt);
+    Harvest_Update(&g_Gameplay);
 
     // DynamicMover_Draw(&ch->mover);
     // GizmoSetLineWidth(0.02f);

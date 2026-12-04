@@ -1,0 +1,34 @@
+#ifndef DEBRIS_H
+#define DEBRIS_H
+
+#include "AssetManager.h"
+#include "Scene.h"
+
+// short lived physics pieces of broken objects, rendered by the foliage scene.
+// each burst simulates, dissolves and then removes its own entities and bodies
+#define DEBRIS_MAX_SETS    16u
+#define DEBRIS_MAX_PIECES  16u
+#define DEBRIS_MAX_BURSTS  8u
+#define DEBRIS_INVALID_SET (~0u)
+
+#define DEBRIS_SOLID_TIME 3.0f
+#define DEBRIS_FADE_TIME  1.5f
+
+// bundleIdx: published foliage scene bundle whose primitives are the pieces, in order
+// out: set id, DEBRIS_INVALID_SET on failure
+u32 Debris_RegisterSet(u32 bundleIdx, const MeshBuilder* pieces, u32 numPieces);
+
+// replaces source with the pieces of the set, source gives position, rotation and scale
+void Debris_Spawn(u32 setId, const Entity* source, float3 hitPoint, float3 hitDir);
+
+void Debris_Update(f32 dt);
+
+// drops all bursts without touching entities, call when the foliage entities are cleared
+void Debris_Reset(void);
+
+// reset and release the registered sets
+void Debris_Destroy(void);
+
+u32  Debris_NumBursts(void);
+
+#endif // DEBRIS_H

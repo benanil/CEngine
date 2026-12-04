@@ -13,6 +13,7 @@
 #include "Include/Terrain.h"
 #include "Include/Random.h"
 #include "Include/Algorithm.h"
+#include "Include/Debris.h"
 #include "Source/Terrain/TerrainInternal.h"
 
 #include "Math/Noise.h"
@@ -33,6 +34,9 @@
 #define T_FOLIAGE_NAME_LEN      64
 #define T_MAX_FOLIAGE_GROUPS    64 // WARNING used with bitset if you go above 64 be aware
 #define T_FOLIAGE_GROUND_SNAP_OFFSET 0.1f
+#define T_ROCK_VARIANTS 4u
+#define T_ROCK_PIECES   8u
+#define T_BROKEN_CAPACITY 4096u // power of two, open addressing, 0 is empty
 
 #define T_MIN_DENSITY 0.25f
 #define T_NOISE_AXIS_MAX (int)(T_CHUNK_CELLS * (1.0f / T_MIN_DENSITY)) 
@@ -47,6 +51,8 @@ typedef struct tFoliageType_
     f32   normalAlign;   // terrain-normal tilt amount; slender meshes stay mostly upright
     b3HullData* hull;    // native-scale convex hull, built lazily on first collider request
     FoliageParams params;
+    u32   harvestTarget; // HarvestTarget
+    u32   debrisSet;
 } FoliageType;
 
 extern Graphics gGFX; // cpu mega buffers, declared per translation unit as elsewhere (BVH.c, Physics.c)
@@ -87,6 +93,8 @@ typedef struct tFoliageState_
     PCG   pcg;
     u32   seed;
     u64   changedGroups;
+    u32   numBroken;
+    u32   broken[T_BROKEN_CAPACITY]; // keys of harvested objects, session only
 
     FoliageType types[T_MAX_FOLIAGE_SCENE];
     tFoliageJob  jobs[T_MAX_CHUNKS]; // one slot per resident chunk, all dispatched and
@@ -121,6 +129,7 @@ static void VisitFile(const char* path, void* data)
     NormalizePath(path, type->path, T_FOLIAGE_MAX_PATH);
     GetFileNameNoExt(type->path, type->name);
     type->bundleIdx = INVALID_BUNDLE;
+    type->debrisSet = DEBRIS_INVALID_SET;
     type->params = (FoliageParams){
         .density      = RepeatMinMaxF32(PCGNext(&gFoliage.pcg), 7.5f, 10.0),
         .rarity       = RepeatMinMaxF32(PCGNext(&gFoliage.pcg), 0.8f, 0.9),
@@ -144,49 +153,93 @@ static inline f32 NormalAlignFromBounds(v128f localBoundsMin, v128f localBoundsM
     return Clampf32(1.0f / (tallness * tallness * tallness), 0.03f, 0.75f);
 }
 
-static void PrepareRocks()
+// publishes the visual and the fractured pieces of one rock variant. material is the shared
+// gpu slot of the rock texture, INVALID_GROUP until the first variant created it
+static bool PrepareRockVariant(u32 variant, u32 groupIndex, u32* material)
 {
+    static const char* visualNames[T_ROCK_VARIANTS] = { "ProcRock0", "ProcRock1", "ProcRock2", "ProcRock3" };
+    static const char* pieceNames[T_ROCK_VARIANTS]  = { "ProcRockPieces0", "ProcRockPieces1", "ProcRockPieces2", "ProcRockPieces3" };
+    static const u32 seeds[T_ROCK_VARIANTS]         = { 47952u, 1337u, 90210u, 5081u };
+    static const f32 roughness[T_ROCK_VARIANTS]     = { 0.35f, 0.45f, 0.28f, 0.40f };
+    static const f32 frequency[T_ROCK_VARIANTS]     = { 1.0f, 1.3f, 0.8f, 1.6f };
+
     if (gFoliage.numTypes >= T_MAX_FOLIAGE_SCENE - 1u) {
         AX_WARN("no free foliage type for rocks");
-        return;
+        return false;
     }
     RockDesc rockDesc = RockDescDefault();
+    rockDesc.seed       = seeds[variant];
+    rockDesc.roughness  = roughness[variant];
+    rockDesc.frequency  = frequency[variant];
+    rockDesc.pieceCount = T_ROCK_PIECES;
     RockMeshes meshes = GenerateRock(&rockDesc);
     SceneBundle* bundle = meshes.visual.bundle;
     RenderSet* set = &gFoliage.scene.surfaceSet;
-    TextureRef albedo = SceneBundle_AddImageFile(bundle, "Assets/Foliage/Rocks/RockSeamless.png");
-    MaterialDesc desc = MaterialDesc_Default();
-    desc.baseColorTexture = albedo;
-    desc.roughness = 0.41f;
-    u32 material = SceneBundle_AddMaterial(bundle, &desc);
-    SceneBundle_SetMaterial(bundle, material);
-    u32 bundleIdx = Scene_AddRuntimeBundle(&gFoliage.scene, bundle, "RockVisual");
+
+    if (*material == INVALID_GROUP)
+    {
+        MaterialDesc desc = MaterialDesc_Default();
+        desc.baseColorTexture = SceneBundle_AddImageFile(bundle, "Assets/Foliage/Rocks/RockSeamless.png");
+        desc.roughness = 0.41f;
+        SceneBundle_SetMaterial(bundle, SceneBundle_AddMaterial(bundle, &desc));
+    }
+    u32 bundleIdx = Scene_AddRuntimeBundle(&gFoliage.scene, bundle, visualNames[variant]);
     if (bundleIdx == INVALID_BUNDLE) {
         AX_WARN("rock bundle add failed");
-        return;
+        return false;
     }
+    Range range = set->bundlePrimRange[bundleIdx];
+    if (*material == INVALID_GROUP)
+        *material = set->primitiveGroups[range.start].materialIndex;
+    set->primitiveGroups[range.start].materialIndex = (u16)*material;
 
-    FoliageType* rockBase = &gFoliage.types[gFoliage.numTypes++];
-    SDL_strlcpy(rockBase->path, "RockVisual", sizeof(rockBase->path));
-    SDL_strlcpy(rockBase->name, "RockVisual", sizeof(rockBase->name));
-    rockBase->bundleIdx = bundleIdx;
-    rockBase->params.colliderType   = b3_hullShape;
-    rockBase->params.colliderEntity = 0;
-    rockBase->params.groupIndex = gFoliage.numTypes + 1;
-    rockBase->params.density = 6.0f;
-    rockBase->params.size = 1.0f;
-    rockBase->params.frequency = 0.5f;
-    rockBase->params.colliderRadius = 1.0f;
-    rockBase->params.sizeVariance = 1;
-    rockBase->params.rarity = 0.9f;
-    rockBase->params.enabled = true;
+    u32 debrisSet = DEBRIS_INVALID_SET;
+    u32 piecesIdx = meshes.pieceCount ? Scene_AddRuntimeBundle(&gFoliage.scene, meshes.pieces[0].bundle, pieceNames[variant])
+                                      : INVALID_BUNDLE;
+    if (piecesIdx != INVALID_BUNDLE)
+    {
+        // pieces reuse the visual's material so the texture is only loaded once
+        Range pieceRange = set->bundlePrimRange[piecesIdx];
+        for (u32 g = pieceRange.start; g < pieceRange.start + pieceRange.count; g++)
+            set->primitiveGroups[g].materialIndex = (u16)*material;
+        debrisSet = Debris_RegisterSet(piecesIdx, meshes.pieces, meshes.pieceCount);
+    }
+    else AX_WARN("rock pieces add failed");
 
-    rockBase->numEntities = CountNumEntities(set, rockBase->bundleIdx, 1, NULL, false);
-    
-    Range range = set->bundlePrimRange[rockBase->bundleIdx];
-    PrimitiveGroup* pg = &set->primitiveGroups[range.start];
-    rockBase->localBaseY = VecGetY(pg->aabbMin);
-    rockBase->normalAlign = NormalAlignFromBounds(pg->aabbMin, pg->aabbMax);
+    FoliageType* rock = &gFoliage.types[gFoliage.numTypes++];
+    MemSet(rock, 0, sizeof(*rock));
+    SDL_strlcpy(rock->path, visualNames[variant], sizeof(rock->path));
+    SDL_strlcpy(rock->name, visualNames[variant], sizeof(rock->name));
+    rock->bundleIdx     = bundleIdx;
+    rock->harvestTarget = HarvestTarget_Rock;
+    rock->debrisSet     = debrisSet;
+    rock->params = (FoliageParams){
+        .density        = 6.0f,
+        .rarity         = 0.9f,
+        .size           = 1.0f,
+        .groupIndex     = (f32)groupIndex,
+        .frequency      = 0.5f,
+        .enabled        = true,
+        .sizeVariance   = true,
+        .colliderEntity = 0,
+        .colliderType   = b3_hullShape,
+        .colliderRadius = 1.0f
+    };
+    rock->numEntities = CountNumEntities(set, bundleIdx, 1, NULL, false);
+
+    const PrimitiveGroup* pg = &set->primitiveGroups[range.start];
+    rock->localBaseY = VecGetY(pg->aabbMin);
+    rock->normalAlign = NormalAlignFromBounds(pg->aabbMin, pg->aabbMax);
+    return true;
+}
+
+// all variants share one group so placement mixes them
+static void PrepareRocks()
+{
+    u32 groupIndex = gFoliage.numTypes + 1u;
+    u32 material = INVALID_GROUP;
+    for (u32 variant = 0; variant < T_ROCK_VARIANTS; variant++)
+        if (!PrepareRockVariant(variant, groupIndex, &material)) return;
 }
 
 
@@ -251,6 +304,7 @@ void Foliage_Destroy()
 {
     for (u32 i = 0; i < gFoliage.numTypes; i++)
         if (gFoliage.types[i].hull) b3DestroyHull(gFoliage.types[i].hull);
+    Debris_Destroy();
     Scene_Destroy(&gFoliage.scene);
     MemSet(&gFoliage, 0, sizeof(gFoliage));
 }
@@ -600,7 +654,7 @@ static void RunFoliageJob(void* userData)
                 u32 noiseIdx = ix * noiseAxis + iz;
                 if (job->count >= T_FOLIAGE_MAX_PER_CHUNK) return;
                 if (existance[noiseIdx] < rarity[noiseIdx]) continue;
-                u32 foliageIndex = (u32)Clampf32((rnd[rId] + 1.0f) * numFoliages * 0.5f, 0.0f, numFoliages-1.0f); 
+                u32 foliageIndex = (u32)Clampf32((rnd[rId++] + 1.0f) * numFoliages * 0.5f, 0.0f, numFoliages-1.0f);
                 foliageIndex = foliages[foliageIndex];
                 const FoliageType* type = &gFoliage.types[foliageIndex];
                 
@@ -633,6 +687,7 @@ static void ScheduleFoliageJob(JobSystem* js, tFoliageJob* job, const tChunk* ch
 
 void Foliage_ClearEntities()
 {
+    Debris_Reset();
     RenderSet_ClearEntities(&gFoliage.scene.surfaceSet);
 }
 
@@ -703,14 +758,118 @@ static void SetFolliageCollider(const FoliageType* type, u32 numEntityAdded, Ren
         sparse->parent = i; // set to root
     }
 
-    rootSparse->subNodeOffset = U16SetGetEmptyRange(set->subNodes, set->maxEntities, numEntityAdded - 1);
     rootSparse->subNodeCount = numEntityAdded - 1;
+    rootSparse->subNodeOffset = numEntityAdded > 1u ? U16SetGetEmptyRange(set->subNodes, set->maxEntities, numEntityAdded - 1) : 0u;
     if (rootSparse->subNodeOffset == UINT32_MAX) { AX_WARN("subnode allocation failed foliage"); }
     else for (s32 i = 1; i < numEntityAdded; i++)
     {
         set->subNodes[rootSparse->subNodeOffset + i - 1] = i;
     }
     PhysicsCreateEntityBody(set->hookScene, rootEntity, data, type->params.colliderType);
+}
+
+static u32 PlacementKey(int3 chunkMin, const tFoliagePlacement* placement)
+{
+    u32 hash = WangHash((u32)chunkMin.x * 73856093u ^ (u32)chunkMin.y * 19349663u ^ (u32)chunkMin.z * 83492791u);
+    hash = WangHash(hash ^ (u32)placement->localPos);
+    hash = WangHash(hash ^ (u32)(placement->localPos >> 32));
+    return hash ? hash : 1u;
+}
+
+// out: slot holding the key, or the empty slot where it belongs
+static u32 BrokenSlot(u32 key)
+{
+    u32 slot = key & (T_BROKEN_CAPACITY - 1u);
+    while (gFoliage.broken[slot] && gFoliage.broken[slot] != key)
+        slot = (slot + 1u) & (T_BROKEN_CAPACITY - 1u);
+    return slot;
+}
+
+static bool PlacementIsBroken(int3 chunkMin, const tFoliagePlacement* placement)
+{
+    if (gFoliage.numBroken == 0u || gFoliage.types[placement->typeIndex].harvestTarget == HarvestTarget_None)
+        return false;
+    u32 key = PlacementKey(chunkMin, placement);
+    return gFoliage.broken[BrokenSlot(key)] == key;
+}
+
+// out: chunk slot of the object rooted at sparseIdx, NULL when it isn't a live foliage object
+static const FoliageEntity* FindChunkEntry(int3 chunkMin, u32 sparseIdx, tChunk** outChunk)
+{
+    tChunk* chunk = tFindChunkByMin(chunkMin);
+    for (u32 j = 0; chunk && j < chunk->foliageCount; j++)
+    {
+        if (chunk->foliageEntities[j].range.start != sparseIdx) continue;
+        *outChunk = chunk;
+        return &chunk->foliageEntities[j];
+    }
+    return NULL;
+}
+
+// the entity position is the placement point inside its chunk, moved by the mesh base lift
+// (mostly into the chunk above), the surface snap offset and node offsets of the model. all are
+// much smaller than a chunk, so the owner is the position's chunk or one of its neighbours
+static const FoliageEntity* FindOwnerEntry(float3 position, u32 sparseIdx, tChunk** outChunk)
+{
+    static const s32 offsets[3] = { 0, -1, 1 }; // nearest guess first
+    int3 base = { (s32)Floorf32(position.x / (f32)T_CHUNK_CELLS) * T_CHUNK_CELLS,
+                  (s32)Floorf32(position.y / (f32)T_CHUNK_CELLS) * T_CHUNK_CELLS,
+                  (s32)Floorf32(position.z / (f32)T_CHUNK_CELLS) * T_CHUNK_CELLS };
+    for (u32 x = 0; x < 3; x++)
+    for (u32 z = 0; z < 3; z++)
+    for (u32 y = 0; y < 3; y++)
+    {
+        int3 min = { base.x + offsets[x] * T_CHUNK_CELLS,
+                     base.y + offsets[y] * T_CHUNK_CELLS,
+                     base.z + offsets[z] * T_CHUNK_CELLS };
+        const FoliageEntity* foliage = FindChunkEntry(min, sparseIdx, outChunk);
+        if (foliage) return foliage;
+    }
+    return NULL;
+}
+
+bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out)
+{
+    const RenderSet* set = &gFoliage.scene.surfaceSet;
+    if (sparseIdx >= set->maxEntities || set->sparseData[sparseIdx].id == INVALID_ENTITY) return false;
+
+    const Entity* entity = &set->entities[set->sparseData[sparseIdx].id];
+    tChunk* chunk;
+    const FoliageEntity* foliage = FindOwnerEntry(EntityGetPos(entity), sparseIdx, &chunk);
+    if (!foliage) return false;
+
+    const FoliageType* type = &gFoliage.types[foliage->typeIndex];
+    out->entity    = *entity;
+    out->key       = foliage->key;
+    out->target    = type->harvestTarget;
+    out->debrisSet = type->debrisSet;
+    out->chunkMin  = chunk->min;
+    out->sparseIdx = sparseIdx;
+    return true;
+}
+
+void Foliage_RemoveInstance(const FoliageInstance* instance)
+{
+    tChunk* chunk;
+    const FoliageEntity* foliage = FindChunkEntry(instance->chunkMin, instance->sparseIdx, &chunk);
+    if (!foliage || foliage->key != instance->key) {
+        AX_WARN("foliage instance is stale");
+        return;
+    }
+
+    if (gFoliage.numBroken < T_BROKEN_CAPACITY - T_BROKEN_CAPACITY / 4u)
+    {
+        u32 slot = BrokenSlot(instance->key);
+        gFoliage.numBroken += gFoliage.broken[slot] == 0u;
+        gFoliage.broken[slot] = instance->key;
+    }
+    else AX_WARN("broken foliage list full, object will respawn");
+
+    RenderSet* set = &gFoliage.scene.surfaceSet;
+    u32 slotInChunk = (u32)(foliage - chunk->foliageEntities);
+    RenderSet_RemoveEntityRangeStaged(set, foliage->range);
+    RenderSet_CompactEntities(set);
+    chunk->foliageEntities[slotInChunk] = chunk->foliageEntities[--chunk->foliageCount]; // unordered remove
 }
 
 // Runs once per Foliage_Update burst after JobSystem_Wait.
@@ -736,7 +895,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
         for (s32 j = 0; j < chunk->foliageCount; j++)
         {
             FoliageEntity foliage = chunk->foliageEntities[j];
-            FoliageType* type = &gFoliage.types[foliage.bundleId];
+            FoliageType* type = &gFoliage.types[foliage.typeIndex];
             bool removed = type->params.enabled == false;
             if (removed || BitsetGet(&gFoliage.changedGroups, type->params.groupIndex))
             {
@@ -748,6 +907,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
 
         for (u32 p = 0; p < job->count; p++)
         {
+            if (PlacementIsBroken(job->chunkMin, &job->placements[p])) continue;
             FoliageType* type = &gFoliage.types[job->placements[p].typeIndex];
             totalEntityAdded += CountNumEntities(set, type->bundleIdx, 1, primitiveCounts, false);
         }
@@ -778,6 +938,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
         for (u32 p = 0; p < job->count; p++)
         {
             const tFoliagePlacement* placement = &job->placements[p];
+            if (PlacementIsBroken(job->chunkMin, placement)) continue;
             FoliageType* type = &gFoliage.types[placement->typeIndex];
 
             float3 worldPos = F3Add(ToFloat3(job->chunkMin), Vec3Get(Unpack16x4Fixed(placement->localPos, (f32)T_CHUNK_CELLS)));
@@ -795,7 +956,8 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
             u32 numEntityAdded = AddBundleAsScene(set, type->bundleIdx, sparseCursor, &e, false);
             chunk->foliageEntities[chunk->foliageCount++] = (FoliageEntity){
                 (Range){ sparseCursor, numEntityAdded},
-                type->bundleIdx
+                placement->typeIndex,
+                PlacementKey(job->chunkMin, placement)
             };
 
             SetFolliageCollider(type, numEntityAdded, set, sparseCursor, rise);
@@ -872,6 +1034,7 @@ static void NoiseUI()
         if (noiseChanged)
         {
             gFoliage.changedGroups = ~0ull;
+            Debris_Reset();
             Scene_ClearEntities(&gFoliage.scene);
             tChunk* allChunks = tGetAllChunks();
             for (s32 c = 0; c < T_MAX_CHUNKS; c++)

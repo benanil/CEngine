@@ -6,6 +6,9 @@
 #include "Include/AssetManager.h"
 #include "Include/Graphics.h"
 #include "Include/Terrain.h"
+#include "Source/Terrain/TerrainInternal.h"
+#include "Include/Debris.h"
+#include "Include/Physics.h"
 #include "Include/FileSystem.h"
 #include "Include/Algorithm.h"
 #include "Include/Memory.h"
@@ -32,6 +35,7 @@ typedef struct GeometryCounts_
 } GeometryCounts;
 
 extern Graphics gGFX;
+extern Camera g_Camera;
 
 static u32 gNumChecks;
 static u32 gNumFailures;
@@ -306,6 +310,160 @@ static void TestFoliageParams(void)
     CHECK(Absf32(params.density - 4.5f) < 0.001f);
 }
 
+static bool FindRock(FoliageInstance* out)
+{
+    const RenderSet* set = &Foliage_GetScene()->surfaceSet;
+    for (u32 i = 0; i < set->numEntities; i++)
+        if (Foliage_FindInstance(EntityGetSparseID(&set->entities[i]), out) && out->target == HarvestTarget_Rock)
+            return true;
+    return false;
+}
+
+static u32 CountRocks(u32 key, u32* numWithKey)
+{
+    const RenderSet* set = &Foliage_GetScene()->surfaceSet;
+    u32 count = 0;
+    *numWithKey = 0;
+    for (u32 i = 0; i < set->numEntities; i++)
+    {
+        FoliageInstance instance;
+        if (!Foliage_FindInstance(EntityGetSparseID(&set->entities[i]), &instance)) continue;
+        if (instance.target != HarvestTarget_Rock) continue;
+        count++;
+        *numWithKey += instance.key == key;
+    }
+    return count;
+}
+
+static void PumpTerrain(void)
+{
+    for (u32 i = 0; i < 200; i++)
+    {
+        tUpdate();
+        SDL_Delay(5);
+    }
+}
+
+static void TestRockBreaking(void)
+{
+    Scene* scene = Scene_NewActive();
+    if (!CHECK(scene != NULL)) return;
+    TerrainGenParams params = Terrain_DefaultGenParams();
+    Terrain_CreateWorld(&params);
+    PumpTerrain();
+
+    FoliageInstance rock;
+    if (!CHECK(FindRock(&rock))) return;
+    CHECK(rock.debrisSet != DEBRIS_INVALID_SET);
+
+    const RenderSet* set = &Foliage_GetScene()->surfaceSet;
+    u32 withKey;
+    u32 numRocks = CountRocks(rock.key, &withKey);
+    CHECK(withKey == 1u);
+    Foliage_RemoveInstance(&rock);
+    CHECK(CountRocks(rock.key, &withKey) == numRocks - 1u && withKey == 0u);
+
+    u32 numEntities = set->numEntities;
+    float3 point = EntityGetPos(&rock.entity);
+    Debris_Spawn(rock.debrisSet, &rock.entity, point, (float3){ 1.0f, 0.0f, 0.0f });
+    CHECK(Debris_NumBursts() == 1u);
+    CHECK(set->numEntities > numEntities + 1u);
+    for (u32 i = 0; i < 60; i++)
+    {
+        Physics_Update(scene, 1.0f / 60.0f);
+        Debris_Update(1.0f / 60.0f);
+    }
+    Debris_Update(DEBRIS_SOLID_TIME);
+    CHECK(Debris_NumBursts() == 1u);
+    Debris_Update(DEBRIS_FADE_TIME);
+    CHECK(Debris_NumBursts() == 0u && set->numEntities == numEntities);
+
+    for (u32 i = 0; i < DEBRIS_MAX_BURSTS + 3u; i++)
+        Debris_Spawn(rock.debrisSet, &rock.entity, point, (float3){ 0.0f, 0.0f, 1.0f });
+    CHECK(Debris_NumBursts() == DEBRIS_MAX_BURSTS);
+    Debris_Update(DEBRIS_SOLID_TIME + DEBRIS_FADE_TIME);
+    CHECK(Debris_NumBursts() == 0u && set->numEntities == numEntities);
+    CHECK(RenderSet_Validate(set, "debris"));
+
+    // a full foliage rebuild must not bring the broken rock back
+    for (u32 i = 0; i < Foliage_NumTypes(); i++)
+    {
+        FoliageParams foliage;
+        Foliage_GetParams(i, &foliage);
+        Foliage_SetParams(i, &foliage);
+    }
+    PumpTerrain();
+    CHECK(CountRocks(rock.key, &withKey) > 0u && withKey == 0u);
+    Terrain_DeleteWorld();
+    CHECK(Debris_NumBursts() == 0u);
+}
+
+// streaming chunks out moves foliage entities around, every such frame has to request a gpu upload
+static void TestFoliageStreaming(void)
+{
+    TerrainGenParams params = Terrain_DefaultGenParams();
+    Terrain_CreateWorld(&params);
+    PumpTerrain();
+
+    Scene* foliage = Foliage_GetScene();
+    float3 start = g_Camera.position;
+    u32 numChanged = 0, numStale = 0;
+    for (u32 move = 0; move < 8; move++)
+    {
+        // let builds settle, so the first frames after the jump only evict old chunks
+        PumpTerrain();
+        PumpTerrain();
+        g_Camera.position.x += 48.0f;
+        for (u32 i = 0; i < 40; i++)
+        {
+            // what the renderer does after uploading
+            foliage->renderDataDirty = 0;
+            foliage->surfaceSet.layoutDirty = 0;
+            u32 before = foliage->surfaceSet.numEntities;
+            tUpdate();
+            if (foliage->surfaceSet.numEntities != before)
+            {
+                numChanged++;
+                numStale += !foliage->renderDataDirty && !foliage->surfaceSet.layoutDirty;
+            }
+            SDL_Delay(5);
+        }
+    }
+    g_Camera.position = start;
+    SDL_Log("SELFTEST foliage streaming: %u frames changed entities, %u without upload", numChanged, numStale);
+    CHECK(numChanged > 0u);
+    CHECK(numStale == 0u);
+    Terrain_DeleteWorld();
+}
+
+// every placed object has to be found back from nothing but its sparse id and position
+static void TestFoliageLookup(void)
+{
+    TerrainGenParams params = Terrain_DefaultGenParams();
+    Terrain_CreateWorld(&params);
+    PumpTerrain();
+    PumpTerrain();
+
+    u32 total = 0, missed = 0;
+    IterateSetBits(tGetOccupiedChunksBitset(), T_CHUNK_BITSET_WORDS * 64,
+    {
+        const tChunk* chunk = tGetChunkByIndex(bitId);
+        for (u32 j = 0; chunk && j < chunk->foliageCount; j++)
+        {
+            FoliageInstance instance;
+            total++;
+            if (!Foliage_FindInstance(chunk->foliageEntities[j].range.start, &instance) ||
+                instance.key != chunk->foliageEntities[j].key ||
+                instance.chunkMin.x != chunk->min.x || instance.chunkMin.y != chunk->min.y || instance.chunkMin.z != chunk->min.z)
+                missed++;
+        }
+    });
+    SDL_Log("SELFTEST foliage lookup: %u objects, %u missed", total, missed);
+    CHECK(total > 0u);
+    CHECK(missed == 0u);
+    Terrain_DeleteWorld();
+}
+
 static void TestTerrainFiles(void)
 {
     TerrainGenParams params = Terrain_DefaultGenParams();
@@ -355,6 +513,12 @@ bool SelfTest_Run(void)
     TestTransientSave();
     SDL_Log("SELFTEST foliage params");
     TestFoliageParams();
+    SDL_Log("SELFTEST rock breaking");
+    TestRockBreaking();
+    SDL_Log("SELFTEST foliage streaming");
+    TestFoliageStreaming();
+    SDL_Log("SELFTEST foliage lookup");
+    TestFoliageLookup();
     SDL_Log("SELFTEST terrain files");
     TestTerrainFiles();
 

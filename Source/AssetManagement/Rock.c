@@ -300,12 +300,16 @@ RockMeshes GenerateRock(const RockDesc* desc)
                 if (owner[nb[t * 3u + e] / 3u] != owner[t])
                     capCount[owner[t]]++;
  
+        u32 partPiece[ROCK_MAX_PIECES];
+        u32 partVertex[ROCK_MAX_PIECES];
+        u32 partIndex[ROCK_MAX_PIECES];
+        u32 numParts = 0;
         MemSet(stamp, 0, sizeof(u32) * baseVerts);
         for (u32 p = 0; p < pieceCount; p++)
         {
             if (triCount[p] == 0u)
                 continue;
- 
+
             u32 used = 0;
             for (u32 t = 0; t < numTris; t++)
             {
@@ -321,11 +325,22 @@ RockMeshes GenerateRock(const RockDesc* desc)
                     }
                 }
             }
- 
-            u32 numVertex = used + 3u * capCount[p];
-            u32 numIndex  = 3u * (triCount[p] + capCount[p]);
-            MeshBuilder pb = MeshBuilder_Create((s32)numVertex, (s32)numIndex, "RockPiece");
- 
+            partPiece[numParts]  = p;
+            partVertex[numParts] = used + 3u * capCount[p];
+            partIndex[numParts]  = 3u * (triCount[p] + capCount[p]);
+            numParts++;
+        }
+
+        MeshBuilder_CreateParts(out.pieces, numParts, partVertex, partIndex, "RockPieces");
+        out.pieceCount = numParts;
+
+        for (u32 part = 0; part < numParts; part++)
+        {
+            u32 p = partPiece[part];
+            u32 numVertex = partVertex[part];
+            u32 numIndex  = partIndex[part];
+            MeshBuilder pb = out.pieces[part];
+
             u32 vc = 0, ic = 0;
             for (u32 t = 0; t < numTris; t++)
             {
@@ -375,7 +390,6 @@ RockMeshes GenerateRock(const RockDesc* desc)
             ASSERT(vc == numVertex && ic == numIndex);
             for (u32 i = 0; i < numIndex; i++)
                 ASSERT(pb.indices[i] < numVertex);
-            out.pieces[out.pieceCount++] = pb;
         }
     }
  

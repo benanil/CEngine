@@ -11,6 +11,9 @@ enum EntityFlags_
 typedef u32 EntityFlags;
 
 #define ENTITY_MAX_SCALE 10.0f
+#define ENTITY_FADE_SHIFT 5u
+// surface passes carry material index (bits 0-25), dissolve level (26-28) and lod (30-31) in one uint
+#define MATERIAL_FADE_SHIFT 26u
 
 typedef struct Entity_
 {
@@ -23,6 +26,20 @@ typedef u32 EntityID;
 
 u32 EntityGetSparseID(in Entity e) {
     return asuint(e.position.w) & 0x00FFFFFFu;
+}
+
+u32 EntityGetFade(in Entity e) {
+    return asuint(e.position.w) >> (24u + ENTITY_FADE_SHIFT);
+}
+
+u32 UnpackMaterialFade(u32 materialFadeLod) {
+    return (materialFadeLod >> MATERIAL_FADE_SHIFT) & 7u;
+}
+
+// screen door dissolve, every surface pass must use this so depth and color holes match
+bool EntityDitherDiscarded(u32 fade, float2 pixel) {
+    float noise = frac(52.9829189f * frac(dot(floor(pixel), float2(0.06711056f, 0.00583715f))));
+    return noise < float(fade) * (1.0f / 8.0f);
 }
 
 u32 EntityGetPrimitiveID(in Entity e) {

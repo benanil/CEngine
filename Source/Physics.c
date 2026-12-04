@@ -232,6 +232,10 @@ static bool PhysicsUserDataIsFoliage(void* userData) {
     return ((uintptr_t)userData & PHYSICS_FOLIAGE_USERDATA) != 0;
 }
 
+static bool PhysicsUserDataIsDebris(void* userData) {
+    return ((uintptr_t)userData & PHYSICS_DEBRIS_USERDATA) != 0;
+}
+
 static bool PhysicsUserDataIsPlayer(void* userData) {
     return ((uintptr_t)userData & PHYSICS_PLAYER_USERDATA) != 0;
 }
@@ -263,7 +267,7 @@ void Physics_Update(Scene* scene, float deltaTime)
     for (int i = 0; i < events.moveCount; i++)
     {
         const b3BodyMoveEvent* move = &events.moveEvents[i];
-        if (PhysicsUserDataIsPlayer(move->userData)) continue;
+        if (PhysicsUserDataIsPlayer(move->userData) || PhysicsUserDataIsDebris(move->userData)) continue;
         Scene* opScene = PhysicsUserDataIsFoliage(move->userData) ? GetFoliageScene() : scene;
         RenderSet* set = &opScene->surfaceSet;
         u32 sparseIdx = PhysicsUserDataEntity(move->userData);
@@ -894,6 +898,7 @@ s32 Physics_PhysicsRaycastPick(v128f origin, v128f dir, float rayLen, BVHHit* hi
 
     // body userData packs the sparse id plus the render-set kind; resolve it to (group, local entity)
     void* userData = b3Body_GetUserData(b3Shape_GetBody(r.shapeId));
+    if (PhysicsUserDataIsDebris(userData)) return 0;
     if (PhysicsUserDataIsTerrain(userData))
     {
         hit->hit.t      = t;

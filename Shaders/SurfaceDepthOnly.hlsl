@@ -52,12 +52,13 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     o.position = mul(uViewProj, float4(finalWorldPos, 1.0));
     o.texCoords = input.aTexCoords;
     o.vertexColor = f16_4_io(UnpackAVertexColor(input.aPos));
-    o.materialIndex = PrimitiveGroup_MaterialIndex(group) | (lod << 30);
+    o.materialIndex = PrimitiveGroup_MaterialIndex(group) | (EntityGetFade(entity) << MATERIAL_FADE_SHIFT) | (lod << 30);
     return o;
 }
 
 float frag(VSOutput input) : SV_Target0
 {
+    if (EntityDitherDiscarded(UnpackMaterialFade(input.materialIndex), input.position.xy)) discard;
     MaterialGPU material = sMaterials[input.materialIndex & 0x03FFFFFFu];
 	u16 flags = (u16)(material.metallicRoughnessDescriptorAndFlags >> 16);
 	if ((input.materialIndex >> 30) < 1 && MaterialIsAlphaMasked(flags))

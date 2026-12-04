@@ -4,6 +4,7 @@
 #include "Common.h"
 #include "Camera.h"
 #include "BVH.h"
+#include "Entity.h"
 #include <SDL3/SDL_gpu.h>
 
 #if defined(__cplusplus)
@@ -63,6 +64,27 @@ typedef struct tFoliageParams_
     u32 colliderType;   // mesh, sphere, capsule
     f32 colliderRadius;
 } FoliageParams;
+
+// what a tool can do with a thing, see Harvest.c for the per target rules
+typedef enum HarvestTarget_
+{
+    HarvestTarget_None,
+    HarvestTarget_Rock,
+    HarvestTarget_Wood,
+    HarvestTarget_Terrain,
+    HarvestTarget_Count
+} HarvestTarget;
+
+// snapshot of one placed foliage object, invalid after the next foliage change
+typedef struct FoliageInstance_
+{
+    Entity entity;
+    u32    key;       // stable across chunk rebuilds, derived from the placement
+    u32    target;    // HarvestTarget
+    u32    debrisSet; // DEBRIS_INVALID_SET when the type cannot shatter
+    int3   chunkMin;  // owning chunk, its array index is not stable
+    u32    sparseIdx;
+} FoliageInstance;
 
 typedef struct TerrainLayerDesc_
 {
@@ -137,6 +159,10 @@ void Foliage_SetParams(u32 index, const FoliageParams* params);
 void Foliage_RandomizeParams(void);
 s32  Foliage_BaseTypeOfGroup(s32 group);
 void Foliage_ClearEntities();
+// sparseIdx: root sparse id inside the foliage surface set
+bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out);
+// removes the object and keeps it gone for the rest of the session
+void Foliage_RemoveInstance(const FoliageInstance* instance);
      
 void Foliage_Save(const char* path);
 void Foliage_Load(const char* path);

@@ -6,6 +6,9 @@
 
 #define INVALID_ENTITY  (0x00FFFFFFu)
 #define ENTITY_MAX_SCALE 10.0f
+// dissolve level lives in the top 3 flag bits, 0 solid .. ENTITY_FADE_MAX nearly gone
+#define ENTITY_FADE_SHIFT 5u
+#define ENTITY_FADE_MAX   7u
 
 enum EntityFlags_
 {
@@ -72,6 +75,12 @@ static inline void EntityAddFlags(Entity* e, EntityFlags flags) {
     u32 w = VeciGetW(VecBitcastU32(e->position));
     w |= ((u32)flags & 0xFFu) << 24u;
     VecSetW(e->position, BitCast(f32, w));
+}
+
+static inline void EntitySetFade(Entity* e, u32 level) {
+    ASSERT(level <= ENTITY_FADE_MAX);
+    u32 flags = EntityGetFlags(e) & ((1u << ENTITY_FADE_SHIFT) - 1u);
+    EntitySetFlags(e, (EntityFlags)(flags | (level << ENTITY_FADE_SHIFT)));
 }
 
 purefn u64 EntityPackWorldScale(v128f scale) {

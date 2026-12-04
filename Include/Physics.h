@@ -15,6 +15,8 @@
 //         PHYSICS         //
 /////////////////////////////
 #define PHYS_PICK_MAX_DIST   1.0e5f
+// body userData tag of debris pieces, their owner writes transforms back and picking skips them
+#define PHYSICS_DEBRIS_USERDATA (((u64)PhysBit_Debris) << 32ull)
 
 // collision categories for static geometry. scene picking filters to surface only, matching the
 // old cpu-BVH picking 
@@ -23,7 +25,8 @@ enum PhysBit_
     PhysBit_Surface  = 1ull,
     PhysBit_Terrain  = 2ull,
     PhysBit_Player   = 4ull,
-    PhysBit_Foliage  = 8ull
+    PhysBit_Foliage  = 8ull,
+    PhysBit_Debris   = 16ull
 };
 typedef u32 PhysBit;
 

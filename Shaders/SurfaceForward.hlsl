@@ -120,12 +120,13 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     o.shadowPos2 = MulShadowCascade(cascades, 2u, float4(finalWorldPos, 1.0));
     o.viewDepth = dot(finalWorldPos - uCameraPosition.xyz, uCameraForward.xyz);
     o.cascadeSplits = cascades.splitDistances.xyz;
-    o.materialIndexLod = PrimitiveGroup_MaterialIndex(group) | (lod << 30);
+    o.materialIndexLod = PrimitiveGroup_MaterialIndex(group) | (EntityGetFade(entity) << MATERIAL_FADE_SHIFT) | (lod << 30);
     return o;
 }
 
 float4 frag(VSOutput input) : SV_Target0
 {
+    if (EntityDitherDiscarded(UnpackMaterialFade(input.materialIndexLod), input.position.xy)) discard;
     MaterialGPU material = sMaterials[input.materialIndexLod & 0x03FFFFFFu];
     TextureDescriptor albedo = sTextureDescriptors[material.AlbedoNormalDescriptor & 0xFFFF];
     TextureDescriptor normalDesc = sTextureDescriptors[(material.AlbedoNormalDescriptor >> 16)];

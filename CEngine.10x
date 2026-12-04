@@ -384,6 +384,9 @@
 					<File>
 						<Path>Include/SelfTest.h</Path>
 					</File>
+					<File>
+						<Path>Include/Debris.h</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>
@@ -881,6 +884,15 @@
 					</File>
 					<File>
 						<Path>Source/Gameplay.c</Path>
+					</File>
+					<File>
+						<Path>Source/Debris.c</Path>
+					</File>
+					<File>
+						<Path>Source/Harvest.h</Path>
+					</File>
+					<File>
+						<Path>Source/Harvest.c</Path>
 					</File>
 					<File>
 						<Path>Source/CharacterController.c</Path>

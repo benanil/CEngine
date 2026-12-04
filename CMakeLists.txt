@@ -147,6 +147,8 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
 
     Source/Animation.c
     Source/Gameplay.c
+    Source/Harvest.c
+    Source/Debris.c
     Source/CharacterController.c
     Source/CharacterAnimation.c
     Source/DynamicMover.c

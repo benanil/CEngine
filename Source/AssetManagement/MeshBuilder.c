@@ -44,19 +44,51 @@ static APrimitive* PrepareSingleMeshBundle(SceneBundle* result, u32 numVertex, s
     return primitive;
 }
 
-MeshBuilder MeshBuilder_Create(s32 numVertex, s32 numIndex, const char* name)
+static void AllocPrimitiveStreams(MeshBuilder* out, SceneBundle* bundle, APrimitive* primitive, s32 numVertex, s32 numIndex)
 {
     MeshBuilder b;
-    b.bundle    = (SceneBundle*)AllocTLSF(sizeof(SceneBundle));
-    b.primitive = PrepareSingleMeshBundle(b.bundle, numVertex, numIndex, name);
-    b.alloc     = (Pow2Allocator*)b.bundle->allocator;
+    b.name      = NULL;
+    b.bundle    = bundle;
+    b.primitive = primitive;
+    b.alloc     = (Pow2Allocator*)bundle->allocator;
     b.positions = (float3*)(b.primitive->Attributes[AAttribIdx_POSITION]   = Pow2AllocArray(b.alloc, float3, numVertex));
     b.texCoords = (float2*)(b.primitive->Attributes[AAttribIdx_TEXCOORD_0] = Pow2AllocArray(b.alloc, float2, numVertex));
     b.normals   = (float3*)(b.primitive->Attributes[AAttribIdx_NORMAL] = Pow2AllocArray(b.alloc, float3, numVertex));
     b.tangents  = (v128f*)(b.primitive->Attributes[AAttribIdx_TANGENT] = Pow2AllocArray(b.alloc, v128f, numVertex));
-    b.primitive->numIndices = b.bundle->totalIndices = numIndex;
+    b.primitive->numVertices = numVertex;
+    b.primitive->numIndices = numIndex;
     b.primitive->indices = b.indices = Pow2AllocArray(b.alloc, u32, numIndex);
+    *out = b;
+}
+
+MeshBuilder MeshBuilder_Create(s32 numVertex, s32 numIndex, const char* name)
+{
+    SceneBundle* bundle = (SceneBundle*)AllocTLSF(sizeof(SceneBundle));
+    APrimitive* primitive = PrepareSingleMeshBundle(bundle, numVertex, numIndex, name);
+    bundle->totalIndices = numIndex;
+    MeshBuilder b;
+    AllocPrimitiveStreams(&b, bundle, primitive, numVertex, numIndex);
     return b;
+}
+
+void MeshBuilder_CreateParts(MeshBuilder* parts, u32 numParts, const u32* numVertex, const u32* numIndex, const char* name)
+{
+    u32 totalVertex = 0, totalIndex = 0;
+    for (u32 i = 0; i < numParts; i++)
+    {
+        totalVertex += numVertex[i];
+        totalIndex  += numIndex[i];
+    }
+    SceneBundle* bundle = (SceneBundle*)AllocTLSF(sizeof(SceneBundle));
+    APrimitive* first = PrepareSingleMeshBundle(bundle, totalVertex, (s32)totalIndex, name);
+    bundle->totalIndices = (s32)totalIndex;
+    APrimitive* primitives = (APrimitive*)Pow2Alloc((Pow2Allocator*)bundle->allocator, sizeof(APrimitive) * numParts);
+    for (u32 i = 0; i < numParts; i++)
+        primitives[i] = *first;
+    bundle->meshes[0].primitives = primitives;
+    bundle->totalPrimitives = bundle->meshes[0].numPrimitives = numParts;
+    for (u32 i = 0; i < numParts; i++)
+        AllocPrimitiveStreams(&parts[i], bundle, &primitives[i], (s32)numVertex[i], (s32)numIndex[i]);
 }
 
 SceneBundle* GenerateGrid(float segmentSize, u32 ver, u32 hor)

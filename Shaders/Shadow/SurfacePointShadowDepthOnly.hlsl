@@ -25,6 +25,7 @@ struct VSOutput
 {
     float4 position     : SV_Position;
     float4 clipDistance : SV_ClipDistance;
+    nointerpolation uint fade : TEXCOORD0;
 };
 
 float4 AtlasPointShadowClip(float4 clip, uint face)
@@ -35,7 +36,7 @@ float4 AtlasPointShadowClip(float4 clip, uint face)
 
 VSOutput MakeAtlasOutput(float4 clip, uint face)
 {
-    VSOutput output;
+    VSOutput output = (VSOutput)0;
     output.position = AtlasPointShadowClip(clip, face);
     output.clipDistance = float4(clip.x + clip.w, clip.w - clip.x, clip.y + clip.w, clip.w - clip.y);
     return output;
@@ -59,10 +60,13 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     f16_3 worldPos = QMulVec3(insRot, f16_3(localPos) * insScale);
     float3 finalWorldPos = float3(worldPos) + entity.position.xyz;
     float4 clip = MulPointShadowSide(sPointShadowSides[uShadowSideIndex + face], float4(finalWorldPos, 1.0));
-    return MakeAtlasOutput(clip, face);
+    VSOutput output = MakeAtlasOutput(clip, face);
+    output.fade = EntityGetFade(entity);
+    return output;
 }
 
-float frag(float4 position : SV_Position) : SV_Target0
+float frag(float4 position : SV_Position, nointerpolation uint fade : TEXCOORD0) : SV_Target0
 {
+    if (EntityDitherDiscarded(fade, position.xy)) discard;
     return position.z;
 }

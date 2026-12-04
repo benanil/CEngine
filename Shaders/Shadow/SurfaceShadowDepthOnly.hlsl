@@ -21,7 +21,13 @@ struct VSInput
     f16_2_io aTexCoords    : TEXCOORD0;
 };
 
-float4 vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("DrawIndex")]] uint drawID : DRAWINDEX) : SV_Position
+struct VSOutput
+{
+    float4 position : SV_Position;
+    nointerpolation uint fade : TEXCOORD0;
+};
+
+VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("DrawIndex")]] uint drawID : DRAWINDEX)
 {
     uint primitiveIdx = drawID / MESH_LOD_COUNT;
     uint lod = drawID - primitiveIdx * MESH_LOD_COUNT;
@@ -36,10 +42,14 @@ float4 vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("DrawI
     float3 localPos = aabbMin + UnpackUnorm16x4(input.aPos).xyz * (aabbMax - aabbMin);
     f16_3 worldPos = QMulVec3(insRot, f16_3(localPos) * insScale);
     float3 finalWorldPos = float3(worldPos) + entity.position.xyz;
-    return MulShadowCascade(sShadowCascades[0], uCascadeIndex, float4(finalWorldPos, 1.0));
+    VSOutput output;
+    output.position = MulShadowCascade(sShadowCascades[0], uCascadeIndex, float4(finalWorldPos, 1.0));
+    output.fade = EntityGetFade(entity);
+    return output;
 }
 
-float frag(float4 position : SV_Position) : SV_Target0
+float frag(VSOutput input) : SV_Target0
 {
-    return position.z;
+    if (EntityDitherDiscarded(input.fade, input.position.xy)) discard;
+    return input.position.z;
 }

@@ -205,7 +205,8 @@ typedef enum PendingMeshState_
 typedef struct FoliageEntity_
 {
     Range range;
-    u32 bundleId;
+    u32 typeIndex;
+    u32 key; // placement hash, identifies broken objects across rebuilds
 } FoliageEntity;
 
 typedef struct tChunk_
