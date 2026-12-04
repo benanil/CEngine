@@ -1,8 +1,8 @@
 #ifndef DEBRIS_H
 #define DEBRIS_H
 
-#include "AssetManager.h"
-#include "Scene.h"
+#include "Include/AssetManager.h"
+#include "Include/Scene.h"
 
 // short lived physics pieces of broken objects, rendered by the foliage scene.
 // each burst simulates, dissolves and then removes its own entities and bodies

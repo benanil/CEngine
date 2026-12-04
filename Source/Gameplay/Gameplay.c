@@ -14,7 +14,7 @@
 #include "Include/BVH.h"
 #include "Include/AssetManager.h"
 #include "Include/Editor.h"
-#include "Include/Debris.h"
+#include "Debris.h"
 #include "Include/Rendering.h" // light
 
 #include "Include/UIWindow.h"

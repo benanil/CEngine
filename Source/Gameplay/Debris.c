@@ -1,4 +1,4 @@
-#include "Include/Debris.h"
+#include "Debris.h"
 #include "Include/Terrain.h"
 #include "Include/Physics.h"
 #include "Include/Random.h"
@@ -59,15 +59,9 @@ u32 Debris_RegisterSet(u32 bundleIdx, const MeshBuilder* pieces, u32 numPieces)
         u32 numVertex = (u32)piece->primitive->numVertices;
         set->hulls[i] = b3CreateHull((const b3Vec3*)piece->positions, (int)numVertex, DEBRIS_HULL_MAX_VERTS);
         if (!set->hulls[i]) AX_WARN("debris hull failed, piece %u", i);
-
-        float3 mn = piece->positions[0], mx = piece->positions[0];
-        for (u32 v = 1; v < numVertex; v++)
-        {
-            float3 p = piece->positions[v];
-            mn = (float3){ Minf32(mn.x, p.x), Minf32(mn.y, p.y), Minf32(mn.z, p.z) };
-            mx = (float3){ Maxf32(mx.x, p.x), Maxf32(mx.y, p.y), Maxf32(mx.z, p.z) };
-        }
-        set->centers[i] = F3MulF(F3Add(mn, mx), 0.5f);
+        v128f mn = VecLoad(piece->primitive->min);
+        v128f mx = VecLoad(piece->primitive->max);
+        set->centers[i] = Vec3Get(VecMulf(VecAdd(mn, mx), 0.5f));
     }
     return gNumSets++;
 }

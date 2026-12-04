@@ -384,9 +384,6 @@
 					<File>
 						<Path>Include/SelfTest.h</Path>
 					</File>
-					<File>
-						<Path>Include/Debris.h</Path>
-					</File>
 				</Children>
 			</Folder>
 			<Folder>
@@ -762,6 +759,50 @@
 						<Children></Children>
 					</Folder>
 					<Folder>
+						<Path>Source/Gameplay</Path>
+						<IncludeFilter>*.c,*.cc,*.cpp,*.c++,*.cp,*.cxx,*.h,*.hh,*.hpp,*.h++,*.hp,*.hxx,*.inl,*.cs,*.rs,*.java,*.jav,*.js,*.jsc,*.jsx,*.json,*.cls,*.py,*.rpy,*.php,*.php3,*.phl,*.phtml,*.rhtml,*.tpl,*.phps,*.lua,*.html,*.html5,*.htm,*.xml,*.xaml,*.css,*.ssi,*.haml,*.yaml,*.bat,*.wbf,*.wbt,*.txt,*.cmake,*.make,*.makefile,*.mak,*.mk,*.sh,*.bash,*.csv,*.asp,*.pl,*.mac,*.ws,*.vbs,*.perl,*.src,*.rss,*.inc,*.f,*.go,*.prl,*.plx,*.rb,*.lsp,*.lpx,*.ps1,*.command,*.cbl,*.cob,*.qs,*.wxs,*.ph,*.msc,*.glsl,*.hlsl,*.fx,*.vert,*.tesc,*.tese,*.geom,*.frag,*.comp,*.pssl,*.scons,*.cu,*.jai,</IncludeFilter>
+						<ExcludeFilter>Extern/SDL3/examples,Extern/SDL3/test,</ExcludeFilter>
+						<SyncFiles>true</SyncFiles>
+						<Recursive>true</Recursive>
+						<ShowEmptyFolders>true</ShowEmptyFolders>
+						<IncludeFilesWithoutExt>false</IncludeFilesWithoutExt>
+						<Children>
+							<File>
+								<Path>Source/Gameplay/Gameplay.c</Path>
+							</File>
+							<File>
+								<Path>Source/Gameplay/Gameplay.h</Path>
+							</File>
+							<File>
+								<Path>Source/Gameplay/Harvest.c</Path>
+							</File>
+							<File>
+								<Path>Source/Gameplay/Harvest.h</Path>
+							</File>
+							<File>
+								<Path>Source/Gameplay/Debris.c</Path>
+							</File>
+							<File>
+								<Path>Source/Gameplay/Debris.h</Path>
+							</File>
+							<File>
+								<Path>Source/Gameplay/CharacterAnimation.c</Path>
+							</File>
+							<File>
+								<Path>Source/Gameplay/CharacterAnim.h</Path>
+							</File>
+							<File>
+								<Path>Source/Gameplay/CharacterController.c</Path>
+							</File>
+							<File>
+								<Path>Source/Gameplay/DynamicMover.c</Path>
+							</File>
+							<File>
+								<Path>Source/Gameplay/DynamicMover.h</Path>
+							</File>
+						</Children>
+					</Folder>
+					<Folder>
 						<Path>Source/Terrain</Path>
 						<IncludeFilter>*.c,*.cc,*.cpp,*.c++,*.cp,*.cxx,*.h,*.hh,*.hpp,*.h++,*.hp,*.hxx,*.inl,*.cs,*.rs,*.java,*.jav,*.js,*.jsc,*.jsx,*.json,*.cls,*.py,*.rpy,*.php,*.php3,*.phl,*.phtml,*.rhtml,*.tpl,*.phps,*.lua,*.html,*.html5,*.htm,*.xml,*.xaml,*.css,*.ssi,*.haml,*.yaml,*.bat,*.wbf,*.wbt,*.txt,*.cmake,*.make,*.makefile,*.mak,*.mk,*.sh,*.bash,*.csv,*.asp,*.pl,*.mac,*.ws,*.vbs,*.perl,*.src,*.rss,*.inc,*.f,*.go,*.prl,*.plx,*.rb,*.lsp,*.lpx,*.ps1,*.command,*.cbl,*.cob,*.qs,*.wxs,*.ph,*.msc,*.glsl,*.hlsl,*.fx,*.vert,*.tesc,*.tese,*.geom,*.frag,*.comp,*.pssl,*.scons,*.cu,*.jai,</IncludeFilter>
 						<ExcludeFilter>Extern/SDL3/examples,Extern/SDL3/test,</ExcludeFilter>
@@ -881,36 +922,6 @@
 					</File>
 					<File>
 						<Path>Source/DDSTexture.c</Path>
-					</File>
-					<File>
-						<Path>Source/Gameplay.c</Path>
-					</File>
-					<File>
-						<Path>Source/Debris.c</Path>
-					</File>
-					<File>
-						<Path>Source/Harvest.h</Path>
-					</File>
-					<File>
-						<Path>Source/Harvest.c</Path>
-					</File>
-					<File>
-						<Path>Source/CharacterController.c</Path>
-					</File>
-					<File>
-						<Path>Source/CharacterAnimation.c</Path>
-					</File>
-					<File>
-						<Path>Source/Gameplay.h</Path>
-					</File>
-					<File>
-						<Path>Source/DynamicMover.c</Path>
-					</File>
-					<File>
-						<Path>Source/DynamicMover.h</Path>
-					</File>
-					<File>
-						<Path>Source/CharacterAnim.h</Path>
 					</File>
 					<File>
 						<Path>Source/SceneBundleAuthoring.c</Path>

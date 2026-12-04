@@ -7,7 +7,7 @@
 #include "Include/Graphics.h"
 #include "Include/Terrain.h"
 #include "Source/Terrain/TerrainInternal.h"
-#include "Include/Debris.h"
+#include "Source/Gameplay/Debris.h"
 #include "Include/Physics.h"
 #include "Include/FileSystem.h"
 #include "Include/Algorithm.h"

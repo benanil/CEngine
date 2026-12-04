@@ -27,7 +27,7 @@
 #include "Include/Editor.h"
 #include "Include/JobSystem.h"
 #include "Include/AssetManager.h"
-#include "Source/Gameplay.h"
+#include "Source/Gameplay/Gameplay.h"
 #include "Math/Quaternion.h"
 
 static s32 done = 0;

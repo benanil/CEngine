@@ -146,12 +146,12 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Extern/ExternAll.cpp
 
     Source/Animation.c
-    Source/Gameplay.c
-    Source/Harvest.c
-    Source/Debris.c
-    Source/CharacterController.c
-    Source/CharacterAnimation.c
-    Source/DynamicMover.c
+    Source/Gameplay/Gameplay.c
+    Source/Gameplay/Harvest.c
+    Source/Gameplay/Debris.c
+    Source/Gameplay/CharacterController.c
+    Source/Gameplay/CharacterAnimation.c
+    Source/Gameplay/DynamicMover.c
     Source/Algorithm.c
     Source/Async.c
     Source/JobSystem.c

@@ -13,7 +13,7 @@
 #include "Include/Terrain.h"
 #include "Include/Random.h"
 #include "Include/Algorithm.h"
-#include "Include/Debris.h"
+#include "Source/Gameplay/Debris.h"
 #include "Source/Terrain/TerrainInternal.h"
 
 #include "Math/Noise.h"

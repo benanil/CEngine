@@ -5,7 +5,7 @@
 #include "Include/Scene.h"
 #include "Include/Camera.h"
 #include "Include/BVH.h"
-#include "Include/Debris.h"
+#include "Debris.h"
 #include "Include/Platform.h"
 #include "Math/Quaternion.h"
 
