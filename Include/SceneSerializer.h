@@ -1,11 +1,59 @@
 #ifndef SCENE_SERIALIZER_H
 #define SCENE_SERIALIZER_H
 
-#include "Scene.h"
+#include "SceneBundleCache.h"
 
 #if defined(__cplusplus)
 extern "C" {
 #endif
+
+// one serialized render set entity, packed transform forms round trip exactly
+typedef struct SceneEntRecord_
+{
+    u64   rotation;
+    u64   scale;
+    float position[3];
+    u32   primGroupIdx;
+    u32   sparseIdx;
+    u32   flags;
+    u32   parent;
+    u32   subNodeOffset;
+    u32   subNodeCount;
+} SceneEntRecord;
+
+// internal no need to know its content
+// lifetime ends after scene load
+struct SceneFileData_
+{
+    f32 sunYaw, sunPitch;
+    u32 atlasLayers[TextureClass_Count];
+    char atlasPath[TextureClass_Count][1024];
+    SceneBundleStage* stages;
+    TextureMode       textureMode;
+    bool              staleMaterials;
+
+    u32           numBundles;
+    char*         bundlePaths;       // numBundles * 1024
+    u32*          bundleSkinned;
+    u32*          bundleMaterialOff;
+    SceneBundle** runtimeBundles;
+
+    TextureDescriptor* descriptors;
+    u32 numDescriptors;
+
+    MaterialGPU* materials;
+    u32 materialWatermark;
+
+    LightGPU* lights;
+    u32 numLights;
+
+    SceneEntRecord* entities[2]; // 0 surface, 1 skinned
+    u32 numEntities[2];
+
+    ScenePhysicsRecord* physics; // surface entities that override the default collider
+    u32 numPhysics;
+    u16* subNodes[2];
+};
 
 // writes the scene as a line separated .scene text file describing its .abm bundles,
 // spawns, lights, sun and texture tables, plus the texture pages baked next to it as

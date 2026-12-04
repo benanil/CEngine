@@ -106,7 +106,7 @@ void SaveSceneImagesAsync(SceneBundle* scene, const char* savePath, bool deleteR
 
 
 // MeshBuilder b = MeshBuilder_Create(numVertex, numIndex);
-// set vertices, set indices -> Scene_AddBundle -> Scene_Spawn
+// set vertices, set indices -> Scene_AddRuntimeBundle -> Scene_Spawn
 // cache the b.result and use it later
 MeshBuilder MeshBuilder_Create(s32 numVertex, s32 numIndex, const char* name);
 SceneBundle* GenerateSphere(float radius, u32 ringCount, u32 sliceCount);
@@ -127,25 +127,10 @@ MeshType IsBundlePrimitive(SceneBundle* bundle);
 SceneBundle* GetUnitPrimitive(MeshType type);
 const char* GetPrimitiveName(MeshType type);
 
-purefn RockDesc RockDescDefault(void)
-{
-    return (RockDesc) {
-        .radius       = 2.0f,
-        .roughness    = 0.35f,
-        .frequency    = 1.0f,
-        .fractureWarp = 0.25f,
-        .persistence  = 0.5f,
-        .lacunarity   = 2.0f,
-        .octaves      = 3,
-        .resolution   = 16u,
-        .pieceCount   = 8u,
-        .seed         = 47952u
-    };
-}
+RockDesc RockDescDefault(void);
 
 RockMeshes GenerateRock(const RockDesc* desc);
 
-SceneBundle* GetUnitRock();
 
 #if defined(__cplusplus)
 }

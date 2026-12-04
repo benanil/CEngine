@@ -1,0 +1,363 @@
+#include "Include/SelfTest.h"
+#include "Include/Scene.h"
+#include "Include/SceneBundleCache.h"
+#include "Include/SceneSerializer.h"
+#include "Include/SceneBundleAuthoring.h"
+#include "Include/AssetManager.h"
+#include "Include/Graphics.h"
+#include "Include/Terrain.h"
+#include "Include/FileSystem.h"
+#include "Include/Algorithm.h"
+#include "Include/Memory.h"
+#include "Math/Quaternion.h"
+#include "Extern/stb/stb_image.h"
+
+#include <SDL3/SDL_log.h>
+#include <SDL3/SDL_timer.h>
+
+#define SELF_TEST_SCENE   "Cache/SelfTest/test.scene"
+#define SELF_TEST_TERRAIN "Cache/SelfTest/test.terrain"
+#define SELF_TEST_FOLIAGE "Cache/SelfTest/test_params.foliage"
+#define SELF_TEST_OLD     "Assets/Scenes/Cubes.scene"
+#define SELF_TEST_MESH    "Assets/Meshes/Axe/scene.gltf"
+#define SELF_TEST_SKINNED "Assets/Meshes/Paladin/Paladin.gltf"
+
+#define SELF_TEST_DEFAULT_ALBEDO 1u
+
+#define CHECK(cond) SelfTestCheck((cond), #cond, __LINE__)
+
+typedef struct GeometryCounts_
+{
+    u32 surface, skinned, indices;
+} GeometryCounts;
+
+extern Graphics gGFX;
+
+static u32 gNumChecks;
+static u32 gNumFailures;
+static Scene gTestScene;
+
+static bool SelfTestCheck(bool ok, const char* expression, int line)
+{
+    gNumChecks++;
+    if (!ok)
+    {
+        gNumFailures++;
+        SDL_Log("SELFTEST FAIL line %d: %s", line, expression);
+    }
+    return ok;
+}
+
+static GeometryCounts CurrentGeometry(void)
+{
+    GeometryCounts counts = { gGFX.NumSurfaceVertices, gGFX.NumSkinnedVertices, gGFX.NumIndices };
+    return counts;
+}
+
+static bool GeometryEquals(GeometryCounts a, GeometryCounts b)
+{
+    return a.surface == b.surface && a.skinned == b.skinned && a.indices == b.indices;
+}
+
+static bool WaitForGeometry(GeometryCounts expected)
+{
+    for (u32 i = 0; i < 400u && !GeometryEquals(CurrentGeometry(), expected); i++)
+        SDL_Delay(25);
+    GeometryCounts now = CurrentGeometry();
+    if (!GeometryEquals(now, expected))
+        SDL_Log("SELFTEST geometry surface %u/%u skinned %u/%u indices %u/%u",
+                now.surface, expected.surface, now.skinned, expected.skinned, now.indices, expected.indices);
+    return GeometryEquals(now, expected);
+}
+
+static void OpenTestScene(void)
+{
+    MemSet(&gTestScene, 0, sizeof(gTestScene));
+    Scene_Init(&gTestScene);
+}
+
+static bool BundleHasAlbedo(const Scene* scene, u32 bundleIdx)
+{
+    if (bundleIdx >= scene->numBundles || !scene->bundleRefs[bundleIdx].bundle) return false;
+    const SceneBundleRef* ref = &scene->bundleRefs[bundleIdx];
+    return scene->textureSystem.materials[ref->materialOffset].albedoDescriptor != SELF_TEST_DEFAULT_ALBEDO;
+}
+
+static bool AllRuntimeBundlesHaveAlbedo(const Scene* scene)
+{
+    for (u32 b = 0; b < scene->numBundles; b++)
+        if (scene->bundleRefs[b].bundle && scene->bundleRefs[b].isRuntime && !BundleHasAlbedo(scene, b))
+            return false;
+    return true;
+}
+
+static void TestPrimitives(void)
+{
+    static const MeshType types[] = { MeshType_Sphere, MeshType_Cylinder, MeshType_Cone, MeshType_Grid, MeshType_Cube, MeshType_Capsule };
+    for (u32 t = 0; t < ARRAY_SIZE(types); t++)
+    {
+        SceneBundle* bundle = GetUnitPrimitive(types[t]);
+        const APrimitive* primitive = &bundle->meshes[0].primitives[0];
+        CHECK(bundle->numImages == 1);
+        CHECK(bundle->numMaterials == 1);
+        CHECK(primitive->material == 0);
+        CHECK(GetUnitPrimitive(types[t]) == bundle);
+    }
+
+    SceneBundle* grid = GenerateGrid(1.0f, 4, 3);
+    const APrimitive* primitive = &grid->meshes[0].primitives[0];
+    const u32* indices = (const u32*)primitive->indices;
+    const float3* positions = (const float3*)primitive->Attributes[AAttribIdx_POSITION];
+    u64 used = 0;
+    bool facesUp = true;
+    for (s32 i = 0; i + 2 < primitive->numIndices; i += 3)
+    {
+        float3 a = positions[indices[i]];
+        float3 b = positions[indices[i + 1]];
+        float3 c = positions[indices[i + 2]];
+        facesUp &= F3Cross(F3Sub(b, a), F3Sub(c, a)).y > 0.0f;
+        for (s32 k = 0; k < 3; k++) used |= 1ull << indices[i + k];
+    }
+    CHECK(facesUp);
+    CHECK(used == (1ull << 20) - 1ull);
+}
+
+static void TestImageMemory(void)
+{
+    SceneBundle* bundle = GenerateCube(1.0f);
+    u32 pixels[16];
+    for (u32 i = 0; i < 16u; i++) pixels[i] = 0xFF000000u | (i * 0x000F0B07u);
+    TextureRef first = SceneBundle_AddImageMemory(bundle, pixels, 4, 4);
+    TextureRef second = SceneBundle_AddImageMemory(bundle, pixels, 4, 4);
+    CHECK(first != TEXTURE_REF_NONE);
+    CHECK(first == second);
+    CHECK(bundle->numImages == 1);
+    if (first == TEXTURE_REF_NONE) return;
+
+    int width = 0, height = 0, channels = 0;
+    u8* loaded = stbi_load(bundle->images[0].path, &width, &height, &channels, 4);
+    if (!CHECK(loaded != NULL)) return;
+    CHECK(width == 4 && height == 4);
+    bool same = true;
+    for (u32 i = 0; i < 16u; i++) same &= ((const u32*)loaded)[i] == pixels[i];
+    CHECK(same);
+    stbi_image_free(loaded);
+
+    for (u32 i = 0; i < RUNTIME_BUNDLE_MAX_MATERIALS; i++)
+    {
+        MaterialDesc desc = MaterialDesc_Default();
+        CHECK(SceneBundle_AddMaterial(bundle, &desc) == i);
+    }
+    MaterialDesc desc = MaterialDesc_Default();
+    CHECK(SceneBundle_AddMaterial(bundle, &desc) == MATERIAL_INDEX_INVALID);
+}
+
+static u32 BundleEntityCount(const Scene* scene, const char* path)
+{
+    u32 bundleIdx = Scene_BundleFindFromPath(scene, path);
+    if (bundleIdx == INVALID_BUNDLE) return 0u;
+    const SceneBundleRef* ref = &scene->bundleRefs[bundleIdx];
+    const RenderSet* set = SceneBundleRef_IsSkinned(ref) ? &scene->skinnedSet : &scene->surfaceSet;
+    Range range = set->bundlePrimRange[ref->renderIdx];
+    u32 count = 0;
+    for (u32 g = range.start; g < range.start + range.count; g++)
+        count += set->primitiveGroups[g].numEntities;
+    return count;
+}
+
+static u32 AddTransientBundle(Scene* scene, const char* path)
+{
+    BundleDesc desc = { .path = path, .transient = true };
+    SceneBundleStage* stage = Scene_StageBundle(&desc);
+    if (!stage) return INVALID_BUNDLE;
+    u32 bundleIdx = Scene_PublishBundle(scene, stage);
+    DeAllocTLSF(stage);
+    return bundleIdx;
+}
+
+static void TestTransientSave(void)
+{
+    GeometryCounts baseline = CurrentGeometry();
+    OpenTestScene();
+    u32 tool = AddTransientBundle(&gTestScene, SELF_TEST_MESH);
+    u32 character = AddTransientBundle(&gTestScene, SELF_TEST_SKINNED);
+    u32 cube = Scene_AddRuntimeBundle(&gTestScene, GetUnitCube(), "Cube");
+    if (CHECK(tool != INVALID_BUNDLE && character != INVALID_BUNDLE && cube != INVALID_BUNDLE))
+    {
+        Scene_Spawn(&gTestScene, tool, VecZero(), QIdentity(), VecOne(), EntityFlags_Transient);
+        Scene_Spawn(&gTestScene, character, VecZero(), QIdentity(), VecOne(), EntityFlags_Transient);
+        Scene_Spawn(&gTestScene, cube, VecZero(), QIdentity(), VecOne(), EntityFlags_None);
+        u32 numCube = BundleEntityCount(&gTestScene, "Cube");
+
+        CHECK(SceneSerializer_Save(&gTestScene, SELF_TEST_SCENE));
+        Scene_Destroy(&gTestScene);
+        OpenTestScene();
+        if (CHECK(SceneSerializer_Load(&gTestScene, SELF_TEST_SCENE, NULL)))
+        {
+            CHECK(Scene_BundleFindFromPath(&gTestScene, SELF_TEST_MESH) == INVALID_BUNDLE);
+            CHECK(Scene_BundleFindFromPath(&gTestScene, SELF_TEST_SKINNED) == INVALID_BUNDLE);
+            CHECK(gTestScene.skinnedSet.numEntities == 0u);
+            CHECK(BundleEntityCount(&gTestScene, "Cube") == numCube);
+            CHECK(gTestScene.surfaceSet.numEntities == numCube);
+        }
+    }
+    Scene_Destroy(&gTestScene);
+    CHECK(WaitForGeometry(baseline));
+}
+
+static void TestBundleLifetime(void)
+{
+    GeometryCounts baseline = CurrentGeometry();
+    OpenTestScene();
+    u32 cube = Scene_AddRuntimeBundle(&gTestScene, GetUnitCube(), "Cube");
+    u32 sphere = Scene_AddRuntimeBundle(&gTestScene, GetUnitSphere(), "Sphere");
+    u32 mesh = Scene_AddBundleFromPath(&gTestScene, SELF_TEST_MESH);
+    u32 skinned = Scene_AddBundleFromPath(&gTestScene, SELF_TEST_SKINNED);
+    CHECK(cube != INVALID_BUNDLE && sphere != INVALID_BUNDLE && mesh != INVALID_BUNDLE && skinned != INVALID_BUNDLE);
+    CHECK(Scene_AddBundleFromPath(&gTestScene, SELF_TEST_MESH) == mesh);
+    CHECK(Scene_AddRuntimeBundle(&gTestScene, GetUnitCube(), "Cube") == cube);
+    CHECK(BundleHasAlbedo(&gTestScene, cube));
+    CHECK(BundleHasAlbedo(&gTestScene, sphere));
+
+    u32 reAddIndices[3] = { 0 };
+    for (u32 i = 0; i < 3u; i++)
+    {
+        Scene_RemoveBundle(&gTestScene, cube);
+        cube = Scene_AddRuntimeBundle(&gTestScene, GetUnitCube(), "Cube");
+        if (!CHECK(cube != INVALID_BUNDLE)) break;
+        reAddIndices[i] = (u32)GetUnitCube()->totalIndices;
+        CHECK(BundleHasAlbedo(&gTestScene, cube));
+    }
+    CHECK(reAddIndices[0] == reAddIndices[2]);
+
+    Scene_RemoveBundle(&gTestScene, skinned);
+    skinned = Scene_AddBundleFromPath(&gTestScene, SELF_TEST_SKINNED);
+    CHECK(skinned != INVALID_BUNDLE);
+
+    CHECK(Scene_Spawn(&gTestScene, cube, VecZero(), QIdentity(), VecOne(), EntityFlags_None).numEntityAdded > 0);
+    CHECK(Scene_Spawn(&gTestScene, mesh, VecZero(), QIdentity(), VecOne(), EntityFlags_None).numEntityAdded > 0);
+    CHECK(Scene_Spawn(&gTestScene, sphere, VecZero(), QIdentity(), VecOne(), EntityFlags_None).numEntityAdded > 0);
+    u32 numSurface = gTestScene.surfaceSet.numEntities;
+    u32 numCube = BundleEntityCount(&gTestScene, "Cube");
+    u32 numMesh = BundleEntityCount(&gTestScene, SELF_TEST_MESH);
+
+    EnsurePath(SELF_TEST_SCENE);
+    CHECK(SceneSerializer_Save(&gTestScene, SELF_TEST_SCENE));
+    Scene_Destroy(&gTestScene);
+    CHECK(WaitForGeometry(baseline));
+
+    OpenTestScene();
+    if (CHECK(SceneSerializer_Load(&gTestScene, SELF_TEST_SCENE, NULL)))
+    {
+        CHECK(gTestScene.surfaceSet.numEntities == numSurface);
+        CHECK(BundleEntityCount(&gTestScene, "Cube") == numCube);
+        CHECK(BundleEntityCount(&gTestScene, SELF_TEST_MESH) == numMesh);
+        CHECK(AllRuntimeBundlesHaveAlbedo(&gTestScene));
+        bool baked = gTestScene.texturesBaked != 0;
+        SDL_Log("SELFTEST reloaded scene baked=%d", baked);
+        u32 added = Scene_AddRuntimeBundle(&gTestScene, GetUnitCone(), "Cone");
+        CHECK(added != INVALID_BUNDLE);
+        CHECK(!gTestScene.texturesBaked);
+        CHECK(AllRuntimeBundlesHaveAlbedo(&gTestScene));
+    }
+    Scene_Destroy(&gTestScene);
+    CHECK(WaitForGeometry(baseline));
+
+    OpenTestScene();
+    if (CHECK(SceneSerializer_Load(&gTestScene, SELF_TEST_OLD, NULL)))
+        CHECK(AllRuntimeBundlesHaveAlbedo(&gTestScene));
+    Scene_Destroy(&gTestScene);
+    CHECK(WaitForGeometry(baseline));
+}
+
+static void TestFoliageParams(void)
+{
+    if (!CHECK(Foliage_NumTypes() >= 2u)) return;
+
+    FoliageParams base, other;
+    Foliage_GetParams(0, &base);
+    Foliage_GetParams(1, &other);
+    base.groupIndex = other.groupIndex = 0;
+    base.density = 7.0f;
+    Foliage_SetParams(1, &other);
+    Foliage_SetParams(0, &base);
+
+    Foliage_GetParams(1, &other);
+    CHECK(other.density == 7.0f);
+    other.density = 3.0f;
+    Foliage_SetParams(1, &other);
+    Foliage_GetParams(0, &base);
+    CHECK(base.density == 7.0f);
+
+    u32 rock = Foliage_NumTypes() - 1u;
+    FoliageParams params;
+    Foliage_GetParams(rock, &params);
+    params.colliderRadius = 0.5f;
+    params.density = 4.5f;
+    Foliage_SetParams(rock, &params);
+    EnsurePath(SELF_TEST_FOLIAGE);
+    Foliage_Save(SELF_TEST_FOLIAGE);
+    params.colliderRadius = 2.0f;
+    params.density = 9.0f;
+    Foliage_SetParams(rock, &params);
+    Foliage_Load(SELF_TEST_FOLIAGE);
+    Foliage_GetParams(rock, &params);
+    CHECK(Absf32(params.colliderRadius - 0.5f) < 0.001f);
+    CHECK(Absf32(params.density - 4.5f) < 0.001f);
+}
+
+static void TestTerrainFiles(void)
+{
+    TerrainGenParams params = Terrain_DefaultGenParams();
+    params.carveFreq = 0.0123f;
+    Terrain_CreateWorld(&params);
+    Terrain_SculptSphere((float3){ 0.0f, 0.0f, 0.0f }, 6.0f, 4.0f, 0.5f);
+    u32 numEdited = Terrain_NumEditedRegions();
+    CHECK(numEdited > 0u);
+
+    EnsurePath(SELF_TEST_TERRAIN);
+    CHECK(Terrain_SaveWorld(SELF_TEST_TERRAIN));
+    char* text = ReadAllFileAlloc(SELF_TEST_TERRAIN);
+    if (CHECK(text != NULL))
+    {
+        CHECK(StringEqual(text, "terrain 1", 9));
+        FreeAllText(text);
+    }
+
+    Terrain_DeleteWorld();
+    CHECK(Terrain_NumEditedRegions() == 0u);
+    Terrain_LoadWorld(SELF_TEST_TERRAIN);
+    CHECK(Terrain_NumEditedRegions() == numEdited);
+    CHECK(Absf32(Terrain_GetGenParams()->carveFreq - 0.0123f) < 0.00001f);
+    Terrain_DeleteWorld();
+}
+
+bool SelfTest_Requested(int argc, char* argv[])
+{
+    for (int i = 1; i < argc; i++)
+        if (StringLength(argv[i]) == 10 && StringEqual(argv[i], "--selftest", 10))
+            return true;
+    return false;
+}
+
+bool SelfTest_Run(void)
+{
+    gNumChecks = gNumFailures = 0;
+    tSetEnabled(false);
+
+    SDL_Log("SELFTEST primitives");
+    TestPrimitives();
+    SDL_Log("SELFTEST image memory");
+    TestImageMemory();
+    SDL_Log("SELFTEST bundle lifetime");
+    TestBundleLifetime();
+    SDL_Log("SELFTEST transient save");
+    TestTransientSave();
+    SDL_Log("SELFTEST foliage params");
+    TestFoliageParams();
+    SDL_Log("SELFTEST terrain files");
+    TestTerrainFiles();
+
+    SDL_Log("SELFTEST done: %u checks, %u failures", gNumChecks, gNumFailures);
+    return gNumFailures == 0u;
+}

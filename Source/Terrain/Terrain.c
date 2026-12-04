@@ -282,7 +282,7 @@ void Terrain_LoadWorld(const char* path) {
         else if (ParseKeyIs(line, "base_height"    , &value)) ParseFloat(value, &params.baseHeight);
         else if (ParseKeyIs(line, "land_Freq"      , &value)) ParseFloat(value, &params.landFreq);
         else if (ParseKeyIs(line, "cave_amplitude" , &value)) ParseFloat(value, &params.carveAmplitude);
-        else if (ParseKeyIs(line, "cave_freq"      , &value)) ParseFloat(value, &params.carveFreq);
+        else if (ParseKeyIs(line, "cave_frequency" , &value)) ParseFloat(value, &params.carveFreq);
         else if (ParseKeyIs(line, "island_radius"  , &value)) ParseFloat(value, &params.islandRadius);
         else if (ParseKeyIs(line, "island_falloff" , &value)) ParseFloat(value, &params.islandFalloff);
 
@@ -292,6 +292,7 @@ void Terrain_LoadWorld(const char* path) {
 
     char chunksPath[512];
     StringCopy(path, chunksPath, sizeof(chunksPath));
+    ChangeExtension(chunksPath, StringLength(chunksPath), "chunks");
     Terrain_LoadEditChunks(chunksPath);
     ChangeExtension(chunksPath, StringLength(chunksPath), "foliage");
     Foliage_Load(chunksPath);

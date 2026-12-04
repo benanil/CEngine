@@ -13,7 +13,8 @@ enum EntityFlags_
     EntityFlags_ColliderEnabled = 1 << 0,
     EntityFlags_Transparent     = 1 << 1,
     EntityFlags_NoMesh          = 1 << 2,
-    EntityFlags_Hidden          = 1 << 3
+    EntityFlags_Hidden          = 1 << 3,
+    EntityFlags_Transient       = 1 << 4
 };
 typedef u8 EntityFlags;
 // sparseId | (generation << 24)

@@ -93,7 +93,7 @@ static void Scene_StampGroupBundle(RenderSet* set, u32 renderIdx, u32 sceneIdx)
 void SceneManager_Init()
 {
     MemsetZero(&g_SceneManager, sizeof(SceneManager));
-    g_SceneManager.BundleCache = HMCreate(128, sizeof(BundleCacheEntry));
+    BundleCache_Init();
 }
 
 void Scene_Init(Scene* scene)
@@ -124,8 +124,11 @@ void Scene_Destroy(Scene* scene)
     Scene_DestroyPhysics(scene);
     Scene_Deactivate(scene);
     for (u32 i = 0; i < scene->numBundles; i++)
-        if (scene->bundleRefs[i].bundle)
-            BundleCacheRelease(scene->bundleRefs[i].path);
+    {
+        if (!scene->bundleRefs[i].bundle) continue;
+        BundleCacheReleaseKey(scene->bundleRefs[i].cacheKey);
+        if (scene->bundleRefs[i].path) DeAllocTLSF(scene->bundleRefs[i].path);
+    }
     DestroyRenderSetBuffers(&scene->skinnedBuffers);
     DestroyRenderSetBuffers(&scene->surfaceBuffers);
     DestroyDrawBuffers(&scene->transparentDrawBuffers);
@@ -249,7 +252,7 @@ bool Entity_IsTransparent(const Entity* entity)
 }
 
 // out: scene bundle index of the path, INVALID_BUNDLE when not present
-static u32 Scene_FindBundle(const Scene* scene, const u32 cacheKey)
+static u32 Scene_FindBundle(const Scene* scene, u64 cacheKey)
 {
     IterateSetBits(scene->usedBundleBits, MAX_SCENE_BUNDLES,
         if (scene->bundleRefs[bitId].cacheKey == cacheKey)
@@ -300,174 +303,158 @@ static s32 Scene_ReserveMaterialSlots(Scene* scene, u32 materialOffset, u32 numM
     return 1;
 }
 
-void Scene_AddBundleStageAbort(SceneBundleStage* stage)
+static void Scene_ConsumeStage(SceneBundleStage* stage)
 {
-    if (!stage->loaded) return;
-    TextureSystem_ReleaseTextures(stage->staging, (u32)stage->bundle->numImages);
-    BundleCacheReleaseKey(stage->cacheKey);
+    if (stage->staging)
+    {
+        TextureSystem_ReleaseTextures(stage->staging, stage->numStaging);
+        DeAllocTLSF(stage->staging);
+        stage->staging = NULL;
+        stage->numStaging = 0;
+    }
+    stage->path = NULL;
     stage->loaded = false;
 }
 
-u32 Scene_AddBundleBakedFinalize(Scene* scene, SceneBundleStage* stage)
+u32 Scene_PublishBundle(Scene* scene, SceneBundleStage* stage)
 {
-    if (!stage->loaded) return INVALID_BUNDLE;
+    if (!stage->loaded)
+    {
+        SceneBundleStage_Release(stage);
+        return INVALID_BUNDLE;
+    }
+
+    if (!stage->allowDuplicate)
+    {
+        u32 existing = Scene_FindBundle(scene, stage->cacheKey);
+        if (existing != INVALID_BUNDLE)
+        {
+            if (!stage->transient) scene->bundleRefs[existing].isTransient = 0;
+            SceneBundleStage_Release(stage);
+            return existing;
+        }
+    }
 
     if (BitsetFindFirstEmpty(scene->usedBundleBits, (s32)MAX_SCENE_BUNDLES) < 0)
     {
         AX_WARN("maximum scene bundle count reached: %d", MAX_SCENE_BUNDLES);
-        BundleCacheReleaseKey(stage->cacheKey);
+        SceneBundleStage_Release(stage);
         return INVALID_BUNDLE;
     }
 
-    SceneBundle* bundle         = stage->bundle;
-    u32          materialOffset = stage->materialOffset;
-    bool         skinned        = bundle->numSkins > 0;
-
-    if (!Scene_ReserveMaterialSlots(scene, materialOffset, (u32)bundle->numMaterials))
+    bool stageTextures = stage->textureMode == TextureMode_Stage;
+    if (stageTextures && scene->texturesBaked && !Scene_RepackTextures(scene))
     {
-        BundleCacheReleaseKey(stage->cacheKey);
+        SceneBundleStage_Release(stage);
         return INVALID_BUNDLE;
     }
+
+    SceneBundle* bundle       = stage->bundle;
+    RenderKind   kind         = stage->kind;
+    RenderSet*   set          = kind == RenderKind_Skinned ? &scene->skinnedSet : &scene->surfaceSet;
+    u32          numMaterials = bundle->numMaterials > 0 ? (u32)bundle->numMaterials : 0u;
+    u32          materialOffset = 0;
+    u32          renderIdx    = INVALID_BUNDLE;
+    u32          bundleIdx    = INVALID_BUNDLE;
+    bool         animAppended = false;
+    bool         materialsReserved = false;
+    bool         texturesAppended  = false;
 
     AnimationBundleAlloc animAlloc;
     MemsetZero(&animAlloc, sizeof(animAlloc));
-    bool animAppended = false;
-    if (skinned && !AnimationSystem_AppendBundle(&scene->animSystem, bundle, &animAlloc)) {
-        AX_ERROR("scene animation creation failed: %s", stage->path);
-        goto err_bundle;
-    }
-    animAppended = skinned;
 
-    RenderSet* set = skinned ? &scene->skinnedSet : &scene->surfaceSet;
-    u32 renderIdx = RenderSet_AddSceneBundle(set, bundle, materialOffset);
-    if (renderIdx == INVALID_BUNDLE) {
-        AX_ERROR("render set bundle registration failed: %s", stage->path);
-        goto err_bundle;
-    }
-
-    u32 bundleIdx = Scene_AllocBundleSlot(scene);
-    if (bundleIdx == INVALID_BUNDLE)
+    if (kind == RenderKind_Skinned)
     {
-        RenderSet_RemoveSceneBundle(set, renderIdx);
-        goto err_bundle;
+        if (!AnimationSystem_AppendBundle(&scene->animSystem, bundle, &animAlloc))
+        {
+            AX_ERROR("scene animation creation failed: %s", stage->path);
+            goto fail;
+        }
+        animAppended = true;
     }
+
+    if (stage->fixedMaterialOffset)
+    {
+        materialOffset = stage->materialOffset;
+        if (!Scene_ReserveMaterialSlots(scene, materialOffset, numMaterials)) goto fail;
+    }
+    else
+    {
+        s32 allocated = Scene_AllocateMaterialSlots(scene, numMaterials);
+        if (allocated < 0) goto fail;
+        materialOffset = (u32)allocated;
+    }
+    materialsReserved = true;
+
+    if (stageTextures)
+    {
+        s32 appended = TextureSystem_AppendBundle(&scene->textureSystem, bundle, stage->staging, materialOffset);
+        if (stage->staging) TextureSystem_ReleaseTextures(stage->staging, stage->numStaging);
+        if (!appended) goto fail;
+        texturesAppended = true;
+    }
+
+    renderIdx = RenderSet_AddSceneBundle(set, bundle, materialOffset);
+    if (renderIdx == INVALID_BUNDLE)
+    {
+        AX_ERROR("render set bundle registration failed: %s", stage->path);
+        goto fail;
+    }
+
+    bundleIdx = Scene_AllocBundleSlot(scene);
+    if (bundleIdx == INVALID_BUNDLE) goto fail;
+
     SceneBundleRef* ref = &scene->bundleRefs[bundleIdx];
     ref->path           = stage->path;
     ref->bundle         = bundle;
     ref->renderIdx      = renderIdx;
     ref->materialOffset = materialOffset;
     ref->animAlloc      = animAlloc;
-    ref->skinned        = skinned;
+    ref->kind           = kind;
     ref->cacheKey       = stage->cacheKey;
-    ref->isRuntime      = !FileExist(ref->path);
-    Scene_StampGroupBundle(set, renderIdx, bundleIdx);
-    if (materialOffset + (u32)bundle->numMaterials > scene->numMaterials)
-        scene->numMaterials = materialOffset + (u32)bundle->numMaterials;
-    scene->renderDataDirty = 1;
-    return bundleIdx;
-    err_bundle:
-        if (animAppended) AnimationSystem_RemoveBundle(&scene->animSystem, animAlloc);
-    BitsetSetRange(scene->materialSlots, materialOffset, (u32)bundle->numMaterials, false);
-    BundleCacheReleaseKey(stage->cacheKey);
-    return INVALID_BUNDLE;
-}
-
-u32 Scene_AddBundleFinalize(Scene* scene, SceneBundleStage* stage)
-{
-    if (!stage->loaded) return INVALID_BUNDLE;
-
-    // scene-specific gates that used to run before the load itself - now here so many stages
-    // can be prepared for the same scene concurrently and finalized in any order
-    u32 existing = Scene_FindBundle(scene, stage->cacheKey);
-    if (existing != INVALID_BUNDLE) {
-        BundleCacheReleaseKey(stage->cacheKey);
-        return existing;
-    }
-
-    if (BitsetFindFirstEmpty(scene->usedBundleBits, (s32)MAX_SCENE_BUNDLES) < 0) {
-        AX_WARN("maximum scene bundle count reached: %d", MAX_SCENE_BUNDLES);
-        BundleCacheReleaseKey(stage->cacheKey);
-        return INVALID_BUNDLE;
-    }
-
-    if (scene->texturesBaked && !Scene_RepackTextures(scene)) {
-        BundleCacheReleaseKey(stage->cacheKey);
-        return INVALID_BUNDLE;
-    }
-
-    SceneBundle* bundle     = stage->bundle;
-    Texture*     staging    = stage->staging;
-
-    AnimationBundleAlloc animAlloc;
-    MemsetZero(&animAlloc, sizeof(animAlloc));
-    bool animAppended = false;
-    if (stage->skinned && !AnimationSystem_AppendBundle(&scene->animSystem, bundle, &animAlloc))
-        goto err_early;
-    animAppended = stage->skinned;
-
-    s32 allocatedMaterialOffset = Scene_AllocateMaterialSlots(scene, (u32)bundle->numMaterials);
-    if (allocatedMaterialOffset < 0) goto err_early;
-
-    u32 materialOffset = (u32)allocatedMaterialOffset;
-    s32 appended       = TextureSystem_AppendBundle(&scene->textureSystem, bundle, staging, materialOffset);
-    TextureSystem_ReleaseTextures(staging, (u32)bundle->numImages);
-
-    if (!appended) goto err_materials;
-
-    RenderSet* set  = stage->skinned ? &scene->skinnedSet : &scene->surfaceSet;
-    u32 renderIdx   = RenderSet_AddSceneBundle(set, bundle, materialOffset);
-    if (renderIdx == INVALID_BUNDLE) goto err_textures;
-
-    u32 bundleIdx = Scene_AllocBundleSlot(scene);
-    if (bundleIdx == INVALID_BUNDLE)
-    {
-        RenderSet_RemoveSceneBundle(set, renderIdx);
-        goto err_textures;
-    }
-    SceneBundleRef* ref     = &scene->bundleRefs[bundleIdx];
-    ref->path               = stage->path;
-    ref->bundle             = bundle;
-    ref->renderIdx          = renderIdx;
-    ref->materialOffset     = materialOffset;
-    ref->animAlloc          = animAlloc;
-    ref->skinned            = stage->skinned;
-    ref->cacheKey           = stage->cacheKey;
-    ref->isRuntime          = !FileExist(ref->path);
+    ref->isRuntime      = stage->runtime ? 1u : 0u;
+    ref->isTransient    = stage->transient ? 1u : 0u;
     Scene_StampGroupBundle(set, renderIdx, bundleIdx);
 
-    if (materialOffset + (u32)bundle->numMaterials > scene->numMaterials)
-        scene->numMaterials = materialOffset + (u32)bundle->numMaterials;
+    if (materialOffset + numMaterials > scene->numMaterials)
+        scene->numMaterials = materialOffset + numMaterials;
     scene->renderDataDirty = 1;
+    Scene_ConsumeStage(stage);
     return bundleIdx;
 
-err_textures:
-    AX_ERROR("render set bundle registration failed: %s", stage->path);
-    TextureSystem_RemoveBundle(&scene->textureSystem, bundle, materialOffset);
-err_materials:
-    BitsetSetRange(scene->materialSlots, materialOffset, (u32)bundle->numMaterials, false);
+fail:
+    if (renderIdx != INVALID_BUNDLE) RenderSet_RemoveSceneBundle(set, renderIdx);
+    if (texturesAppended) TextureSystem_RemoveBundle(&scene->textureSystem, bundle, materialOffset);
+    if (materialsReserved && numMaterials > 0) BitsetSetRange(scene->materialSlots, materialOffset, numMaterials, false);
     if (animAppended) AnimationSystem_RemoveBundle(&scene->animSystem, animAlloc);
-    BundleCacheReleaseKey(stage->cacheKey);
-    return INVALID_BUNDLE;
-err_early:
-    TextureSystem_ReleaseTextures(staging, (u32)bundle->numImages);
-    if (animAppended) AnimationSystem_RemoveBundle(&scene->animSystem, animAlloc);
-    BundleCacheReleaseKey(stage->cacheKey);
+    SceneBundleStage_Release(stage);
     return INVALID_BUNDLE;
 }
 
-u32 Scene_AddBundle(Scene* scene, SceneBundle* bundle, const char* name)
+void Scene_AbortBundle(SceneBundleStage* stage)
 {
-    SceneBundleStage stage = {};
-    stage.path     = StringDuplicate(name);
-    stage.bundle   = bundle;
-    stage.cacheKey = MurmurHash((u64)bundle);
-    Scene_AddBundleStage(&stage, false);
-    if (!stage.loaded) return INVALID_BUNDLE;
-    stage.skinned = stage.bundle->numSkins > 0;
-    return Scene_AddBundleBakedFinalize(scene, &stage);
+    SceneBundleStage_Release(stage);
 }
 
-u32 Scene_BundleIdx(const Scene* scene, SceneBundle* bundle)
+u32 Scene_AddRuntimeBundle(Scene* scene, SceneBundle* bundle, const char* name)
+{
+    BundleDesc desc = { .path = name, .runtime = bundle };
+    SceneBundleStage stage;
+    SceneBundleStage_Init(&stage, &desc);
+    if (!SceneBundleStage_Prepare(&stage)) return INVALID_BUNDLE;
+    return Scene_PublishBundle(scene, &stage);
+}
+
+u32 Scene_AddBundleFromPath(Scene* scene, const char* path)
+{
+    BundleDesc desc = { .path = path };
+    SceneBundleStage stage;
+    SceneBundleStage_Init(&stage, &desc);
+    if (!SceneBundleStage_Prepare(&stage)) return INVALID_BUNDLE;
+    return Scene_PublishBundle(scene, &stage);
+}
+
+u32 Scene_BundleIdx(const Scene* scene, const SceneBundle* bundle)
 {
     IterateSetBits(scene->usedBundleBits, MAX_SCENE_BUNDLES,
         if (scene->bundleRefs[bitId].bundle == bundle)
@@ -486,41 +473,6 @@ u32 Scene_BundleFindFromPath(const Scene* scene, const char* path)
     return ~0u;
 }
 
-u32 Scene_AddBundleCached(Scene* scene, SceneBundle* bundle, const char* name)
-{
-    u32 exists = Scene_BundleIdx(scene, bundle);
-    if (exists != ~0) return exists;
-    return Scene_AddBundle(scene, bundle, name);
-}
-
-void SceneStageRange(u32 begin, u32 end, void* userData)
-{
-    SceneStageRangeCtx* ctx = (SceneStageRangeCtx*)userData;
-    for (u32 b = begin; b < end; b++)
-        Scene_AddBundleStage(&ctx->stages[b], ctx->baked);
-}
-
-SceneBundleStage* Scene_AddBundleFromPathStage(Scene* scene, const char* path)
-{
-    SceneBundleStage* stage = (SceneBundleStage*)AllocTLSF(sizeof(SceneBundleStage));
-    stage->bundle = NULL;
-    stage->cacheKey  = StringToHash64(path);
-    stage->path      = StringDuplicate(path);
-    Scene_AddBundleStage(stage, false);
-    if (!stage->loaded) return NULL;
-    stage->skinned = stage->bundle->numSkins > 0;
-    return stage;
-}
-
-u32 Scene_AddBundleFromPath(Scene* scene, const char* path)
-{
-    SceneBundleStage* stage = Scene_AddBundleFromPathStage(scene, path);
-    if (!stage) return INVALID_BUNDLE;
-    u32 res = Scene_AddBundleFinalize(scene, stage);
-    DeAllocTLSF(stage);
-    return res;
-}
-
 u32 Scene_DefaultAnimation(const Scene* scene, u32 bundleIdx)
 {
     if (!scene || bundleIdx >= scene->numBundles) return 0u;
@@ -530,10 +482,10 @@ u32 Scene_DefaultAnimation(const Scene* scene, u32 bundleIdx)
     return ref->animAlloc.animOffset + (numAnims > 1u ? 1u : 0u);
 }
 
-u32 Scene_FindBundleForRenderGroup(const Scene* scene, bool skinned, u32 groupIdx)
+u32 Scene_FindBundleForRenderGroup(const Scene* scene, RenderKind kind, u32 groupIdx)
 {
     if (!scene) return INVALID_BUNDLE;
-    const RenderSet* set = skinned ? &scene->skinnedSet : &scene->surfaceSet;
+    const RenderSet* set = kind == RenderKind_Skinned ? &scene->skinnedSet : &scene->surfaceSet;
     if (groupIdx >= set->numGroups) return INVALID_BUNDLE;
 
     // each group stores its owning scene bundle index directly. it is a stable handle and rides
@@ -541,55 +493,12 @@ u32 Scene_FindBundleForRenderGroup(const Scene* scene, bool skinned, u32 groupId
     return set->primitiveGroups[groupIdx].bundleIdx;
 }
 
-void Scene_ReleaseBundlePeek(const char* path)
-{
-    BundleCacheRelease(path);
-}
-
-void Scene_AddBundleStage(void* stagePtr, bool baked)
-{
-    SceneBundleStage* stage = (SceneBundleStage*)stagePtr;
-    BundleCacheEntry* entry = BundleCacheAcquire(stage);
-    if (!entry) {
-        AX_WARN("gltf scene load failed: %s", stage->path);
-        return;
-    }
-    // capture only the stable fields - the entry pointer itself dangles across cache map
-    // mutations (grow/erase) that another thread/stage could trigger before Finalize runs
-    stage->bundle = entry->bundle;
-    if (!baked && !LoadBundleImagesFromCache(stage->path, stage->bundle, stage->staging))
-    {
-        BundleCacheReleaseKey(stage->cacheKey);
-        MemsetZero(stage, sizeof(*stage));
-        return;
-    }
-    stage->loaded = true;
-}
-
-void Scene_AddBundleBakedStageAbort(SceneBundleStage* stage)
-{
-    if (!stage->loaded) return;
-    BundleCacheReleaseKey(stage->cacheKey);
-    stage->loaded = false;
-}
-
-u32 Scene_AddBundleBaked(Scene* scene, const char* path, u32 materialOffset)
-{
-    SceneBundleStage stage = {};
-    stage.path = StringDuplicate(path);
-    stage.materialOffset = materialOffset;
-    Scene_AddBundleStage(&stage, true);
-    if (!stage.loaded) return INVALID_BUNDLE;
-    return Scene_AddBundleBakedFinalize(scene, &stage);
-}
-
-// todo(anil): when scene destroyed destroy all bundleRef's heap allocated pointers
 u32 Scene_RemoveBundle(Scene* scene, u32 bundleIdx)
 {
     if (bundleIdx >= scene->numBundles || !scene->bundleRefs[bundleIdx].bundle) return 0;
 
     SceneBundleRef* ref = &scene->bundleRefs[bundleIdx];
-    bool skinned = ref->skinned != 0;
+    bool skinned = ref->kind == RenderKind_Skinned;
     RenderSet* set = skinned ? &scene->skinnedSet : &scene->surfaceSet;
     u32 removedRenderIdx = ref->renderIdx;
 
@@ -598,7 +507,7 @@ u32 Scene_RemoveBundle(Scene* scene, u32 bundleIdx)
     BitsetSetRange(scene->materialSlots, ref->materialOffset, (u32)ref->bundle->numMaterials, false);
     Scene_UpdateMaterialWatermark(scene);
     if (skinned) AnimationSystem_RemoveBundle(&scene->animSystem, ref->animAlloc);
-    BundleCacheRelease(ref->path);
+    BundleCacheReleaseKey(ref->cacheKey);
 
     // both the render set and the scene keep stable slot handles now, so removing this bundle
     // leaves every other bundle's index (and its renderIdx) untouched. just free the slot.
@@ -620,7 +529,9 @@ s32 Scene_RepackTextures(Scene* scene)
 
         ArenaMark mark = ArenaSave(&GlobalArena);
         Texture* staging = (Texture*)ArenaAllocZero(&GlobalArena, MAX_SCENE_TEXTURES * sizeof(Texture));
-        if (LoadBundleImagesFromCache(scene->bundleRefs[b].path, bundle, staging) == 0)
+        bool loaded = bundle->numImages <= 0 ||
+                      BundleCache_LoadImages(scene->bundleRefs[b].path, scene->bundleRefs[b].isRuntime != 0, bundle, staging) != 0;
+        if (!loaded)
         {
             AX_ERROR("scene image load failed during repack: %s", scene->bundleRefs[b].path);
             ArenaRestore(&GlobalArena, mark);
@@ -641,7 +552,7 @@ SpawnResult Scene_Spawn(Scene* scene, u32 bundleIdx, v128f position, v128f rotat
     if (bundleIdx >= scene->numBundles || !scene->bundleRefs[bundleIdx].bundle) return (SpawnResult){ NULL, 0 };
 
     const SceneBundleRef* bundle = &scene->bundleRefs[bundleIdx];
-    bool skinned = bundle->skinned != 0;
+    bool skinned = bundle->kind == RenderKind_Skinned;
     RenderSet* set = skinned ? &scene->skinnedSet : &scene->surfaceSet;
     Range range = set->bundlePrimRange[scene->bundleRefs[bundleIdx].renderIdx];
     u32* oldCounts = NULL;

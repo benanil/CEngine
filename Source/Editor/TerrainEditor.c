@@ -404,12 +404,12 @@ static void TerrainFoliageUI(void)
             Foliage_SetParams(i, &params);
     }
 
-    if (anyEdited)
+    if (anyEdited && TerrainSyncScenePath())
     {
         char foliagePath[512];
-        SmallMemCpy(foliagePath, terrainUI.savePath, StringLength(terrainUI.savePath));
-        ChangeExtension(foliagePath, StringLength(terrainUI.savePath), "foliage");
-        Foliage_Save(terrainUI.savePath);
+        StringCopy(terrainUI.savePath, foliagePath, sizeof(foliagePath));
+        ChangeExtension(foliagePath, StringLength(foliagePath), "foliage");
+        Foliage_Save(foliagePath);
     }
 }
 

@@ -8,6 +8,7 @@
 #include <box3d/box3d.h>
 
 #include "Include/Platform.h"
+#include "Include/SelfTest.h"
 #include "Include/Algorithm.h"
 #include "Include/Camera.h"
 #include "Include/Rendering.h"
@@ -58,7 +59,7 @@ void DestroyMain()
 
 static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[])
 {
-    (void)appstate; (void)argc; (void)argv; 
+    (void)appstate;
     s32 msaa = 1;
     done = 0;
 
@@ -84,6 +85,9 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     RendererInit();
 
     InitBuffers();
+
+    if (SelfTest_Requested(argc, argv))
+        return SelfTest_Run() ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
 
     Gameplay_InitEvents();
     // if (DemoScene_Create()) if (!Scene_MakeActive(DemoScene_Get())) return SDL_APP_FAILURE;

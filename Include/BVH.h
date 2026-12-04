@@ -26,6 +26,14 @@ typedef struct BVHTri_
     u32 v0, v1, v2, padding;
 } BVHTri;
 
+typedef struct BundleBVH_
+{
+    void* nodes;
+    void* tris;
+    int   numNodes;
+    int   numTris;
+} BundleBVH;
+
 typedef struct BVHHit_
 {
     RayHit hit;
@@ -51,10 +59,10 @@ static inline float3 BVH_HitPositionF(float3 origin, float3 dir, const BVHHit* h
 }
 
 // builds the blas of every primitive of the bundle from the lod0 triangles, fills
-// APrimitive.bvhNodeIndex and the cache entry's bvhNodes/bvhTris arrays. out: 0 on failure
-s32 BVH_BuildBundleCached(SceneBundle* bundle, BundleCacheEntry* bundleCache, bool skinned);
+// APrimitive.bvhNodeIndex and the nodes/tris arrays. out: 0 on failure
+s32 BVH_BuildBundleCached(SceneBundle* bundle, BundleBVH* bvh, bool skinned);
 
-void BVH_FreeBundle(BundleCacheEntry* bundleCache);
+void BVH_FreeBundle(BundleBVH* bvh);
 
 struct Scene_;
 

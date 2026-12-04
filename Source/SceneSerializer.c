@@ -4,6 +4,7 @@
 // the pages moves to the game build step
 #include "Include/SceneSerializer.h"
 #include "Include/AssetManager.h"
+#include "Include/SceneBundleAuthoring.h"
 #include "Include/FileSystem.h"
 #include "Include/Algorithm.h"
 #include "Include/Memory.h"
@@ -14,7 +15,7 @@
 #include "Include/ParallelFor.h"
 #include "Math/Bitpack.h"
 
-#define SCENE_FILE_VERSION 9
+#define SCENE_FILE_VERSION 10
 
 // first descriptors of a texture system are the built in defaults (TextureSystem.c)
 enum { SceneSer_DefaultDescriptors = 4 };
@@ -67,6 +68,77 @@ static void ReadPrimitiveBuffer(AFile file, void* dst)
     AFileReadLine(line, sizeof(line), file);
 }
 
+static void WriteProceduralMaterials(const SceneBundle* bundle, AFile file)
+{
+    AFileWriteInt(file, (s64)bundle->numImages, true);
+    for (s32 i = 0; i < bundle->numImages; i++)
+    {
+        const char* imagePath = bundle->images[i].path ? bundle->images[i].path : "";
+        AFileWrite((void*)imagePath, StringLength(imagePath), file, 1);
+        AFileWrite("\n", 1, file, 1);
+    }
+    AFileWriteInt(file, (s64)bundle->numMaterials, true);
+    for (s32 m = 0; m < bundle->numMaterials; m++)
+    {
+        const AMaterial* material = &bundle->materials[m];
+        u32 cutoffBits;
+        MemCopy(&cutoffBits, &material->alphaCutoff, sizeof(cutoffBits));
+        AFileWriteInt(file, (s64)material->baseColorTexture.index, true);
+        AFileWriteInt(file, (s64)material->textures[0].index, true);
+        AFileWriteInt(file, (s64)material->metallicRoughnessTexture.index, true);
+        AFileWriteInt(file, (s64)material->metallicFactor, true);
+        AFileWriteInt(file, (s64)material->roughnessFactor, true);
+        AFileWriteInt(file, (s64)material->baseColorFactor, true);
+        AFileWriteInt(file, (s64)cutoffBits, true);
+        AFileWriteInt(file, (s64)material->alphaMode, true);
+        AFileWriteInt(file, (s64)(material->doubleSided ? 1 : 0), true);
+    }
+}
+
+static bool ReadLineI64(AFile file, s64* out)
+{
+    char line[64] = {};
+    if (!AFileReadLine(line, sizeof(line), file)) return false;
+    ParseNumberI64(line, out);
+    return true;
+}
+
+static void ReadProceduralMaterials(AFile file, SceneBundle* bundle)
+{
+    s64 numImages = 0, numMaterials = 0;
+    if (!ReadLineI64(file, &numImages)) return;
+    for (s64 i = 0; i < numImages; i++)
+    {
+        char imagePath[1024];
+        s32 len = AFileReadLine(imagePath, sizeof(imagePath), file);
+        imagePath[len > 0 ? len : 0] = '\0';
+        SceneBundle_AddImageFile(bundle, imagePath);
+    }
+    if (!ReadLineI64(file, &numMaterials)) return;
+    for (s64 m = 0; m < numMaterials; m++)
+    {
+        s64 v[9] = {};
+        for (s32 k = 0; k < 9; k++)
+            if (!ReadLineI64(file, &v[k])) return;
+
+        MaterialDesc desc = MaterialDesc_Default();
+        u32 index = SceneBundle_AddMaterial(bundle, &desc);
+        if (index == MATERIAL_INDEX_INVALID) continue;
+        AMaterial* material = &bundle->materials[index];
+        u32 cutoffBits = (u32)v[6];
+        material->baseColorTexture.index         = (u16)v[0];
+        material->textures[0].index              = (u16)v[1];
+        material->metallicRoughnessTexture.index = (u16)v[2];
+        material->metallicFactor                 = (u16)v[3];
+        material->roughnessFactor                = (u16)v[4];
+        material->baseColorFactor                = (u32)v[5];
+        material->diffuseColor                   = (u32)v[5];
+        MemCopy(&material->alphaCutoff, &cutoffBits, sizeof(cutoffBits));
+        material->alphaMode                      = (AMaterialAlphaMode)v[7];
+        material->doubleSided                    = v[8] != 0;
+    }
+}
+
 static void WriteProceduralBundle(const SceneBundleRef* ref, AFile file)
 {
     const APrimitive* p = &ref->bundle->meshes[0].primitives[0];
@@ -85,6 +157,7 @@ static void WriteProceduralBundle(const SceneBundleRef* ref, AFile file)
     WritePrimBuffer(file, "tangents" , buffer, p, p->Attributes[AAttribIdx_TANGENT]   , sizeof(v128f ) * p->numVertices);
     WritePrimBuffer(file, "indices"  , buffer, p, p->indices, sizeof(u32) * p->numIndices);
     DeAllocTLSF(buffer);
+    WriteProceduralMaterials(ref->bundle, file);
 }
 
 static SceneBundle* ReadProceduralBundle(AFile file, s32 version, char* nameBuffer)
@@ -105,7 +178,49 @@ static SceneBundle* ReadProceduralBundle(AFile file, s32 version, char* nameBuff
     ReadPrimitiveBuffer(file, builder.normals);
     ReadPrimitiveBuffer(file, builder.tangents);
     ReadPrimitiveBuffer(file, builder.indices);
+    if (version >= 10) ReadProceduralMaterials(file, builder.bundle);
     return builder.bundle;
+}
+
+static bool IsEntitySaved(const Entity* entity)
+{
+    return (EntityGetFlags(entity) & EntityFlags_Transient) == 0;
+}
+
+static u32 CountSavedEntities(const RenderSet* set, Range range)
+{
+    u32 count = 0;
+    for (u32 g = range.start; g < range.start + range.count; g++)
+    {
+        const PrimitiveGroup* group = &set->primitiveGroups[g];
+        for (u32 e = 0; e < group->numEntities; e++)
+            count += IsEntitySaved(&set->entities[group->entityOffset + e]);
+    }
+    return count;
+}
+
+static bool IsBundleSaved(const Scene* scene, const SceneBundleRef* ref)
+{
+    if (!ref->bundle) return false;
+    if (!ref->isTransient) return true;
+    const RenderSet* set = SceneBundleRef_IsSkinned(ref) ? &scene->skinnedSet : &scene->surfaceSet;
+    return CountSavedEntities(set, set->bundlePrimRange[ref->renderIdx]) > 0u;
+}
+
+static u32* BuildSavedGroupRemap(const Scene* scene, RenderKind kind)
+{
+    const RenderSet* set = kind == RenderKind_Skinned ? &scene->skinnedSet : &scene->surfaceSet;
+    u32* remap = (u32*)AllocZeroTLSF(Maxu32(set->numGroups, 1u), sizeof(u32));
+    u32 next = 1u;
+    for (u32 b = 0; b < scene->numBundles; b++)
+    {
+        const SceneBundleRef* ref = &scene->bundleRefs[b];
+        if (ref->kind != kind || !IsBundleSaved(scene, ref)) continue;
+        Range range = set->bundlePrimRange[ref->renderIdx];
+        for (u32 g = 0; g < range.count; g++)
+            remap[range.start + g] = next++;
+    }
+    return remap;
 }
 
 s32 SceneSerializer_Save(Scene* scene, const char* path)
@@ -169,7 +284,7 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
     for (u32 b = 0; b < scene->numBundles; b++)
     {
         const SceneBundleRef* ref = &scene->bundleRefs[b];
-        liveBundles += ref->bundle != NULL;
+        liveBundles += IsBundleSaved(scene, ref);
     }
 
     p = WStr(line, "bundles");
@@ -178,9 +293,9 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
     for (u32 b = 0; b < scene->numBundles; b++)
     {
         const SceneBundleRef* ref = &scene->bundleRefs[b];
-        if (!ref->bundle) continue;
+        if (!IsBundleSaved(scene, ref)) continue;
         p = WStr(line, "bundle");
-        p = WInt(p, ref->skinned != 0);
+        p = WInt(p, ref->kind == RenderKind_Skinned ? 1 : 0);
         p = WInt(p, (s64)ref->materialOffset);
         p = WInt(p, (s64)ref->bundle->numMaterials);
         MeshType meshType = IsBundlePrimitive(ref->bundle);
@@ -255,9 +370,11 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
     for (u32 s = 0; s < 2u; s++)
     {
         const RenderSet* set = s == 0u ? &scene->surfaceSet : &scene->skinnedSet;
+        Range allGroups = { 0u, set->numGroups };
+        u32* remap = BuildSavedGroupRemap(scene, s == 0u ? RenderKind_Surface : RenderKind_Skinned);
         p = WStr(line, "entities");
         p = WInt(p, (s64)s);
-        p = WInt(p, (s64)set->numEntities);
+        p = WInt(p, (s64)CountSavedEntities(set, allGroups));
         WEnd(file, line, p);
 
         for (u32 g = 0; g < set->numGroups; g++)
@@ -266,13 +383,14 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
             for (u32 e = 0; e < group->numEntities; e++)
             {
                 const Entity* entity = &set->entities[group->entityOffset + e];
+                if (!IsEntitySaved(entity)) continue;
                 u32 sparseId = EntityGetSparseID(entity);
                 SparseData* sparseData = &set->sparseData[sparseId];
                 AX_ALIGN(16) float position[4];
                 VecStore(position, entity->position);
 
                 p = WStr(line, "ent");
-                p = WInt(p, (s64)g);
+                p = WInt(p, (s64)remap[g]);
                 for (u32 k = 0; k < 3u; k++) p = WFlt(p, position[k]);
                 p = WInt(p, (s64)(u32)(entity->rotation & 0xFFFFFFFFull));
                 p = WInt(p, (s64)(u32)(entity->rotation >> 32u));
@@ -286,6 +404,7 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
                 WEnd(file, line, p);
             }
         }
+        DeAllocTLSF(remap);
     }
 
     // physics overrides: only surface entities whose body deviates from the default
@@ -298,8 +417,9 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
         for (u32 e = 0; e < group->numEntities; e++)
         {
             ScenePhysicsRecord rec;
-            u32 sparseId = EntityGetSparseID(&surfaceSet->entities[group->entityOffset + e]);
-            physCount += Physics_GetEntityOverride(scene, sparseId, &rec);
+            const Entity* entity = &surfaceSet->entities[group->entityOffset + e];
+            if (!IsEntitySaved(entity)) continue;
+            physCount += Physics_GetEntityOverride(scene, EntityGetSparseID(entity), &rec);
         }
     }
 
@@ -312,8 +432,8 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
         for (u32 e = 0; e < group->numEntities; e++)
         {
             ScenePhysicsRecord rec;
-            u32 sparseId = EntityGetSparseID(&surfaceSet->entities[group->entityOffset + e]);
-            if (!Physics_GetEntityOverride(scene, sparseId, &rec))
+            const Entity* entity = &surfaceSet->entities[group->entityOffset + e];
+            if (!IsEntitySaved(entity) || !Physics_GetEntityOverride(scene, EntityGetSparseID(entity), &rec))
                 continue;
             p = WStr(line, "phys");
             p = WInt(p, (s64)rec.sparseIdx);
@@ -336,7 +456,7 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
     RemoveFile(path);
     RenameFile(tmpPath, path);
     AX_LOG("scene saved: %s bundles=%d entities=%d lights=%d %.2fs",
-           path, scene->numBundles, scene->surfaceSet.numEntities + scene->skinnedSet.numEntities,
+           path, liveBundles, scene->surfaceSet.numEntities + scene->skinnedSet.numEntities,
            scene->numLights, TimeSinceStartup() - startTime);
     return 1;
 }
@@ -450,6 +570,8 @@ static s32 ParseSceneFile(const char* path, SceneFileData* data)
         else if (meshType > MeshType_Runtime) // unit mesh
         {
             data->runtimeBundles[b] = GetUnitPrimitive(meshType);
+            if (numMaterials != (u32)data->runtimeBundles[b]->numMaterials)
+                data->staleMaterials = true;
             const char* name = GetPrimitiveName(meshType);
             MemCopy(nameBuffer, name, StringLength(name) + 1);
             continue;
@@ -644,87 +766,73 @@ void SceneFileData_Destroy(SceneFileData* data)
 SceneFileData* SceneSerializer_LoadStage(const char* path)
 {
     SceneFileData* data = AllocTLSFArray(SceneFileData, 1);
-    MemsetZero(data, sizeof(data));
+    MemsetZero(data, sizeof(*data));
     if (!ParseSceneFile(path, data))
     {
         SceneFileData_Destroy(data);
         return NULL;
     }
+
+    bool restore = !data->staleMaterials && TextureSystem_DeviceCompressed() && data->numDescriptors >= SceneSer_DefaultDescriptors;
+    for (u32 c = 0; c < TextureClass_Count && restore; c++)
+        if (data->atlasLayers[c] > 0u && (data->atlasPath[c][0] == '\0' || !FileExist(data->atlasPath[c])))
+            restore = false;
+    data->textureMode = restore ? TextureMode_Restored : TextureMode_Stage;
+
     SceneBundleStage* stages = CAllocTLSFArray(SceneBundleStage, Maxu32(data->numBundles, 1u));
     data->stages = stages;
-    data->baked = true;
     for (u32 b = 0; b < data->numBundles; b++)
     {
-        char* path = data->bundlePaths + ((u64)b * 1024u);
-        bool isRuntime = PTR_VALID(data->runtimeBundles[b]);
-        stages[b].path           = StringDuplicate(path);
-        stages[b].skinned        = data->bundleSkinned[b] != 0u;
-        stages[b].materialOffset = data->bundleMaterialOff[b];
-        stages[b].bundle         = data->runtimeBundles[b]; // for custom meshes this is not null
-        if (isRuntime) {
-            stages[b].cacheKey = MurmurHash((u64)stages[b].bundle);
-        }
-        else {
-            stages[b].cacheKey = StringToHash64(stages[b].path);
-        }
+        BundleDesc desc = {0};
+        desc.path                = data->bundlePaths + ((u64)b * 1024u);
+        desc.runtime             = PTR_VALID(data->runtimeBundles[b]) ? data->runtimeBundles[b] : NULL;
+        desc.textureMode         = data->textureMode;
+        desc.fixedMaterialOffset = !data->staleMaterials;
+        desc.materialOffset      = data->bundleMaterialOff[b];
+        SceneBundleStage_Init(&stages[b], &desc);
     }
 
     return data;
 }
 
-// Stages every bundle (mesh, plus textures on the slow path) across worker threads via
-// ParallelFor, then publishes serially on the main thread. Shared by both load paths below;
-// baked bundles are already-atlased (mesh only), everything else goes through stage/finalize.
-// out: false on any bundle failure, scene is left with whatever finalized before the failure
 static bool SceneSerializer_LoadBundles(Scene* scene, SceneFileData* data, const char* path)
 {
     SceneBundleStage* stages = data->stages;
-    // the fast path needs compressed pages, every referenced atlas on disk and the tables
-    bool baked = scene->textureSystem.compressed != 0u && data->numDescriptors >= SceneSer_DefaultDescriptors;
-    for (u32 c = 0; c < TextureClass_Count && baked; c++)
-        if (data->atlasLayers[c] > 0u && (data->atlasPath[c][0] == '\0' || !FileExist(data->atlasPath[c])))
-            baked = false;
-    data->baked = baked;
-    
-    if (baked)
+    bool restored = false;
+
+    if (data->textureMode == TextureMode_Restored)
     {
         const char* atlasPaths[TextureClass_Count];
         for (u32 c = 0; c < TextureClass_Count; c++)
             atlasPaths[c] = data->atlasLayers[c] > 0u ? data->atlasPath[c] : NULL;
 
-        if (TextureSystem_RestoreBaked(&scene->textureSystem, atlasPaths,
-                                       data->descriptors, data->numDescriptors,
-                                       data->materials, data->materialWatermark))
+        restored = TextureSystem_RestoreBaked(&scene->textureSystem, atlasPaths,
+                                              data->descriptors, data->numDescriptors,
+                                              data->materials, data->materialWatermark) != 0;
+        if (restored)
         {
             scene->texturesBaked = 1;
+            if (data->materialWatermark > scene->numMaterials)
+                scene->numMaterials = data->materialWatermark;
         }
         else
         {
-            AX_WARN("baked atlas restore failed, repacking from bundle caches: %s", path);
-            if (!Scene_RepackTextures(scene))
-            {
-                SceneFileData_Destroy(data);
-                return 0;
-            }
+            AX_WARN("baked atlas restore failed, staging bundle images: %s", path);
+            for (u32 b = 0; b < data->numBundles; b++)
+                SceneBundleStage_LoadImages(&stages[b]);
         }
-        if (data->materialWatermark > scene->numMaterials)
-            scene->numMaterials = data->materialWatermark;
     }
     else AX_LOG("scene loaded through the slow path (no baked atlases): %s", path);
 
     bool ok = true;
     for (u32 b = 0; b < data->numBundles; b++)
     {
-        u32 bundleIdx = baked ? Scene_AddBundleBakedFinalize(scene, &stages[b])
-                              : Scene_AddBundleFinalize(scene, &stages[b]);
-        if (bundleIdx == INVALID_BUNDLE) { ok = false; continue; }
-        if (scene->bundleRefs[bundleIdx].materialOffset != data->bundleMaterialOff[b])
-            AX_WARN("scene bundle material offset drifted: %s %d != %d", data->bundlePaths + (u64)b * 1024u,
-                    scene->bundleRefs[bundleIdx].materialOffset, data->bundleMaterialOff[b]);
+        if (Scene_PublishBundle(scene, &stages[b]) == INVALID_BUNDLE)
+            ok = false;
     }
 
     DeAllocTLSF(stages);
-
+    data->stages = NULL;
     return ok;
 }
 
@@ -735,7 +843,8 @@ s32 SceneSerializer_Load(Scene* scene, const char* path, SceneFileData* data)
     if (!data)
     {
         data = SceneSerializer_LoadStage(path);
-        ParallelFor(data->numBundles, 1u, SceneStageRange, &(SceneStageRangeCtx){ data->stages, data->baked });
+        if (!data) return 0;
+        ParallelFor(data->numBundles, 1u, SceneStageRange, data->stages);
     }
 
     if (!SceneSerializer_LoadBundles(scene, data, path))
@@ -816,7 +925,7 @@ s32 SceneSerializer_Load(Scene* scene, const char* path, SceneFileData* data)
 
             if (isSkinned)
             {
-                u32 bundleIdx = Scene_FindBundleForRenderGroup(scene, true, groupIdx);
+                u32 bundleIdx = Scene_FindBundleForRenderGroup(scene, RenderKind_Skinned, groupIdx);
                 if (bundleIdx != INVALID_BUNDLE)
                 {
                     GPUAnimationInstance instance;

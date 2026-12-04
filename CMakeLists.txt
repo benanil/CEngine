@@ -162,6 +162,8 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/BVH.c
     Source/Scene.c
     Source/SceneBundleCache.c
+    Source/SceneBundleAuthoring.c
+    Source/SelfTest.c
     Source/SceneSerializer.c
     Source/DemoScene.c
     Source/DDSTexture.c

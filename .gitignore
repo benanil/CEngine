@@ -26,6 +26,7 @@
 
 /Debug
 /Release
+/Cache
 /vsbuild
 /Shaders/spv
 /Shaders/msl

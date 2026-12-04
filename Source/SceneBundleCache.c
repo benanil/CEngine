@@ -15,12 +15,27 @@
 #include "Include/Random.h"
 #include "Include/GLTFParser.h"
 #include "Include/BVH.h"
+#include "Include/ImageBake.h"
+#include "Include/SceneBundleAuthoring.h"
 #include "Include/DataStructures/HashMap.h"
 
 #include <SDL3/SDL_stdinc.h>
 
 extern Graphics gGFX;
 extern SceneManager g_SceneManager;
+
+typedef struct BundleCacheEntry_
+{
+    SceneBundle* bundle;
+    u32          refCount;
+    // raw geometry heap pointers, needed to free the mega buffer ranges.
+    // NULL when the geometry doesn't live in the mega buffers (fbx path)
+    void*        vertexHeapPtr;
+    void*        indexHeapPtr;
+    // blas arrays of every primitive, built after load (BVH.c). gpu shareable layout,
+    // primitives point into them through APrimitive.bvhNodeIndex
+    BundleBVH    bvh;
+} BundleCacheEntry;
 
 // Persists a freshly baked bundle's .abm mesh cache to disk on a worker thread. data is the cache
 // key: the bundle is re-found by key and a reference is held for the duration, so its resident
@@ -34,8 +49,9 @@ typedef struct BundleSaveTask_
 // returns the bundle's vertex/index ranges to the geometry heaps. safe to call
 // twice, the pointers are nulled after the free. bundles whose geometry lives
 // outside the mega buffers (fbx path) have NULL heap pointers and are skipped
-static void Scene_FreeBundleGeometry(SceneBundle* bundle, BundleCacheEntry* cache, bool skinned)
+static void Scene_FreeBundleGeometry(SceneBundle* bundle, BundleCacheEntry* cache)
 {
+    bool skinned = bundle->numSkins > 0;
     if (cache->vertexHeapPtr)
     {
         GeometryHeapFree(skinned ? GeometryBuffer_SkinnedVertex : GeometryBuffer_SurfaceVertex, cache->vertexHeapPtr);
@@ -61,7 +77,7 @@ static s32 PreloadAllBundlesOfScene(SceneAsyncRequest* request)
 {
     SceneFileData* data = SceneSerializer_LoadStage(request->path);
     if (!data) return 0;
-    ParallelFor(data->numBundles, 1u, SceneStageRange, &(SceneStageRangeCtx){ data->stages, data->baked });
+    ParallelFor(data->numBundles, 1u, SceneStageRange, data->stages);
     request->sceneFileData = data;
     return 1;
 }
@@ -71,7 +87,8 @@ static s32 SceneAsyncProbe(void* userData)
     SceneAsyncRequest* request = (SceneAsyncRequest*)userData;
     if (request->op == SceneAsyncOp_ImportMesh)
     {
-        request->sceneBundleStage = Scene_AddBundleFromPathStage(GetActiveScene(), request->path);
+        BundleDesc desc = { .path = request->path };
+        request->sceneBundleStage = Scene_StageBundle(&desc);
         return request->sceneBundleStage != NULL;
     }
 
@@ -133,6 +150,11 @@ void Scene_AsyncUpdate(void)
 /*//////////////////////////////////////////////////////////////////////////*/
 /*                              Bundle Cache                                */
 /*//////////////////////////////////////////////////////////////////////////*/
+
+void BundleCache_Init(void)
+{
+    g_SceneManager.BundleCache = HMCreate(128, sizeof(BundleCacheEntry));
+}
 
 // resident mesh bundles keyed by path hash, shared between scenes and repeated adds.
 // async scene/mesh import touches this from worker threads, so every map operation (and every
@@ -198,23 +220,19 @@ static s32 CreateBVH(void* data)
     SceneBundle* bundle = BundleCacheFindBundle(key);
     if (!bundle) return 0;
     // Build using the stable bundle pointer (the SceneBundle is allocated separately, it never moves).
-    // Results land in a local entry; bvhNodes/bvhTris are SDL_malloc'd and stable once built. A second
-    // build is prevented by the !entry->bvhNodes check when publishing below (only one task is spawned
+    // Results land in a local entry; nodes/tris are SDL_malloc'd and stable once built. A second
+    // build is prevented by the !entry->bvh.nodes check when publishing below (only one task is spawned
     // per bundle anyway, on the fresh insert).
-    BundleCacheEntry built;
+    BundleBVH built;
     MemsetZero(&built, sizeof(built));
-    built.bundle = bundle;
     if (!BVH_BuildBundleCached(bundle, &built, bundle->numSkins > 0))
         return 0;
 
     SDL_LockSpinlock(&g_SceneManager.BundleCacheLock);
     BundleCacheEntry* entry = (BundleCacheEntry*)HMFind(&g_SceneManager.BundleCache, key);
-    if (entry && !entry->bvhNodes)
+    if (entry && !entry->bvh.nodes)
     {
-        entry->bvhNodes    = built.bvhNodes;
-        entry->bvhTris     = built.bvhTris;
-        entry->numBvhNodes = built.numBvhNodes;
-        entry->numBvhTris  = built.numBvhTris;
+        entry->bvh = built;
         SDL_UnlockSpinlock(&g_SceneManager.BundleCacheLock);
         return 1;
     }
@@ -224,7 +242,7 @@ static s32 CreateBVH(void* data)
     return 0;
 }
 
-static BundleCacheEntry* AddBundleCacheEntry(SceneBundle* bundle, void* vertexHeapPtr, void* indexHeapPtr, bool baked, u64 key)
+static void AddBundleCacheEntry(SceneBundle* bundle, void* vertexHeapPtr, void* indexHeapPtr, bool baked, u64 key)
 {
     BundleCacheEntry value = { bundle, 1u };
     value.vertexHeapPtr = vertexHeapPtr;
@@ -233,53 +251,63 @@ static BundleCacheEntry* AddBundleCacheEntry(SceneBundle* bundle, void* vertexHe
     BundleCacheEntry* entry = (BundleCacheEntry*)HMInsert(&g_SceneManager.BundleCache, key, &value);
     if (entry && baked) entry->refCount++; // hold a reference for the async cache save
     SDL_UnlockSpinlock(&g_SceneManager.BundleCacheLock);
-    return entry;
 }
 
-// out: cache entry with one reference added, NULL on load failure. The returned pointer is only
-// valid until the next map mutation; callers use it transiently and store the key, not the pointer.
-BundleCacheEntry* BundleCacheAcquire(SceneBundleStage* stage)
+static void ResetRuntimeGeometryTotals(SceneBundle* bundle)
+{
+    s32 numVertices = 0, numIndices = 0;
+    for (s32 m = 0; m < bundle->numMeshes; m++)
+    {
+        for (s32 p = 0; p < bundle->meshes[m].numPrimitives; p++)
+        {
+            numVertices += bundle->meshes[m].primitives[p].numVertices;
+            numIndices  += bundle->meshes[m].primitives[p].numIndices;
+        }
+    }
+    bundle->totalVertices = numVertices;
+    bundle->totalIndices  = numIndices;
+}
+
+static bool BundleCacheAcquireBundle(SceneBundleStage* stage)
 {
     SDL_LockSpinlock(&g_SceneManager.BundleCacheLock);
     BundleCacheEntry* entry = (BundleCacheEntry*)HMFind(&g_SceneManager.BundleCache, stage->cacheKey);
     if (entry)
     {
         entry->refCount++;
+        stage->bundle = entry->bundle;
         AX_LOG("bundle cache hit: %s refs=%d", stage->path, entry->refCount);
         SDL_UnlockSpinlock(&g_SceneManager.BundleCacheLock);
-        return entry;
+        return true;
     }
     SDL_UnlockSpinlock(&g_SceneManager.BundleCacheLock);
 
     bool isRuntime = PTR_VALID(stage->bundle);
-    // Load/bake outside the lock (slow). Only one importer touches a given path at a time
-    // (the async op guard plus callbacks running after the worker finishes), so no double bake.
     SceneBundle* bundle = isRuntime ? stage->bundle : (SceneBundle*)AllocTLSF(sizeof(SceneBundle));
-    stage->bundle = bundle;
     void* vertexHeapPtr = NULL;
     void* indexHeapPtr = NULL;
     bool baked = false;
     if (!isRuntime && !LoadBundleMeshCached(stage->path, bundle, &vertexHeapPtr, &indexHeapPtr, &baked))
     {
         DeAllocTLSF(bundle);
-        return NULL;
+        stage->bundle = NULL;
+        return false;
     }
 
+    if (isRuntime) ResetRuntimeGeometryTotals(bundle);
     if (isRuntime && !BakeSceneMeshesAndAnimations(bundle, &vertexHeapPtr, &indexHeapPtr))
     {
         AX_WARN("asset import failed during mesh bake: %s vertices=%d indices=%d", stage->path, bundle->totalVertices, bundle->totalIndices);
-        return NULL;
+        return false;
     }
-    entry = AddBundleCacheEntry(bundle, vertexHeapPtr, indexHeapPtr, baked, stage->cacheKey);
+    stage->bundle = bundle;
+    AddBundleCacheEntry(bundle, vertexHeapPtr, indexHeapPtr, baked, stage->cacheKey);
 
-    // Persist the freshly baked .abm/.bdc cache on a worker thread (it holds the reference above and
-    // reads the resident geometry read-only). A plain cache hit already has its cache on disk.
     if (baked)
         BundleCacheQueueSave(stage->path, stage->cacheKey);
 
-    // BVH builds asynchronously and addresses the entry by key, so it is safe across later inserts.
     AsyncRun("Create BVH", CreateBVH, BVHCallback, (void*)(uintptr_t)stage->cacheKey);
-    return entry;
+    return true;
 }
 
 void BundleCacheReleaseKey(u64 key)
@@ -297,26 +325,134 @@ void BundleCacheReleaseKey(u64 key)
 
     // geometry returns to the mega buffers. the rest of the bundle cpu data stays
     // allocated, consistent with the engine teardown ownership model
-    BVH_FreeBundle(&freed);
-    Scene_FreeBundleGeometry(freed.bundle, &freed, freed.bundle->numSkins > 0);
+    BVH_FreeBundle(&freed.bvh);
+    Scene_FreeBundleGeometry(freed.bundle, &freed);
 }
 
-void BundleCacheRelease(const char* path)
-{
-    BundleCacheReleaseKey(StringToHash64(path));
-}
-
-bool FindCacheForSceneBundle(const Scene* scene, u32 bundleIdx, BundleCacheEntry* out)
+bool BundleCache_GetBVH(const Scene* scene, u32 bundleIdx, BundleBVH* out)
 {
     if (bundleIdx >= scene->numBundles || !scene->bundleRefs[bundleIdx].bundle) return false;
     const SceneBundleRef* ref = &scene->bundleRefs[bundleIdx];
 
-    // Copy the entry out under the lock, addressed by key: gBundleCache relocates entries on grow
-    // and on swap-with-last erase, so a stored/returned pointer could dangle. The copied
-    // bvhNodes/bvhTris are stable heap allocations that live while the bundle is referenced.
+    // Copy out under the lock, addressed by key: the map relocates entries on grow and on
+    // swap-with-last erase. The copied arrays are stable heap allocations.
     SDL_LockSpinlock(&g_SceneManager.BundleCacheLock);
     const BundleCacheEntry* entry = (const BundleCacheEntry*)HMFind(&g_SceneManager.BundleCache, ref->cacheKey);
-    if (entry) *out = *entry;
+    if (entry) *out = entry->bvh;
     SDL_UnlockSpinlock(&g_SceneManager.BundleCacheLock);
     return entry != NULL;
+}
+
+/*//////////////////////////////////////////////////////////////////////////*/
+/*                              Bundle Stage                                */
+/*//////////////////////////////////////////////////////////////////////////*/
+
+u64 Bundle_KeyFromPath(const char* path)
+{
+    return StringToHash64(path);
+}
+
+u64 Bundle_KeyFromRuntime(const SceneBundle* bundle)
+{
+    return (u64)MurmurHash((u64)(uintptr_t)bundle);
+}
+
+s32 BundleCache_LoadImages(const char* path, bool runtime, SceneBundle* bundle, Texture* staging)
+{
+    if (runtime) return RuntimeBundleImages_Load(bundle, staging);
+    return LoadBundleImagesFromCache(path, bundle, staging);
+}
+
+void SceneBundleStage_Init(SceneBundleStage* stage, const BundleDesc* desc)
+{
+    MemsetZero(stage, sizeof(*stage));
+    const char* name = desc->path ? desc->path : "Runtime";
+    stage->path                = StringDuplicate(name);
+    stage->bundle              = desc->runtime;
+    stage->runtime             = desc->runtime != NULL;
+    stage->textureMode         = desc->textureMode;
+    stage->fixedMaterialOffset = desc->fixedMaterialOffset;
+    stage->materialOffset      = desc->materialOffset;
+    stage->allowDuplicate      = desc->allowDuplicate;
+    stage->transient           = desc->transient;
+    if (desc->key)            stage->cacheKey = desc->key;
+    else if (desc->runtime)   stage->cacheKey = Bundle_KeyFromRuntime(desc->runtime);
+    else                      stage->cacheKey = Bundle_KeyFromPath(name);
+}
+
+void SceneBundleStage_Release(SceneBundleStage* stage)
+{
+    if (stage->staging)
+    {
+        TextureSystem_ReleaseTextures(stage->staging, stage->numStaging);
+        DeAllocTLSF(stage->staging);
+        stage->staging = NULL;
+        stage->numStaging = 0;
+    }
+    if (stage->loaded)
+    {
+        BundleCacheReleaseKey(stage->cacheKey);
+        stage->loaded = false;
+    }
+    if (PTR_VALID(stage->path))
+        DeAllocTLSF(stage->path);
+    stage->path = NULL;
+}
+
+s32 SceneBundleStage_LoadImages(SceneBundleStage* stage)
+{
+    stage->textureMode = TextureMode_Stage;
+    if (!stage->loaded) return 0;
+
+    u32 numImages = stage->bundle->numImages > 0 ? (u32)stage->bundle->numImages : 0u;
+    if (numImages == 0u || stage->staging) return 1;
+
+    Texture* staging = (Texture*)AllocZeroTLSF(numImages, sizeof(Texture));
+    if (!BundleCache_LoadImages(stage->path, stage->runtime, stage->bundle, staging))
+    {
+        AX_WARN("bundle image load failed: %s", stage->path);
+        TextureSystem_ReleaseTextures(staging, numImages);
+        DeAllocTLSF(staging);
+        SceneBundleStage_Release(stage);
+        return 0;
+    }
+    stage->staging    = staging;
+    stage->numStaging = numImages;
+    return 1;
+}
+
+s32 SceneBundleStage_Prepare(SceneBundleStage* stage)
+{
+    stage->loaded = false;
+    stage->runtime = PTR_VALID(stage->bundle);
+    if (!BundleCacheAcquireBundle(stage))
+    {
+        AX_WARN("bundle load failed: %s", stage->path);
+        SceneBundleStage_Release(stage);
+        return 0;
+    }
+    stage->loaded = true;
+    stage->kind = stage->bundle->numSkins > 0 ? RenderKind_Skinned : RenderKind_Surface;
+    if (stage->textureMode == TextureMode_Stage && !SceneBundleStage_LoadImages(stage))
+        return 0;
+    return 1;
+}
+
+SceneBundleStage* Scene_StageBundle(const BundleDesc* desc)
+{
+    SceneBundleStage* stage = (SceneBundleStage*)AllocZeroTLSF(1, sizeof(SceneBundleStage));
+    SceneBundleStage_Init(stage, desc);
+    if (!SceneBundleStage_Prepare(stage))
+    {
+        DeAllocTLSF(stage);
+        return NULL;
+    }
+    return stage;
+}
+
+void SceneStageRange(u32 begin, u32 end, void* stages)
+{
+    SceneBundleStage* list = (SceneBundleStage*)stages;
+    for (u32 b = begin; b < end; b++)
+        SceneBundleStage_Prepare(&list[b]);
 }

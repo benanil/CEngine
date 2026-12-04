@@ -2,7 +2,7 @@
 // nodes and triangles live in two tightly packed arrays per bundle so they can be
 // shared with the gpu later. used by the editor for click picking
 #include "Include/BVH.h"
-#include "Include/Scene.h"
+#include "Include/SceneBundleCache.h"
 #include "Include/Graphics.h"
 #include "Include/Memory.h"
 #include "Include/Platform.h"
@@ -206,9 +206,9 @@ static void BVH_Subdivide(BVHBuild* build, u32 nodeIdx)
     BVH_Subdivide(build, leftChild + 1);
 }
 
-s32 BVH_BuildBundleCached(SceneBundle* bundle, BundleCacheEntry* bundleCache, bool skinned)
+s32 BVH_BuildBundleCached(SceneBundle* bundle, BundleBVH* bvh, bool skinned)
 {
-    if (bundleCache->bvhNodes || !bundle->allIndices) return bundleCache->bvhNodes != NULL;
+    if (bvh->nodes || !bundle->allIndices) return bvh->nodes != NULL;
 
     double startTime = TimeSinceStartup();
     u32 totalTris = 0;
@@ -292,22 +292,22 @@ next_primitive:;
     }
 
     SDL_aligned_free(build.centroids);
-    bundleCache->bvhNodes = SDL_realloc(build.nodes, (u64)build.nodesUsed * sizeof(BVHNode));
-    bundleCache->bvhTris = build.tris;
-    bundleCache->numBvhNodes = (int)build.nodesUsed;
-    bundleCache->numBvhTris = (int)totalTris;
+    bvh->nodes = SDL_realloc(build.nodes, (u64)build.nodesUsed * sizeof(BVHNode));
+    bvh->tris = build.tris;
+    bvh->numNodes = (int)build.nodesUsed;
+    bvh->numTris = (int)totalTris;
     AX_LOG("bvh built: tris=%d nodes=%d %.2fs", totalTris, build.nodesUsed, TimeSinceStartup() - startTime);
     return 1;
 }
 
-void BVH_FreeBundle(BundleCacheEntry* bundleCache)
+void BVH_FreeBundle(BundleBVH* bvh)
 {
-    if (bundleCache->bvhNodes) SDL_free(bundleCache->bvhNodes);            // SDL_malloc/realloc
-    if (bundleCache->bvhTris) SDL_aligned_free(bundleCache->bvhTris);      // SDL_aligned_alloc
-    bundleCache->bvhNodes = NULL;
-    bundleCache->bvhTris = NULL;
-    bundleCache->numBvhNodes = 0;
-    bundleCache->numBvhTris = 0;
+    if (bvh->nodes) SDL_free(bvh->nodes);            // SDL_malloc/realloc
+    if (bvh->tris) SDL_aligned_free(bvh->tris);      // SDL_aligned_alloc
+    bvh->nodes = NULL;
+    bvh->tris = NULL;
+    bvh->numNodes = 0;
+    bvh->numTris = 0;
 }
 
 /*//////////////////////////////////////////////////////////////////////////*/
@@ -315,11 +315,11 @@ void BVH_FreeBundle(BundleCacheEntry* bundleCache)
 /*//////////////////////////////////////////////////////////////////////////*/
 
 // stack based traversal of one primitive blas, the ray is already in local space
-static bool BVH_Intersect(const BundleCacheEntry* bundleCache, bool skinned, u32 rootNode,
+static bool BVH_Intersect(const BundleBVH* bvh, bool skinned, u32 rootNode,
                           v128f decodeMin, v128f decodeExtent, v128f origin, v128f dir, BVHHit* hit)
 {
-    const BVHNode* nodes = (const BVHNode*)bundleCache->bvhNodes;
-    const BVHTri* tris = (const BVHTri*)bundleCache->bvhTris;
+    const BVHNode* nodes = (const BVHNode*)bvh->nodes;
+    const BVHTri* tris = (const BVHTri*)bvh->tris;
     if (!nodes || rootNode == ~0u) return false;
 
     u32 nodesToVisit[BVH_MAX_DEPTH_STACK];
@@ -397,9 +397,8 @@ static s32 BVH_RaycastSet(const Scene* scene, const RenderSet* set, bool skinned
 
         // every group of the bundle carries the same owning scene bundle index
         u32 sceneBundleIdx = set->primitiveGroups[range.start].bundleIdx;
-        BundleCacheEntry bundleCacheCopy;
-        if (!FindCacheForSceneBundle(scene, sceneBundleIdx, &bundleCacheCopy) || !bundleCacheCopy.bvhNodes) continue;
-        const BundleCacheEntry* bundleCache = &bundleCacheCopy;
+        BundleBVH bvh;
+        if (!BundleCache_GetBVH(scene, sceneBundleIdx, &bvh) || !bvh.nodes) continue;
         for (u32 g = range.start; g < range.start + range.count; g++)
         {
             const PrimitiveGroup* group = &set->primitiveGroups[g];
@@ -423,7 +422,7 @@ static s32 BVH_RaycastSet(const Scene* scene, const RenderSet* set, bool skinned
                 f32 before = hit->hit.t;
                 v128f decodeMin, decodeExtent;
                 BVH_PrimitiveDecode(prim, &decodeMin, &decodeExtent);
-                if (BVH_Intersect(bundleCache, skinned, prim->bvhNodeIndex, decodeMin, decodeExtent, localOrigin, localDir, hit) && hit->hit.t < before)
+                if (BVH_Intersect(&bvh, skinned, prim->bvhNodeIndex, decodeMin, decodeExtent, localOrigin, localDir, hit) && hit->hit.t < before)
                 {
                     hit->skinnedSet = skinned;
                     hit->groupIdx = g;

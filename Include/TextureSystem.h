@@ -58,6 +58,8 @@ typedef struct TextureSystem_
 void TextureSystem_InitDevice(void);
 void TextureSystem_DestroyDevice(void);
 
+u32 TextureSystem_DeviceCompressed(void);
+
 void TextureSystem_Init(TextureSystem* ts);
 void TextureSystem_Destroy(TextureSystem* ts);
 

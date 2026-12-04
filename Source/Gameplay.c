@@ -7,6 +7,7 @@
 #include <SDL3/SDL_mouse.h>
 
 #include "Include/Scene.h"
+#include "Include/SceneBundleCache.h"
 #include "Include/Terrain.h"
 #include "Include/Camera.h"
 #include "Include/BVH.h"
@@ -42,13 +43,18 @@ static void OnObjectLoaded(ToolID modelId)
     Gameplay* gp = (Gameplay*)&g_Gameplay;
     Character* ch = &gp->character;
     Scene* scene = gp->scene;
-    u32 bundleIdx = Scene_AddBundleFinalize(scene, stage);
+    if (!stage) {
+        AX_WARN("import to scene failed: %s", modelPaths[modelId]);
+        return;
+    }
+    u32 bundleIdx = Scene_PublishBundle(scene, stage);
+    DeAllocTLSF(stage);
     if (bundleIdx == INVALID_BUNDLE) {
-        SDL_Log("import to scene failed: %s", stage->path);
+        AX_WARN("import to scene failed: %s", modelPaths[modelId]);
         return;
     }
 
-    SpawnResult sparseResult = Scene_Spawn(scene, bundleIdx, VecZero(), QIdentity(), VecOne(), EntityFlags_None);
+    SpawnResult sparseResult = Scene_Spawn(scene, bundleIdx, VecZero(), QIdentity(), VecOne(), EntityFlags_Transient);
     EntityID id = EntityIDFromSparseData(scene, sparseResult.sparse);
     Entity* entity = Scene_GetEntity(scene, id);
     if (modelId == ToolNone)
@@ -91,7 +97,8 @@ static void OnBeforeDestroyScene(void* ctx, void* scene)
 static s32 LoadObjectAsync(void* userData)
 {
     u64 idx = (u64)userData;
-    loadedModels[idx] = Scene_AddBundleFromPathStage(GetActiveScene(), modelPaths[idx]);
+    BundleDesc desc = { .path = modelPaths[idx], .transient = true };
+    loadedModels[idx] = Scene_StageBundle(&desc);
     return 1;
 }
 

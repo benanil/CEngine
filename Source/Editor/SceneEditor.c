@@ -5,6 +5,7 @@
 #include "Include/Random.h"
 #include "Include/Algorithm.h"
 #include "Include/Scene.h"
+#include "Include/SceneSerializer.h"
 #include "Include/FileSystem.h"
 #include "Include/AssetManager.h"
 #include "Include/Rendering.h"
@@ -280,7 +281,7 @@ void SceneAddPrimitive(void* data)
 {
     Scene* scene = GetActiveScene();
     MeshType meshType = (MeshType)((u64)data);
-    u32 bundle = Scene_AddBundleCached(scene, GetUnitPrimitive(meshType), GetPrimitiveName(meshType));
+    u32 bundle = Scene_AddRuntimeBundle(scene, GetUnitPrimitive(meshType), GetPrimitiveName(meshType));
     Scene_Spawn(scene, bundle, VecZero(), QIdentity(), VecOne(), EntityFlags_ColliderEnabled);
 }
 

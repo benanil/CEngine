@@ -3,6 +3,7 @@
 #include "Include/UIWindow.h"
 #include "Include/AssetManager.h"
 #include "Include/Scene.h"
+#include "Include/SceneBundleCache.h"
 #include "Include/Platform.h"
 #include "Include/Algorithm.h"
 #include "Include/GLTFParser.h"
@@ -394,7 +395,7 @@ static void ImportMeshToSceneFinish(SceneAsyncRequest* request)
     Scene* scene = GetActiveScene();
     if (!scene) scene = EditorNewScene();
 
-    u32 bundleIdx = Scene_AddBundleFinalize(scene, request->sceneBundleStage);
+    u32 bundleIdx = Scene_PublishBundle(scene, request->sceneBundleStage);
     if (bundleIdx == INVALID_BUNDLE)
     {
         AX_ERROR("import to scene failed: %s", request->path);

@@ -91,6 +91,22 @@ static const v128f* RockTangentConst(void)
     t = VecSetR(1.0f, 0.0f, 0.0f, 1.0f);
     return &t;
 }
+
+RockDesc RockDescDefault(void)
+{
+    return (RockDesc) {
+        .radius       = 2.0f,
+        .roughness    = 0.35f,
+        .frequency    = 1.0f,
+        .fractureWarp = 0.25f,
+        .persistence  = 0.5f,
+        .lacunarity   = 2.0f,
+        .octaves      = 3,
+        .resolution   = 16u,
+        .pieceCount   = 8u,
+        .seed         = 47952u
+    };
+}
  
 RockMeshes GenerateRock(const RockDesc* desc)
 {

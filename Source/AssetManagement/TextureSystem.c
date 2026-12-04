@@ -73,6 +73,7 @@ static SDL_GPUComputePipeline* gCopyRGPipeline;
 // transient queue, only lives inside one TextureSystem_AppendBundle call
 static PageCopyRequest gCopyRequests[MAX_TEXTURE_DESCRIPTORS];
 static u32 gNumCopyRequests;
+static u32 gDeviceCompressed;
 
 static u32 MipCountForSize(u32 width, u32 height)
 {
@@ -195,6 +196,12 @@ static void InitCopyPipelines(void)
 void TextureSystem_InitDevice(void)
 {
     InitCopyPipelines();
+    gDeviceCompressed = IsBlockCompressedFormat(SelectAlbedoPageFormat()) && IsBlockCompressedFormat(SelectRGPageFormat()) ? 1u : 0u;
+}
+
+u32 TextureSystem_DeviceCompressed(void)
+{
+    return gDeviceCompressed;
 }
 
 void TextureSystem_DestroyDevice(void)
@@ -990,12 +997,42 @@ void TextureSystem_ResetPacking(TextureSystem* ts)
     CreateInitialPages(ts);
 }
 
+static void WriteBundleMaterialsWithoutImages(TextureSystem* ts, const SceneBundle* bundle, u32 materialOffset, u32 numMaterials)
+{
+    for (u32 m = 0; m < numMaterials; m++)
+    {
+        const AMaterial* src = &bundle->materials[m];
+        MaterialGPU* dst = &ts->materials[materialOffset + m];
+        dst->albedoDescriptor = TextureDesc_Albedo;
+        dst->normalDescriptor = TextureDesc_Normal;
+        dst->metallicRoughnessDescriptor = TextureDesc_MetallicRoughness;
+        dst->flags = PackMaterialFlags(src);
+        dst->baseColorFactor = src->baseColorFactor;
+        dst->metallicRoughnessFactor = ((u32)src->metallicFactor << 16u) | src->roughnessFactor;
+    }
+    if (materialOffset + numMaterials > ts->materialWatermark)
+        ts->materialWatermark = materialOffset + numMaterials;
+    UpdateGPUBuffer(ts->materialBuffer, ts->materials + materialOffset,
+                    numMaterials * sizeof(MaterialGPU), materialOffset * sizeof(MaterialGPU));
+}
+
 s32 TextureSystem_AppendBundle(TextureSystem* ts, const SceneBundle* bundle, const Texture* stagingTextures, u32 materialOffset)
 {
     double startTime = TimeSinceStartup();
     u32 numImages = bundle->numImages > 0 ? (u32)bundle->numImages : 0u;
     u32 numMaterials = bundle->numMaterials > 0 ? (u32)bundle->numMaterials : 0u;
-    if (numImages == 0u || numMaterials == 0) return 1;
+    if (numMaterials == 0) return 1;
+
+    if (numImages == 0u)
+    {
+        if (materialOffset + numMaterials > MAX_GPU_MATERIALS)
+        {
+            AX_ERROR("maximum GPU materials reached: offset=%d count=%d", materialOffset, numMaterials);
+            return 0;
+        }
+        WriteBundleMaterialsWithoutImages(ts, bundle, materialOffset, numMaterials);
+        return 1;
+    }
 
     if (materialOffset + numMaterials > MAX_GPU_MATERIALS)
     {

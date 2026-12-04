@@ -1,3 +1,5 @@
+#include "Include/AssetManager.h"
+#include "Include/SceneBundleAuthoring.h"
 #include "Include/RenderSet.h"
 #include "Include/FileSystem.h"
 #include "Include/Platform.h"
@@ -7,15 +9,20 @@
 #include "Include/TextureSystem.h"
 #include "Include/Memory.h"
 #include "Include/Scene.h"
+#include "Include/SceneBundleCache.h"
 #include "Include/Terrain.h"
 #include "Include/Random.h"
 #include "Include/Algorithm.h"
 #include "Source/Terrain/TerrainInternal.h"
+
 #include "Math/Noise.h"
 #include "Math/Quaternion.h"
 #include "Math/Bitpack.h"
+
 #include "Include/UIWindow.h"
+
 #include <box3d/box3d.h>
+#include <SDL3/SDL_stdinc.h>
 
 // discrete procedural foliage: one entity per placement, placed by worker jobs and
 // attached to the chunk that owns it. renders through gFoliage.scene's own render sets
@@ -121,10 +128,67 @@ static void VisitFile(const char* path, void* data)
         .frequency    = 0.5,
         .groupIndex   = 0u,
         .enabled      = true, // off by default until placement/visuals are verified per type
-        .colliderEntity     = false,
+        .colliderEntity = false,
         .sizeVariance = true,
     };
 }
+
+static inline f32 NormalAlignFromBounds(v128f localBoundsMin, v128f localBoundsMax)
+{
+    v128f size = VecSub(localBoundsMax, localBoundsMin);
+    f32 widthX = VecGetX(size);
+    f32 widthZ = VecGetZ(size);
+    f32 horizontal = Sqrtf(widthX * widthX + widthZ * widthZ);
+    f32 aspect = VecGetY(size) / Maxf32(horizontal, 1.0e-3f);
+    f32 tallness = Maxf32(aspect, 1.0f);
+    return Clampf32(1.0f / (tallness * tallness * tallness), 0.03f, 0.75f);
+}
+
+static void PrepareRocks()
+{
+    if (gFoliage.numTypes >= T_MAX_FOLIAGE_SCENE - 1u) {
+        AX_WARN("no free foliage type for rocks");
+        return;
+    }
+    RockDesc rockDesc = RockDescDefault();
+    RockMeshes meshes = GenerateRock(&rockDesc);
+    SceneBundle* bundle = meshes.visual.bundle;
+    RenderSet* set = &gFoliage.scene.surfaceSet;
+    TextureRef albedo = SceneBundle_AddImageFile(bundle, "Assets/Foliage/Rocks/RockSeamless.png");
+    MaterialDesc desc = MaterialDesc_Default();
+    desc.baseColorTexture = albedo;
+    desc.roughness = 0.41f;
+    u32 material = SceneBundle_AddMaterial(bundle, &desc);
+    SceneBundle_SetMaterial(bundle, material);
+    u32 bundleIdx = Scene_AddRuntimeBundle(&gFoliage.scene, bundle, "RockVisual");
+    if (bundleIdx == INVALID_BUNDLE) {
+        AX_WARN("rock bundle add failed");
+        return;
+    }
+
+    FoliageType* rockBase = &gFoliage.types[gFoliage.numTypes++];
+    SDL_strlcpy(rockBase->path, "RockVisual", sizeof(rockBase->path));
+    SDL_strlcpy(rockBase->name, "RockVisual", sizeof(rockBase->name));
+    rockBase->bundleIdx = bundleIdx;
+    rockBase->params.colliderType   = b3_hullShape;
+    rockBase->params.colliderEntity = 0;
+    rockBase->params.groupIndex = gFoliage.numTypes + 1;
+    rockBase->params.density = 6.0f;
+    rockBase->params.size = 1.0f;
+    rockBase->params.frequency = 0.5f;
+    rockBase->params.colliderRadius = 1.0f;
+    rockBase->params.sizeVariance = 1;
+    rockBase->params.rarity = 0.9f;
+    rockBase->params.enabled = true;
+
+    rockBase->numEntities = CountNumEntities(set, rockBase->bundleIdx, 1, NULL, false);
+    
+    Range range = set->bundlePrimRange[rockBase->bundleIdx];
+    PrimitiveGroup* pg = &set->primitiveGroups[range.start];
+    rockBase->localBaseY = VecGetY(pg->aabbMin);
+    rockBase->normalAlign = NormalAlignFromBounds(pg->aabbMin, pg->aabbMax);
+}
+
 
 void Foliage_Init()
 {
@@ -139,26 +203,23 @@ void Foliage_Init()
         AX_WARN("foliage file traverse failed!");
         return;
     }
-    if (gFoliage.numTypes == 0) return;
-
     // Stage every foliage bundle's mesh+texture load across worker threads via ParallelFor.
     // Finalize (RenderSet/TextureSystem/AnimationSystem mutation) still runs serially on the
     // main thread afterwards, same as the rest of Scene_Init's callers.
     SceneBundleStage* stages = CAllocTLSFArray(SceneBundleStage, T_MAX_FOLIAGE_SCENE);
     for (u32 i = 0; i < gFoliage.numTypes; i++)
     {
-        stages[i].path      = StringDuplicate(gFoliage.types[i].path);
-        stages[i].cacheKey  = StringToHash64(stages[i].path);
-        stages[i].skinned   = false;
+        BundleDesc desc = { .path = gFoliage.types[i].path };
+        SceneBundleStage_Init(&stages[i], &desc);
     }
-    ParallelFor(gFoliage.numTypes, 1u, SceneStageRange, &(SceneStageRangeCtx){ stages, false });
+    ParallelFor(gFoliage.numTypes, 1u, SceneStageRange, stages);
     RenderSet* set = &gFoliage.scene.surfaceSet;
 
     for (u32 i = 0; i < gFoliage.numTypes; i++)
     {
         FoliageType* type = &gFoliage.types[i];
         AX_LOG("foliage: %s", type->path);
-        u32 bundleIdx = Scene_AddBundleFinalize(&gFoliage.scene, &stages[i]);
+        u32 bundleIdx = Scene_PublishBundle(&gFoliage.scene, &stages[i]);
         type->bundleIdx = bundleIdx;
         if (bundleIdx == INVALID_BUNDLE) continue;
 
@@ -179,16 +240,11 @@ void Foliage_Init()
             localBoundsMax = VecMax(localBoundsMax, group->aabbMax);
         }
         type->localBaseY = VecGetY(localBoundsMin);
-        f32 height = VecGetY(localBoundsMax) - VecGetY(localBoundsMin);
-        f32 widthX = VecGetX(localBoundsMax) - VecGetX(localBoundsMin);
-        f32 widthZ = VecGetZ(localBoundsMax) - VecGetZ(localBoundsMin);
-        f32 horizontal = Sqrtf(widthX * widthX + widthZ * widthZ);
-        f32 aspect = height / Maxf32(horizontal, 1.0e-3f);
-        f32 tallness = Maxf32(aspect, 1.0f);
-        type->normalAlign = Clampf32(1.0f / (tallness * tallness * tallness), 0.03f, 0.75f);
+        type->normalAlign = NormalAlignFromBounds(localBoundsMin, localBoundsMax);
     }
     gFoliage.changedGroups = ~0ull;
     DeAllocTLSF(stages);
+    PrepareRocks();
 }
 
 void Foliage_Destroy()
@@ -233,9 +289,8 @@ void Foliage_SetParams(u32 index, const FoliageParams* params)
     if (!params || index >= gFoliage.numTypes) return;
     FoliageType* type = &gFoliage.types[index];
     type->params = *params;
-    u32 group = Foliage_BaseTypeOfGroup(params->groupIndex);
     BitsetSet(&gFoliage.changedGroups, params->groupIndex);
-    bool isBaseType = group == params->groupIndex;
+    bool isBaseType = Foliage_BaseTypeOfGroup(params->groupIndex) == (s32)index;
     if (!isBaseType) return;
 
     for (int i = 0; i < gFoliage.numTypes; i++)
@@ -272,7 +327,7 @@ void Foliage_Save(const char* path)
         AFileWriteNamedI32(" collider:"    , params.colliderType, file);
         AFileWriteNamedI32(" sizeVariance:", params.sizeVariance, file);
         AFileWriteNamedI32(" colliderEntity:", (s32)params.colliderEntity, file);
-        AFileWriteNamedI32(" colliderRadius:", params.colliderRadius, file);
+        AFileWriteNamedF32(" colliderRadius:", params.colliderRadius, file);
         AFileWrite("\n", 1, file, 1);
     }
     AFileClose(file);

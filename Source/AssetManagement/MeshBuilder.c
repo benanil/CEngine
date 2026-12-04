@@ -1,12 +1,15 @@
 #include "Include/AssetManager.h"
+#include "Include/Memory.h"
+#include "Include/SceneBundleAuthoring.h"
 #include "Math/Quaternion.h"
 
 static APrimitive* PrepareSingleMeshBundle(SceneBundle* result, u32 numVertex, s32 numIndex, const char* name)
 {
     MemSet(result, 0x0, sizeof(SceneBundle));
     Pow2Allocator* allocator = AllocTLSF(sizeof(Pow2Allocator));
-    size_t allocatorSize = (sizeof(v128f) * numVertex * 4ull) + // 4 attributes position, texcoord, normal, tangent
-                           (sizeof(u32) * numIndex);
+    size_t allocatorSize = (sizeof(v128f) * numVertex * 4ull) +
+                           (sizeof(u32) * numIndex) +
+                           RUNTIME_BUNDLE_AUTHORING_BYTES;
     Pow2Alloc_Init(allocator, NextPowerOf2_64(allocatorSize));
     result->allocator = allocator;
     result->totalVertices = numVertex;
@@ -27,10 +30,17 @@ static APrimitive* PrepareSingleMeshBundle(SceneBundle* result, u32 numVertex, s
     mesh->name = (char*)name;
     result->totalPrimitives = mesh->numPrimitives = 1;
     APrimitive* primitive = mesh->primitives = (APrimitive*)Pow2Alloc(allocator, sizeof(APrimitive));
-    primitive->mode = 4; // triangle
+    primitive->mode = 4;
     primitive->indexType   = GraphicType_Unsignedi32;
     primitive->attributes  = AAttribType_POSITION | AAttribType_TEXCOORD_0 | AAttribType_NORMAL | AAttribType_TANGENT;
     primitive->numVertices = numVertex;
+
+    size_t materialBytes = sizeof(AMaterial) * RUNTIME_BUNDLE_MAX_MATERIALS;
+    size_t imageBytes    = sizeof(AImage)    * RUNTIME_BUNDLE_MAX_IMAGES;
+    size_t textureBytes  = sizeof(ATexture)  * RUNTIME_BUNDLE_MAX_TEXTURES;
+    result->materials = (AMaterial*)Pow2Alloc(allocator, materialBytes);
+    result->images    = (AImage*)Pow2Alloc(allocator, imageBytes);
+    result->textures  = (ATexture*)Pow2Alloc(allocator, textureBytes);
     return primitive;
 }
 
@@ -53,30 +63,31 @@ SceneBundle* GenerateGrid(float segmentSize, u32 ver, u32 hor)
 {
     const u32 numVertex = (ver + 1) * (hor + 1);
     const u32 numIndex  = ver * hor * 2 * 3;
+    const u32 stride    = hor + 1;
     MeshBuilder b = MeshBuilder_Create(numVertex, numIndex, GetPrimitiveName(MeshType_Grid));
     for (u32 x = 0u; x <= ver; x++)
     {
         f32 uvX = (f32)x / (f32)(ver);
         for (u32 z = 0u; z <= hor; z++)
         { 
-            b.positions[x * hor + z] = (float3) { x * segmentSize, 0.0f, z * segmentSize };
-            b.texCoords[x * hor + z] = (float2) { uvX, (f32)z / (f32)hor};
-            b.normals  [x * hor + z] = (float3) { 0.0f, 1.0f, 0.0f };
-            b.tangents [x * hor + z] = VecSetR(0.0f, 0.0f, 1.0f, 0.0f);
+            b.positions[x * stride + z] = (float3) { x * segmentSize, 0.0f, z * segmentSize };
+            b.texCoords[x * stride + z] = (float2) { uvX, (f32)z / (f32)hor};
+            b.normals  [x * stride + z] = (float3) { 0.0f, 1.0f, 0.0f };
+            b.tangents [x * stride + z] = VecSetR(0.0f, 0.0f, 1.0f, 0.0f);
         }
     }
 
-    for (unsigned row = 0, ii = 0; row < ver - 1; ++row)
+    for (u32 row = 0, ii = 0; row < ver; ++row)
     {
-        for (unsigned col = 0; col < hor - 1; ++col)
+        for (u32 col = 0; col < hor; ++col)
         {
-            b.indices[ii + 0] = row * hor + col + 1;
-            b.indices[ii + 1] = row * hor + col;
-            b.indices[ii + 2] = (row + 1) * hor + col;
+            b.indices[ii + 0] = row * stride + col;
+            b.indices[ii + 1] = row * stride + col + 1;
+            b.indices[ii + 2] = (row + 1) * stride + col;
 
-            b.indices[ii + 3] = (row + 1) * hor + col;
-            b.indices[ii + 4] = (row + 1) * hor + col + 1;
-            b.indices[ii + 5] = row * hor + col + 1;
+            b.indices[ii + 3] = (row + 1) * stride + col;
+            b.indices[ii + 4] = row * stride + col + 1;
+            b.indices[ii + 5] = (row + 1) * stride + col + 1;
             ii += 6;
         }
     }
@@ -409,35 +420,51 @@ static SceneBundle* unitGrid     = NULL;
 static SceneBundle* unitCylinder = NULL;
 static SceneBundle* unitCone     = NULL;
 static SceneBundle* unitSphere   = NULL;
-static SceneBundle* unitRock     = NULL;
 
-SceneBundle* GetUnitRock() {
-    RockDesc desc = RockDescDefault();
-    return unitRock ? unitRock : (unitRock = GenerateRock(&desc).visual.bundle);
+#define CHECKER_SIZE 128u
+#define CHECKER_CELL 16u
+
+static SceneBundle* WithCheckerMaterial(SceneBundle* bundle)
+{
+    static const u32 colors[2] = { 0xFF808080u, 0xFFE6E6E6u };
+    const u64 numBytes = CHECKER_SIZE * CHECKER_SIZE * sizeof(u32);
+    u32* pixels = (u32*)ArenaPushGlobal(numBytes);
+    for (u32 y = 0; y < CHECKER_SIZE; y++)
+        for (u32 x = 0; x < CHECKER_SIZE; x++)
+            pixels[y * CHECKER_SIZE + x] = colors[(x / CHECKER_CELL + y / CHECKER_CELL) & 1u];
+
+    MaterialDesc desc = MaterialDesc_Default();
+    desc.baseColorTexture = SceneBundle_AddImageMemory(bundle, pixels, CHECKER_SIZE, CHECKER_SIZE);
+    desc.roughness = 0.8f;
+    u32 material = SceneBundle_AddMaterial(bundle, &desc);
+    if (material != MATERIAL_INDEX_INVALID)
+        SceneBundle_SetMaterial(bundle, material);
+    ArenaPopGlobal(numBytes);
+    return bundle;
 }
 
 SceneBundle* GetUnitCapsule() {
-    return unitCapsule ? unitCapsule : (unitCapsule = GenerateCapsule(1.0f, 1.8f, 16));
+    return unitCapsule ? unitCapsule : (unitCapsule = WithCheckerMaterial(GenerateCapsule(1.0f, 1.8f, 16)));
 }
 
 SceneBundle* GetUnitCube() {
-    return unitCube ? unitCube : (unitCube = GenerateCube(1.0f));
+    return unitCube ? unitCube : (unitCube = WithCheckerMaterial(GenerateCube(1.0f)));
 }
 
 SceneBundle* GetUnitGrid() {
-    return unitGrid ? unitGrid : (unitGrid = GenerateGrid(1.0f, 10, 10));
+    return unitGrid ? unitGrid : (unitGrid = WithCheckerMaterial(GenerateGrid(1.0f, 10, 10)));
 }
 
 SceneBundle* GetUnitCylinder() {
-    return unitCylinder ? unitCylinder : (unitCylinder = GenerateCylinder(1.0f, 1.0f, 16));
+    return unitCylinder ? unitCylinder : (unitCylinder = WithCheckerMaterial(GenerateCylinder(1.0f, 1.0f, 16)));
 }
 
 SceneBundle* GetUnitCone() {
-    return unitCone ? unitCone : (unitCone = GenerateCone(1.0f, 0.5f, 16));
+    return unitCone ? unitCone : (unitCone = WithCheckerMaterial(GenerateCone(1.0f, 0.5f, 16)));
 }
 
 SceneBundle* GetUnitSphere() {
-    return unitSphere ? unitSphere : (unitSphere = GenerateSphere(1.0f, 16, 16));
+    return unitSphere ? unitSphere : (unitSphere = WithCheckerMaterial(GenerateSphere(1.0f, 16, 16)));
 }
 
 MeshType IsBundlePrimitive(SceneBundle* bundle)

@@ -148,7 +148,7 @@ bool EditorGizmoDuplicateSelected(void)
         SparseData* sparse;
         if (GetKeyDown(SDLK_LSHIFT)) {
             sparse = Scene_Spawn(scene, EntityGetBundleId(set, target), pos, EntityGetRotation(target), 
-                                 EntityGetScaleV(target), EntityGetFlags(target)).sparse;
+                                 EntityGetScaleV(target), (EntityFlags)(EntityGetFlags(target) & ~EntityFlags_Transient)).sparse;
         }
         else {
             Entity copy = *target;

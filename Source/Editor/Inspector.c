@@ -41,7 +41,7 @@ void SceneEventDuplicateBundle(void* unused)
 
     Entity* entity = Scene_GetEntity(scene, sceneSelectedEntity);
     const SceneBundleRef* ref = &scene->bundleRefs[sceneSelectedEntity];
-    const RenderSet* set = ref->skinned ? &scene->skinnedSet : &scene->surfaceSet;
+    const RenderSet* set = SceneBundleRef_IsSkinned(ref) ? &scene->skinnedSet : &scene->surfaceSet;
 
     v128f position = VecZero();
     v128f rotation = QIdentity();
@@ -356,8 +356,10 @@ void SceneInspectorUI(Scene* scene)
     if (!sceneObjectSelection.skinned) return;
     if (sceneObjectSelection.bundleIdx >= scene->numBundles) return;
     const SceneBundle* bundle = scene->skinnedSet.bundles[sceneObjectSelection.bundleIdx];
-    const SceneBundleRef* ref = &scene->bundleRefs[Scene_BundleIdx(scene, bundle)];
     if (!bundle || bundle->numAnimations <= 0) return;
+    u32 sceneBundleIdx = Scene_BundleIdx(scene, bundle);
+    if (sceneBundleIdx == INVALID_BUNDLE) return;
+    const SceneBundleRef* ref = &scene->bundleRefs[sceneBundleIdx];
 
     UIDivider(CLAY_ID("InspectorAnimDivider"));
     u32 animLocal = sceneObjectSelection.animIdx;
