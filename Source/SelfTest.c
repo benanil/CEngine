@@ -8,6 +8,7 @@
 #include "Include/Terrain.h"
 #include "Source/Terrain/TerrainInternal.h"
 #include "Source/Gameplay/Debris.h"
+#include "Source/Gameplay/HitShake.h"
 #include "Include/Physics.h"
 #include "Include/FileSystem.h"
 #include "Include/Algorithm.h"
@@ -26,6 +27,7 @@
 #define SELF_TEST_SKINNED "Assets/Meshes/Paladin/Paladin.gltf"
 
 #define SELF_TEST_DEFAULT_ALBEDO 1u
+#define SELF_TEST_MIN_FOLIAGE    150u
 
 #define CHECK(cond) SelfTestCheck((cond), #cond, __LINE__)
 
@@ -35,7 +37,6 @@ typedef struct GeometryCounts_
 } GeometryCounts;
 
 extern Graphics gGFX;
-extern Camera g_Camera;
 
 static u32 gNumChecks;
 static u32 gNumFailures;
@@ -335,23 +336,20 @@ static u32 CountRocks(u32 key, u32* numWithKey)
     return count;
 }
 
+// full terrain generation is slow, these tests only need enough chunks to hold some foliage
 static void PumpTerrain(void)
 {
-    for (u32 i = 0; i < 200; i++)
+    const RenderSet* set = &Foliage_GetScene()->surfaceSet;
+    for (u32 i = 0; i < 400 && set->numEntities < SELF_TEST_MIN_FOLIAGE; i++)
     {
         tUpdate();
-        SDL_Delay(5);
+        SDL_Delay(2);
     }
 }
 
 static void TestRockBreaking(void)
 {
-    Scene* scene = Scene_NewActive();
-    if (!CHECK(scene != NULL)) return;
-    TerrainGenParams params = Terrain_DefaultGenParams();
-    Terrain_CreateWorld(&params);
-    PumpTerrain();
-
+    Scene* scene = GetActiveScene();
     FoliageInstance rock;
     if (!CHECK(FindRock(&rock))) return;
     CHECK(rock.debrisSet != DEBRIS_INVALID_SET);
@@ -360,7 +358,32 @@ static void TestRockBreaking(void)
     u32 withKey;
     u32 numRocks = CountRocks(rock.key, &withKey);
     CHECK(withKey == 1u);
+    // the tool contact query finds the rock at its center and nothing far above it
+    float3 center = EntityGetPos(&rock.entity);
+    float3 above = { center.x, center.y + 50.0f, center.z };
+    PhysTouch touch;
+    Physics_OverlapCapsule(center, center, 0.1f, PhysBit_Foliage, &touch);
+    bool found = false;
+    for (u32 i = 0; i < touch.numFoliage; i++)
+        found |= EntityIDSparse(touch.foliage[i]) == rock.sparseIdx;
+    CHECK(found);
+    Physics_OverlapCapsule(above, above, 0.1f, PhysBit_Foliage, &touch);
+    CHECK(touch.numFoliage == 0u);
+    Physics_OverlapCapsule(above, center, 0.1f, PhysBit_Foliage, &touch); // swept
+    CHECK(touch.numFoliage > 0u);
+
+    // a hit shake moves the object and ends exactly at the rest transform, also when restarted
+    HitShake_Start(&rock, (float3){ 1.0f, 0.0f, 0.0f });
+    HitShake_Update(HIT_SHAKE_DURATION * 0.1f);
+    FoliageInstance shaken;
+    CHECK(Foliage_FindInstance(rock.sparseIdx, &shaken) && shaken.entity.scale != rock.entity.scale);
+    HitShake_Start(&shaken, (float3){ 0.0f, 0.0f, 1.0f });
+    HitShake_Update(HIT_SHAKE_DURATION);
+    CHECK(Foliage_FindInstance(rock.sparseIdx, &shaken) && shaken.entity.scale == rock.entity.scale);
+    CHECK(Vec3Get(shaken.entity.position).x == Vec3Get(rock.entity.position).x);
+    HitShake_Start(&rock, (float3){ 1.0f, 0.0f, 0.0f });
     Foliage_RemoveInstance(&rock);
+    HitShake_Update(0.01f); // object gone while shaking
     CHECK(CountRocks(rock.key, &withKey) == numRocks - 1u && withKey == 0u);
 
     u32 numEntities = set->numEntities;
@@ -392,58 +415,33 @@ static void TestRockBreaking(void)
         Foliage_GetParams(i, &foliage);
         Foliage_SetParams(i, &foliage);
     }
-    PumpTerrain();
+    tUpdate(); // dirty chunks are replaced within one frame
     CHECK(CountRocks(rock.key, &withKey) > 0u && withKey == 0u);
-    Terrain_DeleteWorld();
-    CHECK(Debris_NumBursts() == 0u);
 }
 
-// streaming chunks out moves foliage entities around, every such frame has to request a gpu upload
-static void TestFoliageStreaming(void)
+// anything that moves dense entities has to request a gpu upload by itself, otherwise the
+// stale copy gets culled with the new counts (rocks popping while chunks stream out)
+static void TestFoliageUploadRequest(void)
 {
-    TerrainGenParams params = Terrain_DefaultGenParams();
-    Terrain_CreateWorld(&params);
-    PumpTerrain();
+    RenderSet* set = &Foliage_GetScene()->surfaceSet;
+    FoliageInstance rock;
+    if (!CHECK(FindRock(&rock))) return;
 
-    Scene* foliage = Foliage_GetScene();
-    float3 start = g_Camera.position;
-    u32 numChanged = 0, numStale = 0;
-    for (u32 move = 0; move < 8; move++)
-    {
-        // let builds settle, so the first frames after the jump only evict old chunks
-        PumpTerrain();
-        PumpTerrain();
-        g_Camera.position.x += 48.0f;
-        for (u32 i = 0; i < 40; i++)
-        {
-            // what the renderer does after uploading
-            foliage->renderDataDirty = 0;
-            foliage->surfaceSet.layoutDirty = 0;
-            u32 before = foliage->surfaceSet.numEntities;
-            tUpdate();
-            if (foliage->surfaceSet.numEntities != before)
-            {
-                numChanged++;
-                numStale += !foliage->renderDataDirty && !foliage->surfaceSet.layoutDirty;
-            }
-            SDL_Delay(5);
-        }
-    }
-    g_Camera.position = start;
-    SDL_Log("SELFTEST foliage streaming: %u frames changed entities, %u without upload", numChanged, numStale);
-    CHECK(numChanged > 0u);
-    CHECK(numStale == 0u);
-    Terrain_DeleteWorld();
+    set->layoutDirty = 0;
+    Foliage_RemoveInstance(&rock); // stages the removal and compacts
+    CHECK(set->layoutDirty != 0);
+    set->layoutDirty = 0;
+    RenderSet_CompactEntities(set); // what chunk eviction calls
+    CHECK(set->layoutDirty != 0);
+    set->layoutDirty = 0;
+    Debris_Spawn(rock.debrisSet, &rock.entity, EntityGetPos(&rock.entity), (float3){ 1.0f, 0.0f, 0.0f });
+    CHECK(set->layoutDirty != 0);
+    Debris_Update(DEBRIS_SOLID_TIME + DEBRIS_FADE_TIME);
 }
 
 // every placed object has to be found back from nothing but its sparse id and position
 static void TestFoliageLookup(void)
 {
-    TerrainGenParams params = Terrain_DefaultGenParams();
-    Terrain_CreateWorld(&params);
-    PumpTerrain();
-    PumpTerrain();
-
     u32 total = 0, missed = 0;
     IterateSetBits(tGetOccupiedChunksBitset(), T_CHUNK_BITSET_WORDS * 64,
     {
@@ -461,7 +459,25 @@ static void TestFoliageLookup(void)
     SDL_Log("SELFTEST foliage lookup: %u objects, %u missed", total, missed);
     CHECK(total > 0u);
     CHECK(missed == 0u);
+}
+
+// generating terrain dominates the run time, these share one world
+static void TestFoliageWorld(void)
+{
+    if (!CHECK(Scene_NewActive() != NULL)) return;
+    TerrainGenParams params = Terrain_DefaultGenParams();
+    Terrain_CreateWorld(&params);
+    PumpTerrain();
+
+    SDL_Log("SELFTEST foliage lookup");
+    TestFoliageLookup();
+    SDL_Log("SELFTEST rock breaking");
+    TestRockBreaking();
+    SDL_Log("SELFTEST foliage upload request");
+    TestFoliageUploadRequest();
+
     Terrain_DeleteWorld();
+    CHECK(Debris_NumBursts() == 0u);
 }
 
 static void TestTerrainFiles(void)
@@ -513,12 +529,7 @@ bool SelfTest_Run(void)
     TestTransientSave();
     SDL_Log("SELFTEST foliage params");
     TestFoliageParams();
-    SDL_Log("SELFTEST rock breaking");
-    TestRockBreaking();
-    SDL_Log("SELFTEST foliage streaming");
-    TestFoliageStreaming();
-    SDL_Log("SELFTEST foliage lookup");
-    TestFoliageLookup();
+    TestFoliageWorld();
     SDL_Log("SELFTEST terrain files");
     TestTerrainFiles();
 

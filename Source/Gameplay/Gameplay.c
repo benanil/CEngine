@@ -1,6 +1,7 @@
 
 #include "Gameplay.h"
 #include "Harvest.h"
+#include "HitShake.h"
 
 #include <box3d/box3d.h>
 #include <SDL3/SDL_gpu.h>
@@ -214,7 +215,10 @@ static void CharacterUI(Character* ch, Gameplay* gp)
             UIEditFloatN("tool offset", (f32*)&tool->offset, 3, -1.5f, 1.5f, 3);
             UIEditFloatN("tool euler", (f32*)&tool->euler, 3, -180.0f, 180.0f, 3);
             UIEditFloat("tool scale", (f32*)&tool->scale, -1.0f, 1.0f, 0.01f, 3);
-            UIEditFloat("impact phase", Harvest_ImpactPhase(toolIdx), 0.0f, 1.0f, 0.01f, 2);
+            f32 tipRange = 3.0f / Maxf32(tool->scale, 0.001f); // 3 meters in mesh units
+            UIEditFloatN("tool tip", (f32*)&tool->tip, 3, -tipRange, tipRange, 3);
+            UIEditFloat("tip radius", (f32*)&tool->tipRadius, 0.01f, 1.0f, 0.01f, 2);
+            UIEditFloat("hit delay", (f32*)&tool->hitDelay, 0.0f, 0.95f, 0.01f, 2);
         }
         UISpacing(CLAY_ID("CharacterMovementDevider"), 10);
         
@@ -273,6 +277,15 @@ void HoldTool(mat4x4 hand, Gameplay* gp, const Tool* tool)
     position = VecAdd(position, VecMulf(hand.r[1], VecGetY(tool->offset)));
     position = VecAdd(position, VecMulf(hand.r[2], VecGetZ(tool->offset)));
     
+    float3 tip = Vec3Get(position);
+    tip = F3Add(tip, QMulVec3(F3MulF(tool->tip, tool->scale), rotation));
+    gp->toolTip = tip;
+    gp->toolTipValid = true;
+    u32 tipColor = gp->toolTouching ? 0xFF0000FFu : 0xFF00FF00u;
+    v128f tipV = VecSetR(tip.x, tip.y, tip.z, 0.0f);
+    for (u32 axis = 0; axis < 3; axis++)
+        GizmoRing(tipV, hand.r[axis], tool->tipRadius, tipColor);
+
     for (u32 i = 0; i < tool->numEntity; i++)
     {
         Entity* obj = &surfaceSet->entities[axeSparse[i].id];
@@ -319,6 +332,7 @@ void Gameplay_UseBones(SDL_GPUFence* fence)
         g_Camera.target = g_Camera.position;
     }
 
+    gp->toolTipValid = false;
     if (gp->currentTool != ToolNone)
     {
         mat4x4 hand = gp->handBoneMat;
@@ -366,19 +380,29 @@ void Gameplay_Init()
     g_Gameplay.axe.scale    = 0.0035f;
     g_Gameplay.axe.offset   = VecSetR(-0.05, 0.4f, -0.176f, 0.0f);
     g_Gameplay.axe.euler    = (float3){-142.0f , 91.0f , 140.0f };
+    g_Gameplay.axe.tip      = (float3){ 0.0f, 207.0f, -95.0f }; // blade edge
+    g_Gameplay.axe.tipRadius = 0.15f;
+    g_Gameplay.axe.hitDelay = 0.30f;
     
     g_Gameplay.pickAxe.scale  = 0.6f;
     g_Gameplay.pickAxe.offset = VecSetR(-0.15f, 0.4f, 0.05f, 0.0f);
     g_Gameplay.pickAxe.euler  = (float3){ 0.0f, 0.0f, -90.0f };
+    g_Gameplay.pickAxe.tip    = (float3){ -0.82f, 0.73f, 0.0f }; // one point of the head
+    g_Gameplay.pickAxe.tipRadius = 0.15f;
+    g_Gameplay.pickAxe.hitDelay = 0.30f;
 
     g_Gameplay.shovel.scale  = 1.5f;
     g_Gameplay.shovel.offset = VecSetR(0.1f, -1.0f, -0.1f, 0.0f);
     g_Gameplay.shovel.euler  = (float3){ 10.0f, -0.0f, 90.0f };
+    g_Gameplay.shovel.tip    = (float3){ 0.0f, -0.55f, 0.05f }; // blade
+    g_Gameplay.shovel.tipRadius = 0.2f;
+    g_Gameplay.shovel.hitDelay = 0.30f;
 }
 
 void Gameplay_Update(f32 dt)
 {
     Debris_Update(dt);
+    HitShake_Update(dt);
     for (s32 i = 0; i < NumTools; i++)
         if (loadedModels[i]) OnObjectLoaded(i);
     
@@ -391,7 +415,7 @@ void Gameplay_Update(f32 dt)
     HandleInputs(ch, &g_Gameplay);
     
     CharacterMovement(&g_Gameplay, character, dt);
-    Harvest_Update(&g_Gameplay);
+    Harvest_Update(&g_Gameplay, dt);
 
     // DynamicMover_Draw(&ch->mover);
     // GizmoSetLineWidth(0.02f);

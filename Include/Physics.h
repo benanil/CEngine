@@ -131,6 +131,18 @@ void PhysicsDestroyEntityBody(struct Scene_* scene, const Entity* entity);
 
 void PhysicsCreateEntityBody(struct Scene_* scene, const Entity* entity, const void* data, b3ShapeType shapeType);
 
+#define PHYS_MAX_TOUCHES 8u
+
+typedef struct PhysTouch_
+{
+    EntityID foliage[PHYS_MAX_TOUCHES];
+    u32      numFoliage;
+    bool     terrain;
+} PhysTouch;
+
+// colliders overlapping the capsule a-b, a == b tests a sphere. debris is never reported
+void Physics_OverlapCapsule(float3 a, float3 b, f32 radius, u64 mask, PhysTouch* out);
+
 static inline b3Vec3 v128fToB3Vec3(v128f v)   { return (b3Vec3){ VecGetX(v), VecGetY(v), VecGetZ(v) }; }
 static inline b3Vec3 Float3ToB3Vec3(float3 v) { return (b3Vec3){ v.x, v.y, v.z }; }
 static inline float3 B3VecToFloat3(b3Pos p)   { return (float3){p.x, p.y, p.z }; }

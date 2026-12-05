@@ -10,10 +10,7 @@
 // plays the swing animation, ignored while the previous swing is still running
 void Harvest_Swing(Character* ch, ToolID tool, u16 anim);
 
-// resolves the hit once the swing animation reaches its impact moment
-void Harvest_Update(Gameplay* gp);
-
-// swing animation phase (0..1) of the hit, editable for tuning
-f32* Harvest_ImpactPhase(ToolID tool);
+// call every frame: a swing hits when the tool's contact point comes down onto a matching target
+void Harvest_Update(Gameplay* gp, f32 dt);
 
 #endif // HARVEST_H

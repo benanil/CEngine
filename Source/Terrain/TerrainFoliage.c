@@ -37,6 +37,7 @@
 #define T_ROCK_VARIANTS 4u
 #define T_ROCK_PIECES   8u
 #define T_BROKEN_CAPACITY 4096u // power of two, open addressing, 0 is empty
+#define T_ROCK_HULL_VERTS 48
 
 #define T_MIN_DENSITY 0.25f
 #define T_NOISE_AXIS_MAX (int)(T_CHUNK_CELLS * (1.0f / T_MIN_DENSITY)) 
@@ -212,6 +213,8 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex, u32* material)
     SDL_strlcpy(rock->name, visualNames[variant], sizeof(rock->name));
     rock->bundleIdx     = bundleIdx;
     rock->harvestTarget = HarvestTarget_Rock;
+    rock->hull          = b3CreateHull((const b3Vec3*)meshes.visual.positions, meshes.visual.primitive->numVertices, T_ROCK_HULL_VERTS);
+    if (!rock->hull) AX_WARN("rock hull failed, using box collider");
     rock->debrisSet     = debrisSet;
     rock->params = (FoliageParams){
         .density        = 6.0f,
@@ -731,14 +734,19 @@ static void SetFolliageCollider(const FoliageType* type, u32 numEntityAdded, Ren
     };
     b3Sphere sphere = { .center = v128fToB3Vec3(center), .radius = type->params.colliderRadius };
     b3BoxHull box;
+    b3HullData* meshHull = NULL;
     if (type->params.colliderType == b3_hullShape)
+    {
         box = b3MakeOffsetBoxHull(hx, hy, hz, v128fToB3Vec3(center));
+        if (type->hull)
+            meshHull = b3CloneAndTransformHull(type->hull, b3Transform_identity, v128fToB3Vec3(scaleV));
+    }
 
     void* data;
     switch (type->params.colliderType)
     {
         case b3_capsuleShape: data = &capsule; break;
-        case b3_hullShape:    data = &box;    break; 
+        case b3_hullShape:    data = meshHull ? (void*)meshHull : (void*)&box; break;
         case b3_sphereShape:  data = &sphere; break;
         default: data = NULL;
     }
@@ -766,6 +774,7 @@ static void SetFolliageCollider(const FoliageType* type, u32 numEntityAdded, Ren
         set->subNodes[rootSparse->subNodeOffset + i - 1] = i;
     }
     PhysicsCreateEntityBody(set->hookScene, rootEntity, data, type->params.colliderType);
+    if (meshHull) b3DestroyHull(meshHull); // the shape keeps its own copy
 }
 
 static u32 PlacementKey(int3 chunkMin, const tFoliagePlacement* placement)
@@ -845,6 +854,20 @@ bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out)
     out->debrisSet = type->debrisSet;
     out->chunkMin  = chunk->min;
     out->sparseIdx = sparseIdx;
+    return true;
+}
+
+bool Foliage_SetInstanceTransform(const FoliageInstance* instance, v128f position, v128f scale)
+{
+    tChunk* chunk;
+    const FoliageEntity* foliage = FindChunkEntry(instance->chunkMin, instance->sparseIdx, &chunk);
+    if (!foliage || foliage->key != instance->key) return false;
+
+    RenderSet* set = &gFoliage.scene.surfaceSet;
+    Entity* entity = &set->entities[set->sparseData[instance->sparseIdx].id];
+    EntitySetPositionV(entity, position);
+    EntitySetScaleV(entity, scale);
+    gFoliage.scene.renderDataDirty = 1;
     return true;
 }
 

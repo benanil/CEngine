@@ -939,3 +939,25 @@ s32 Physics_PhysicsRaycastPick(v128f origin, v128f dir, float rayLen, BVHHit* hi
         hit->bundleIdx = Scene_FindBundleForRenderGroup(scene, hit->skinnedSet != 0, hit->groupIdx);
     return 1;
 }
+
+static bool PhysicsTouchCallback(b3ShapeId shape, void* context)
+{
+    PhysTouch* touch = (PhysTouch*)context;
+    void* userData = b3Body_GetUserData(b3Shape_GetBody(shape));
+    if (PhysicsUserDataIsTerrain(userData))
+        touch->terrain = true;
+    else if (PhysicsUserDataIsFoliage(userData) && !PhysicsUserDataIsDebris(userData) && touch->numFoliage < PHYS_MAX_TOUCHES)
+        touch->foliage[touch->numFoliage++] = PhysicsUserDataEntity(userData);
+    return true;
+}
+
+void Physics_OverlapCapsule(float3 a, float3 b, f32 radius, u64 mask, PhysTouch* out)
+{
+    MemSet(out, 0, sizeof(*out));
+    float3 segment = F3Sub(b, a);
+    b3Vec3 points[2] = { b3Vec3_zero, Float3ToB3Vec3(segment) };
+    b3ShapeProxy proxy = { .points = points, .count = F3LenSq(segment) > 1.0e-8f ? 2 : 1, .radius = radius };
+    b3QueryFilter filter = b3DefaultQueryFilter();
+    filter.maskBits = mask;
+    b3World_OverlapShape(gPhysicsWorld, Float3ToB3Vec3(a), &proxy, filter, PhysicsTouchCallback, out);
+}

@@ -45,7 +45,10 @@ typedef struct Tool_
     float3 euler; // -142.0f, 91, 140
     EntityID id;
     f32 scale;
-    u32 numEntity, pad0, pad1;
+    u32 numEntity;
+    float3 tip;    // contact point on the working part, in mesh units
+    f32 tipRadius; // meters
+    f32 hitDelay;  // swing animation phase (0..1) before contacts count, skips the wind up
 } Tool;
 
 typedef struct Gameplay_
@@ -64,6 +67,9 @@ typedef struct Gameplay_
     mat4x4 headTopBoneMat;
     mat4x4 handBoneMat;
 
+    float3 toolTip;          // world position of the held tool's contact point
+    bool   toolTipValid;
+    bool   toolTouching;     // contact point overlaps foliage, tints the gizmo
     float3 cameraOffset;     // { 0.0f, -1.33, 0.3f };
     float  gravity;          // -25.0f;
     float  groundMinNormalY; // 0.7f;

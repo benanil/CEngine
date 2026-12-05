@@ -161,6 +161,8 @@ s32  Foliage_BaseTypeOfGroup(s32 group);
 void Foliage_ClearEntities();
 // sparseIdx: root sparse id inside the foliage surface set
 bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out);
+// rewrites the rendered position and scale, the collider is not moved. false when the object is gone
+bool Foliage_SetInstanceTransform(const FoliageInstance* instance, v128f position, v128f scale);
 // removes the object and keeps it gone for the rest of the session
 void Foliage_RemoveInstance(const FoliageInstance* instance);
      

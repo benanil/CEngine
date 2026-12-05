@@ -777,6 +777,12 @@
 								<Path>Source/Gameplay/Harvest.c</Path>
 							</File>
 							<File>
+								<Path>Source/Gameplay/HitShake.c</Path>
+							</File>
+							<File>
+								<Path>Source/Gameplay/HitShake.h</Path>
+							</File>
+							<File>
 								<Path>Source/Gameplay/Harvest.h</Path>
 							</File>
 							<File>
