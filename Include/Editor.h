@@ -24,6 +24,7 @@ void GizmoQuad(v128f a, v128f b, v128f c, v128f d, u32 color);
 void GizmoRing(v128f center, v128f axis, f32 radius, u32 color);
 void GizmoArrow(v128f center, v128f axisDir, f32 size, u32 color);
 void GizmoPlane(v128f center, v128f spanA, v128f spanB, f32 start, f32 end, u32 color);
+void GizmoSphere(v128f center, f32 radius, u32 color);
 void GizmoCapsule(v128f a, v128f b, f32 radius, u32 color);
 void GizmoCapsuleAt(v128f position, f32 height, f32 radius, u32 color);
 void GizmoAABB(v128f worldMin, v128f worldMax, u32 color);

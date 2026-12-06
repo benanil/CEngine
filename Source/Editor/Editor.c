@@ -27,6 +27,7 @@ static bool testOpen      = false;
 static bool sceneViewOpen = false; // closed = the scene fills the whole window like before
 static bool terrainOpen   = false;
 static bool importTestOpen = false;
+static bool audioOpen     = false;
 static bool showFps = false;
 
 // scene view content rect from last frame's layout, the renderer sizes the scene to it
@@ -479,6 +480,15 @@ static void DrawSettingsWindow()
         physChanged |= UICheckbox("Enable sleeping", &phys->enableSleep);
         physChanged |= UICheckbox("Enable continuous collision", &phys->enableContinuous);
 
+        // mesh colliders of dense meshes use render lod 1/2 (physics + acoustics), affects colliders built afterwards
+        physChanged |= UIEditFloat("Collider max tris/m2 (0 = lod 0)", &phys->colliderMaxDensity, 0.0f, 1000.0f, 0.1, 1);
+        f32 minTris = (f32)phys->colliderMinTriangles;
+        if (UIEditInt("Collider lod min triangles", &minTris, 1, 100000))
+        {
+            phys->colliderMinTriangles = (u32)minTris;
+            physChanged = true;
+        }
+
         if (physChanged)
         {
             Physics_ApplyWorldSettings();
@@ -493,7 +503,7 @@ static u32 EditorOpenWindowMask(void)
 {
     return ((u32)editorOpen << 0) | ((u32)sceneOpen << 1) | ((u32)texturesOpen << 2) | ((u32)settingsOpen << 3) |
            ((u32)assetsOpen << 4) | ((u32)consoleOpen << 5) | ((u32)testOpen << 6) | ((u32)sceneViewOpen << 7) |
-           ((u32)terrainOpen << 8) | ((u32)importTestOpen << 9);
+           ((u32)terrainOpen << 8) | ((u32)importTestOpen << 9) | ((u32)audioOpen << 10);
 }
 
 bool EditorSceneViewActive(void)
@@ -756,8 +766,8 @@ void GraphicsEditorUI(void)
                 (bool*[]){ &sceneOpen, &texturesOpen, &terrainOpen }, 3u);
 
             EditorWindowMenu(CLAY_ID("Windows"), CLAY_STRING("Windows"),
-                (const char*[]){ "Graphics", "Settings", "Assets", "Console", "Test", "View" },
-                (bool*[]){ &editorOpen, &settingsOpen, &assetsOpen, &consoleOpen, &testOpen, &sceneViewOpen }, 6u);
+                (const char*[]){ "Graphics", "Settings", "Assets", "Console", "Test", "View", "Audio" },
+                (bool*[]){ &editorOpen, &settingsOpen, &assetsOpen, &consoleOpen, &testOpen, &sceneViewOpen, &audioOpen }, 7u);
 
             UIPopFloat(UIFloat_CornerRadius);
             UIPopFloat(UIFloat_TextScale);
@@ -820,6 +830,7 @@ void GraphicsEditorUI(void)
         DrawAssetsWindow(&assetsOpen);
         DrawTerrainWindow(&terrainOpen);
         DrawConsoleWindow(&consoleOpen);
+        DrawAudioWindow(&audioOpen);
         DrawGraphicsWindow();
     }
 

@@ -7,6 +7,7 @@
 #include "Debris.h"
 #include "Include/Physics.h"
 #include "Include/Platform.h"
+#include "Include/Audio.h"
 
 #define HARVEST_MAX_DAMAGED  64u
 #define HARVEST_MIN_DESCENT_SPEED 0.3f // m/s the contact point has to drop to count as a down swing
@@ -38,6 +39,7 @@ static void BreakRock(const HarvestHit* hit)
 {
     Foliage_RemoveInstance(&hit->instance);
     Debris_Spawn(hit->instance.debrisSet, &hit->instance.entity, hit->point, hit->dir);
+    AudioPlay3D(AudioEvent("rock_break"), hit->point);
 }
 
 static const TargetDef targetDefs[HarvestTarget_Count] = {
@@ -63,6 +65,7 @@ void Harvest_Swing(Character* ch, ToolID tool, u16 anim)
 {
     if (gHarvest.active) return;
     cPlayOnce(&ch->anim, anim, 0.35f, 1.0f, true);
+    AudioPlay3D(AudioEvent("tool_swing"), B3VecToFloat3(ch->position));
     gHarvest.tool     = tool;
     gHarvest.clip     = anim;
     gHarvest.active   = true;
@@ -123,6 +126,7 @@ static void ApplyHit(const Gameplay* gp, const TargetDef* def, HarvestHit* hit, 
         def->onBreak(hit);
     else if (!terrain)
         HitShake_Start(&hit->instance, hit->dir);
+    AudioPlay3D(AudioEvent(terrain ? "dirt_hit" : "rock_hit"), point);
 }
 
 void Harvest_Update(Gameplay* gp, f32 dt)

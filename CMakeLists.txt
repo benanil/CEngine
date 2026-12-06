@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.18) # file(ARCHIVE_EXTRACT) for the steam audio sdk
 
 # set the output directory for built objects.
 # This makes sure that the dynamic library goes into the build directory automatically.
@@ -172,6 +172,10 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/DDSTexture.c
     Source/Physics.c
 
+    Source/Audio/Audio.c
+    Source/Audio/AudioMixer.c
+    Source/Audio/AudioClip.c
+
     Source/Terrain/Terrain.c
     Source/Terrain/TerrainMaterial.c
     Source/Terrain/TerrainFoliage.c
@@ -192,6 +196,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Editor/SceneTree.c
     Source/Editor/ImportDetail.c
     Source/Editor/TexturesWindow.c
+    Source/Editor/AudioWindow.c
     Source/Editor/PopupWindows.c
 
     Source/Rendering/Graphics.c
@@ -285,6 +290,70 @@ add_subdirectory(Extern/box3d)
 
 # "C:/Program Files/LLVM/lib/libomp.lib"
 target_link_libraries(${EXECUTABLE_NAME} PRIVATE box3d::box3d)
+
+# ---------------------------------------------------------------------------------------------
+# Audio
+# CENGINE_AUDIO_BAKE: wav/ogg/mp3 -> qoa conversion (stb_vorbis, dr_mp3). off: only .qoa files load
+# CENGINE_STEAM_AUDIO: HRTF, physics driven occlusion and real time reflections. the sdk is downloaded
+#   once into Extern/steamaudio (gitignored). off: built-in panning/ITD/head shadow spatializer, no deps
+option(CENGINE_AUDIO_BAKE "Convert wav/ogg/mp3 audio to qoa at load time" ON)
+if(EMSCRIPTEN OR ANDROID OR IOS)
+    set(CENGINE_STEAM_AUDIO_DEFAULT OFF)
+else()
+    set(CENGINE_STEAM_AUDIO_DEFAULT ON)
+endif()
+option(CENGINE_STEAM_AUDIO "Use Steam Audio for 3D sound (downloads the SDK)" ${CENGINE_STEAM_AUDIO_DEFAULT})
+
+if(CENGINE_AUDIO_BAKE)
+    target_sources(${EXECUTABLE_NAME} PRIVATE Source/Audio/AudioVorbis.c)
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE AX_AUDIO_BAKE=1)
+endif()
+
+if(CENGINE_STEAM_AUDIO)
+    set(STEAMAUDIO_VERSION "4.8.1")
+    set(STEAMAUDIO_DIR "${CMAKE_SOURCE_DIR}/Extern/steamaudio")
+    if(WIN32)
+        set(STEAMAUDIO_PLATFORM "windows-x64")
+        set(STEAMAUDIO_LINK "${STEAMAUDIO_DIR}/lib/windows-x64/phonon.lib")
+        set(STEAMAUDIO_RUNTIME "${STEAMAUDIO_DIR}/lib/windows-x64/phonon.dll")
+    elseif(APPLE)
+        set(STEAMAUDIO_PLATFORM "osx")
+        set(STEAMAUDIO_LINK "${STEAMAUDIO_DIR}/lib/osx/libphonon.dylib")
+        set(STEAMAUDIO_RUNTIME "${STEAMAUDIO_LINK}")
+    else()
+        set(STEAMAUDIO_PLATFORM "linux-x64")
+        set(STEAMAUDIO_LINK "${STEAMAUDIO_DIR}/lib/linux-x64/libphonon.so")
+        set(STEAMAUDIO_RUNTIME "${STEAMAUDIO_LINK}")
+    endif()
+
+    if(NOT EXISTS "${STEAMAUDIO_DIR}/include/phonon.h" OR NOT EXISTS "${STEAMAUDIO_LINK}")
+        set(STEAMAUDIO_ZIP "${CMAKE_BINARY_DIR}/steamaudio_${STEAMAUDIO_VERSION}.zip")
+        if(NOT EXISTS "${STEAMAUDIO_ZIP}")
+            message(STATUS "Downloading Steam Audio ${STEAMAUDIO_VERSION} (~180 MB, once)")
+            file(DOWNLOAD "https://github.com/ValveSoftware/steam-audio/releases/download/v${STEAMAUDIO_VERSION}/steamaudio_${STEAMAUDIO_VERSION}.zip"
+                 "${STEAMAUDIO_ZIP}" SHOW_PROGRESS STATUS STEAMAUDIO_STATUS)
+            list(GET STEAMAUDIO_STATUS 0 STEAMAUDIO_CODE)
+            if(NOT STEAMAUDIO_CODE EQUAL 0)
+                file(REMOVE "${STEAMAUDIO_ZIP}")
+                message(FATAL_ERROR "Steam Audio download failed: ${STEAMAUDIO_STATUS}. Configure with -DCENGINE_STEAM_AUDIO=OFF to build without it")
+            endif()
+        endif()
+        set(STEAMAUDIO_TMP "${CMAKE_BINARY_DIR}/steamaudio_extract")
+        file(REMOVE_RECURSE "${STEAMAUDIO_TMP}")
+        file(ARCHIVE_EXTRACT INPUT "${STEAMAUDIO_ZIP}" DESTINATION "${STEAMAUDIO_TMP}"
+             PATTERNS "steamaudio/include/*" "steamaudio/lib/${STEAMAUDIO_PLATFORM}/*")
+        file(COPY "${STEAMAUDIO_TMP}/steamaudio/include" DESTINATION "${STEAMAUDIO_DIR}")
+        file(COPY "${STEAMAUDIO_TMP}/steamaudio/lib/${STEAMAUDIO_PLATFORM}" DESTINATION "${STEAMAUDIO_DIR}/lib")
+        file(REMOVE_RECURSE "${STEAMAUDIO_TMP}")
+    endif()
+
+    target_sources(${EXECUTABLE_NAME} PRIVATE Source/Audio/AudioSteam.c)
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE AX_STEAM_AUDIO=1)
+    target_link_libraries(${EXECUTABLE_NAME} PRIVATE "${STEAMAUDIO_LINK}")
+    add_custom_command(TARGET ${EXECUTABLE_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${STEAMAUDIO_RUNTIME}" "$<TARGET_FILE_DIR:${EXECUTABLE_NAME}>")
+endif()
+message(STATUS "CEngine audio: steam audio ${CENGINE_STEAM_AUDIO}, bake ${CENGINE_AUDIO_BAKE}")
 
 set_property(TARGET ${EXECUTABLE_NAME} PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 # on Visual Studio, set our app as the default project

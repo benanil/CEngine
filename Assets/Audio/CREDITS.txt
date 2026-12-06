@@ -1,0 +1,9 @@
+All audio in this folder is CC0 (public domain). Credit is optional but kind.
+
+Kenney/                     Kenney (www.kenney.nl) "Impact Sounds" and "RPG Audio" packs, CC0, see Kenney/License.txt
+Music/DarkForestTheme.mp3   "Dark Forest Theme" by cynicmusic (The Cynic Project), CC0
+                            https://opengameart.org/content/dark-forest-theme
+Ambient/ForestAmbience.mp3  "Forest Ambience" by TinyWorlds, CC0
+                            https://opengameart.org/content/forest-ambience
+Ambient/Fire.ogg            "Fire Crackling", CC0
+                            https://opengameart.org/content/fire-crackling

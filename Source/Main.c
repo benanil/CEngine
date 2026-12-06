@@ -27,6 +27,7 @@
 #include "Include/Editor.h"
 #include "Include/JobSystem.h"
 #include "Include/AssetManager.h"
+#include "Include/Audio.h"
 #include "Source/Gameplay/Gameplay.h"
 #include "Math/Quaternion.h"
 
@@ -89,6 +90,7 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     if (SelfTest_Requested(argc, argv))
         return SelfTest_Run() ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
 
+    AudioInit(); // game keeps running silent when no audio device exists
     Gameplay_InitEvents();
     // if (DemoScene_Create()) if (!Scene_MakeActive(DemoScene_Get())) return SDL_APP_FAILURE;
     // editor scene loaded or empty scene created
@@ -124,6 +126,8 @@ static void MainLoopTick(void)
     Gameplay_UseBones(animFence);
     
     CameraUpdate(&g_Camera, PlatformCtx.DeltaTime);
+    AudioSetListener(g_Camera.position, g_Camera.front, g_Camera.up);
+    AudioUpdate(PlatformCtx.DeltaTime);
     
     SetGizmoLines();
 
@@ -161,6 +165,7 @@ static void SDLCALL MainAppQuit(void* appstate, SDL_AppResult result)
 {
     (void)appstate;
     (void)result;
+    AudioDestroy();
     Gameplay_Destroy();
     Foliage_Destroy();
     tDestroy();

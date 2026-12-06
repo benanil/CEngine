@@ -400,6 +400,22 @@ void GizmoRing(v128f center, v128f axis, f32 radius, u32 color)
     }
 }
 
+extern Camera g_Camera;
+
+// two great circles: the horizontal one shows the radius on the ground plane, the vertical one faces the
+// camera so the outline reads as a sphere from any view direction
+void GizmoSphere(v128f center, f32 radius, u32 color)
+{
+    if (radius <= 0.0f) return;
+    v128f up = VecSetR(0.0f, 1.0f, 0.0f, 0.0f);
+    GizmoRing(center, up, radius, color);
+    v128f toCamera = VecSub(F3toV128(g_Camera.position), center);
+    VecSetY(toCamera, 0.0f); // horizontal, keeps the second ring vertical
+    VecSetW(toCamera, 0.0f);
+    if (VecLenf(toCamera) < 1e-4f) toCamera = VecSetR(0.0f, 0.0f, 1.0f, 0.0f);
+    GizmoRing(center, VecNorm(toCamera), radius, color);
+}
+
 void GizmoCapsule(v128f a, v128f b, f32 radius, u32 color)
 {
     if (radius <= 0.0f) return;

@@ -1,0 +1,166 @@
+# Sound events. one key per line, 'event' starts a new definition.
+# clips: .wav/.ogg/.mp3 are baked to .qoa (48khz) next to the source on first load or when the source changes.
+# keys (defaults):
+#   bus sfx                  master sfx music ambient voice ui
+#   clip path                up to 8, a random one plays, never the same twice in a row
+#   volume 1
+#   pitch 1 1                random range
+#   distance 1 50            min (full volume) max (silent) in meters
+#   priority 128             0-255, higher keeps its mixer voice longer
+#   maxInstances 8           oldest instance gets stolen
+#   loop 0
+#   spatial 1                3D, 0 = 2D
+#   delay 0                  speed of sound delay, distant gunshots / thunder
+#   occlusion 1              geometry occlusion with muffled transmission
+#   reflections 1            steam audio reverb from the physics geometry
+#   fadeIn 0                 seconds
+#   cooldown 0               seconds between two plays of this event
+# credits: CREDITS.txt (everything here is CC0)
+
+#---------------------------------------------------------------- tools / harvesting
+
+event tool_swing
+bus sfx
+clip Assets/Audio/SwordSlash.wav
+clip Assets/Audio/Kenney/cloth1.ogg
+clip Assets/Audio/Kenney/cloth2.ogg
+clip Assets/Audio/Kenney/cloth3.ogg
+volume 0.5
+pitch 0.9 1.15
+distance 1 25
+maxInstances 2
+occlusion 0
+
+event rock_hit
+bus sfx
+clip Assets/Audio/Kenney/impactMining_000.ogg
+clip Assets/Audio/Kenney/impactMining_001.ogg
+clip Assets/Audio/Kenney/impactMining_002.ogg
+clip Assets/Audio/Kenney/impactMining_003.ogg
+clip Assets/Audio/Kenney/impactMining_004.ogg
+volume 1
+pitch 0.85 1.05
+distance 2 60
+priority 160
+maxInstances 6
+cooldown 0.03
+
+event rock_break
+bus sfx
+clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_001.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_002.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_003.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_004.ogg
+volume 1
+pitch 0.55 0.7
+distance 3 90
+priority 200
+maxInstances 3
+
+event wood_hit
+bus sfx
+clip Assets/Audio/Kenney/impactWood_heavy_000.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_001.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_002.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_003.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_004.ogg
+clip Assets/Audio/Kenney/chop.ogg
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 160
+maxInstances 4
+
+event dirt_hit
+bus sfx
+clip Assets/Audio/Kenney/footstep00.ogg
+clip Assets/Audio/Kenney/footstep01.ogg
+clip Assets/Audio/Kenney/footstep02.ogg
+clip Assets/Audio/Kenney/footstep03.ogg
+clip Assets/Audio/Kenney/footstep04.ogg
+volume 0.8
+pitch 0.7 0.85
+distance 1 30
+maxInstances 4
+
+#---------------------------------------------------------------- footsteps
+
+event footstep_grass
+bus sfx
+clip Assets/Audio/Kenney/footstep_grass_000.ogg
+clip Assets/Audio/Kenney/footstep_grass_001.ogg
+clip Assets/Audio/Kenney/footstep_grass_002.ogg
+clip Assets/Audio/Kenney/footstep_grass_003.ogg
+clip Assets/Audio/Kenney/footstep_grass_004.ogg
+volume 0.6
+pitch 0.92 1.08
+distance 1 25
+maxInstances 6
+occlusion 0
+
+event footstep_concrete
+bus sfx
+clip Assets/Audio/Kenney/footstep_concrete_000.ogg
+clip Assets/Audio/Kenney/footstep_concrete_001.ogg
+clip Assets/Audio/Kenney/footstep_concrete_002.ogg
+clip Assets/Audio/Kenney/footstep_concrete_003.ogg
+clip Assets/Audio/Kenney/footstep_concrete_004.ogg
+volume 0.6
+pitch 0.92 1.08
+distance 1 25
+maxInstances 6
+occlusion 0
+
+#---------------------------------------------------------------- world
+
+event campfire
+bus ambient
+clip Assets/Audio/Ambient/Fire.ogg
+loop 1
+volume 1
+distance 1 35
+priority 150
+maxInstances 16
+fadeIn 0.5
+
+event creak
+bus sfx
+clip Assets/Audio/Kenney/creak1.ogg
+pitch 0.8 1.1
+distance 1 30
+
+event metal_pot
+bus sfx
+clip Assets/Audio/Kenney/metalPot1.ogg
+pitch 0.9 1.1
+distance 1 40
+
+#---------------------------------------------------------------- 2D
+
+event music_forest
+bus music
+clip Assets/Audio/Music/DarkForestTheme.mp3
+loop 1
+spatial 0
+volume 0.5
+priority 255
+maxInstances 1
+fadeIn 2
+
+event amb_forest
+bus ambient
+clip Assets/Audio/Ambient/ForestAmbience.mp3
+loop 1
+spatial 0
+volume 0.5
+priority 250
+maxInstances 1
+fadeIn 2
+
+event ui_click
+bus ui
+clip Assets/Audio/button-click.wav
+volume 0.7
+spatial 0
+priority 255

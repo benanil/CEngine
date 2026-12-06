@@ -38,6 +38,10 @@
 *.abm
 *.bdc
 *.basis
+*.qoa
+
+# downloaded by cmake (CENGINE_STEAM_AUDIO)
+/Extern/steamaudio/
 
 crash.txt
-Assets/Meshes/Bistro/Bistro.glb
+Assets/Meshes/Bistro/Bistro.glbTests/Audio/bin/

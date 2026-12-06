@@ -41,6 +41,8 @@ b3WorldId Physics_GetWorld(void) { return gPhysicsWorld; }
 PhysicsSettings g_PhysicsSettings = {
     .gravity = { 0.0f, -9.81f, 0.0f },
     .substepCount = 4,
+    .colliderMaxDensity = 16.0f,
+    .colliderMinTriangles = 64,
     .enableSleep = true,
     .enableContinuous = true
 };
@@ -54,14 +56,84 @@ void Physics_AddOnAfterUpdateEvent(void(*callback)(void*, void*), void* ctx)
     EventAdd(&gPhysicsOnAfterUpdate, callback, ctx);
 }
 
+//------------------------------------------------------------------------
+// Static geometry events
+
+static PhysicsGeometryFn gGeometryFn;
+static void*             gGeometryUser;
+
+void Physics_SetGeometryListener(PhysicsGeometryFn fn, void* user)
+{
+    gGeometryFn   = fn;
+    gGeometryUser = user;
+}
+
+static void PhysicsEmitMeshFreed(const b3MeshData* mesh)
+{
+    if (!gGeometryFn || !mesh) return;
+    PhysicsGeometry geometry = { .mesh = mesh };
+    gGeometryFn(PhysicsGeometry_MeshFreed, &geometry, gGeometryUser);
+}
+
+static void PhysicsEmitRemove(b3BodyId body)
+{
+    if (!gGeometryFn || B3_IS_NULL(body)) return;
+    PhysicsGeometry geometry = { .body = b3StoreBodyId(body) };
+    gGeometryFn(PhysicsGeometry_Remove, &geometry, gGeometryUser);
+}
+
+// Add/Move from the body's current state. anything that is not an enabled static body with a
+// mesh/hull/sphere/capsule shape is reported removed
+static void PhysicsEmitBody(PhysicsGeometryEvent event, b3BodyId body)
+{
+    if (!gGeometryFn || B3_IS_NULL(body) || !b3Body_IsValid(body)) return;
+    b3ShapeId shape;
+    bool hasShape = b3Body_GetShapes(body, &shape, 1) > 0;
+    b3ShapeType type = hasShape ? b3Shape_GetType(shape) : b3_shapeTypeCount;
+    bool supported = type == b3_meshShape || type == b3_hullShape || type == b3_sphereShape || type == b3_capsuleShape;
+    if (!supported || b3Body_GetType(body) != b3_staticBody || !b3Body_IsEnabled(body))
+    {
+        PhysicsEmitRemove(body);
+        return;
+    }
+
+    b3WorldTransform xf = b3Body_GetTransform(body);
+    PhysicsGeometry geometry;
+    MemsetZero(&geometry, sizeof(geometry));
+    geometry.body        = b3StoreBodyId(body);
+    geometry.shapeType   = (u32)type;
+    geometry.position    = (float3){ (f32)xf.p.x, (f32)xf.p.y, (f32)xf.p.z };
+    geometry.rotation[0] = xf.q.v.x;
+    geometry.rotation[1] = xf.q.v.y;
+    geometry.rotation[2] = xf.q.v.z;
+    geometry.rotation[3] = xf.q.s;
+    geometry.scale       = (float3){ 1.0f, 1.0f, 1.0f };
+    geometry.category    = (u32)b3Shape_GetFilter(shape).categoryBits;
+    switch (type)
+    {
+        case b3_meshShape:
+        {
+            b3Mesh mesh = b3Shape_GetMesh(shape);
+            geometry.mesh  = mesh.data;
+            geometry.scale = (float3){ mesh.scale.x, mesh.scale.y, mesh.scale.z };
+            break;
+        }
+        case b3_hullShape:    geometry.hull    = b3Shape_GetHull(shape);    break;
+        case b3_sphereShape:  geometry.sphere  = b3Shape_GetSphere(shape);  break;
+        case b3_capsuleShape: geometry.capsule = b3Shape_GetCapsule(shape); break;
+        default: break;
+    }
+    gGeometryFn(event, &geometry, gGeometryUser);
+}
+
 void Physics_Settings_Save(void)
 {
     const PhysicsSettings* s = &g_PhysicsSettings;
     char text[256];
     int n = SDL_snprintf(text, sizeof(text),
-        "gravity %f %f %f\nsubsteps %u\nsleep %d\ncontinuous %d\n",
+        "gravity %f %f %f\nsubsteps %u\nsleep %d\ncontinuous %d\ncolliderDensity %f\ncolliderMinTriangles %u\n",
         s->gravity[0], s->gravity[1], s->gravity[2], s->substepCount,
-        s->enableSleep ? 1 : 0, s->enableContinuous ? 1 : 0);
+        s->enableSleep ? 1 : 0, s->enableContinuous ? 1 : 0, s->colliderMaxDensity, s->colliderMinTriangles);
     if (n > 0) WriteAllBytes(PHYSICS_SETTINGS_PATH, text, (unsigned long)n);
 }
 
@@ -85,12 +157,15 @@ void Physics_Settings_Load(void)
         SDL_sscanf(line, "substeps %u", &s->substepCount);
         SDL_sscanf(line, "sleep %d", &sleep);
         SDL_sscanf(line, "continuous %d", &cont);
+        SDL_sscanf(line, "colliderDensity %f", &s->colliderMaxDensity);
+        SDL_sscanf(line, "colliderMinTriangles %u", &s->colliderMinTriangles);
         while (*line && *line != '\n') line++;
         while (*line == '\n' || *line == '\r') line++;
     }
     s->enableSleep = sleep != 0;
     s->enableContinuous = cont != 0;
     s->substepCount = Minu32(Maxu32(s->substepCount, 1u), 32u);
+    s->colliderMaxDensity = Maxf32(s->colliderMaxDensity, 0.0f);
     FreeAllText(text);
 }
 
@@ -166,6 +241,7 @@ void Physics_Init(void)
 
 void Physics_Destroy(void)
 {
+    if (gGeometryFn) gGeometryFn(PhysicsGeometry_Clear, &(PhysicsGeometry){ 0 }, gGeometryUser);
     if (B3_IS_NON_NULL(gPhysicsWorld))
         b3DestroyWorld(gPhysicsWorld);
     gPhysicsWorld = b3_nullWorldId;
@@ -289,7 +365,10 @@ static void PhysicsDestroyBodies(b3BodyId* bodies, u32 maxEntities)
     for (u32 i = 0; i < maxEntities; i++)
     {
         if (B3_IS_NON_NULL(bodies[i]))
+        {
+            PhysicsEmitRemove(bodies[i]);
             b3DestroyBody(bodies[i]);
+        }
         bodies[i] = b3_nullBodyId;
     }
 }
@@ -299,6 +378,7 @@ static void PhysicsDestroyMeshStorage(Scene* scene)
     for (u32 i = 0; i < scene->surfaceSet.maxGroups; i++)
     {
         if (!PTR_VALID(scene->physics.meshes[i])) continue;
+        PhysicsEmitMeshFreed(scene->physics.meshes[i]);
         b3DestroyMesh(scene->physics.meshes[i]);
         scene->physics.meshes[i] = NULL;
     }
@@ -318,6 +398,32 @@ static u32 PhysicsCountMeshes(Scene* scene)
     return count;
 }
 
+// coarsest render lod that is not denser than colliderMaxDensity, never one with fewer than colliderMinTriangles.
+// density is triangles per m^2 of the model space aabb surface: a 2 m rock at 16 keeps <= ~380 triangles,
+// a 10 m wall with 12 triangles stays at lod 0. foliage stops at lod 1: its last lod is a sparse sweep shell
+// (MeshBake GenerateSweepHullLODForPrimitive) with holes, fine for distant rendering, not for collision
+static u32 PhysicsColliderLOD(const PrimitiveGroup* group, bool foliage)
+{
+    const PhysicsSettings* s = &g_PhysicsSettings;
+    if (s->colliderMaxDensity <= 0.0f) return 0;
+    v128f size = VecMax(VecSub(group->aabbMax, group->aabbMin), VecSet1(0.01f));
+    f32 x = VecGetX(size), y = VecGetY(size), z = VecGetZ(size);
+    f32 area = 2.0f * (x * y + y * z + z * x);
+    u32 numLods = ARRAY_SIZE(group->lodNumIndices) - (u32)foliage;
+    u32 lod = 0;
+    for (u32 next = 1; next < numLods; next++)
+    {
+        f32 density = (f32)(group->lodNumIndices[lod] / 3u) / area;
+        if (density <= s->colliderMaxDensity) break;
+        u32 nextTriangles = group->lodNumIndices[next] / 3u;
+        bool usable = nextTriangles >= Maxu32(s->colliderMinTriangles, 1u) && group->lodNumVertices[next] > 0 &&
+                      nextTriangles < group->lodNumIndices[lod] / 3u; // a missing lod repeats the previous one
+        if (!usable) break;
+        lod = next;
+    }
+    return lod;
+}
+
 static b3MeshData* PhysicsEnsureGroupMesh(Scene* scene, u32 groupIdx)
 {
     RenderSet* renderset = &scene->surfaceSet;
@@ -335,10 +441,13 @@ static b3MeshData* PhysicsEnsureGroupMesh(Scene* scene, u32 groupIdx)
     
     const SceneBundle* bundle = scene->bundleRefs[group->bundleIdx].bundle;
     const APrimitive* prim = &bundle->meshes[group->meshIndex].primitives[group->primitiveIndex];
-    u32 vertexOffset = group->lodVertexOffset[0];
-    u32 numVertices  = group->lodNumVertices[0];
-    u32 indexOffset  = group->lodIndexOffset[0];
-    u32 numIndices   = group->lodNumIndices[0];
+    u32 lod          = PhysicsColliderLOD(group, scene->isFoliageScene);
+    u32 vertexOffset = group->lodVertexOffset[lod];
+    u32 numVertices  = group->lodNumVertices[lod];
+    u32 indexOffset  = group->lodIndexOffset[lod];
+    u32 numIndices   = group->lodNumIndices[lod];
+    if (lod > 0) AX_LOG("physics collider group %u uses lod %u: %u -> %u triangles", groupIdx, lod,
+                        group->lodNumIndices[0] / 3u, numIndices / 3u);
     if (numIndices < 3 || numVertices == 0) return NULL;
     v128f decodeMin    = VecLoad(prim->min);
     v128f decodeExtent = VecMax(VecSub(VecLoad(prim->max), decodeMin), VecSet1(1.0e-6f));
@@ -347,19 +456,21 @@ static b3MeshData* PhysicsEnsureGroupMesh(Scene* scene, u32 groupIdx)
     size_t indexBytes = (size_t)numIndices * sizeof(int32_t);
     b3Vec3*  verts = (b3Vec3*)SDL_malloc(vertBytes);
     int32_t* idx   = (int32_t*)SDL_malloc(indexBytes);
-    if (!verts || !idx)
+    u32*     remap = (u32*)SDL_malloc((size_t)numVertices * sizeof(u32));
+    if (!verts || !idx || !remap)
     {
         AX_WARN("physics collider temp allocation failed vertices=%u indices=%u", numVertices, numIndices);
         if (verts) SDL_free(verts);
         if (idx) SDL_free(idx);
+        if (remap) SDL_free(remap);
         return NULL;
     }
     
+    // static lods share lod 0's vertex range, only the vertices the chosen lod references are kept
+    SDL_memset(remap, 0xFF, (size_t)numVertices * sizeof(u32));
     const AVertex* vb = gGFX.SurfaceVertexBuffer + vertexOffset;
-    for (u32 v = 0; v < numVertices; v++)
-        verts[v] = v128fToB3Vec3(VecAdd(decodeMin, VecMul(UnpackUnorm16x4(vb[v].position), decodeExtent)));
-    
     const u32* ib = gGFX.IndexBuffer + indexOffset;
+    u32 usedVertices = 0;
     for (u32 k = 0; k < numIndices; k++)
     {
         u32 index = ib[k];
@@ -368,20 +479,28 @@ static b3MeshData* PhysicsEnsureGroupMesh(Scene* scene, u32 groupIdx)
             AX_WARN("physics collider skipped: invalid index group=%u mesh=%u primitive=%u k=%u vertexRange=%u..%u index=%u indexOffset=%u numIndices=%u",
                     groupIdx, group->meshIndex, group->primitiveIndex, k, vertexOffset, vertexOffset + numVertices,
                     index, indexOffset, numIndices);
+            SDL_free(remap);
             SDL_free(idx);
             SDL_free(verts);
             return NULL;
         }
-        idx[k] = (int32_t)(index - vertexOffset); // mega-absolute -> group-local
+        u32 local = index - vertexOffset; // mega-absolute -> group-local
+        if (remap[local] == UINT32_MAX)
+        {
+            remap[local] = usedVertices;
+            verts[usedVertices++] = v128fToB3Vec3(VecAdd(decodeMin, VecMul(UnpackUnorm16x4(vb[local].position), decodeExtent)));
+        }
+        idx[k] = (int32_t)remap[local];
     }
     
     b3MeshDef md      = {0};
     md.vertices       = verts;
     md.indices        = idx;
-    md.vertexCount    = (int)numVertices;
+    md.vertexCount    = (int)usedVertices;
     md.triangleCount  = (int)(numIndices / 3);
     md.identifyEdges  = true;
     b3MeshData* mesh  = b3CreateMesh(&md, NULL, 0);
+    SDL_free(remap);
     SDL_free(idx);
     SDL_free(verts);
     if (!mesh) return NULL;
@@ -429,6 +548,7 @@ void PhysicsCreateEntityBody(Scene* scene, const Entity* entity, const void* dat
     }
     
     *slot = body;
+    PhysicsEmitBody(PhysicsGeometry_Add, body);
 }
 
 bool Entity_IsPhysicsEnabled(Scene* scene, Entity* entity)
@@ -452,6 +572,7 @@ void Entity_TogglePhysics(Scene* scene, Entity* entity, bool enabled)
     }
     if (B3_IS_NULL(body)) return;
     if (isEnabled) b3Body_Enable(body); else b3Body_Disable(body);
+    PhysicsEmitBody(PhysicsGeometry_Add, body);
     EntityFlags entityFlags = EntityGetFlags(entity);
     entityFlags &= ~EntityFlags_ColliderEnabled;
     entityFlags |= isEnabled * EntityFlags_ColliderEnabled;
@@ -485,16 +606,22 @@ void Entity_SyncPhysicsBody(Scene* scene, const Entity* entity)
     }
     
     b3Body_SetTransform(body, v128fToB3Vec3(entity->position), EntityGetB3Quat(entity));
+    PhysicsEmitBody(PhysicsGeometry_Move, body);
 }
 
 void Physics_DestroyTerrainChunk(u64* inOutBody, struct b3MeshData** inOutMesh)
 {
     if (!inOutBody || !inOutMesh) return;
     b3BodyId body = b3LoadBodyId(*inOutBody);
-    if (B3_IS_NON_NULL(body)) b3DestroyBody(body);
+    if (B3_IS_NON_NULL(body))
+    {
+        PhysicsEmitRemove(body);
+        b3DestroyBody(body);
+    }
     *inOutBody = 0u;
     if (*inOutMesh)
     {
+        PhysicsEmitMeshFreed(*inOutMesh);
         b3DestroyMesh(*inOutMesh);
         *inOutMesh = NULL;
     }
@@ -549,7 +676,12 @@ bool Physics_SyncTerrainChunkMesh(u64* inOutBody, struct b3MeshData** inOutMesh,
     }
     
     *inOutMesh = mesh;
-    if (oldMesh) b3DestroyMesh(oldMesh);
+    PhysicsEmitBody(PhysicsGeometry_Add, body); // replaces the old mesh instance before it is freed
+    if (oldMesh)
+    {
+        PhysicsEmitMeshFreed(oldMesh);
+        b3DestroyMesh(oldMesh);
+    }
     return true;
 }
 
@@ -566,6 +698,7 @@ void Entity_SetPhysicsBodyType(Scene* scene, Entity* entity, b3BodyType type)
     b3Body_SetType(body, type);
     if (type == (u32)b3_dynamicBody && hasShape && b3Body_GetMass(body) <= 0.0f)
         Physics_ApplyDefaultDynamicMass(body, shapeId);
+    PhysicsEmitBody(PhysicsGeometry_Add, body);
 }
 
 bool Entity_SetPhysicsShapeAuto(Scene* scene, const Entity* entity, b3ShapeType type)
@@ -584,9 +717,10 @@ bool Entity_SetPhysicsShapeAuto(Scene* scene, const Entity* entity, b3ShapeType 
         b3MeshData* mesh = PhysicsEnsureGroupMesh(scene, groupIdx);
         if (!mesh) return false;
         b3Shape_SetMesh(shape, mesh, EntityGetB3Scale(entity));
+        PhysicsEmitBody(PhysicsGeometry_Add, slot[0]);
         return true;
     }
-    
+
     // Primitives are baked in body-local space. The mesh collider lives in the
     // primitive's model space scaled by the entity world scale, and box3d
     // primitives take no scale, so we fold the scale into their dimensions.
@@ -606,6 +740,7 @@ bool Entity_SetPhysicsShapeAuto(Scene* scene, const Entity* entity, b3ShapeType 
         {
             b3Sphere sphere = { .center = c, .radius = Maxf32(Maxf32(hx, hy), hz) };
             b3Shape_SetSphere(shape, &sphere);
+            PhysicsEmitBody(PhysicsGeometry_Add, slot[0]);
             return true;
         }
         case b3_capsuleShape:
@@ -619,12 +754,14 @@ bool Entity_SetPhysicsShapeAuto(Scene* scene, const Entity* entity, b3ShapeType 
                 .radius  = radius
             };
             b3Shape_SetCapsule(shape, &capsule);
+            PhysicsEmitBody(PhysicsGeometry_Add, slot[0]);
             return true;
         }
         case b3_hullShape:
         {
             b3BoxHull box = b3MakeOffsetBoxHull(hx, hy, hz, c);
             b3Shape_SetHull(shape, &box.base);
+            PhysicsEmitBody(PhysicsGeometry_Add, slot[0]);
             return true;
         }
         default:
@@ -719,6 +856,7 @@ void Physics_ApplyPendingOverrides(Scene* scene)
             b3Body_SetType(body, (b3BodyType)rec->bodyType);
             if (rec->bodyType == (u32)b3_dynamicBody && hasShape && b3Body_GetMass(body) <= 0.0f)
                 Physics_ApplyDefaultDynamicMass(body, shape);
+            PhysicsEmitBody(PhysicsGeometry_Add, body); // no longer static, leaves the acoustic scene
         }
     }
     if (scene->physics.pending) DeAllocTLSF(scene->physics.pending);
@@ -730,7 +868,11 @@ void Physics_DestroyEntityBody(Scene* scene, const Entity* entity)
 {
     b3BodyId* slot = PhysicsEntitySlot(scene, entity);
     if (!slot) return;
-    if (B3_IS_NON_NULL(slot[0])) b3DestroyBody(slot[0]);
+    if (B3_IS_NON_NULL(slot[0]))
+    {
+        PhysicsEmitRemove(slot[0]);
+        b3DestroyBody(slot[0]);
+    }
     slot[0] = b3_nullBodyId;
 }
 
@@ -759,6 +901,7 @@ static void Physics_RemoveGroupMeshes(Scene* scene, u32 firstGroup, u32 groupCou
     for (u32 i = firstGroup; i < last; i++)
     {
         if (!meshes[i]) continue;
+        PhysicsEmitMeshFreed(meshes[i]);
         b3DestroyMesh(meshes[i]);
         meshes[i] = NULL;
     }

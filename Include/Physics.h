@@ -49,6 +49,11 @@ typedef struct PhysicsSettings_
 {
     f32  gravity[3];
     u32  substepCount;
+    // mesh colliders of dense render meshes use a coarser render lod (1 or 2), saves physics and acoustic
+    // (steam audio) memory and build time. density = triangles per m^2 of the model space aabb surface.
+    // applies to colliders built afterwards
+    f32  colliderMaxDensity;        // 0: always lod 0
+    u32  colliderMinTriangles;      // a lod with fewer triangles is not used
     bool enableSleep;
     bool enableContinuous;
 } PhysicsSettings;
@@ -130,6 +135,37 @@ void Physics_ApplyPendingOverrides(struct Scene_* scene);
 void PhysicsDestroyEntityBody(struct Scene_* scene, const Entity* entity);
 
 void PhysicsCreateEntityBody(struct Scene_* scene, const Entity* entity, const void* data, b3ShapeType shapeType);
+
+// static geometry events, for systems that mirror the collision world (acoustics, navigation).
+// enabled static bodies with mesh, hull, sphere or capsule shapes are reported (one shape per body).
+// may be raised from the async loader thread.
+enum PhysicsGeometryEvent_
+{
+    PhysicsGeometry_Add,       // new body or its shape changed, replaces an existing entry of the body
+    PhysicsGeometry_Remove,    // body destroyed, disabled, dynamic or an unsupported shape
+    PhysicsGeometry_Move,      // transform or scale changed
+    PhysicsGeometry_MeshFreed, // mesh data is about to be destroyed, every body using it was removed before
+    PhysicsGeometry_Clear      // world destroyed
+};
+typedef u32 PhysicsGeometryEvent;
+
+typedef struct PhysicsGeometry_
+{
+    u64    body;                   // b3StoreBodyId
+    u32    shapeType;              // b3_meshShape, b3_hullShape, b3_sphereShape, b3_capsuleShape
+    const struct b3MeshData* mesh; // mesh shapes (Add/Move), MeshFreed
+    const struct b3HullData* hull; // hull shapes, only valid during the callback
+    b3Sphere  sphere;              // body local
+    b3Capsule capsule;             // body local
+    float3 position;
+    f32    rotation[4];            // quaternion xyzw
+    float3 scale;                  // mesh scale, 1 for the other shapes
+    u32    category;               // PhysBit_Surface, PhysBit_Terrain or PhysBit_Foliage
+} PhysicsGeometry;
+
+typedef void (*PhysicsGeometryFn)(PhysicsGeometryEvent event, const PhysicsGeometry* geometry, void* user);
+// single listener, NULL removes it
+void Physics_SetGeometryListener(PhysicsGeometryFn fn, void* user);
 
 #define PHYS_MAX_TOUCHES 8u
 
