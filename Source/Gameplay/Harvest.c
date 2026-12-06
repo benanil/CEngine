@@ -87,40 +87,51 @@ static void UpdateDebrisSounds(f32 dt)
     }
 }
 
-// dust puff and chips thrown away from the character, bigger when the object breaks
+static void SetParticleColor(f32* out, f32 r, f32 g, f32 b, f32 a)
+{
+    out[0] = r; out[1] = g; out[2] = b; out[3] = a;
+}
+
+// impact: a flash and hot sparks (rock only), a puff of dust, stretched chips and a few chunky tumbling
+// pieces. everything leaves along the surface bounce direction, a break adds a shockwave and lingering smoke
 static void EmitHitParticles(float3 point, float3 dir, bool terrain, bool broke)
 {
     float3 up = F3Add(F3MulF(dir, 0.6f), (float3){ 0.0f, 0.8f, 0.0f });
+    f32 tint[3] = { terrain ? 0.42f : 0.55f, terrain ? 0.32f : 0.52f, terrain ? 0.22f : 0.48f };
 
+    // dust puff, an eroding flipbook sprite
     ParticleEmitter dust = ParticleEmitterDefault();
     dust.position   = point;
     dust.direction  = up;
-    dust.count      = broke ? 48u : 20u;
+    dust.count      = broke ? 40u : 14u;
     dust.coneAngle  = 0.9f;
     dust.speedMin   = 0.4f; dust.speedMax = broke ? 3.0f : 1.8f;
-    dust.lifeMin    = 0.8f; dust.lifeMax  = 1.6f;
-    dust.sizeStart  = 0.25f; dust.sizeEnd = broke ? 1.6f : 1.0f;
+    dust.lifeMin    = 0.7f; dust.lifeMax  = broke ? 1.8f : 1.2f;
+    dust.sizeStart  = 0.25f; dust.sizeEnd = broke ? 1.8f : 1.1f;
+    dust.sizeJitter = 0.35f;
     dust.radius     = 0.15f;
-    f32 tint[3]     = { terrain ? 0.42f : 0.55f, terrain ? 0.32f : 0.52f, terrain ? 0.22f : 0.48f };
-    for (u32 i = 0; i < 3; i++) dust.colorStart[i] = dust.colorEnd[i] = tint[i];
-    dust.colorStart[3] = 0.55f;
-    dust.colorEnd[3]   = 0.0f;
-    dust.drag          = 2.0f;
-    dust.gravity       = -0.05f; // dust drifts up slowly
+    SetParticleColor(dust.colorStart, tint[0], tint[1], tint[2], 0.5f);
+    SetParticleColor(dust.colorEnd, tint[0], tint[1], tint[2], 0.0f);
+    dust.drag       = 2.0f;
+    dust.gravity    = -0.05f; // dust drifts up slowly
+    dust.spin       = 0.6f;
+    dust.texture    = ParticleTex_Dissolve;
+    dust.frames     = PARTICLE_DISSOLVE_FRAMES;
     Particles_Emit(&dust);
 
+    // stretched chips that bounce and slide
     ParticleEmitter chips = ParticleEmitterDefault();
     chips.position   = point;
     chips.direction  = up;
-    chips.count      = broke ? 24u : 8u;
+    chips.count      = broke ? 22u : 8u;
     chips.coneAngle  = 1.1f;
-    chips.speedMin   = 2.0f; chips.speedMax = 6.0f;
-    chips.lifeMin    = 0.4f; chips.lifeMax  = 0.9f;
-    chips.sizeStart  = 0.06f; chips.sizeEnd = 0.02f;
+    chips.speedMin   = 2.0f; chips.speedMax = 6.5f;
+    chips.lifeMin    = 0.5f; chips.lifeMax  = 1.0f;
+    chips.sizeStart  = 0.06f; chips.sizeEnd = 0.03f;
     chips.sizeJitter = 0.5f;
     chips.radius     = 0.05f;
-    f32 chipColor[4] = { terrain ? 0.35f : 0.6f, terrain ? 0.25f : 0.57f, terrain ? 0.15f : 0.5f, 1.0f };
-    for (u32 i = 0; i < 4; i++) chips.colorStart[i] = chips.colorEnd[i] = chipColor[i];
+    SetParticleColor(chips.colorStart, terrain ? 0.35f : 0.6f, terrain ? 0.25f : 0.57f, terrain ? 0.15f : 0.5f, 1.0f);
+    SetParticleColor(chips.colorEnd, terrain ? 0.35f : 0.6f, terrain ? 0.25f : 0.57f, terrain ? 0.15f : 0.5f, 0.0f);
     chips.gravity    = 1.0f;
     chips.flags      = PARTICLE_FLAG_COLLIDE | PARTICLE_FLAG_STRETCH;
     chips.stretch    = 0.02f;
@@ -129,6 +140,90 @@ static void EmitHitParticles(float3 point, float3 dir, bool terrain, bool broke)
     chips.bounce     = 0.35f;
     chips.drag       = 0.3f;
     Particles_Emit(&chips);
+
+    // chunky tumbling pieces, square sprites that spin and settle on the ground
+    ParticleEmitter chunks = chips;
+    chunks.count     = broke ? 10u : 3u;
+    chunks.speedMin  = 1.5f; chunks.speedMax = 4.5f;
+    chunks.lifeMin   = 0.8f; chunks.lifeMax  = 1.4f;
+    chunks.sizeStart = 0.09f; chunks.sizeEnd = 0.08f;
+    chunks.flags     = PARTICLE_FLAG_COLLIDE;
+    chunks.spin      = 9.0f;
+    chunks.texture   = ParticleTex_FadeEdges;
+    chunks.friction  = 0.5f;
+    chunks.bounce    = 0.3f;
+    Particles_Emit(&chunks);
+
+    if (!terrain)
+    {
+        // hot sparks and a short flash where the pick struck the stone
+        ParticleEmitter sparks = ParticleEmitterDefault();
+        sparks.position   = point;
+        sparks.direction  = up;
+        sparks.count      = broke ? 26u : 12u;
+        sparks.coneAngle  = 1.2f;
+        sparks.speedMin   = 4.0f; sparks.speedMax = 10.0f;
+        sparks.lifeMin    = 0.25f; sparks.lifeMax = 0.6f;
+        sparks.sizeStart  = 0.045f; sparks.sizeEnd = 0.015f;
+        sparks.sizeJitter = 0.5f;
+        sparks.radius     = 0.03f;
+        SetParticleColor(sparks.colorStart, 1.0f, 0.85f, 0.45f, 1.0f);
+        SetParticleColor(sparks.colorEnd, 1.0f, 0.3f, 0.05f, 0.0f);
+        sparks.gravity    = 1.0f;
+        sparks.drag       = 0.4f;
+        sparks.emissive   = 6.0f;
+        sparks.spin       = 0.0f;
+        sparks.texture    = ParticleTex_Streak;
+        sparks.flags      = PARTICLE_FLAG_ADDITIVE | PARTICLE_FLAG_COLLIDE | PARTICLE_FLAG_STRETCH;
+        sparks.stretch    = 0.03f;
+        sparks.bounce     = 0.4f;
+        Particles_Emit(&sparks);
+
+        ParticleEmitter flash = ParticleEmitterDefault();
+        flash.position   = point;
+        flash.count      = 1u;
+        flash.coneAngle  = 0.0f;
+        flash.speedMin   = flash.speedMax = 0.0f;
+        flash.lifeMin    = flash.lifeMax = 0.12f;
+        flash.sizeStart  = broke ? 1.1f : 0.6f; flash.sizeEnd = 0.1f;
+        flash.sizeJitter = 0.0f;
+        flash.radius     = 0.0f;
+        SetParticleColor(flash.colorStart, 1.0f, 0.8f, 0.5f, 0.9f);
+        SetParticleColor(flash.colorEnd, 1.0f, 0.5f, 0.2f, 0.0f);
+        flash.gravity = 0.0f; flash.drag = 0.0f; flash.spin = 0.0f;
+        flash.emissive   = 4.0f;
+        flash.texture    = ParticleTex_Star4;
+        flash.flags      = PARTICLE_FLAG_ADDITIVE;
+        Particles_Emit(&flash);
+    }
+
+    if (broke)
+    {
+        // shockwave ring and slow smoke left behind
+        ParticleEmitter ring = ParticleEmitterDefault();
+        ring.position   = point;
+        ring.count      = 1u;
+        ring.coneAngle  = 0.0f;
+        ring.speedMin   = ring.speedMax = 0.0f;
+        ring.lifeMin    = ring.lifeMax = 0.35f;
+        ring.sizeStart  = 0.4f; ring.sizeEnd = 3.5f;
+        ring.sizeJitter = 0.0f;
+        ring.radius     = 0.0f;
+        SetParticleColor(ring.colorStart, tint[0] + 0.2f, tint[1] + 0.2f, tint[2] + 0.2f, 0.4f);
+        SetParticleColor(ring.colorEnd, tint[0] + 0.2f, tint[1] + 0.2f, tint[2] + 0.2f, 0.0f);
+        ring.gravity = 0.0f; ring.drag = 0.0f; ring.spin = 0.0f;
+        ring.texture    = ParticleTex_Ring;
+        Particles_Emit(&ring);
+
+        ParticleEmitter smoke = dust;
+        smoke.count     = 16u;
+        smoke.speedMin  = 0.2f; smoke.speedMax = 1.0f;
+        smoke.lifeMin   = 2.0f; smoke.lifeMax = 3.0f;
+        smoke.sizeStart = 0.6f; smoke.sizeEnd = 2.6f;
+        SetParticleColor(smoke.colorStart, tint[0] * 0.8f, tint[1] * 0.8f, tint[2] * 0.8f, 0.3f);
+        SetParticleColor(smoke.colorEnd, tint[0], tint[1], tint[2], 0.0f);
+        Particles_Emit(&smoke);
+    }
 }
 
 static void BreakRock(const HarvestHit* hit)
