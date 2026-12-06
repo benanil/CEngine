@@ -432,6 +432,7 @@ typedef struct ParticleViewParams_
     mat4x4 proj;
 } ParticleViewParams;
 
+static f32 gSoftness = 1.0f; // soft particle fade distance scale, 0 = hard edges
 static SDL_GPUGraphicsPipeline* gDrawPipeline;
 static SDL_GPUComputePipeline*  gEmitPipeline;
 static SDL_GPUComputePipeline*  gSimPipeline;
@@ -585,7 +586,7 @@ void Particles_CreatePipelines(void)
     SDL_GPUShader* frag = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
         .code = Shaders_ParticleDrawFrag_spv, .code_size = sizeof(Shaders_ParticleDrawFrag_spv),
         .format = shaderformat, .stage = SDL_GPU_SHADERSTAGE_FRAGMENT, .entrypoint = "frag",
-        .num_samplers = 1
+        .num_samplers = 2, .num_uniform_buffers = 1
     });
     CHECK_CREATE(vert, "Particle Vertex Shader");
     CHECK_CREATE(frag, "Particle Fragment Shader");
@@ -715,17 +716,26 @@ void Particles_Update(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj, bool useDepth)
     }
 }
 
+void Particles_SetSoftness(f32 scale) { gSoftness = Maxf32(scale, 0.0f); }
+f32  Particles_GetSoftness(void)      { return gSoftness; }
+
 void Particles_Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
 {
-    if (!gDrawPipeline || !gPoolBuffer || !gAtlasTexture) return;
+    if (!gDrawPipeline || !gPoolBuffer || !gAtlasTexture || !g_WindowState.tex_hiz_depth) return;
 
     ParticleViewParams params = { .view = g_Camera.view, .proj = g_Camera.projection };
+    mat4x4 invProj = M44Inverse(g_Camera.projection);
     SDL_GPUBuffer* storage[3] = { gPoolBuffer, gAliveBuffer, gRectBuffer };
-    SDL_GPUTextureSamplerBinding atlas = { .texture = gAtlasTexture, .sampler = gAtlasSampler };
+    SDL_GPUTextureSamplerBinding samplers[2] = {
+        { .texture = gAtlasTexture,                .sampler = gAtlasSampler },
+        { .texture = g_WindowState.tex_hiz_depth,  .sampler = g_RenderState.hiZSampler }
+    };
     SDL_BindGPUGraphicsPipeline(pass, gDrawPipeline);
     SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 3);
-    SDL_BindGPUFragmentSamplers(pass, 0, &atlas, 1);
+    SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
     SDL_PushGPUVertexUniformData(cmd, 0, &params, sizeof(params));
+    struct { mat4x4 invProj; f32 soft[4]; } fragParams = { invProj, { g_RenderSettings.enableSoftParticles ? gSoftness : 0.0f, 0.0f, 0.0f, 0.0f } };
+    SDL_PushGPUFragmentUniformData(cmd, 0, &fragParams, sizeof(fragParams));
     SDL_DrawGPUPrimitivesIndirect(pass, gArgsBuffer, 0, 1);
 }
 

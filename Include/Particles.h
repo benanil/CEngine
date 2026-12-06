@@ -83,6 +83,10 @@ u32  Particles_TextureCount(void);
 bool Particles_GetTextureRect(u8 id, u32* x, u32* y, u32* width, u32* height);
 // percent of the atlas area taken by packed textures including gutters
 f32  Particles_AtlasUsage(void);
+
+// soft particles: quads fade out over (half their size * scale) as they approach opaque geometry. 0 = hard edges
+void Particles_SetSoftness(f32 scale);
+f32  Particles_GetSoftness(void);
 // PARTICLE_ATLAS_SIZE / 2 square grayscale rgba8 view of the atlas, the selected texture outlined in red
 // (PARTICLE_TEXTURE_INVALID for none). refreshed when the atlas or the selection changed, NULL without a gpu
 SDL_GPUTexture* Particles_AtlasPreview(u8 selected);

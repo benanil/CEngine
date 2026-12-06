@@ -21,6 +21,7 @@ typedef struct RenderSettings_
     bool showLightRects;
     bool terrainWireframe;  // draws the terrain chunk triangles as a line overlay
     bool enableHeightFog;
+    bool enableSoftParticles; // particles fade out near opaque geometry, needs the depth texture. off on low and mobile
     u32 msaaSamples;        // requested scene MSAA samples: 1, 2, 4, or 8. UI/post stay single-sample
     f32 terrainLodFactor;   // scales the terrain lod ring radii, 1 = default reach
     f32 hbaoRadius;

@@ -111,6 +111,7 @@ RenderSettings RenderSettingsDefaults()
         .godRayIntensity             = 2.5f,
         .godRaySamples               = 64.0f,
         .enableHeightFog             = true,
+        .enableSoftParticles         = !IsMobilePlatform(),
         .fogColor                    = { 0.62f, 0.70f, 0.80f },
         .fogDensity                  = 0.05f,
         .fogHeight                   = -20.0f,
@@ -141,6 +142,7 @@ void ApplyQualityPreset(u32 quality)
     settings->enableLightFrustumCulling = true;
     settings->enableLightOcclusionCulling = true;
     settings->renderScale = quality == 0 ? 0.75f : 1.0f;
+    settings->enableSoftParticles = quality != 0 && !IsMobilePlatform();
     switch (quality)
     {
         case 0: // Low

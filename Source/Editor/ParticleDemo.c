@@ -4,6 +4,8 @@
 // every effect is a small set of ParticleEmitters fed from rates, fire and explosions drive point lights.
 #include "EditorInternal.h"
 #include "Include/Particles.h"
+#include "Include/Audio.h"
+#include "Include/Rendering.h"
 #include "Include/Scene.h"
 #include "Include/AssetManager.h"
 #include "Include/Camera.h"
@@ -12,7 +14,7 @@
 #include "Math/Quaternion.h"
 #include "Math/Math.h"
 
-#define DEMO_MAX_EMITTERS 16u
+#define DEMO_MAX_EMITTERS 24u
 #define DEMO_MAX_LIGHTS   8u
 #define DEMO_EXPLOSION_PERIOD 3.5f
 
@@ -44,13 +46,48 @@ typedef enum DemoStation_
     Station_Snow,
     Station_Waterfall,
     Station_Flipbook,
+    Station_Soft,
     Station_Count
 } DemoStation;
 
 static const char* const stationNames[Station_Count] = {
-    "Campfire", "Torch", "Explosion", "Fountain", "Magic", "Snow", "Waterfall", "Flipbook"
+    "Campfire", "Torch", "Explosion", "Fountain", "Magic", "Snow", "Waterfall", "Flipbook", "Soft test"
 };
-static const f32 stationX[Station_Count] = { -15.0f, -9.0f, -1.0f, 7.0f, 14.0f, 22.0f, 31.0f, -22.0f };
+static const f32 stationX[Station_Count] = { -15.0f, -9.0f, -1.0f, 7.0f, 14.0f, 22.0f, 31.0f, -22.0f, 39.0f };
+
+// one sound per station. gap 0 = looping sound for as long as the station is on, otherwise a one shot every
+// minGap..maxGap seconds (the explosion plays from Explode). offset is the height above the station position.
+// no water clip ships with the project, so water plinks are the debris clips pitched up
+typedef struct StationSound_
+{
+    const char* event;
+    f32 minGap, maxGap;
+    f32 height;
+    f32 forward; // meters along z from the station position
+} StationSound;
+
+static const StationSound stationSounds[Station_Count] = {
+    [Station_Campfire]  = { "demo_campfire",  0.0f, 0.0f, 0.6f, 0.0f },
+    [Station_Torch]     = { "demo_torch",     0.0f, 0.0f, 1.8f, 0.0f },
+    [Station_Explosion] = { NULL,             0.0f, 0.0f, 0.0f, 0.0f },
+    [Station_Fountain]  = { "demo_water",     0.08f, 0.3f, 0.7f, 0.0f },
+    [Station_Magic]     = { "demo_chime",     0.5f, 1.4f, 1.6f, 0.0f },
+    [Station_Snow]      = { "demo_wind",      0.0f, 0.0f, 4.0f, 0.0f },
+    [Station_Waterfall] = { "demo_water",     0.05f, 0.2f, 0.5f, 3.0f },
+    [Station_Flipbook]  = { "demo_burst",     0.4f, 0.4f, 1.6f, 0.0f },
+    [Station_Soft]      = { NULL,             0.0f, 0.0f, 0.0f, 0.0f },
+};
+
+static const char gDemoSoundEvents[] =
+    "event demo_campfire\nbus ambient\nclip Assets/Audio/Ambient/Fire.ogg\nloop 1\nvolume 1\ndistance 1 35\nfadeIn 0.5\n"
+    "event demo_torch\nbus ambient\nclip Assets/Audio/Ambient/Fire.ogg\nloop 1\nvolume 0.5\npitch 1.2 1.2\ndistance 1 18\nfadeIn 0.5\n"
+    "event demo_wind\nbus ambient\nclip Assets/Audio/Ambient/ForestAmbience.mp3\nloop 1\nvolume 0.35\ndistance 3 40\nfadeIn 1\n"
+    "event demo_water\nbus sfx\nclip Assets/Audio/Kenney/footstep00.ogg\nclip Assets/Audio/Kenney/footstep01.ogg\nclip Assets/Audio/Kenney/footstep02.ogg\n"
+    "volume 0.3\npitch 1.7 2.3\ndistance 1 22\nmaxInstances 6\nocclusion 0\n"
+    "event demo_chime\nbus sfx\nclip Assets/Audio/Kenney/metalPot1.ogg\nvolume 0.35\npitch 1.6 2.4\ndistance 1 28\nmaxInstances 4\n"
+    "event demo_burst\nbus sfx\nclip Assets/Audio/SwordSlash.wav\nvolume 0.35\npitch 0.5 0.7\ndistance 1 30\nmaxInstances 3\nocclusion 0\n"
+    "event demo_boom\nbus sfx\nclip Assets/Audio/Kenney/impactSoft_heavy_000.ogg\nclip Assets/Audio/Kenney/impactSoft_heavy_001.ogg\n"
+    "clip Assets/Audio/Kenney/impactSoft_heavy_002.ogg\nvolume 1\npitch 0.4 0.5\ndistance 6 140\npriority 220\nmaxInstances 2\n";
 
 static struct
 {
@@ -60,6 +97,9 @@ static struct
     u32         numEmitters;
     u32         numLights;
     bool        stationOn[Station_Count];
+    AudioHandle soundHandle[Station_Count];
+    f32         soundTimer[Station_Count];
+    bool        sound;
     u32         rng;
     f32         time;
     f32         explosionTimer;
@@ -189,8 +229,8 @@ static void BuildTorch(float3 p)
     flame.lifeMin = 0.35f; flame.lifeMax = 0.6f;
     flame.sizeStart = 0.32f; flame.sizeEnd = 0.03f;
     flame.radius = 0.06f;
-    SetColor(flame.colorStart, 0.5f, 0.75f, 1.0f, 0.9f);
-    SetColor(flame.colorEnd, 0.9f, 0.4f, 0.1f, 0.0f);
+    SetColor(flame.colorStart, 1.0f, 0.78f, 0.25f, 0.9f);
+    SetColor(flame.colorEnd, 0.95f, 0.3f, 0.05f, 0.0f);
     flame.gravity = -0.1f;
     flame.emissive = 3.5f;
     flame.flags = PARTICLE_FLAG_ADDITIVE;
@@ -208,7 +248,7 @@ static void BuildTorch(float3 p)
     smoke.texture = ParticleTex_Puff;
     AddEmitter(Station_Torch, 10.0f, &smoke);
 
-    AddLight(gDemo.scene, Station_Torch, (float3){ p.x, p.y + 2.0f, p.z }, 9.0f, 16.0f, 0.5f, 0.6f, 0.75f, 1.0f);
+    AddLight(gDemo.scene, Station_Torch, (float3){ p.x, p.y + 2.0f, p.z }, 9.0f, 16.0f, 0.5f, 1.0f, 0.6f, 0.2f);
 }
 
 static void BuildFountain(float3 p)
@@ -382,6 +422,50 @@ static void BuildFlipbook(float3 p)
     AddLight(gDemo.scene, Station_Flipbook, (float3){ p.x, p.y + 1.6f, p.z }, 10.0f, 14.0f, 0.4f, 1.0f, 0.6f, 0.3f);
 }
 
+// soft particle test: big stationary quads cut through a wall and the floor. with soft particles off the
+// quad shows a hard straight line where it meets the geometry, on it fades out smoothly toward the surface.
+// toggle with the checkbox in the window, and walk around the wall: the quads face the camera, so the seam
+// changes with the view angle
+static void BuildSoft(float3 p)
+{
+    float3 wall = { p.x, 0.0f, p.z - 1.5f };
+
+    // grey smoke blobs sunk halfway into the wall
+    ParticleEmitter smoke = ParticleEmitterDefault();
+    smoke.position = (float3){ wall.x - 1.6f, 1.3f, wall.z };
+    smoke.coneAngle = 0.0f;
+    smoke.speedMin = smoke.speedMax = 0.0f;
+    smoke.lifeMin = smoke.lifeMax = 4.0f;
+    smoke.sizeStart = 2.6f; smoke.sizeEnd = 2.6f;
+    smoke.sizeJitter = 0.0f;
+    smoke.radius = 0.0f;
+    SetColor(smoke.colorStart, 0.9f, 0.85f, 0.8f, 0.9f);
+    SetColor(smoke.colorEnd, 0.9f, 0.85f, 0.8f, 0.9f);
+    smoke.gravity = 0.0f; smoke.drag = 0.0f; smoke.spin = 0.0f;
+    smoke.texture = ParticleTex_Puff;
+    AddEmitter(Station_Soft, 1.0f, &smoke);
+
+    // fully opaque quad: the hardest seam
+    ParticleEmitter slab = smoke;
+    slab.position = (float3){ wall.x + 1.6f, 1.3f, wall.z };
+    slab.texture = ParticleTex_Square;
+    slab.sizeStart = slab.sizeEnd = 2.0f;
+    SetColor(slab.colorStart, 0.9f, 0.3f, 0.2f, 0.9f);
+    SetColor(slab.colorEnd, 0.9f, 0.3f, 0.2f, 0.9f);
+    AddEmitter(Station_Soft, 1.0f, &slab);
+
+    // additive glow disc lying half under the floor
+    ParticleEmitter glow = smoke;
+    glow.position = (float3){ p.x, 0.0f, p.z + 1.2f };
+    glow.texture = ParticleTex_RadialGradient;
+    glow.sizeStart = glow.sizeEnd = 3.6f;
+    glow.emissive = 2.0f;
+    glow.flags = PARTICLE_FLAG_ADDITIVE;
+    SetColor(glow.colorStart, 0.2f, 0.8f, 1.0f, 1.0f);
+    SetColor(glow.colorEnd, 0.2f, 0.8f, 1.0f, 1.0f);
+    AddEmitter(Station_Soft, 1.0f, &glow);
+}
+
 // water poured onto a staircase: every step is geometry the droplets have to bounce off
 // of through the depth buffer, a good check of normals, thickness and the resting threshold
 static void BuildWaterfall(float3 p)
@@ -528,7 +612,22 @@ static void Explode(float3 p)
     ring.flags = PARTICLE_FLAG_ADDITIVE;
     Particles_Emit(&ring);
 
+    if (gDemo.sound)
+    {
+        AudioPlay3D(AudioEvent("rock_break"), fire.position);
+        AudioPlay3D(AudioEvent("demo_boom"), fire.position);
+    }
     gDemo.explosionFlash = 1.0f;
+}
+
+static void StopSounds(void)
+{
+    for (u32 i = 0; i < Station_Count; i++)
+    {
+        if (gDemo.soundHandle[i]) AudioStop(gDemo.soundHandle[i], 0.2f);
+        gDemo.soundHandle[i] = AUDIO_INVALID_HANDLE;
+        gDemo.soundTimer[i] = 0.0f;
+    }
 }
 
 static float3 StationPosition(DemoStation s)
@@ -553,6 +652,9 @@ static void BuildScene(void)
     gDemo.rng = 0xC0FFEEu;
     gDemo.time = 0.0f;
     gDemo.explosionTimer = 1.0f;
+    StopSounds();
+    gDemo.sound = true;
+    AudioRegisterEventsText(gDemoSoundEvents);
     gDemo.explosionFlash = 0.0f;
 
     Scene* scene = EditorNewScene();
@@ -600,6 +702,11 @@ static void BuildScene(void)
     float3 flip = StationPosition(Station_Flipbook);
     Spawn(cube, (float3){ flip.x, 0.4f, flip.z }, (float3){ 1.2f, 0.8f, 1.2f });
     BuildFlipbook((float3){ flip.x, 0.8f, flip.z });
+
+    // wall for the soft particle test, the quads sink into it and into the floor
+    float3 soft = StationPosition(Station_Soft);
+    Spawn(cube, (float3){ soft.x, 1.5f, soft.z - 1.5f }, (float3){ 6.0f, 3.0f, 0.3f });
+    BuildSoft(soft);
     AddLight(scene, Station_Explosion, (float3){ boom.x, 2.0f, boom.z }, 24.0f, 0.0f, 0.0f, 1.0f, 0.6f, 0.25f);
     gDemo.explosionLight = gDemo.numLights ? gDemo.numLights - 1u : 0u;
 
@@ -616,10 +723,39 @@ static void BuildScene(void)
 //------------------------------------------------------------------------
 // update
 
+// loops follow the station checkboxes and the master toggle, one shots fire on a random timer
+static void UpdateSounds(f32 dt)
+{
+    for (u32 i = 0; i < Station_Count; i++)
+    {
+        const StationSound* s = &stationSounds[i];
+        if (!s->event) continue;
+        bool wanted = gDemo.sound && gDemo.stationOn[i];
+        AudioEventID id = AudioEvent(s->event);
+        float3 at = StationPosition((DemoStation)i);
+        at.y = s->height;
+        at.z += s->forward;
+
+        if (s->maxGap == 0.0f)
+        {
+            if (wanted && !AudioIsPlaying(gDemo.soundHandle[i])) gDemo.soundHandle[i] = AudioPlay3D(id, at);
+            else if (!wanted && gDemo.soundHandle[i]) { AudioStop(gDemo.soundHandle[i], 0.3f); gDemo.soundHandle[i] = AUDIO_INVALID_HANDLE; }
+            continue;
+        }
+        if (!wanted) continue;
+        gDemo.soundTimer[i] -= dt;
+        if (gDemo.soundTimer[i] > 0.0f) continue;
+        gDemo.soundTimer[i] = s->minGap + (s->maxGap - s->minGap) * Rand01();
+        at.x += (Rand01() - 0.5f) * 1.5f;
+        AudioPlay3D(id, at);
+    }
+}
+
 static void UpdateDemo(f32 dt)
 {
     if (!gDemo.active) return;
-    if (GetActiveScene() != gDemo.scene) { gDemo.active = false; return; } // another scene was opened
+    if (GetActiveScene() != gDemo.scene) { gDemo.active = false; StopSounds(); return; } // another scene was opened
+    UpdateSounds(dt);
     dt = Minf32(dt, 0.1f);
     gDemo.time += dt;
 
@@ -724,6 +860,8 @@ void DrawParticlesWindow(bool* open)
         for (u32 i = 0; i < Station_Count; i++)
             UICheckboxID(stationNames[i], (s32)i, &gDemo.stationOn[i]);
         UIDivider(CLAY_ID("ParticlesDivider2"));
+        UICheckboxID("Sound", 100, &gDemo.sound);
+        UICheckboxID("Soft particles", 101, &g_RenderSettings.enableSoftParticles);
         UIText("Fly with the camera, effects emit while this scene is active.");
     }
     UIDivider(CLAY_ID("ParticlesDivider3"));

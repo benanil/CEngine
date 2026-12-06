@@ -310,6 +310,7 @@ static void DrawGraphicsWindow()
                 UICheckbox("Contact shadows", &settings->enableContactShadows);
                 UICheckbox("Anti-aliasing (MLAA)", &settings->enableMLAA);
                 UICheckbox("Bloom", &settings->enableBloom);
+                UICheckbox("Soft particles", &settings->enableSoftParticles);
                 static const char* msaaOptions[] = { "Off", "2x", "4x", "8x" };
 				u32 msaaIndex = TrailingZeroCount32(settings->msaaSamples);
                 if (UIDropdown("MSAA", msaaOptions, 4u, &msaaIndex))
