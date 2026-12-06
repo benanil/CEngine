@@ -68,7 +68,7 @@ static void AudioUIInit(void)
 {
     if (gAudioUI.initialized) return;
     gAudioUI.initialized  = true;
-    gAudioUI.gizmos       = true;
+    gAudioUI.gizmos       = false;
     gAudioUI.statsOpen    = true;
     gAudioUI.settingsOpen = true;
     gAudioUI.testsOpen    = true;

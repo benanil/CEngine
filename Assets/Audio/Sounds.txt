@@ -45,18 +45,48 @@ priority 160
 maxInstances 6
 cooldown 0.03
 
+# break = sharp stone crack + a heavy low body, then rock_debris clatters are queued from Harvest.c
 event rock_break
+bus sfx
+clip Assets/Audio/Kenney/impactMining_000.ogg
+clip Assets/Audio/Kenney/impactMining_001.ogg
+clip Assets/Audio/Kenney/impactMining_002.ogg
+clip Assets/Audio/Kenney/impactMining_003.ogg
+clip Assets/Audio/Kenney/impactMining_004.ogg
+volume 1
+pitch 0.7 0.9
+distance 3 100
+priority 200
+maxInstances 3
+
+event rock_break_body
 bus sfx
 clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
 clip Assets/Audio/Kenney/impactSoft_heavy_001.ogg
 clip Assets/Audio/Kenney/impactSoft_heavy_002.ogg
 clip Assets/Audio/Kenney/impactSoft_heavy_003.ogg
 clip Assets/Audio/Kenney/impactSoft_heavy_004.ogg
-volume 1
-pitch 0.55 0.7
-distance 3 90
-priority 200
+volume 0.9
+pitch 0.5 0.65
+distance 3 100
+priority 190
 maxInstances 3
+
+event rock_debris
+bus sfx
+clip Assets/Audio/Kenney/impactMining_000.ogg
+clip Assets/Audio/Kenney/impactMining_001.ogg
+clip Assets/Audio/Kenney/impactMining_002.ogg
+clip Assets/Audio/Kenney/impactMining_003.ogg
+clip Assets/Audio/Kenney/impactMining_004.ogg
+clip Assets/Audio/Kenney/footstep_concrete_000.ogg
+clip Assets/Audio/Kenney/footstep_concrete_001.ogg
+clip Assets/Audio/Kenney/footstep_concrete_002.ogg
+volume 0.45
+pitch 0.8 1.6
+distance 2 50
+priority 120
+maxInstances 8
 
 event wood_hit
 bus sfx

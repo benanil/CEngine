@@ -154,15 +154,28 @@ static inline f32 NormalAlignFromBounds(v128f localBoundsMin, v128f localBoundsM
     return Clampf32(1.0f / (tallness * tallness * tallness), 0.03f, 0.75f);
 }
 
-// publishes the visual and the fractured pieces of one rock variant. material is the shared
-// gpu slot of the rock texture, INVALID_GROUP until the first variant created it
-static bool PrepareRockVariant(u32 variant, u32 groupIndex, u32* material)
+// publishes the visual and the fractured pieces of one rock variant, each variant has its own
+// pbr material (albedo, normal, metallic roughness), its pieces reuse it
+static bool PrepareRockVariant(u32 variant, u32 groupIndex)
 {
     static const char* visualNames[T_ROCK_VARIANTS] = { "ProcRock0", "ProcRock1", "ProcRock2", "ProcRock3" };
     static const char* pieceNames[T_ROCK_VARIANTS]  = { "ProcRockPieces0", "ProcRockPieces1", "ProcRockPieces2", "ProcRockPieces3" };
     static const u32 seeds[T_ROCK_VARIANTS]         = { 47952u, 1337u, 90210u, 5081u };
     static const f32 roughness[T_ROCK_VARIANTS]     = { 0.35f, 0.45f, 0.28f, 0.40f };
-    static const f32 frequency[T_ROCK_VARIANTS]     = { 1.0f, 1.3f, 0.8f, 1.6f };
+    static const f32 frequency[T_ROCK_VARIANTS]     = { 1.0f, 1.3f, 0.8f, 2.0f };
+    // heavy low shapes: round boulder, flat slab, faceted block, lumpy elongated
+    static const float3 stretch[T_ROCK_VARIANTS]    = { { 1.0f, 0.75f, 1.0f }, { 1.2f, 0.45f, 0.95f }, { 0.85f, 0.7f, 0.8f }, { 1.4f, 0.6f, 0.7f } };
+    static const u32 cuts[T_ROCK_VARIANTS]          = { 0u, 3u, 5u, 0u };
+    static const f32 cutDepth[T_ROCK_VARIANTS]      = { 0.8f, 0.8f, 0.72f, 0.8f };
+    static const f32 taper[T_ROCK_VARIANTS]         = { 0.35f, 0.25f, 0.45f, 0.3f };
+    static const f32 baseCut[T_ROCK_VARIANTS]       = { 0.55f, 0.6f, 0.5f, 0.55f };
+    // rocks011, rocks016, basalt (basalt also becomes coal later)
+    static const char* texNames[T_ROCK_VARIANTS][3] = {
+        { "Assets/Foliage/Rocks/Rocks011_Albedo.png", "Assets/Foliage/Rocks/Rocks011_Normal.png", "Assets/Foliage/Rocks/Rocks011_MR.png" },
+        { "Assets/Foliage/Rocks/Rocks016_Albedo.png", "Assets/Foliage/Rocks/Rocks016_Normal.png", "Assets/Foliage/Rocks/Rocks016_MR.png" },
+        { "Assets/Foliage/Rocks/RockBasalt_Albedo.png", "Assets/Foliage/Rocks/RockBasalt_Normal.png", "Assets/Foliage/Rocks/RockBasalt_MR.png" },
+        { "Assets/Foliage/Rocks/Rocks016_Albedo.png", "Assets/Foliage/Rocks/Rocks016_Normal.png", "Assets/Foliage/Rocks/Rocks016_MR.png" }
+    };
 
     if (gFoliage.numTypes >= T_MAX_FOLIAGE_SCENE - 1u) {
         AX_WARN("no free foliage type for rocks");
@@ -173,15 +186,21 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex, u32* material)
     rockDesc.roughness  = roughness[variant];
     rockDesc.frequency  = frequency[variant];
     rockDesc.pieceCount = T_ROCK_PIECES;
+    rockDesc.stretch    = stretch[variant];
+    rockDesc.cuts       = cuts[variant];
+    rockDesc.cutDepth   = cutDepth[variant];
+    rockDesc.taper      = taper[variant];
+    rockDesc.baseCut    = baseCut[variant];
     RockMeshes meshes = GenerateRock(&rockDesc);
     SceneBundle* bundle = meshes.visual.bundle;
     RenderSet* set = &gFoliage.scene.surfaceSet;
 
-    if (*material == INVALID_GROUP)
     {
         MaterialDesc desc = MaterialDesc_Default();
-        desc.baseColorTexture = SceneBundle_AddImageFile(bundle, "Assets/Foliage/Rocks/RockSeamless.png");
-        desc.roughness = 0.41f;
+        desc.baseColorTexture         = SceneBundle_AddImageFile(bundle, texNames[variant][0]);
+        desc.normalTexture            = SceneBundle_AddImageFile(bundle, texNames[variant][1]);
+        desc.metallicRoughnessTexture = SceneBundle_AddImageFile(bundle, texNames[variant][2]);
+        desc.roughness = 1.0f; // scales the texture's green channel
         SceneBundle_SetMaterial(bundle, SceneBundle_AddMaterial(bundle, &desc));
     }
     u32 bundleIdx = Scene_AddRuntimeBundle(&gFoliage.scene, bundle, visualNames[variant]);
@@ -190,9 +209,7 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex, u32* material)
         return false;
     }
     Range range = set->bundlePrimRange[bundleIdx];
-    if (*material == INVALID_GROUP)
-        *material = set->primitiveGroups[range.start].materialIndex;
-    set->primitiveGroups[range.start].materialIndex = (u16)*material;
+    u16 material = set->primitiveGroups[range.start].materialIndex;
 
     u32 debrisSet = DEBRIS_INVALID_SET;
     u32 piecesIdx = meshes.pieceCount ? Scene_AddRuntimeBundle(&gFoliage.scene, meshes.pieces[0].bundle, pieceNames[variant])
@@ -202,7 +219,7 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex, u32* material)
         // pieces reuse the visual's material so the texture is only loaded once
         Range pieceRange = set->bundlePrimRange[piecesIdx];
         for (u32 g = pieceRange.start; g < pieceRange.start + pieceRange.count; g++)
-            set->primitiveGroups[g].materialIndex = (u16)*material;
+            set->primitiveGroups[g].materialIndex = material;
         debrisSet = Debris_RegisterSet(piecesIdx, meshes.pieces, meshes.pieceCount);
     }
     else AX_WARN("rock pieces add failed");
@@ -240,9 +257,8 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex, u32* material)
 static void PrepareRocks()
 {
     u32 groupIndex = gFoliage.numTypes + 1u;
-    u32 material = INVALID_GROUP;
     for (u32 variant = 0; variant < T_ROCK_VARIANTS; variant++)
-        if (!PrepareRockVariant(variant, groupIndex, &material)) return;
+        if (!PrepareRockVariant(variant, groupIndex)) return;
 }
 
 

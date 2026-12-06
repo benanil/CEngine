@@ -8,8 +8,10 @@
 #include "Include/Physics.h"
 #include "Include/Platform.h"
 #include "Include/Audio.h"
+#include "Include/Random.h"
 
 #define HARVEST_MAX_DAMAGED  64u
+#define HARVEST_MAX_PENDING  16u // delayed debris sounds
 #define HARVEST_MIN_DESCENT_SPEED 0.3f // m/s the contact point has to drop to count as a down swing
 
 typedef struct HarvestHit_
@@ -35,11 +37,62 @@ typedef struct Damage_
     u32 hits;
 } Damage;
 
+typedef struct PendingSound_
+{
+    AudioEventID event;
+    float3 position;
+    f32    delay; // seconds left
+} PendingSound;
+
+static struct
+{
+    PendingSound pending[HARVEST_MAX_PENDING];
+    u32 numPending;
+    PCG pcg;
+} gDebrisSound = { .pcg = { 0x853c49e6748fea9bULL, 0xda3e39cb94b95bdbULL } };
+
+static f32 DebrisRandom(f32 min, f32 max)
+{
+    return RepeatMinMaxF32(PCGNext(&gDebrisSound.pcg), min, max);
+}
+
+// chunks hitting the ground after the break: a few quiet clatters at random places, times and pitches
+// (pitch comes from the rock_debris event's random range)
+static void QueueDebrisSounds(float3 point)
+{
+    AudioEventID debris = AudioEvent("rock_debris");
+    u32 count = 5u + PCGNext(&gDebrisSound.pcg) % 5u;
+    f32 time = 0.0f;
+    for (u32 i = 0; i < count && gDebrisSound.numPending < HARVEST_MAX_PENDING; i++)
+    {
+        time += DebrisRandom(0.03f, 0.22f);
+        gDebrisSound.pending[gDebrisSound.numPending++] = (PendingSound){
+            .event    = debris,
+            .position = { point.x + DebrisRandom(-1.2f, 1.2f), point.y, point.z + DebrisRandom(-1.2f, 1.2f) },
+            .delay    = time
+        };
+    }
+}
+
+static void UpdateDebrisSounds(f32 dt)
+{
+    for (u32 i = 0; i < gDebrisSound.numPending;)
+    {
+        PendingSound* sound = &gDebrisSound.pending[i];
+        sound->delay -= dt;
+        if (sound->delay > 0.0f) { i++; continue; }
+        AudioPlay3D(sound->event, sound->position);
+        *sound = gDebrisSound.pending[--gDebrisSound.numPending];
+    }
+}
+
 static void BreakRock(const HarvestHit* hit)
 {
     Foliage_RemoveInstance(&hit->instance);
     Debris_Spawn(hit->instance.debrisSet, &hit->instance.entity, hit->point, hit->dir);
     AudioPlay3D(AudioEvent("rock_break"), hit->point);
+    AudioPlay3D(AudioEvent("rock_break_body"), hit->point);
+    QueueDebrisSounds(hit->point);
 }
 
 static const TargetDef targetDefs[HarvestTarget_Count] = {
@@ -131,6 +184,7 @@ static void ApplyHit(const Gameplay* gp, const TargetDef* def, HarvestHit* hit, 
 
 void Harvest_Update(Gameplay* gp, f32 dt)
 {
+    UpdateDebrisSounds(dt);
     const cAnim* an = &gp->character.anim;
     // another action (jump) or tool took over the swing, or it finished
     if (gHarvest.active && (!gp->character.active || gp->currentTool != gHarvest.tool ||

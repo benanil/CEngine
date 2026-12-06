@@ -48,6 +48,11 @@ typedef struct RockDesc_
     u32 resolution;
     u32 pieceCount;
     u32 seed;
+    float3 stretch;  // per axis scale, any zero axis picks a seed based random one
+    u32 cuts;        // random flat planes shaving the surface, faceted rock
+    f32 cutDepth;    // plane distance as a fraction of radius, lower cuts deeper
+    f32 taper;       // 0..1, how much narrower the top is than the base, heavy bottom
+    f32 baseCut;     // 0..1, flat base height as a fraction of the half height, 1 = no flat base
 } RockDesc;
 
 typedef struct RockMeshes_

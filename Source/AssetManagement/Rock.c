@@ -85,11 +85,14 @@ static Vec3W RockPack(const float3 v[4], f32 scale)
     return w;
 }
  
-static const v128f* RockTangentConst(void)
+// uvs are projected along y so dP/du is the x axis, made perpendicular to the normal for the normal map
+static v128f RockTangent(float3 n)
 {
-    static v128f t;
-    t = VecSetR(1.0f, 0.0f, 0.0f, 1.0f);
-    return &t;
+    float3 t = F3Sub((float3){ 1.0f, 0.0f, 0.0f }, F3MulF(n, n.x));
+    if (F3Dot(t, t) < 1.0e-6f)
+        t = (float3){ 0.0f, 0.0f, 1.0f }; // normal along x, any perpendicular works
+    t = F3NormSafe(t);
+    return VecSetR(t.x, t.y, t.z, 1.0f);
 }
 
 RockDesc RockDescDefault(void)
@@ -104,7 +107,12 @@ RockDesc RockDescDefault(void)
         .octaves      = 3,
         .resolution   = 16u,
         .pieceCount   = 8u,
-        .seed         = 47952u
+        .seed         = 47952u,
+        .stretch      = { 0.0f, 0.0f, 0.0f },
+        .cuts         = 0u,
+        .cutDepth     = 0.8f,
+        .taper        = 0.35f,
+        .baseCut      = 0.55f
     };
 }
  
@@ -131,6 +139,20 @@ RockMeshes GenerateRock(const RockDesc* desc)
     shape.x = RepeatMinMaxF32(WangHash(desc->seed ^ 0xA511E9B3u), 0.75f, 1.0f);
     shape.y = RepeatMinMaxF32(WangHash(desc->seed ^ 0x63D83595u), 0.6f,  0.9f);
     shape.z = RepeatMinMaxF32(WangHash(desc->seed ^ 0x9E3779B9u), 0.75f, 1.0f);
+    if (desc->stretch.x > 0.0f && desc->stretch.y > 0.0f && desc->stretch.z > 0.0f)
+        shape = desc->stretch;
+
+    const u32 cutCount = desc->cuts > 8u ? 8u : desc->cuts;
+    float3 cutNormal[8];
+    f32    cutDist[8];
+    for (u32 c = 0; c < cutCount; c++)
+    {
+        u32 h0 = WangHash(desc->seed + 0x1000u * (c + 1u));
+        u32 h1 = WangHash(h0 ^ 0x68E31DA4u);
+        u32 h2 = WangHash(h1 ^ 0xB5297A4Du);
+        cutNormal[c] = F3Norm((float3){ RepeatMinMaxF32(h0, -1.0f, 1.0f), RepeatMinMaxF32(h1, -1.0f, 1.0f), RepeatMinMaxF32(h2, -1.0f, 1.0f) });
+        cutDist[c]   = desc->radius * desc->cutDepth * RepeatMinMaxF32(WangHash(h2 ^ 0x1B873593u), 0.85f, 1.1f);
+    }
  
     MeshBuilder visual = MeshBuilder_Create((s32)baseVerts, (s32)(numTris * 3u), "Rock");
  
@@ -168,7 +190,20 @@ RockMeshes GenerateRock(const RockDesc* desc)
                 for (u32 k = 0; k < lanes; k++)
                 {
                     f32 r = desc->radius * (1.0f + desc->roughness * nz[k] * ampNorm);
-                    visual.positions[RockGridVertex(&topo, f, i0 + k, j, n)] = F3Mul(F3MulF(dirs[k], r), shape);
+                    for (u32 c = 0; c < cutCount; c++)
+                    {
+                        f32 facing = F3Dot(dirs[k], cutNormal[c]);
+                        if (facing > 1.0e-3f && r * facing > cutDist[c]) r = cutDist[c] / facing;
+                    }
+                    float3 pos = F3Mul(F3MulF(dirs[k], r), shape);
+                    // mass sits low: the top narrows and the bottom is flattened so it rests on the ground
+                    f32 halfH = desc->radius * shape.y;
+                    f32 h01   = Clampf32(pos.y / halfH * 0.5f + 0.5f, 0.0f, 1.0f);
+                    f32 narrow = 1.0f - desc->taper * h01 * h01;
+                    pos.x *= narrow;
+                    pos.z *= narrow;
+                    pos.y = Maxf32(pos.y, -halfH * desc->baseCut);
+                    visual.positions[RockGridVertex(&topo, f, i0 + k, j, n)] = pos;
                 }
             }
         }
@@ -205,7 +240,7 @@ RockMeshes GenerateRock(const RockDesc* desc)
         float3 p = visual.positions[v];
         visual.normals[v]   = F3NormSafe(visual.normals[v]);
         visual.texCoords[v] = (float2){ p.x * uvScale + 0.5f, p.z * uvScale + 0.5f };
-        visual.tangents[v]  = *RockTangentConst();
+        visual.tangents[v]  = RockTangent(visual.normals[v]);
     }
  
     RockMeshes out;
@@ -381,7 +416,7 @@ RockMeshes GenerateRock(const RockDesc* desc)
                         pb.positions[vc] = cp[k];
                         pb.texCoords[vc] = (float2){ cp[k].x * uvScale + 0.5f, cp[k].z * uvScale + 0.5f };
                         pb.normals  [vc] = fn;
-                        pb.tangents [vc] = *RockTangentConst();
+                        pb.tangents [vc] = RockTangent(fn);
                         pb.indices[ic++] = vc;
                         vc++;
                     }

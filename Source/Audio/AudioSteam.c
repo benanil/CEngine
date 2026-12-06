@@ -28,6 +28,7 @@
 #include "Include/Memory.h"
 #include "Include/Physics.h"
 #include "Include/DataStructures/HashMap.h"
+#include "Include/Scene.h"
 
 #ifndef AX_STEAM_EMBREE
     #define AX_STEAM_EMBREE 1 // 0 forces steam's built-in ray tracer (comparison, platforms without embree)
@@ -38,8 +39,8 @@
 #define GEO_MAX_OPS        (GEO_MAX_INSTANCES + 4096) // ops coalesce per body, see PushOp
 #define GEO_COMMIT_DELAY_MS 100u            // min time between taking two op batches with adds/removes/new meshes
 #define GEO_MOVE_DELAY_MS  250u             // same for batches that only move bodies, stale by 250 ms is inaudible
-#define GEO_MOVE_EPSILON   0.2f             // meters, smaller moves keep the transform already in the scene
-#define GEO_AXIS_EPSILON   0.07f           // relative axis change, ~4 degrees of rotation or 7% of scale
+#define GEO_MOVE_EPSILON   0.15f            // meters, smaller moves keep the transform already in the scene
+#define GEO_AXIS_EPSILON   0.07f            // relative axis change, ~4 degrees of rotation or 7% of scale
 #define GEO_SLICE_MS       6.0f             // editLock hold per batch slice, the game thread skips occlusion meanwhile
 #define GEO_POLL_MS        10               // acoustic thread wakeup without a reflection request
 #define GEO_GRAVEYARD_MAX  (GEO_MAX_INSTANCES * 2)
