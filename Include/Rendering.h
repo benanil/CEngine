@@ -38,7 +38,6 @@ typedef struct RenderSettings_
     f32 bloomKnee;
     f32 bloomClamp;
     f32 bloomIntensity;
-    f32 bloomRadius;
     f32 exposure;
     f32 autoExposureKey;   // average scene luminance mapped to exposure 1 (0.18 = middle gray)
     f32 autoExposureSpeed; // adaptation rate, 1/seconds
@@ -55,6 +54,9 @@ typedef struct RenderSettings_
     f32 hbaoDirections;   // horizon sample directions
     f32 lodDistanceModifier;
     f32 renderScale;      // scene resolution multiplier, ui stays native. < 1 cuts gpu memory and shading cost
+    bool enableTimeOfDay;   // sun follows timeOfDay instead of the fixed pitch. pitch becomes the noon elevation
+    f32 timeOfDay;          // hours 0..24, 6 = sunrise, 12 = noon, 18 = sunset
+    f32 dayLengthSeconds;   // real seconds per 24h, 0 freezes the clock
     f32 sunYaw;
     f32 sunPitch;
     f32 shadowMaxDistance;

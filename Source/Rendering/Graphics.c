@@ -412,6 +412,8 @@ void CreateWindowBuffers()
         if (!winstate->tex_hiz_spd_dummy[i])
             winstate->tex_hiz_spd_dummy[i] = CreateTexture2D(1u, 1u, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE, SDL_GPU_SAMPLECOUNT_1, 1, "Hi-Z SPD Dummy Texture");
     }
+    winstate->tex_scene  = CreateTexture2D(width, height, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "Scene HDR Texture");
+    winstate->tex_godray = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "God Ray Texture");
     winstate->tex_lum = CreateTexture2D(bloomWidth, bloomHeight, SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT,
         SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE,
         SDL_GPU_SAMPLECOUNT_1, bloomMipCount, "Auto Exposure Luminance Pyramid");
@@ -980,6 +982,8 @@ void GraphicsDestroy()
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_post);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hiz);
     if (winstate->tex_lum) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_lum);
+    if (winstate->tex_scene)  SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_scene);
+    if (winstate->tex_godray) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_godray);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hbao);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hbao_blur);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hbao_normal);

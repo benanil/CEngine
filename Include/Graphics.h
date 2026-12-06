@@ -237,6 +237,8 @@ typedef struct WindowState
     SDL_GPUBuffer*  buf_bloom_spd_counter; // AMD FFX SPD global atomic counter, zero-initialized once at creation
     SDL_GPUTexture* tex_bloom_spd_dummy[8]; // distinct 1x1 padding targets for SPD UAV slots >= bloom_mip_count (never written; must not alias a real mip texture or SDL_GPU's layout tracker double-transitions it)
     SDL_GPUBuffer*  buf_hiz_spd_counter; // AMD FFX SPD global atomic counter for the Hi-Z downscale chain, zero-initialized once at creation
+    SDL_GPUTexture* tex_scene;             // HDR scene with the sky composited in (SkyCompositeCompute), source of bloom, auto exposure and tonemap
+    SDL_GPUTexture* tex_godray;            // half res god ray intensity
     SDL_GPUTexture* tex_lum;               // auto exposure rg32f log luminance pyramid (log2 lum * weight, weight), half res, lum_mip_count levels
     SDL_GPUBuffer*  buf_lum_spd_counter;   // AMD FFX SPD global atomic counter for the luminance pyramid
     SDL_GPUTexture* tex_lum_spd_dummy[8];  // distinct 1x1 rg32f padding targets for unused SPD UAV slots

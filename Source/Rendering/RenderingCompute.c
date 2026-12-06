@@ -448,7 +448,7 @@ void DispatchContactShadowsCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4
 
 static float2 GetGodRaySunPos(mat4x4 viewProj, float* intensity)
 {
-    float3 dir = GetRenderSunDirection();
+    float3 dir = GetSkySunDirection();
     float3 sunWorld = F3Add(g_Camera.position, F3MulF(dir, 100.0f));
     v128f clip = Vec3Transform(Vec3Load(&sunWorld.x), viewProj.r);
     float w = VecGetW(clip);
@@ -463,20 +463,8 @@ static float2 GetGodRaySunPos(mat4x4 viewProj, float* intensity)
     float ndcX = VecGetX(ndcV);
     float ndcY = VecGetY(ndcV);
     *intensity *= Saturatef32((facing + 0.2f) / 0.7f);
+    *intensity *= Saturatef32((dir.y + 0.02f) / 0.17f); // no shafts once the sun is below the horizon
     return (float2){ Clampf32(ndcX * 0.5f + 0.5f, -0.5f, 1.5f), Clampf32(0.5f - ndcY * 0.5f, -0.5f, 1.5f) };
-}
-
-static f32 GetSkyPhaseTime(void)
-{
-    static double startupPhase = 0.0;
-    if (startupPhase == 0.0) {
-        SDL_Time wallTime = 0;
-        if (SDL_GetCurrentTime(&wallTime)) {
-            const SDL_Time dayNS = (SDL_Time)86400 * 1000000000;
-            startupPhase = (double)(wallTime % dayNS) / 1000000000.0;
-        }
-    }
-    return (f32)(startupPhase * 0.01);
 }
 
 static u32 BloomMipSize(u32 size, u32 mip)
@@ -496,7 +484,7 @@ void DispatchBloomCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
 {
     WindowState* winstate = &g_WindowState;
     if (!g_RenderSettings.enableBloom) return;
-    if (!winstate->tex_color || !BloomDownsampleTexture(winstate, 0u) || winstate->bloom_mip_count == 0u) {
+    if (!winstate->tex_scene || !BloomDownsampleTexture(winstate, 0u) || winstate->bloom_mip_count == 0u) {
         AX_WARN("Bloom resources are not ready");
         return;
     }
@@ -555,7 +543,7 @@ void DispatchBloomCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
     }
 
     SDL_GPUStorageBufferReadWriteBinding spdCounter = { .buffer = winstate->buf_bloom_spd_counter, .cycle = false };
-    SDL_GPUTextureSamplerBinding sourceBinding = { .texture = winstate->tex_color, .sampler = g_RenderState.sampler };
+    SDL_GPUTextureSamplerBinding sourceBinding = { .texture = winstate->tex_scene, .sampler = g_RenderState.sampler };
 
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, spdTextures, kBloomSPDMaxMips, &spdCounter, 1);
     SDL_BindGPUComputePipeline(pass, g_BloomDownsampleSPDComputePipeline);
@@ -572,7 +560,6 @@ void DispatchBloomCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
     } upParams = {0};
 
     SDL_GPUStorageTextureReadWriteBinding output = {0};
-    // upParams.sampleScale = Clampf32(g_RenderSettings.bloomRadius, 0.25f, 4.0f);
     for (u32 mip = winstate->bloom_mip_count - 1u; mip > 0u; mip--)
     {
         u32 outMip = mip - 1u;
@@ -611,7 +598,7 @@ void DispatchAutoExposureCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
 {
     WindowState* winstate = &g_WindowState;
     if (!g_RenderSettings.enableAutoExposure) return;
-    if (!winstate->tex_color || !winstate->tex_hiz_depth || !winstate->tex_lum || winstate->lum_mip_count == 0u ||
+    if (!winstate->tex_scene || !winstate->tex_lum || winstate->lum_mip_count == 0u ||
         !winstate->buf_lum_spd_counter || !g_RenderState.exposureBuffer) {
         AX_WARN("Auto exposure resources are not ready");
         return;
@@ -640,7 +627,7 @@ void DispatchAutoExposureCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
     spdParams.mip0Size[1] = winstate->lum_height;
     spdParams.mips = mips;
     spdParams.numWorkGroups = dispatchX * dispatchY;
-    spdParams.maxLuminance = 1024.0f;
+    spdParams.maxLuminance = 64.0f; // keeps the sun disc from dominating the average
 
     // one fixed UAV slot per level, unused slots get dedicated dummies (never the same texture twice in a pass)
     SDL_GPUStorageTextureReadWriteBinding spdTextures[8] = {0};
@@ -658,9 +645,8 @@ void DispatchAutoExposureCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
     }
 
     SDL_GPUStorageBufferReadWriteBinding spdCounter = { .buffer = winstate->buf_lum_spd_counter, .cycle = false };
-    SDL_GPUTextureSamplerBinding sources[2] = {
-        { .texture = winstate->tex_color,     .sampler = g_RenderState.sampler },
-        { .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler }
+    SDL_GPUTextureSamplerBinding sources[1] = {
+        { .texture = winstate->tex_scene, .sampler = g_RenderState.sampler }
     };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, spdTextures, kLumaSPDMaxMips, &spdCounter, 1);
     SDL_BindGPUComputePipeline(pass, g_AutoExposureLumaSPDComputePipeline);
@@ -697,10 +683,97 @@ void DispatchAutoExposureCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
     SDL_EndGPUComputePass(pass);
 }
 
-void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj, u32 tilesX, bool tileHeatEnabled)
+void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj)
+{
+    WindowState* winstate = &g_WindowState;
+    if (!winstate->tex_color || !winstate->tex_scene || !winstate->tex_hiz_depth || !g_RenderState.skyNoise3D) {
+        AX_WARN("Sky composite resources are not ready");
+        return;
+    }
+    CHECK_CREATE(g_SkyCompositeComputePipeline, "Sky Composite Compute Pipeline");
+
+    struct {
+        u32 outputSize[2];
+        f32 time;
+        f32 cloudTime;
+        mat4x4 invViewProj;
+        f32 cameraPosition[4];
+        f32 sunDirection[4];
+        f32 fogColorDensity[4];
+        f32 fogParams[4];
+    } params = {0};
+    float3 sunDir = GetSkySunDirection();
+    params.outputSize[0] = width;
+    params.outputSize[1] = height;
+    params.cloudTime = TimeSinceStartup();
+    params.time = params.cloudTime;
+    params.invViewProj = M44Inverse(viewProj);
+    params.cameraPosition[0] = g_Camera.position.x;
+    params.cameraPosition[1] = g_Camera.position.y;
+    params.cameraPosition[2] = g_Camera.position.z;
+    params.sunDirection[0] = sunDir.x;
+    params.sunDirection[1] = sunDir.y;
+    params.sunDirection[2] = sunDir.z;
+    params.sunDirection[3] = GetSkyHourAngle();
+    params.fogColorDensity[0] = g_RenderSettings.fogColor[0];
+    params.fogColorDensity[1] = g_RenderSettings.fogColor[1];
+    params.fogColorDensity[2] = g_RenderSettings.fogColor[2];
+    params.fogColorDensity[3] = g_RenderSettings.fogDensity;
+    params.fogParams[0] = g_RenderSettings.fogHeight;
+    params.fogParams[1] = g_RenderSettings.fogFalloff;
+    params.fogParams[2] = g_RenderSettings.fogSunScatter;
+    params.fogParams[3] = g_RenderSettings.enableHeightFog ? 1.0f : 0.0f;
+
+    SDL_GPUStorageTextureReadWriteBinding rwTexture = { .texture = winstate->tex_scene, .mip_level = 0, .layer = 0, .cycle = true };
+    SDL_GPUTextureSamplerBinding inputs[3] = {
+        { .texture = winstate->tex_color,     .sampler = g_RenderState.sampler },
+        { .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler },
+        { .texture = g_RenderState.skyNoise3D, .sampler = g_RenderState.sampler }
+    };
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rwTexture, 1, NULL, 0);
+    SDL_BindGPUComputePipeline(pass, g_SkyCompositeComputePipeline);
+    SDL_BindGPUComputeSamplers(pass, 0, inputs, SDL_arraysize(inputs));
+    SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
+    SDL_DispatchGPUCompute(pass, (width + 7u) / 8u, (height + 7u) / 8u, 1);
+    SDL_EndGPUComputePass(pass);
+}
+
+bool DispatchGodRaysCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
+{
+    WindowState* winstate = &g_WindowState;
+    f32 intensity = g_RenderSettings.godRayIntensity;
+    f32 samples = Clampf32(g_RenderSettings.godRaySamples, 0.0f, 128.0f);
+    float2 sunPos = GetGodRaySunPos(viewProj, &intensity);
+    if (samples < 1.0f || intensity <= 0.0f) return false;
+    if (sunPos.x < -0.5f || sunPos.x > 1.5f || sunPos.y < -0.5f || sunPos.y > 1.5f) return false;
+    if (!winstate->tex_godray || !winstate->tex_hiz_depth) return false;
+    CHECK_CREATE(g_GodRayComputePipeline, "God Ray Compute Pipeline");
+
+    u32 w = Maxu32(winstate->render_width  / 2u, 1u);
+    u32 h = Maxu32(winstate->render_height / 2u, 1u);
+    struct {
+        u32 outputSize[2];
+        f32 sunPos[2];
+        f32 godRayIntensity;
+        f32 godRaySamples;
+        f32 padding0[2];
+    } params = { { w, h }, { sunPos.x, sunPos.y }, intensity, samples, { 0.0f, 0.0f } };
+
+    SDL_GPUStorageTextureReadWriteBinding rwTexture = { .texture = winstate->tex_godray, .mip_level = 0, .layer = 0, .cycle = true };
+    SDL_GPUTextureSamplerBinding depthBinding = { .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler };
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rwTexture, 1, NULL, 0);
+    SDL_BindGPUComputePipeline(pass, g_GodRayComputePipeline);
+    SDL_BindGPUComputeSamplers(pass, 0, &depthBinding, 1);
+    SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
+    SDL_DispatchGPUCompute(pass, (w + 7u) / 8u, (h + 7u) / 8u, 1);
+    SDL_EndGPUComputePass(pass);
+    return true;
+}
+
+void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj, u32 tilesX, bool tileHeatEnabled, bool godRaysReady)
 {
     WindowState* winstate       = &g_WindowState;
-    SDL_GPUTexture* source      = winstate->tex_color; 
+    SDL_GPUTexture* source      = winstate->tex_scene; 
     SDL_GPUTexture* depth       = winstate->tex_hiz_depth; 
     SDL_GPUTexture* bloom       = (winstate->bloom_mip_count > 1u) ? winstate->tex_bloom_pong : winstate->tex_bloom_ping;
     bool bloomReady             = bloom != NULL;
@@ -718,26 +791,21 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
     SDL_GPUTextureSamplerBinding inputs[4] = {
         { .texture = source, .sampler = g_RenderState.sampler },
         { .texture = depth, .sampler = g_RenderState.hiZSampler },
-        { .texture = g_RenderState.skyNoise3D, .sampler = g_RenderState.sampler },
-        { .texture = bloom, .sampler = g_RenderState.sampler }
+        { .texture = bloom, .sampler = g_RenderState.sampler },
+        { .texture = winstate->tex_godray ? winstate->tex_godray : source, .sampler = g_RenderState.sampler }
     };
     SDL_BindGPUComputeSamplers(pass, 0, inputs, SDL_arraysize(inputs));
     SDL_GPUBuffer* storageBuffers[2] = { g_RenderState.lightGridBuffer, g_RenderState.exposureBuffer };
     SDL_BindGPUComputeStorageBuffers(pass, 0, storageBuffers, SDL_arraysize(storageBuffers));
 
-    float godRayIntensity = g_RenderSettings.godRayIntensity;
-    float2 sunPos = GetGodRaySunPos(viewProj, &godRayIntensity);
     struct {
         u32 outputSize[2];
         f32 exposure;
         f32 gamma;
-        f32 sunPos[2];
-        f32 godRayIntensity;
         f32 time;
-        f32 cloudTime;
-        f32 godRaySamples;
         f32 bloomIntensity;
         u32 bloomEnabled;
+        u32 godRayEnabled;
         u32 tilesX;
         u32 tileHeatEnabled;
         u32 autoExposureEnabled;
@@ -748,22 +816,18 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
         f32 fogColorDensity[4];
         f32 fogParams[4];
     } params = {0};
-    float3 sunDir = GetRenderSunDirection();
+    float3 sunDir = GetSkySunDirection();
     params.outputSize[0] = width;
     params.outputSize[1] = height;
     params.exposure = g_RenderSettings.exposure;
     params.gamma = g_RenderSettings.gamma;
-    params.sunPos[0] = sunPos.x;
-    params.sunPos[1] = sunPos.y;
-    params.godRayIntensity = godRayIntensity;
-    params.godRaySamples = Clampf32(g_RenderSettings.godRaySamples, 0.0f, 128.0f);
+    params.time = TimeSinceStartup();
     params.bloomIntensity = g_RenderSettings.bloomIntensity;
     params.bloomEnabled = (g_RenderSettings.enableBloom && bloomReady) ? 1u : 0u;
+    params.godRayEnabled = (godRaysReady && winstate->tex_godray) ? 1u : 0u;
     params.autoExposureEnabled = (g_RenderSettings.enableAutoExposure && g_RenderState.exposureBuffer) ? 1u : 0u;
     params.tilesX = tilesX;
     params.tileHeatEnabled = tileHeatEnabled ? 1u : 0u;
-    params.cloudTime = TimeSinceStartup();
-    params.time = GetSkyPhaseTime() + params.cloudTime;
     params.invViewProj = M44Inverse(viewProj);
     params.cameraPosition[0] = g_Camera.position.x;
     params.cameraPosition[1] = g_Camera.position.y;

@@ -44,7 +44,6 @@ bool SpdMipInBounds(int2 pix, uint mip) {
 // Must be defined before ffx_a.h is included: that's where AH1/AH2/AH4 (min16float* aliases)
 // get typedef'd, gated on A_HALF already being set.
 #define A_HALF
-#define SPD_LINEAR_SAMPLER
 // We only ever call the packed (H-suffixed) entry point below; this makes ffx_spd.h stub out
 // the non-packed AF4 hook functions instead of requiring real ones from us.
 #define SPD_PACKED_ONLY
@@ -68,24 +67,32 @@ AH3 QuadraticThreshold(AH3 color)
 groupshared AU1 spdCounter;
 groupshared AH4 spdIntermediate[16][16];
 
-// Source is sampled once, exactly between the 2x2 texel quad each SPD thread reduces, so the
-// hardware bilinear filter does the first box-average for free (AMD's recommended fast path).
-// UV math stays full float — only the resulting color gets narrowed to half.
+// Karis style firefly suppression: every source texel is weighted by 1 / (1 + luma), and the
+// weight rides along in alpha. The SPD reduction is a plain average of (color * w, w), so the
+// stored mips are the weighted mean (color * w / w) and one very bright texel can no longer
+// flicker the whole chain. SpdStoreH un-premultiplies, SpdLoadH re-premultiplies.
+// Four raw texel loads per output texel, the weight needs the individual samples.
 AH4 SpdLoadSourceImageH(ASU2 p, AU1 slice)
 {
-    AF2 uv = (AF2(p) + AF2(1.0f, 1.0f)) * invInputSize;
+    if (any(uint2(p) >= mip0Size * 2u))
+        return AH4(0.0, 0.0, 0.0, 0.0);
+    AF2 uv = (AF2(p) + AF2(0.5f, 0.5f)) * invInputSize;
     AH3 color = SafeHDR(SourceTexture.SampleLevel(SourceSampler, uv, 0.0f).rgb);
     color = QuadraticThreshold(color);
-    return AH4(color, 1.0f);
+    AH1 luma = AH1(dot(color, AH3(0.2126, 0.7152, 0.0722)));
+    AH1 w = AH1(1.0) / (AH1(1.0) + luma);
+    return AH4(color * w, w);
 }
 
 AH4 SpdLoadH(ASU2 p, AU1 slice) {
-    return AH4(Mip5[p]);
+    AH4 v = AH4(Mip5[p]);
+    return AH4(v.rgb * v.a, v.a);
 }
 
 void SpdStoreH(ASU2 pix, AH4 value, AU1 mip, AU1 slice)
 {
     if (!SpdMipInBounds(pix, mip)) return;
+    value = AH4(value.rgb / max(value.a, AH1(1e-4)), value.a);
     switch (mip)
     {
         case 0:  Mip0[pix]  = value; break;

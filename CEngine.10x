@@ -551,6 +551,15 @@
 							<File>
 								<Path>Shaders/PostProcessing/AutoExposureLumaSPDCompute.hlsl</Path>
 							</File>
+							<File>
+								<Path>Shaders/PostProcessing/FogCommon.hlsl</Path>
+							</File>
+							<File>
+								<Path>Shaders/PostProcessing/GodRayCompute.hlsl</Path>
+							</File>
+							<File>
+								<Path>Shaders/PostProcessing/SkyCompositeCompute.hlsl</Path>
+							</File>
 						</Children>
 					</Folder>
 					<Folder>
@@ -1112,6 +1121,9 @@
 			</File>
 			<File>
 				<Path>AudioShapeTest.c</Path>
+			</File>
+			<File>
+				<Path>_msvc_env.bat</Path>
 			</File>
 		</Children>
 	</Workspace>

@@ -96,6 +96,8 @@ extern SDL_GPUComputePipeline* g_BloomDownsampleSPDComputePipeline;
 extern SDL_GPUComputePipeline* g_BloomUpsampleComputePipeline;
 extern SDL_GPUComputePipeline* g_AutoExposureLumaSPDComputePipeline;
 extern SDL_GPUComputePipeline* g_AutoExposureAdaptComputePipeline;
+extern SDL_GPUComputePipeline* g_SkyCompositeComputePipeline;
+extern SDL_GPUComputePipeline* g_GodRayComputePipeline;
 extern SDL_GPUComputePipeline* g_HiZBuildComputePipeline;
 extern SDL_GPUComputePipeline* g_HiZDownscaleSPDComputePipeline;
 extern SDL_GPUComputePipeline* g_HBAOComputePipeline;
@@ -122,7 +124,14 @@ void InitRenderPipelines(void);
 void DestroyRenderPipelines(void);
 
 ShadowCascadeData GetShadowCascades(void);
+// direction used for lighting and shadows, never drops far below the horizon so the shading does not invert at night
 float3 GetRenderSunDirection(void);
+// true sun direction (toward the sun) for the sky, god rays and fog tint, goes below the horizon at night
+float3 GetSkySunDirection(void);
+// hour angle in radians, 0 sunrise, pi/2 noon, drives the galaxy rotation
+f32 GetSkyHourAngle(void);
+// advances g_RenderSettings.timeOfDay by the frame time, call once per frame
+void UpdateTimeOfDay(f32 deltaTime);
 
 void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet,
                                  RenderSetBuffers* buffers,
@@ -141,7 +150,11 @@ void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 hei
 void DispatchBloomCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
 // updates g_RenderState.exposureBuffer from the scene luminance, run after the scene is fully drawn and before the tonemap
 void DispatchAutoExposureCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
-void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj, u32 tilesX, bool tileHeatEnabled);
+// shades the sky and particle coverage into tex_scene, run before bloom and auto exposure
+void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj);
+// half res god ray march into tex_godray, false when skipped (the tonemap then adds nothing)
+bool DispatchGodRaysCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj);
+void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj, u32 tilesX, bool tileHeatEnabled, bool godRaysReady);
 void DispatchMLAACompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, f32 threshold, bool showEdges);
 void DispatchAnimationCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet, RenderSetBuffers* buffers, AnimationSystem* anims);
 

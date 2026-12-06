@@ -3,16 +3,55 @@
 #include "Include/Terrain.h"
 #include "Math/Bitpack.h"
 
-float3 GetRenderSunDirection(void)
+f32 GetSkyHourAngle(void)
+{
+    if (!g_RenderSettings.enableTimeOfDay) return 0.0f;
+    return (g_RenderSettings.timeOfDay - 6.0f) * (15.0f * MATH_DegToRad);
+}
+
+float3 GetSkySunDirection(void)
 {
     f32 yaw = g_RenderSettings.sunYaw * MATH_DegToRad;
     f32 pitch = g_RenderSettings.sunPitch * MATH_DegToRad;
+    // noon direction, the fixed sun when the time of day is off
+    float3 noon = { Cos(yaw) * Cos(pitch), Sin(pitch), Sin(yaw) * Cos(pitch) };
+    if (!g_RenderSettings.enableTimeOfDay)
+        return F3NormSafe(noon);
+
+    // the sun travels the circle spanned by the noon direction and the horizontal east axis
+    float3 east = { -Sin(yaw), 0.0f, Cos(yaw) };
+    f32 h = GetSkyHourAngle();
+    f32 s = Sin(h);
+    f32 c = Cos(h);
     float3 direction = {
-        Cos(yaw) * Cos(pitch),
-        Sin(pitch),
-        Sin(yaw) * Cos(pitch)
+        noon.x * s + east.x * c,
+        noon.y * s + east.y * c,
+        noon.z * s + east.z * c
     };
     return F3NormSafe(direction);
+}
+
+float3 GetRenderSunDirection(void)
+{
+    float3 direction = GetSkySunDirection();
+    const f32 minElevation = 0.139f; // sin(8 degrees)
+    if (direction.y >= minElevation)
+        return direction;
+
+    // keep the azimuth, lift to the minimum elevation
+    f32 horizontal = Sqrtf(direction.x * direction.x + direction.z * direction.z);
+    f32 hx = horizontal > 1e-4f ? direction.x / horizontal : 1.0f;
+    f32 hz = horizontal > 1e-4f ? direction.z / horizontal : 0.0f;
+    f32 scale = Sqrtf(1.0f - minElevation * minElevation);
+    return (float3){ hx * scale, minElevation, hz * scale };
+}
+
+void UpdateTimeOfDay(f32 deltaTime)
+{
+    RenderSettings* settings = &g_RenderSettings;
+    if (!settings->enableTimeOfDay || settings->dayLengthSeconds <= 0.0f) return;
+    f32 hours = settings->timeOfDay + Clampf32(deltaTime, 0.0f, 0.1f) * (24.0f / settings->dayLengthSeconds);
+    settings->timeOfDay = hours - 24.0f * (f32)((s32)(hours / 24.0f)); // wrap without a stdlib fmod
 }
 
 static void DrawRenderBufferDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, bool isSkinned, Scene* scene,

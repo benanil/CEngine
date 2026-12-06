@@ -91,7 +91,8 @@ float GetStars(float3 rd)
 
 float3 NightSky(float3 rd)
 {
-    float sc = time * 0.128f;
+    // sunDirection.w is the hour angle when the time of day is driven, the galaxy turns with it. time only adds a slow drift
+    float sc = sunDirection.w + time * 0.0005f;
     float3 galaxyNormal = float3(sin(sc), cos(sc), 0.0f);
     float3 galaxyCenterDir = normalize(float3(-0.607f, 0.0f, 0.607f));
 
@@ -130,11 +131,16 @@ float Cloud(float3 ro, float3 rd)
     return cloudMix;
 }
 
-float3 SunDisk(float3 rd, float3 sunDir, float3 sunCol, float inverse)
+// Sun / moon: sharp soft-edged disc plus smooth halos. All terms are smooth in the angle so the
+// bloom and god ray passes get no hard edges to ring on.
+float3 SunDisk(float3 rd, float3 dir, float3 col, float radius, float discIntensity, float haloIntensity)
 {
-    float sundot = saturate(dot(rd, sunDir * inverse));
-    float sunDisk = smoothstep(0.9985f, 1.0f, sundot);
-    return max(sunCol * sunDisk * 2.0f, 0.0f);
+    float cosAngle = saturate(dot(rd, dir));
+    float ang = sqrt(max(2.0f * (1.0f - cosAngle), 0.0f)); // small angle approximation, only the disc needs accuracy
+    float limb = lerp(0.7f, 1.0f, sqrt(saturate(1.0f - Sqr(ang / radius)))); // limb darkening
+    float disc = (1.0f - smoothstep(radius * 0.75f, radius, ang)) * limb;
+    float halo = pow(cosAngle, 600.0f) * 1.2f + pow(cosAngle, 50.0f) * 0.2f + pow(cosAngle, 6.0f) * 0.04f;
+    return col * (disc * discIntensity + halo * haloIntensity);
 }
 
 float3 DaySky(float3 rd, float effective)
@@ -144,23 +150,41 @@ float3 DaySky(float3 rd, float effective)
     return lerp(skyCol, horizonColor, pow(1.0f - max(rd.y, 0.0f), 28.0f));
 }
 
+// sunDirection.xyz is the true sun direction (up is +y). Everything below follows its elevation,
+// the day / night / twilight blend is continuous in the elevation, no separate clock.
 float3 ComputeSky(float3 rd)
 {
     float3 sunDir = normalize(sunDirection.xyz);
-    float sunPhase = time * 0.035f + sunDirection.w;
-    float active = sin(sunPhase);
-    float effective = abs(cos(sunPhase) * 0.4f);
+    float sunElev = sunDir.y;
+    float dayFactor   = smoothstep(-0.10f, 0.25f, sunElev);
+    float nightFactor = 1.0f - smoothstep(-0.25f, 0.05f, sunElev);
+    float twilight    = exp(-Sqr(sunElev / 0.14f));
+    float effective   = 0.4f * (1.0f - saturate(sunElev));
 
-    float3 day = DaySky(rd, effective) * max(smoothstep(0.0f, 0.1f, max(active, 0.0f)), 0.015f);
-    float3 night = NightSky(rd) * smoothstep(-0.4f, 0.75f, max(-active + effective, 0.0f));
+    float3 day   = DaySky(rd, effective) * lerp(0.015f, 1.0f, dayFactor);
+    float3 night = NightSky(rd) * nightFactor;
 
-    float3 sunColor = float3(1.0f, 0.82f, 0.55f) * 2.0f;
-    float3 moonColor = float3(0.7f, 0.8f, 0.9f) * 0.75f;
-    float3 skyCol = day + night + SunDisk(rd, sunDir, sunColor, 1.0f) + SunDisk(rd, sunDir, moonColor, -1.0f);
+    // warm band along the horizon, strongest toward the sun's azimuth
+    float2 sunAz = normalize(sunDir.xz + 1e-5f);
+    float2 rdAz  = normalize(rd.xz + 1e-5f);
+    float azimuth = 0.3f + 0.7f * Sqr(saturate(dot(sunAz, rdAz)));
+    float3 glow = float3(1.0f, 0.45f, 0.15f) * 1.2f * twilight * azimuth * pow(1.0f - max(rd.y, 0.0f), 6.0f);
+
+    float3 skyCol = day + night + glow;
 
     float cloudMix = Cloud(cameraPosition.xyz, rd);
-    float cloudDay = max(smoothstep(0.0f, 0.228f, max(active, 0.0f)), 0.1f);
-    float3 cloudColor = float3(1.0f, 1.0f, 1.0f) * cloudDay;
+    float cloudDay = max(dayFactor, 0.1f);
+    float3 cloudColor = lerp(float3(1.0f, 1.0f, 1.0f), float3(1.0f, 0.6f, 0.4f), twilight * 0.7f) * cloudDay;
     skyCol = lerp(skyCol, cloudColor, cloudMix);
+
+    // sun and moon sit behind the clouds
+    float horizonFade = smoothstep(-0.03f, 0.02f, rd.y);
+    float sunVisible  = smoothstep(-0.12f, 0.0f, sunElev);
+    float moonVisible = 1.0f - smoothstep(-0.05f, 0.12f, sunElev);
+    float3 sunColor  = float3(1.0f, 0.92f, 0.75f);
+    float3 moonColor = float3(0.75f, 0.85f, 1.0f);
+    float3 bodies = SunDisk(rd, sunDir, sunColor, 0.028f, 30.0f, 1.0f) * sunVisible
+                  + SunDisk(rd, -sunDir, moonColor, 0.023f, 3.0f, 0.3f) * moonVisible;
+    skyCol += bodies * horizonFade * (1.0f - cloudMix * 0.9f);
     return max(skyCol, 0.0f);
 }

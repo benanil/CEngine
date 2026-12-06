@@ -342,6 +342,12 @@ static void DrawGraphicsWindow()
                 UISectionHeader("Sun");
                 UISliderFloatValue("Yaw"  , &settings->sunYaw  , -180.0f, 180.0f, 1);
                 UISliderFloatValue("Pitch", &settings->sunPitch, -10.0f, 89.0f, 1);
+                UICheckbox("Time of day", &settings->enableTimeOfDay);
+                if (settings->enableTimeOfDay)
+                {
+                    UISliderFloatValue("Hour", &settings->timeOfDay, 0.0f, 24.0f, 2);
+                    UISliderFloatValue("Day length (s)", &settings->dayLengthSeconds, 0.0f, 1200.0f, 0);
+                }
             }
             CLAY(CLAY_ID("GraphicsEditorShadowBox"), EditorPanelBoxDeclaration) {
                 UISectionHeader("Shadows");
@@ -371,7 +377,6 @@ static void DrawGraphicsWindow()
                 UISliderFloatValue("Bloom knee"     , &settings->bloomKnee     , 0.01f, 4.00f, 2);
                 UISliderFloatValue("Bloom clamp"    , &settings->bloomClamp    , 1.00f, 128.0f, 1);
                 UISliderFloatValue("Bloom intensity", &settings->bloomIntensity, 0.00f, 1.00f, 3);
-                UISliderFloatValue("Bloom radius"   , &settings->bloomRadius   , 0.25f, 4.00f, 2);
                 UICheckbox("Auto exposure", &settings->enableAutoExposure);
                 UISliderFloatValue("Exposure"      , &settings->exposure       , 0.10f, 4.00f, 2);
                 if (settings->enableAutoExposure)

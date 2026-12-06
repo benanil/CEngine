@@ -27,6 +27,8 @@ typedef struct FrameTextureSet_
     SDL_GPUTexture* tex_post;
     SDL_GPUTexture* tex_hiz;
     SDL_GPUTexture* tex_lum;
+    SDL_GPUTexture* tex_scene;
+    SDL_GPUTexture* tex_godray;
     SDL_GPUTexture* tex_hbao;
     SDL_GPUTexture* tex_hbao_blur;
     SDL_GPUTexture* tex_hbao_normal;
@@ -111,7 +113,6 @@ RenderSettings RenderSettingsDefaults()
         .bloomKnee                   = 0.5f,
         .bloomClamp                  = 64.0f,
         .bloomIntensity              = 0.2f,
-        .bloomRadius                 = 2.0f,
         .exposure                    = 1.0f,
         .gamma                       = 2.2f,
         .godRayIntensity             = 2.5f,
@@ -126,6 +127,9 @@ RenderSettings RenderSettingsDefaults()
         .hbaoDirections              = 8.0f,
         .lodDistanceModifier         = 1.0f,
         .renderScale                 = 1.0f,
+        .enableTimeOfDay             = false,
+        .timeOfDay                   = 10.0f,
+        .dayLengthSeconds            = 240.0f,
         .sunYaw                      = 116.565f,
         .sunPitch                    = 43.435f,
         .shadowMaxDistance           = SHADOW_MAX_DISTANCE,
@@ -225,6 +229,8 @@ static void ReleaseFrameTextureSet(FrameTextureSet* set)
     if (set->tex_post)                     SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_post);
     if (set->tex_hiz)                      SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hiz);
     if (set->tex_lum)                      SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_lum);
+    if (set->tex_scene)                    SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_scene);
+    if (set->tex_godray)                   SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_godray);
     if (set->tex_hbao)                     SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hbao);
     if (set->tex_hbao_blur)                SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hbao_blur);
     if (set->tex_hbao_normal)              SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hbao_normal);
@@ -251,6 +257,8 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
         .tex_post                     = winstate->tex_post,
         .tex_hiz                      = winstate->tex_hiz,
         .tex_lum                      = winstate->tex_lum,
+        .tex_scene                    = winstate->tex_scene,
+        .tex_godray                   = winstate->tex_godray,
         .tex_hbao                     = winstate->tex_hbao,
         .tex_hbao_blur                = winstate->tex_hbao_blur,
         .tex_hbao_normal              = winstate->tex_hbao_normal,
@@ -269,7 +277,7 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
     }
     winstate->tex_depth = winstate->tex_hiz_depth = winstate->tex_color = winstate->tex_color_msaa
                         = winstate->tex_depth_msaa = winstate->tex_post = winstate->tex_hiz = winstate->tex_hbao 
-                        = winstate->tex_hbao_blur = winstate->tex_hbao_normal = winstate->tex_bloom_ping = winstate->tex_lum
+                        = winstate->tex_hbao_blur = winstate->tex_hbao_normal = winstate->tex_bloom_ping = winstate->tex_lum = winstate->tex_scene = winstate->tex_godray
                         = winstate->tex_contact_shadow = winstate->tex_bloom_pong = winstate->tex_mlaa_edge_mask 
                         = winstate->tex_mlaa_edge_count = winstate->tex_mlaa_output = NULL;
     
@@ -718,6 +726,7 @@ SDL_GPUFence* RendererUploadAnimations(Scene* scene, SparseData* readEntitySpars
 void Render(void)
 {
     g_RenderFrameIndex++;
+    UpdateTimeOfDay(GetDeltaTime());
     ReleaseQueuedResizeTextures(false);
     WindowState* winstate = &g_WindowState;
     ApplyRuntimeGraphicsSettings(winstate);
@@ -909,9 +918,11 @@ void Render(void)
 
     if (!scene) Particles_Update(cmd, viewProj, false);
     RenderLines(cmd, &color_load_target, &main_depth_target, viewProj);
+    DispatchSkyCompositeCompute(cmd, renderW, renderH, viewProj); // before bloom and auto exposure so both see the sky
     DispatchBloomCompute(cmd, renderW, renderH);
     DispatchAutoExposureCompute(cmd, renderW, renderH);
-    DispatchTonemapCompute(cmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat);
+    bool godRays = DispatchGodRaysCompute(cmd, viewProj);
+    DispatchTonemapCompute(cmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat, godRays);
 
     if (g_RenderSettings.enableMLAA && winstate->tex_mlaa_output)
     {

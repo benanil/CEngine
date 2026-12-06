@@ -14,7 +14,10 @@ float ComputeGodRays(float2 uv)
     float2 deltaTexCoord = (uv - sunPos) * (density / float(numSamples));
     float illuminationDecay = 1.0f;
     float result = 0.0f;
-    float2 sampleUV = uv;
+    // per pixel jitter of the start point turns the discrete step rings into fine noise the
+    // bilinear upsample hides
+    float jitter = frac(52.9829189f * frac(dot(uv * float2(outputSize), float2(0.06711056f, 0.00583715f))));
+    float2 sampleUV = uv - deltaTexCoord * jitter;
 
     [loop]
     for (int i = 0; i < numSamples; i++)
@@ -28,7 +31,7 @@ float ComputeGodRays(float2 uv)
 
         float2 diff = sampleUV - sunPos;
         diff.x *= float(outputSize.x) / max(float(outputSize.y), 1.0f);
-        float hasSun = dot(diff, diff) < 0.004f ? 1.0f : 0.0f;
+        float hasSun = exp(-dot(diff, diff) / 0.0012f); // smooth falloff, a hard disc test produces visible rings
         float hasSky = DepthTexture.SampleLevel(DepthSampler, sampleUV, 0.0f) <= 0.0001f ? 1.0f : 0.0f; // reversed-Z: sky at far = 0
         float raySample = (0.35f * hasSun * hasSky + 0.012f * hasSky) * illuminationDecay * weight;
         result += raySample;
