@@ -21,6 +21,23 @@ static void Emit(PhysicsGeometryEvent ev, u64 body, const b3MeshData* mesh, floa
     if (gFn) gFn(ev, &g, gUser);
 }
 
+static float3 gMin[40000], gMax[40000];
+
+// lowest bound of the acoustic geometry, retries while the acoustic thread holds the scene
+static f32 MinBoundY(const AudioStats* s)
+{
+    (void)s;
+    for (int attempt = 0; attempt < 100; attempt++)
+    {
+        u32 n = AudioDebugGeometry(gMin, gMax, 40000);
+        if (n == 0) { SDL_Delay(2); continue; }
+        f32 lowest = 1e30f;
+        for (u32 i = 0; i < n; i++) lowest = gMin[i].y < lowest ? gMin[i].y : lowest;
+        return lowest;
+    }
+    return 1e30f;
+}
+
 static AudioStats Run(int frames)
 {
     // geometry is applied on the acoustic thread: wait until every change reached the scene (2 quiet checks)
@@ -41,8 +58,6 @@ static AudioStats Run(int frames)
     AudioStats s; AudioGetStats(&s);
     return s;
 }
-
-static float3 gMin[40000], gMax[40000];
 
 int main(int argc, char** argv)
 {
@@ -139,6 +154,44 @@ int main(int argc, char** argv)
     for (u64 b = 1; b <= 100; b++) Emit(PhysicsGeometry_Add, b, meshes[1 + b % 10], (float3){ (float)b, 0, 0 });
     s = Run(10);
     CHECK(s.geometryInstances == 100 && s.geometryMeshes == 10, "after re-add %u %u", s.geometryInstances, s.geometryMeshes);
+
+    //---------------- moving bodies: small moves are skipped, continuous moves commit at most every 250 ms
+    {
+        // 1. jitter below 5 cm: nothing reaches the scene
+        u32 skippedBefore = s.geometryMovesSkipped, commitsBefore = s.geometryCommits;
+        for (int f = 0; f < 20; f++)
+        {
+            for (u64 b = 1; b <= 100; b++) Emit(PhysicsGeometry_Move, b, meshes[1 + b % 10], (float3){ (float)b, (f & 1) * 0.01f, 0 });
+            Run(1);
+        }
+        s = Run(5);
+        f32 lowest = MinBoundY(&s);
+        SDL_LogWarn(0, "jitter: moves skipped %u, commits %u, lowest y %.3f", s.geometryMovesSkipped - skippedBefore,
+                    s.geometryCommits - commitsBefore, lowest);
+        CHECK(s.geometryMovesSkipped > skippedBefore && s.geometryCommits == commitsBefore, "jitter committed %u", s.geometryCommits - commitsBefore);
+        CHECK(lowest > -0.51f && lowest < -0.49f, "jitter moved the scene %.3f", lowest);
+
+        // 2. 100 bodies moving every frame for 2 s: about 8 commits instead of 20 at the old 100 ms pacing
+        commitsBefore = s.geometryCommits;
+        u64 t0 = SDL_GetTicks();
+        f32 y = 0.0f;
+        while (SDL_GetTicks() - t0 < 2000)
+        {
+            y += 0.1f;
+            for (u64 b = 1; b <= 100; b++) Emit(PhysicsGeometry_Move, b, meshes[1 + b % 10], (float3){ (float)b, y, 0 });
+            AudioSetListener((float3){ 0, 1.5f, 0 }, (float3){ 0, 0, -1 }, (float3){ 0, 1, 0 });
+            AudioUpdate(0.016f);
+            SDL_Delay(16);
+        }
+        u32 commits = 0;
+        { AudioStats m; AudioGetStats(&m); commits = m.geometryCommits - commitsBefore; }
+        s = Run(5);
+        lowest = MinBoundY(&s);
+        SDL_LogWarn(0, "continuous moves: %u commits in 2 s, last commit %.2f ms, final lowest y %.2f (expected %.2f)",
+                    commits, s.geometryCommitMs, lowest, y - 0.5f);
+        CHECK(commits >= 4 && commits <= 10, "continuous move commits %u", commits);
+        CHECK(lowest > y - 0.51f && lowest < y - 0.49f, "final position not applied %.2f", lowest);
+    }
 
     AudioDestroy();
     SDL_LogWarn(0, gFail ? "FAILED %d" : "ALL PASSED", gFail);

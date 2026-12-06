@@ -18,7 +18,7 @@ if "%1"=="Debug" (
     cmake --build Debug
     start Debug/Debug/CEngine.exe
 ) else (
-    mkdir Debug
+    mkdir Release
     rem cmake -S . -B Release -G Ninja -DCMAKE_BUILD_TYPE=Release
     rem cmake -S . -B NoSteam -G Ninja -DCMAKE_BUILD_TYPE=Release -DCENGINE_STEAM_AUDIO=OFF
     cmake --build Release

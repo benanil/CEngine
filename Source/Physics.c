@@ -61,6 +61,7 @@ void Physics_AddOnAfterUpdateEvent(void(*callback)(void*, void*), void* ctx)
 
 static PhysicsGeometryFn gGeometryFn;
 static void*             gGeometryUser;
+static u32               gPhysicsStepCount;
 
 void Physics_SetGeometryListener(PhysicsGeometryFn fn, void* user)
 {
@@ -82,16 +83,29 @@ static void PhysicsEmitRemove(b3BodyId body)
     gGeometryFn(PhysicsGeometry_Remove, &geometry, gGeometryUser);
 }
 
-// Add/Move from the body's current state. anything that is not an enabled static body with a
-// mesh/hull/sphere/capsule shape is reported removed
+// which bodies the geometry listener mirrors:
+//   static                 mesh, hull, sphere, capsule
+//   dynamic / kinematic    hull, sphere, capsule. mesh colliders stay out (rebuilding a moving mesh is too costly)
+//   never                  disabled bodies, the player capsule (would block the listener), debris pieces
+//                          (many tiny short lived hulls)
+static bool PhysicsGeometryMirrored(b3BodyId body, b3ShapeId shape, b3ShapeType type)
+{
+    if (!b3Body_IsEnabled(body)) return false;
+    u64 category = b3Shape_GetFilter(shape).categoryBits;
+    if (category & (PhysBit_Player | PhysBit_Debris)) return false;
+    bool primitive = type == b3_hullShape || type == b3_sphereShape || type == b3_capsuleShape;
+    if (b3Body_GetType(body) != b3_staticBody) return primitive;
+    return primitive || type == b3_meshShape;
+}
+
+// Add/Move from the body's current state. a body that is not mirrored is reported removed
 static void PhysicsEmitBody(PhysicsGeometryEvent event, b3BodyId body)
 {
     if (!gGeometryFn || B3_IS_NULL(body) || !b3Body_IsValid(body)) return;
     b3ShapeId shape;
     bool hasShape = b3Body_GetShapes(body, &shape, 1) > 0;
     b3ShapeType type = hasShape ? b3Shape_GetType(shape) : b3_shapeTypeCount;
-    bool supported = type == b3_meshShape || type == b3_hullShape || type == b3_sphereShape || type == b3_capsuleShape;
-    if (!supported || b3Body_GetType(body) != b3_staticBody || !b3Body_IsEnabled(body))
+    if (!hasShape || !PhysicsGeometryMirrored(body, shape, type))
     {
         PhysicsEmitRemove(body);
         return;
@@ -340,10 +354,15 @@ void Physics_Update(Scene* scene, float deltaTime)
     // that actually changed this step (dynamic/kinematic), so we skip the static
     // majority instead of scanning every entity. userData encodes the sparse id
     b3BodyEvents events = b3World_GetBodyEvents(gPhysicsWorld);
+    // moving primitives reach the geometry listener (acoustics) at ~15 hz and once more when they fall asleep,
+    // the listener batches moves every 250 ms anyway
+    gPhysicsStepCount++;
+    bool emitMoves = gGeometryFn && (gPhysicsStepCount & 3u) == 0u;
     for (int i = 0; i < events.moveCount; i++)
     {
         const b3BodyMoveEvent* move = &events.moveEvents[i];
         if (PhysicsUserDataIsPlayer(move->userData) || PhysicsUserDataIsDebris(move->userData)) continue;
+        if (emitMoves || (gGeometryFn && move->fellAsleep)) PhysicsEmitBody(PhysicsGeometry_Move, move->bodyId);
         Scene* opScene = PhysicsUserDataIsFoliage(move->userData) ? GetFoliageScene() : scene;
         RenderSet* set = &opScene->surfaceSet;
         u32 sparseIdx = PhysicsUserDataEntity(move->userData);

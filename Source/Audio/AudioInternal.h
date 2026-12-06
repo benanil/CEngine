@@ -15,7 +15,7 @@
 #define AUDIO_MAX_EVENT_CLIPS     AUDIO_EVENT_MAX_CLIPS
 #define AUDIO_MAX_VOICES          512   // virtual voices, logically playing sounds
 #define AUDIO_MAX_MIX_VOICES      64    // real voices, mixed with spatial effects
-#define AUDIO_REFLECTION_SLOTS    16    // mixer slots [0, N) also render steam audio reflections
+#define AUDIO_REFLECTION_SLOTS    16    // voices with reverb at once: steam reflection sources, given to the loudest voices
 #define AUDIO_REFLECTION_ORDER    1     // ambisonic order of reflection impulse responses
 #define AUDIO_REFLECTION_CHANNELS 4     // (order + 1)^2
 #define AUDIO_REFLECTION_DURATION 1.0f  // seconds of impulse response
@@ -145,8 +145,11 @@ void AudioSteam_Destroy(void);
 void AudioSteam_Update(const AudioSteamFrame* frame);
 // latest occlusion simulation of a mixer slot. out: false while there is no acoustic geometry
 bool AudioSteam_GetDirect(u32 slot, f32* occlusion, f32 transmission[AUDIO_NUM_BANDS]);
-// audio thread, reflection slots only. out: false when no impulse response is ready yet
-bool AudioSteam_GetReflections(u32 slot, IPLReflectionEffectParams* out);
+// audio thread. out: false when the slot has no reverb source or no impulse response yet, outSource is the
+// reflection source (0..AUDIO_REFLECTION_SLOTS) the mixer keeps one convolution effect for
+bool AudioSteam_GetReflections(u32 slot, u32* outSource, IPLReflectionEffectParams* out);
+// reverb source of a mixer slot in the last reflection run, -1 none. any thread
+s32  AudioSteam_ReverbSource(u32 slot);
 void AudioSteam_Stats(AudioStats* stats);
 u32  AudioSteam_DebugGeometry(float3* outMin, float3* outMax, u32 capacity);
 #endif

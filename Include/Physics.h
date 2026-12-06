@@ -136,13 +136,15 @@ void PhysicsDestroyEntityBody(struct Scene_* scene, const Entity* entity);
 
 void PhysicsCreateEntityBody(struct Scene_* scene, const Entity* entity, const void* data, b3ShapeType shapeType);
 
-// static geometry events, for systems that mirror the collision world (acoustics, navigation).
-// enabled static bodies with mesh, hull, sphere or capsule shapes are reported (one shape per body).
+// geometry events, for systems that mirror the collision world (acoustics, navigation). one shape per body:
+//   static bodies             mesh, hull, sphere, capsule
+//   dynamic/kinematic bodies  hull, sphere, capsule. moves are raised at ~15 hz and when the body falls asleep
+//   never                     disabled bodies, player and debris categories, moving mesh colliders
 // may be raised from the async loader thread.
 enum PhysicsGeometryEvent_
 {
     PhysicsGeometry_Add,       // new body or its shape changed, replaces an existing entry of the body
-    PhysicsGeometry_Remove,    // body destroyed, disabled, dynamic or an unsupported shape
+    PhysicsGeometry_Remove,    // body destroyed, disabled, or no longer mirrored (see above)
     PhysicsGeometry_Move,      // transform or scale changed
     PhysicsGeometry_MeshFreed, // mesh data is about to be destroyed, every body using it was removed before
     PhysicsGeometry_Clear      // world destroyed

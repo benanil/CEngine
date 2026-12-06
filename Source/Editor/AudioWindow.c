@@ -10,6 +10,7 @@
 #include "Include/Editor.h"
 #include "Include/Random.h"
 #include "Include/Algorithm.h"
+#include "Include/Scene.h"
 
 #define AUDIO_UI_MAX_VOICES   64
 #define AUDIO_UI_MAX_GEOMETRY 160  // gizmo vertex budget, an aabb costs 72 vertices
@@ -30,6 +31,9 @@ static struct
 {
     bool        gizmos;
     bool        ranges;
+    bool        statDetails;
+    bool        reverbAdvanced;
+    u32         reverbQuality;
     bool        geometry;
     bool        statsOpen, settingsOpen, busesOpen, testsOpen, voicesOpen;
     // orbit: a looping emitter circles the listener
@@ -50,6 +54,8 @@ static struct
     u32         numPlaced;
     bool        placedRepeat;
     f32         placedInterval;
+    bool        scenesOpen;
+    char        scenePath[512];   // active scene the placed sounds belong to
     u32         selectedEvent;
     u32         spatialMode;
     const char* eventNames[AUDIO_UI_MAX_EVENTS];
@@ -148,11 +154,10 @@ static const char* SelectedEventName(void)
     return AudioEventNameAt(gAudioUI.selectedEvent);
 }
 
-static void PlaceSound(float3 position)
+static void PlaceNamedSound(const char* name, float3 position)
 {
-    const char* name = SelectedEventName();
-    if (!name) { AX_WARN("audio: no sound events to place"); return; }
     if (gAudioUI.numPlaced >= AUDIO_UI_MAX_PLACED) { AX_WARN("audio: placed sound limit %u reached", AUDIO_UI_MAX_PLACED); return; }
+    if (!AudioHasEvent(AudioEvent(name))) { AX_WARN("audio: unknown sound event %s", name); return; }
     PlacedSound* p = &gAudioUI.placed[gAudioUI.numPlaced++];
     p->position = position;
     p->event    = AudioEvent(name);
@@ -160,10 +165,46 @@ static void PlaceSound(float3 position)
     p->timer    = gAudioUI.placedInterval;
 }
 
+static void PlaceSound(float3 position)
+{
+    const char* name = SelectedEventName();
+    if (!name) { AX_WARN("audio: no sound events to place"); return; }
+    PlaceNamedSound(name, position);
+}
+
 static void StopPlaced(void)
 {
     for (u32 i = 0; i < gAudioUI.numPlaced; i++) AudioStop(gAudioUI.placed[i].handle, 0.3f);
     gAudioUI.numPlaced = 0;
+}
+
+//------------------------------------------------------------------------
+// Placed sounds belong to the active scene, nothing is saved
+
+static void SetCamera(float3 position, f32 yaw, f32 pitch)
+{
+    g_Camera.position = position;
+    g_Camera.yaw      = yaw;
+    g_Camera.pitch    = pitch;
+    Camera_CalculateLook(&g_Camera);
+}
+
+void AudioSceneSounds_Set(const AudioSceneSound* sounds, u32 count, const float3* listener, f32 yaw, f32 pitch)
+{
+    // belongs to the scene active now, the scene change check must not clear it
+    StringCopy(Scene_GetActivePath(), gAudioUI.scenePath, sizeof(gAudioUI.scenePath));
+    StopPlaced();
+    for (u32 i = 0; i < count; i++) PlaceNamedSound(sounds[i].event, sounds[i].position);
+    if (listener) SetCamera(*listener, yaw, pitch);
+}
+
+// another scene was opened: the sounds placed in the previous one go away
+static void UpdateSceneSounds(void)
+{
+    const char* path = Scene_GetActivePath();
+    if (SDL_strcmp(path, gAudioUI.scenePath) == 0) return;
+    StringCopy(path, gAudioUI.scenePath, sizeof(gAudioUI.scenePath));
+    StopPlaced();
 }
 
 static void UpdatePlaced(f32 dt)
@@ -235,17 +276,22 @@ static void StatsUI(void)
     UITextU32("Reflection voices", s.reflectionVoices);
     UIReadonlyRow(CLAY_ID("AudioLoad"), "Mixer load %", UIFmtF(s.mixerLoad * 100.0f, 1));
     if (!s.steamAudio) return;
-    UITextU32("Geometry meshes", s.geometryMeshes);
-    UITextU32("Geometry instances", s.geometryInstances);
+    UITextU32("Acoustic objects", s.geometryInstances);
     UITextU32("Geometry triangles", s.geometryTriangles);
+    UIReadonlyRow(CLAY_ID("AudioDirectMs"), "Occlusion sim ms", UIFmtF(s.directMs, 3));
+    UIReadonlyRow(CLAY_ID("AudioReflectMs"), "Reflection sim ms", UIFmtF(s.reflectionMs, 2));
+    UICheckbox("Details", &gAudioUI.statDetails);
+    if (!gAudioUI.statDetails) return;
+    UIReadonlyRow(CLAY_ID("AudioRayTracer"), "Ray tracer", s.embree ? "Embree" : "Steam (slow with many objects)");
+    UITextU32("Unique meshes", s.geometryMeshes);
     UITextU32("Primitive proxies", s.geometryProxies);
-    UITextU32("Scene rebuilds", s.geometryRebuilds);
     UITextU32("Pending geometry changes", s.geometryPending);
     UIReadonlyRow(CLAY_ID("AudioGeoLatency"), "Last geometry batch ms", UIFmtF(s.geometryLatencyMs, 1));
     UITextU32("Occlusion frames skipped", s.directSkipped);
-    UIReadonlyRow(CLAY_ID("AudioRayTracer"), "Ray tracer", s.embree ? "Embree" : "Steam (no top level BVH)");
-    UIReadonlyRow(CLAY_ID("AudioDirectMs"), "Occlusion sim ms", UIFmtF(s.directMs, 3));
-    UIReadonlyRow(CLAY_ID("AudioReflectMs"), "Reflection sim ms", UIFmtF(s.reflectionMs, 2));
+    UITextU32("Scene commits", s.geometryCommits);
+    UIReadonlyRow(CLAY_ID("AudioCommitMs"), "Last commit ms", UIFmtF(s.geometryCommitMs, 2));
+    UITextU32("Small moves skipped", s.geometryMovesSkipped);
+    UITextU32("Scene rebuilds", s.geometryRebuilds);
     UITextU32("Reflection runs", s.reflectionRuns);
 }
 
@@ -265,14 +311,28 @@ static void SettingsUI(void)
     changed |= UICheckbox("Reflections (reverb)", &s->reflections);
     changed |= UICheckbox("Physics geometry", &s->physicsGeometry);
     changed |= UISliderFloatValue("Reverb gain", &s->reverbGain, 0.0f, 3.0f, 2);
-    changed |= UISliderFloatValue("Reflection interval", &s->reflectionInterval, 0.02f, 1.0f, 2);
-    f32 rays = (f32)s->reflectionRays, bounces = (f32)s->reflectionBounces;
-    if (UISliderFloatValue("Reflection rays", &rays, 64.0f, 4096.0f, 0))  { s->reflectionRays = (u32)rays; changed = true; }
-    if (UISliderFloatValue("Reflection bounces", &bounces, 1.0f, 16.0f, 0)) { s->reflectionBounces = (u32)bounces; changed = true; }
-    f32 sources = (f32)s->reflectionSources;
-    changed |= UISliderFloatValue("Reverb length (s)", &s->reflectionDuration, 0.1f, 1.0f, 2);
-    if (UISliderFloatValue("Reverb sources", &sources, 1.0f, 16.0f, 0)) { s->reflectionSources = (u32)sources; changed = true; }
     if (changed) AudioApplySettings();
+    changed = false;
+
+    static const char* qualities[AudioReverbQuality_Count];
+    for (u32 i = 0; i < AudioReverbQuality_Count; i++) qualities[i] = AudioReverbQualityName((AudioReverbQuality)i);
+    gAudioUI.reverbQuality = AudioGetReverbQuality();
+    if (UIDropdown("Reverb quality", qualities, AudioReverbQuality_Count, &gAudioUI.reverbQuality))
+    {
+        if (gAudioUI.reverbQuality < AudioReverbQuality_Custom) AudioSetReverbQuality((AudioReverbQuality)gAudioUI.reverbQuality);
+        else gAudioUI.reverbAdvanced = true; // custom: edit the values below
+    }
+    UICheckbox("Advanced reverb", &gAudioUI.reverbAdvanced);
+    if (gAudioUI.reverbAdvanced)
+    {
+        changed |= UISliderFloatValue("Reflection interval", &s->reflectionInterval, 0.02f, 1.0f, 2);
+        f32 rays = (f32)s->reflectionRays, bounces = (f32)s->reflectionBounces, sources = (f32)s->reflectionSources;
+        if (UISliderFloatValue("Reflection rays", &rays, 64.0f, 4096.0f, 0))  { s->reflectionRays = (u32)rays; changed = true; }
+        if (UISliderFloatValue("Reflection bounces", &bounces, 1.0f, 16.0f, 0)) { s->reflectionBounces = (u32)bounces; changed = true; }
+        changed |= UISliderFloatValue("Reverb length (s)", &s->reflectionDuration, 0.1f, 1.0f, 2);
+        if (UISliderFloatValue("Reverb voices", &sources, 1.0f, 16.0f, 0)) { s->reflectionSources = (u32)sources; changed = true; }
+        if (changed) AudioApplySettings();
+    }
     if (UIButton("Reload Sounds.txt", (Clay_Dimensions){ 180.0f, 26.0f }, false)) AudioReloadEvents();
 }
 
@@ -351,6 +411,7 @@ static void VoicesUI(void)
         p += FloatToString(p, v->audibility, 3);
         p = WStr(p, " occ ");
         p += FloatToString(p, v->occlusion, 2);
+        if (v->reverb) p = WStr(p, " reverb");
         *p = '\0';
         UIText(line);
     }
@@ -369,6 +430,7 @@ void DrawAudioWindow(bool* open)
     UpdateOrbit(dt);
     UpdateSweep(dt);
     UpdateRing(dt);
+    UpdateSceneSounds();
     UpdatePlaced(dt);
     DrawAudioGizmos();
 
@@ -380,6 +442,7 @@ void DrawAudioWindow(bool* open)
         if (SectionHeader(CLAY_ID("AudioSettingsHeader"), "Settings", &gAudioUI.settingsOpen)) SettingsUI();
         if (SectionHeader(CLAY_ID("AudioBusesHeader"), "Buses", &gAudioUI.busesOpen)) BusesUI();
         if (SectionHeader(CLAY_ID("AudioTestsHeader"), "Tests", &gAudioUI.testsOpen)) TestsUI();
+        if (SectionHeader(CLAY_ID("AudioScenesHeader"), "Test scenes", &gAudioUI.scenesOpen)) AudioTestScenesUI();
         UIDivider(CLAY_ID("AudioGizmoDivider"));
         UICheckbox("Emitter gizmos", &gAudioUI.gizmos);
         UICheckbox("Distance rings", &gAudioUI.ranges);

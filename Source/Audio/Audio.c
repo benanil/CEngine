@@ -500,6 +500,51 @@ void AudioApplySettings(void)
     AudioMixer_Push(&cmd);
 }
 
+typedef struct ReverbPreset_
+{
+    u32 rays, bounces, sources;
+    f32 duration, interval;
+} ReverbPreset;
+
+// Medium matches the AudioInit defaults
+static const ReverbPreset kReverbPresets[AudioReverbQuality_Custom] = {
+    {  512, 2,  4, 0.5f, 0.1f  },
+    { 1024, 4,  8, 1.0f, 0.05f },
+    { 2048, 8, 16, 1.0f, 0.05f },
+};
+static const char* const kReverbQualityNames[AudioReverbQuality_Count] = { "Low", "Medium", "High", "Custom" };
+
+void AudioSetReverbQuality(AudioReverbQuality quality)
+{
+    if (quality >= AudioReverbQuality_Custom) { AX_WARN("audio reverb quality %u has no preset", quality); return; }
+    const ReverbPreset* p = &kReverbPresets[quality];
+    AudioSettings* s = &gAudio.settings;
+    s->reflectionRays     = p->rays;
+    s->reflectionBounces  = p->bounces;
+    s->reflectionSources  = p->sources;
+    s->reflectionDuration = p->duration;
+    s->reflectionInterval = p->interval;
+    AudioApplySettings();
+}
+
+AudioReverbQuality AudioGetReverbQuality(void)
+{
+    const AudioSettings* s = &gAudio.settings;
+    for (u32 q = 0; q < AudioReverbQuality_Custom; q++)
+    {
+        const ReverbPreset* p = &kReverbPresets[q];
+        bool match = s->reflectionRays == p->rays && s->reflectionBounces == p->bounces && s->reflectionSources == p->sources &&
+                     Absf32(s->reflectionDuration - p->duration) < 0.005f && Absf32(s->reflectionInterval - p->interval) < 0.005f;
+        if (match) return (AudioReverbQuality)q;
+    }
+    return AudioReverbQuality_Custom;
+}
+
+const char* AudioReverbQualityName(AudioReverbQuality quality)
+{
+    return quality < AudioReverbQuality_Count ? kReverbQualityNames[quality] : "invalid";
+}
+
 const char* AudioBusName(AudioBus bus)
 {
     return bus < AudioBus_Count ? kBusNames[bus] : "invalid";
@@ -913,7 +958,12 @@ u32 AudioDebugVoices(AudioDebugVoice* out, u32 capacity)
         const AudioVoice* v = &gAudio.voices[i];
         if (!(v->flags & AudioVoiceFlag_Active)) continue;
         const AudioEventDef* e = &gAudio.events[v->event];
+        bool reverb = false;
+#if AX_STEAM_AUDIO
+        reverb = v->slot >= 0 && AudioSteam_ReverbSource((u32)v->slot) >= 0;
+#endif
         out[count++] = (AudioDebugVoice){
+            .reverb      = reverb,
             .position    = v->position,
             .event       = e->name,
             .audibility  = v->audibility,

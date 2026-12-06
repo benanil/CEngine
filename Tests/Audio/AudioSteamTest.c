@@ -71,7 +71,46 @@ int main(int argc, char** argv)
     Run(0.3f, "burst", blocked, clear);
 
     SDL_LogWarn(0, "music playing %d", AudioIsPlaying(music));
+
+    // reverb goes to the loudest voices whatever their mixer slot: 30 quiet loops take the low slots first
+    int fail = 0;
+    AudioEventDesc loopDesc = AudioDefaultEventDesc();
+    loopDesc.clips[0] = "Assets/Audio/Ambient/Fire.ogg";
+    loopDesc.numClips = 1;
+    loopDesc.loop = true;
+    loopDesc.maxInstances = 64;
+    loopDesc.maxDistance = 200.0f;
+    AudioEventID loopEvent = AudioRegisterEvent("test_loop", &loopDesc);
+    Run(2.0f, "burst finished", blocked, clear); // freed slots would be reused by the loud voice below
+    for (int i = 0; i < 30; i++) AudioPlay3D(loopEvent, (float3){ -10.0f + (float)(i % 6) * 4.0f, 1.5f, -10.0f + (float)(i / 6) * 0.5f });
+    Run(0.5f, "quiet loops", blocked, clear);
+    AudioHandle loud = AudioPlay3D(loopEvent, (float3){ 1.0f, 1.5f, -1.0f });
+    Run(1.0f, "loud voice in a high slot", blocked, clear);
+    AudioDebugVoice dv[96];
+    u32 dn = AudioDebugVoices(dv, 96), reverbVoices = 0;
+    s32 loudSlot = -1;
+    bool loudReverb = false;
+    for (u32 i = 0; i < dn; i++)
+    {
+        reverbVoices += dv[i].reverb;
+        if (dv[i].position.x == 1.0f && dv[i].position.z == -1.0f) { loudSlot = dv[i].slot; loudReverb = dv[i].reverb; }
+    }
+    SDL_LogWarn(0, "loud voice slot %d reverb %d, voices with reverb %u (budget %u)", loudSlot, loudReverb, reverbVoices,
+                AudioGetSettings()->reflectionSources);
+    if (loudSlot < 16) { SDL_LogError(0, "FAIL test setup: loud voice in low slot %d", loudSlot); fail++; }
+    if (!loudReverb)   { SDL_LogError(0, "FAIL loud voice in slot %d has no reverb", loudSlot); fail++; }
+    if (reverbVoices > AudioGetSettings()->reflectionSources) { SDL_LogError(0, "FAIL %u reverb voices over budget", reverbVoices); fail++; }
+    AudioStop(loud, 0.0f);
+
+    // presets
+    if (AudioGetReverbQuality() != AudioReverbQuality_Medium) { SDL_LogError(0, "FAIL default is not Medium"); fail++; }
+    AudioSetReverbQuality(AudioReverbQuality_High);
+    if (AudioGetReverbQuality() != AudioReverbQuality_High || AudioGetSettings()->reflectionSources != 16) { SDL_LogError(0, "FAIL High preset"); fail++; }
+    AudioGetSettings()->reflectionRays = 777;
+    AudioApplySettings();
+    if (AudioGetReverbQuality() != AudioReverbQuality_Custom) { SDL_LogError(0, "FAIL custom detection"); fail++; }
+    SDL_LogWarn(0, fail ? "FAILED %d" : "ALL PASSED", fail);
     AudioDestroy();
     SDL_Quit();
-    return 0;
+    return fail;
 }

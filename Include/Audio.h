@@ -35,6 +35,17 @@ enum AudioSpatialMode_
 };
 typedef u8 AudioSpatialMode;
 
+// presets for the reverb (reflection) settings below. Custom: the values were edited individually
+enum AudioReverbQuality_
+{
+    AudioReverbQuality_Low,     // 512 rays, 2 bounces, 0.5 s, 4 voices, every 0.1 s
+    AudioReverbQuality_Medium,  // 1024 rays, 4 bounces, 1.0 s, 8 voices, every 0.05 s (default)
+    AudioReverbQuality_High,    // 2048 rays, 8 bounces, 1.0 s, 16 voices, every 0.05 s
+    AudioReverbQuality_Custom,
+    AudioReverbQuality_Count
+};
+typedef u8 AudioReverbQuality;
+
 typedef struct AudioSettings_
 {
     AudioSpatialMode spatialMode;   // without steam audio every mode renders as Builtin
@@ -65,6 +76,9 @@ typedef struct AudioStats_
     u32  geometryPending;           // body changes not yet in the acoustic scene
     f32  geometryLatencyMs;         // last batch: from taking the changes to their commit (acoustic thread)
     u32  directSkipped;             // frames occlusion kept old values while the scene was being edited
+    u32  geometryCommits;           // acoustic scene commits, each walks every object
+    u32  geometryMovesSkipped;      // moves too small to matter (< 5 cm, ~2 degrees)
+    f32  geometryCommitMs;          // last commit
     bool embree;                    // steam audio ray tracer: embree (top level bvh) or the built-in one
     f32  directMs;                  // last occlusion simulation, game thread
     f32  reflectionMs;              // last reflection simulation, worker thread
@@ -82,6 +96,7 @@ typedef struct AudioDebugVoice_
     s16         slot;               // -1: virtual
     bool        spatial;
     bool        loop;
+    bool        reverb;             // got one of the steam reverb sources in the last simulation
 } AudioDebugVoice;
 
 // (generation << 16) | voice index, 0 is invalid. stale handles are ignored by every call.
@@ -151,6 +166,11 @@ void AudioSetSpatialMode(AudioSpatialMode mode);
 // edit the returned settings then call AudioApplySettings
 AudioSettings* AudioGetSettings(void);
 void AudioApplySettings(void);
+// writes the preset into the settings and applies them. Custom is ignored
+void AudioSetReverbQuality(AudioReverbQuality quality);
+// preset matching the current settings, Custom when none does
+AudioReverbQuality AudioGetReverbQuality(void);
+const char* AudioReverbQualityName(AudioReverbQuality quality);
 const char* AudioBusName(AudioBus bus);
 const char* AudioSpatialModeName(AudioSpatialMode mode);
 

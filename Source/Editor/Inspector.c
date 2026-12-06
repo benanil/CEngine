@@ -208,11 +208,7 @@ static void SceneInspectorPhysicsUI(Scene* scene, Entity* entity)
     u32 bodyType = (u32)b3Body_GetType(body);
     if (bodyType >= ARRAY_SIZE(bodyTypes)) bodyType = 0u;
     if (UIDropdown("Body Type", bodyTypes, ARRAY_SIZE(bodyTypes), &bodyType))
-    {
-        b3Body_SetType(body, (b3BodyType)bodyType);
-        if (bodyType == (u32)b3_dynamicBody && hasShape && b3Body_GetMass(body) <= 0.0f)
-            Physics_ApplyDefaultDynamicMass(body, shapeId);
-    }
+        Entity_SetPhysicsBodyType(scene, entity, (b3BodyType)bodyType); // default mass + geometry event
 
     // Shape type is editable. Order matches b3ShapeType so the index maps directly.
     // Mesh restores the original triangle collider; compound/height are no-ops.

@@ -197,6 +197,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Editor/ImportDetail.c
     Source/Editor/TexturesWindow.c
     Source/Editor/AudioWindow.c
+    Source/Editor/AudioTestScenes.c
     Source/Editor/PopupWindows.c
 
     Source/Rendering/Graphics.c

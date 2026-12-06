@@ -40,7 +40,6 @@ typedef struct MixVoice_
     IPLBinauralEffect   binaural;
     IPLPanningEffect    panning;
     IPLDirectEffect     direct;
-    IPLReflectionEffect reflection; // slots below AUDIO_REFLECTION_SLOTS only
 #endif
     BuiltinSpatial     builtin;
     AudioSpatialParams spatial;
@@ -81,6 +80,10 @@ static struct
     IPLContext                context;
     IPLHRTF                   hrtf;
     IPLReflectionMixer        reflectionMixer;
+    // one convolution per steam reflection source, used by whichever voice the source is assigned to.
+    // owner = slot | gen << 8, a new owner resets the effect so no tail of the previous voice leaks in
+    IPLReflectionEffect       reflectionEffects[AUDIO_REFLECTION_SLOTS];
+    u64                       reflectionOwner[AUDIO_REFLECTION_SLOTS];
     IPLAmbisonicsDecodeEffect ambisonicsDecode;
     IPLCoordinateSpace3       listener;
 #endif
@@ -345,7 +348,15 @@ static IPLReflectionEffectParams ReflectionParams(void)
 static bool SendReflections(MixVoice* v, u32 slot, f32* RESTRICT dry)
 {
     IPLReflectionEffectParams params;
-    if (!v->reflection || !AudioSteam_GetReflections(slot, &params)) return false;
+    u32 source = 0;
+    if (!AudioSteam_GetReflections(slot, &source, &params)) return false;
+    IPLReflectionEffect effect = gMix.reflectionEffects[source];
+    u64 owner = (u64)slot | ((u64)v->gen << 8);
+    if (gMix.reflectionOwner[source] != owner)
+    {
+        iplReflectionEffectReset(effect);
+        gMix.reflectionOwner[source] = owner;
+    }
     IPLReflectionEffectParams apply = ReflectionParams();
     apply.ir = params.ir;
     if (params.irSize > 0 && params.irSize < apply.irSize) apply.irSize = params.irSize; // shorter reverb setting
@@ -353,7 +364,7 @@ static bool SendReflections(MixVoice* v, u32 slot, f32* RESTRICT dry)
     f32* ambiChannels[AUDIO_REFLECTION_CHANNELS] = { gMix.ambisonics[0], gMix.ambisonics[1], gMix.ambisonics[2], gMix.ambisonics[3] };
     IPLAudioBuffer monoBuffer = { 1, AUDIO_FRAME_SIZE, monoChannels };
     IPLAudioBuffer ambiBuffer = { AUDIO_REFLECTION_CHANNELS, AUDIO_FRAME_SIZE, ambiChannels };
-    iplReflectionEffectApply(v->reflection, &apply, &monoBuffer, &ambiBuffer, gMix.reflectionMixer);
+    iplReflectionEffectApply(effect, &apply, &monoBuffer, &ambiBuffer, gMix.reflectionMixer);
     return true;
 }
 
@@ -393,7 +404,6 @@ static void ResetVoiceEffects(MixVoice* v)
     iplDirectEffectReset(v->direct);
     iplBinauralEffectReset(v->binaural);
     iplPanningEffectReset(v->panning);
-    if (v->reflection) iplReflectionEffectReset(v->reflection);
 #endif
 }
 
@@ -526,7 +536,7 @@ static bool MixVoiceBlock(u32 slot)
         MixScaleRamp(gMix.srcL, gMix.srcL, g0, g1);
 
 #if AX_STEAM_AUDIO
-        if (gMix.reflections && v->reflections && slot < AUDIO_REFLECTION_SLOTS)
+        if (gMix.reflections && v->reflections)
         {
             SmallMemCpy(gMix.dry, gMix.srcL, sizeof(gMix.dry));
             reflected = SendReflections(v, slot, gMix.dry);
@@ -637,8 +647,9 @@ static void DestroySteamAudio(void)
         if (v->binaural)   iplBinauralEffectRelease(&v->binaural);
         if (v->panning)    iplPanningEffectRelease(&v->panning);
         if (v->direct)     iplDirectEffectRelease(&v->direct);
-        if (v->reflection) iplReflectionEffectRelease(&v->reflection);
     }
+    for (u32 i = 0; i < AUDIO_REFLECTION_SLOTS; i++)
+        if (gMix.reflectionEffects[i]) iplReflectionEffectRelease(&gMix.reflectionEffects[i]);
     if (gMix.ambisonicsDecode) iplAmbisonicsDecodeEffectRelease(&gMix.ambisonicsDecode);
     if (gMix.reflectionMixer)  iplReflectionMixerRelease(&gMix.reflectionMixer);
     if (gMix.hrtf)             iplHRTFRelease(&gMix.hrtf);
@@ -680,9 +691,16 @@ static bool InitSteamAudio(void)
         bool ok = iplBinauralEffectCreate(gMix.context, &audioSettings, &binauralSettings, &v->binaural) == IPL_STATUS_SUCCESS &&
                   iplPanningEffectCreate(gMix.context, &audioSettings, &panningSettings, &v->panning) == IPL_STATUS_SUCCESS &&
                   iplDirectEffectCreate(gMix.context, &audioSettings, &directSettings, &v->direct) == IPL_STATUS_SUCCESS;
-        if (ok && i < AUDIO_REFLECTION_SLOTS)
-            ok = iplReflectionEffectCreate(gMix.context, &audioSettings, &reflectionSettings, &v->reflection) == IPL_STATUS_SUCCESS;
         if (!ok) { AX_WARN("steam audio effect creation failed"); return false; }
+    }
+    for (u32 i = 0; i < AUDIO_REFLECTION_SLOTS; i++)
+    {
+        if (iplReflectionEffectCreate(gMix.context, &audioSettings, &reflectionSettings, &gMix.reflectionEffects[i]) != IPL_STATUS_SUCCESS)
+        {
+            AX_WARN("steam audio reflection effect creation failed");
+            return false;
+        }
+        gMix.reflectionOwner[i] = UINT64_MAX;
     }
 
     IPLAmbisonicsDecodeEffectSettings decodeSettings = { { IPL_SPEAKERLAYOUTTYPE_STEREO, 0, NULL }, gMix.hrtf, AUDIO_REFLECTION_ORDER };

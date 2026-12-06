@@ -30,6 +30,17 @@ void DrawSceneWindow(bool* open);
 void DrawTexturesWindow(bool* open);
 // implemented in AudioWindow.c, also runs the audio test scenarios and gizmos while closed
 void DrawAudioWindow(bool* open);
+// placed sounds belong to the active scene and are cleared when another scene opens, nothing is saved
+typedef struct AudioSceneSound_
+{
+    char   event[32];
+    float3 position;
+} AudioSceneSound;
+// replaces the placed sounds of the active scene, listener: optional start camera, NULL keeps the camera
+void AudioSceneSounds_Set(const AudioSceneSound* sounds, u32 count, const float3* listener, f32 yaw, f32 pitch);
+
+// implemented in AudioTestScenes.c: builds procedural acoustic test scenes in memory, nothing is saved
+void AudioTestScenesUI(void);
 void EditorImportMeshToScene(const char* path);
 void EditorOpenImportDetail(const char* path);
 void EditorOpenScene(const char* path);

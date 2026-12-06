@@ -151,6 +151,22 @@ int main(int argc, char** argv)
     CHECK(OcclusionOf(src) > 0.95f, "after removals occ %.2f", OcclusionOf(src));
     CHECK(s.geometryInstances == 0 && s.geometryProxies == 0 && s.geometryMeshes == 0, "proxies released %u %u %u", s.geometryInstances, s.geometryProxies, s.geometryMeshes);
 
+    //---------------- dynamic primitive: first seen through a Move event (no Add), rolls into the path, leaves
+    {
+        PhysicsGeometry g = Base(7, (float3){ 6, 1.5f, -5 }, b3_sphereShape);
+        g.sphere.radius = 2.0f;
+        gFn(PhysicsGeometry_Move, &g, gUser);
+        s = Run(15);
+        CHECK(s.geometryInstances == 1 && OcclusionOf(src) > 0.95f, "dynamic sphere aside inst %u occ %.2f", s.geometryInstances, OcclusionOf(src));
+        g.position = (float3){ 0, 1.5f, -5 }; // rolled in front of the source
+        gFn(PhysicsGeometry_Move, &g, gUser);
+        s = Run(15);
+        CHECK(OcclusionOf(src) < 0.3f, "dynamic sphere in path occ %.2f", OcclusionOf(src));
+        Remove(7);
+        s = Run(15);
+        CHECK(s.geometryInstances == 0 && OcclusionOf(src) > 0.95f, "dynamic sphere removed inst %u occ %.2f", s.geometryInstances, OcclusionOf(src));
+    }
+
     //---------------- dedupe: 300 spheres + capsules share one icosphere, 300 boxes one cube, 300 copies of a rock one hull
     for (u64 i = 0; i < 300; i++)
     {

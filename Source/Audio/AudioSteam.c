@@ -36,12 +36,16 @@
 #define GEO_MAX_MESHES     4096
 #define GEO_MAX_INSTANCES  32768
 #define GEO_MAX_OPS        (GEO_MAX_INSTANCES + 4096) // ops coalesce per body, see PushOp
-#define GEO_COMMIT_DELAY_MS 100u            // min time between taking two op batches, debounces moving bodies
+#define GEO_COMMIT_DELAY_MS 100u            // min time between taking two op batches with adds/removes/new meshes
+#define GEO_MOVE_DELAY_MS  250u             // same for batches that only move bodies, stale by 250 ms is inaudible
+#define GEO_MOVE_EPSILON   0.2f             // meters, smaller moves keep the transform already in the scene
+#define GEO_AXIS_EPSILON   0.07f           // relative axis change, ~4 degrees of rotation or 7% of scale
 #define GEO_SLICE_MS       6.0f             // editLock hold per batch slice, the game thread skips occlusion meanwhile
 #define GEO_POLL_MS        10               // acoustic thread wakeup without a reflection request
 #define GEO_GRAVEYARD_MAX  (GEO_MAX_INSTANCES * 2)
 #define GEO_REBUILD_COUNT  4096             // removed embree instances before the scene is rebuilt
 #define GEO_REBUILD_TRIS   (1u << 20)       // or triangles they keep alive
+#define GEO_SLOW_TRACER_INSTANCES 512       // warn above this many objects without embree
 #define STEAM_OCCLUSION_SAMPLES 16
 #define STEAM_OCCLUSION_RADIUS  0.6f
 #define GEO_ICOSPHERE_VERTICES  42
@@ -96,7 +100,9 @@ static struct
     IPLSceneType    sceneType;
     IPLScene        scene;
     IPLSimulator    simulator;
-    IPLSource       sources[AUDIO_MAX_MIX_VOICES];
+    IPLSource       sources[AUDIO_MAX_MIX_VOICES];          // direct (occlusion), one per mixer slot
+    IPLSource       reflSources[AUDIO_REFLECTION_SLOTS];    // reverb, assigned to the loudest slots
+    s32             reflSlot[AUDIO_REFLECTION_SLOTS];       // acoustic thread: slot of each reverb source, -1 free
 
     // shared with the physics threads, guarded by geoLock. maps are reserved to the max counts, never grow
     SDL_Mutex*   geoLock;
@@ -114,6 +120,7 @@ static struct
     u32          numTriangles;
     u32          numProxies;
     bool         orphans;                 // a mesh may have lost its last reference outside ReleaseMesh
+    bool         structural;              // queued ops add/remove bodies (not only moves), short batch delay
 
     // acoustic thread. instances/bodyMap change only under editLock, the game thread reads them with a try lock
     SDL_Mutex*   editLock;
@@ -137,6 +144,9 @@ static struct
     SDL_AtomicInt queueUs;                // last batch: time from taking the ops to their commit
     SDL_AtomicInt inFlight;               // taken ops/meshes not yet committed, read by the game thread
     f32          commitMs;                // last scene commit
+    u32          commits;
+    u32          movesSkipped;            // moves below GEO_MOVE_EPSILON / GEO_AXIS_EPSILON
+    bool         warnedSlowTracer;
 
     IPLVector3   sphereVertices[GEO_ICOSPHERE_VERTICES];   // unit icosphere, built at init
     IPLTriangle  sphereTriangles[GEO_ICOSPHERE_TRIANGLES];
@@ -157,7 +167,7 @@ static struct
     SDL_AtomicInt  runs;
     SDL_AtomicInt  reflectionUs;
     SDL_AtomicInt  irSize;                                  // samples of the last simulated impulse responses
-    SDL_AtomicInt  reflectionValid[AUDIO_REFLECTION_SLOTS]; // slot simulated in the last run
+    SDL_AtomicInt  slotRefl[AUDIO_MAX_MIX_VOICES];          // reverb source of each slot in the last run, -1 none
     AudioSteamFrame snapshot;             // guarded by snapLock
     f32  reflectionTimer;
     bool ready;
@@ -554,6 +564,7 @@ static void OnPhysicsGeometry(PhysicsGeometryEvent event, const PhysicsGeometry*
 {
     (void)user;
     SDL_LockMutex(gSteam.geoLock);
+    gSteam.structural |= event != PhysicsGeometry_Move && event != PhysicsGeometry_MeshFreed;
     switch (event)
     {
         case PhysicsGeometry_Add:
@@ -723,12 +734,38 @@ static void RemoveInstance(u32 index)
     gSteam.dirty = true;
 }
 
+// acoustically identical: translation within GEO_MOVE_EPSILON, every scaled axis (column) within GEO_AXIS_EPSILON
+// of its length. compared with the transform in the scene, so slow drift is applied once it adds up
+static bool TransformNearlyEqual(const IPLMatrix4x4* a, const IPLMatrix4x4* b)
+{
+    f32 dx = a->elements[0][3] - b->elements[0][3];
+    f32 dy = a->elements[1][3] - b->elements[1][3];
+    f32 dz = a->elements[2][3] - b->elements[2][3];
+    if (dx * dx + dy * dy + dz * dz > GEO_MOVE_EPSILON * GEO_MOVE_EPSILON) return false;
+    for (u32 col = 0; col < 3; col++)
+    {
+        f32 ex = a->elements[0][col] - b->elements[0][col];
+        f32 ey = a->elements[1][col] - b->elements[1][col];
+        f32 ez = a->elements[2][col] - b->elements[2][col];
+        f32 lengthSq = a->elements[0][col] * a->elements[0][col] + a->elements[1][col] * a->elements[1][col] +
+                       a->elements[2][col] * a->elements[2][col];
+        if (ex * ex + ey * ey + ez * ez > GEO_AXIS_EPSILON * GEO_AXIS_EPSILON * lengthSq) return false;
+    }
+    return true;
+}
+
 static void ApplyAdd(const GeoOp* op)
 {
     u32 index = MapFind(&gSteam.bodyMap, op->body);
     if (index != UINT32_MAX && gSteam.instances[index].mesh == op->mesh)
     {
         GeoInstance* inst = &gSteam.instances[index];
+        if (TransformNearlyEqual(&inst->transform, &op->transform))
+        {
+            ReleaseMesh(op->mesh); // the instance keeps its reference, nothing to commit
+            gSteam.movesSkipped++;
+            return;
+        }
         iplInstancedMeshUpdateTransform(inst->instance, gSteam.scene, op->transform);
         inst->transform = op->transform;
         inst->worldMin  = op->worldMin;
@@ -797,15 +834,20 @@ static void GeometryStep(bool force)
 {
     if (gSteam.workCursor >= gSteam.numWork)
     {
+        // continuous moves are taken (and committed) at most every GEO_MOVE_DELAY_MS, steam's commit walks every
+        // instance whatever moved. an isolated change after a quiet period is taken right away
         u64 now = SDL_GetTicks();
         if (!force && now - gSteam.lastTake < GEO_COMMIT_DELAY_MS) return;
         bool orphans = false;
         SDL_LockMutex(gSteam.geoLock);
-        if (gSteam.numOps == 0 && gSteam.numBuildQueue == 0 && !gSteam.orphans)
+        bool structural = gSteam.structural || gSteam.numBuildQueue > 0 || gSteam.orphans;
+        bool tooSoon = !force && !structural && now - gSteam.lastTake < GEO_MOVE_DELAY_MS;
+        if ((gSteam.numOps == 0 && !structural) || tooSoon)
         {
             SDL_UnlockMutex(gSteam.geoLock);
             return;
         }
+        gSteam.structural = false;
         MemCopy(gSteam.work, gSteam.ops, gSteam.numOps * sizeof(GeoOp));
         MemCopy(gSteam.building, gSteam.buildQueue, gSteam.numBuildQueue * sizeof(u32));
         gSteam.numWork       = gSteam.numOps;
@@ -861,10 +903,18 @@ static void GeometryStep(bool force)
         iplSceneCommit(gSteam.scene);
         iplSimulatorCommit(gSteam.simulator);
         gSteam.commitMs = ElapsedMs(commitBegin);
+        gSteam.commits++;
         gSteam.dirty = false;
     }
     SDL_SetAtomicInt(&gSteam.sceneInstances, (int)gSteam.numInstances);
     SDL_SetAtomicInt(&gSteam.inFlight, (int)(gSteam.numWork - gSteam.workCursor));
+    if (!gSteam.embree && gSteam.numInstances >= GEO_SLOW_TRACER_INSTANCES && !gSteam.warnedSlowTracer)
+    {
+        // measured: 8000 instances cost ~3 s per reflection run and ~340 ms per occlusion update
+        AX_WARN("steam audio without embree: %u acoustic objects, every ray tests every object. expect slow occlusion and reverb",
+                gSteam.numInstances);
+        gSteam.warnedSlowTracer = true;
+    }
     SDL_UnlockMutex(gSteam.editLock);
     if (gSteam.workCursor >= gSteam.numWork)
         SDL_SetAtomicInt(&gSteam.queueUs, (int)((SDL_GetTicks() - gSteam.lastTake) * 1000u));
@@ -886,32 +936,58 @@ static void RunReflections(const AudioSteamFrame* frame)
     shared.irradianceMinDistance = 1.0f;
     iplSimulatorSetSharedInputs(gSteam.simulator, IPL_SIMULATIONFLAGS_REFLECTIONS, &shared);
 
-    // impulse response reconstruction costs the same per source whatever the scene, so only the most
-    // audible candidates are simulated. selection sort, at most 16 slots
-    bool run[AUDIO_REFLECTION_SLOTS] = { 0 };
+    // impulse response reconstruction costs the same per source whatever the scene, so only the most audible
+    // voices of any mixer slot get reverb. selection sort over the 64 slots, budget <= 16
+    bool picked[AUDIO_MAX_MIX_VOICES] = { 0 };
     u32 budget = Clampu32(frame->reflectionSources, 1u, AUDIO_REFLECTION_SLOTS);
     for (u32 pick = 0; pick < budget; pick++)
     {
         u32 best = UINT32_MAX;
-        for (u32 i = 0; i < AUDIO_REFLECTION_SLOTS; i++)
+        for (u32 i = 0; i < AUDIO_MAX_MIX_VOICES; i++)
         {
             const AudioSteamSlot* slot = &frame->slots[i];
-            if (run[i] || !slot->active || !slot->reflections) continue;
+            if (picked[i] || !slot->active || !slot->reflections) continue;
             if (best == UINT32_MAX || slot->audibility > frame->slots[best].audibility) best = i;
         }
         if (best == UINT32_MAX) break;
-        run[best] = true;
+        picked[best] = true;
     }
-    for (u32 i = 0; i < AUDIO_REFLECTION_SLOTS; i++)
+
+    // sticky assignment: a voice that stays among the loudest keeps its source, so the mixer's convolution
+    // (and its tail) is not reset every run. freed sources go to the newcomers
+    s32 assigned[AUDIO_MAX_MIX_VOICES];
+    for (u32 i = 0; i < AUDIO_MAX_MIX_VOICES; i++) assigned[i] = -1;
+    for (u32 r = 0; r < AUDIO_REFLECTION_SLOTS; r++)
     {
-        IPLSimulationInputs inputs = SourceInputs(&frame->slots[i], run[i] ? IPL_SIMULATIONFLAGS_REFLECTIONS : 0);
-        iplSourceSetInputs(gSteam.sources[i], IPL_SIMULATIONFLAGS_REFLECTIONS, &inputs);
+        s32 slot = gSteam.reflSlot[r];
+        if (slot >= 0 && picked[slot]) assigned[slot] = (s32)r;
+        else gSteam.reflSlot[r] = -1;
+    }
+    for (u32 i = 0; i < AUDIO_MAX_MIX_VOICES; i++)
+    {
+        if (!picked[i] || assigned[i] >= 0) continue;
+        for (u32 r = 0; r < AUDIO_REFLECTION_SLOTS; r++)
+        {
+            if (gSteam.reflSlot[r] >= 0) continue;
+            gSteam.reflSlot[r] = (s32)i;
+            assigned[i] = (s32)r;
+            break;
+        }
+    }
+    for (u32 r = 0; r < AUDIO_REFLECTION_SLOTS; r++)
+    {
+        s32 slot = gSteam.reflSlot[r];
+        AudioSteamSlot idle = { 0 };
+        const AudioSteamSlot* s = &idle;
+        if (slot >= 0) s = &frame->slots[slot];
+        IPLSimulationInputs inputs = SourceInputs(s, slot >= 0 ? IPL_SIMULATIONFLAGS_REFLECTIONS : 0);
+        iplSourceSetInputs(gSteam.reflSources[r], IPL_SIMULATIONFLAGS_REFLECTIONS, &inputs);
     }
     u64 begin = SDL_GetPerformanceCounter();
     iplSimulatorRunReflections(gSteam.simulator);
     SDL_SetAtomicInt(&gSteam.reflectionUs, (int)(ElapsedMs(begin) * 1000.0f));
     SDL_SetAtomicInt(&gSteam.irSize, (int)(duration * AUDIO_SAMPLE_RATE));
-    for (u32 i = 0; i < AUDIO_REFLECTION_SLOTS; i++) SDL_SetAtomicInt(&gSteam.reflectionValid[i], run[i]);
+    for (u32 i = 0; i < AUDIO_MAX_MIX_VOICES; i++) SDL_SetAtomicInt(&gSteam.slotRefl[i], assigned[i]);
     SDL_AddAtomicInt(&gSteam.runs, 1);
 }
 
@@ -930,6 +1006,7 @@ static int SDLCALL AcousticThread(void* data)
         frame = gSteam.snapshot;
         SDL_UnlockMutex(gSteam.snapLock);
         if (SDL_GetAtomicInt(&gSteam.sceneInstances) > 0) RunReflections(&frame);
+        else for (u32 i = 0; i < AUDIO_MAX_MIX_VOICES; i++) SDL_SetAtomicInt(&gSteam.slotRefl[i], -1); // no geometry, no reverb
         SDL_SetAtomicInt(&gSteam.busy, 0);
     }
     return 0;
@@ -1034,12 +1111,22 @@ bool AudioSteam_Init(IPLContext context)
     for (u32 i = 0; i < AUDIO_MAX_MIX_VOICES; i++)
     {
         IPLSourceSettings sourceSettings = { IPL_SIMULATIONFLAGS_DIRECT };
-        if (i < AUDIO_REFLECTION_SLOTS) sourceSettings.flags |= IPL_SIMULATIONFLAGS_REFLECTIONS;
         if (iplSourceCreate(gSteam.simulator, &sourceSettings, &gSteam.sources[i]) != IPL_STATUS_SUCCESS) {
             AX_WARN("steam audio source creation failed");
             return false;
         }
         iplSourceAdd(gSteam.sources[i], gSteam.simulator);
+        SDL_SetAtomicInt(&gSteam.slotRefl[i], -1);
+    }
+    for (u32 r = 0; r < AUDIO_REFLECTION_SLOTS; r++)
+    {
+        IPLSourceSettings sourceSettings = { IPL_SIMULATIONFLAGS_REFLECTIONS };
+        if (iplSourceCreate(gSteam.simulator, &sourceSettings, &gSteam.reflSources[r]) != IPL_STATUS_SUCCESS) {
+            AX_WARN("steam audio reflection source creation failed");
+            return false;
+        }
+        iplSourceAdd(gSteam.reflSources[r], gSteam.simulator);
+        gSteam.reflSlot[r] = -1;
     }
     iplSimulatorCommit(gSteam.simulator);
 
@@ -1077,6 +1164,12 @@ void AudioSteam_Destroy(void)
         if (!gSteam.sources[i]) continue;
         iplSourceRemove(gSteam.sources[i], gSteam.simulator);
         iplSourceRelease(&gSteam.sources[i]);
+    }
+    for (u32 r = 0; r < AUDIO_REFLECTION_SLOTS; r++)
+    {
+        if (!gSteam.reflSources[r]) continue;
+        iplSourceRemove(gSteam.reflSources[r], gSteam.simulator);
+        iplSourceRelease(&gSteam.reflSources[r]);
     }
     if (gSteam.simulator) iplSimulatorRelease(&gSteam.simulator);
     EmptyGraveyard();
@@ -1158,12 +1251,20 @@ bool AudioSteam_GetDirect(u32 slot, f32* occlusion, f32 transmission[AUDIO_NUM_B
     return true;
 }
 
-bool AudioSteam_GetReflections(u32 slot, IPLReflectionEffectParams* out)
+s32 AudioSteam_ReverbSource(u32 slot)
 {
-    if (!gSteam.ready || slot >= AUDIO_REFLECTION_SLOTS || SDL_GetAtomicInt(&gSteam.runs) == 0) return false;
-    if (!SDL_GetAtomicInt(&gSteam.reflectionValid[slot])) return false; // lost its place to louder voices
+    if (!gSteam.ready || slot >= AUDIO_MAX_MIX_VOICES) return -1;
+    return SDL_GetAtomicInt(&gSteam.slotRefl[slot]);
+}
+
+bool AudioSteam_GetReflections(u32 slot, u32* outSource, IPLReflectionEffectParams* out)
+{
+    if (!gSteam.ready || slot >= AUDIO_MAX_MIX_VOICES || SDL_GetAtomicInt(&gSteam.runs) == 0) return false;
+    s32 source = SDL_GetAtomicInt(&gSteam.slotRefl[slot]);
+    if (source < 0) return false; // quieter than the voices that got the reverb sources
+    *outSource = (u32)source;
     IPLSimulationOutputs outputs;
-    iplSourceGetOutputs(gSteam.sources[slot], IPL_SIMULATIONFLAGS_REFLECTIONS, &outputs);
+    iplSourceGetOutputs(gSteam.reflSources[source], IPL_SIMULATIONFLAGS_REFLECTIONS, &outputs);
     *out = outputs.reflections;
     out->irSize = SDL_GetAtomicInt(&gSteam.irSize);
     return out->ir != NULL;
@@ -1180,6 +1281,9 @@ void AudioSteam_Stats(AudioStats* stats)
     stats->geometryPending   = gSteam.numOps + (u32)SDL_GetAtomicInt(&gSteam.inFlight);
     stats->geometryLatencyMs = (f32)SDL_GetAtomicInt(&gSteam.queueUs) * 0.001f;
     stats->directSkipped     = gSteam.skippedDirect;
+    stats->geometryCommits   = gSteam.commits;
+    stats->geometryMovesSkipped = gSteam.movesSkipped;
+    stats->geometryCommitMs  = gSteam.commitMs;
     stats->embree            = gSteam.embree != NULL;
     stats->directMs          = gSteam.directMs;
     stats->reflectionMs      = (f32)SDL_GetAtomicInt(&gSteam.reflectionUs) * 0.001f;
