@@ -28,6 +28,7 @@ static bool sceneViewOpen = false; // closed = the scene fills the whole window 
 static bool terrainOpen   = false;
 static bool importTestOpen = false;
 static bool audioOpen     = false;
+static bool particlesOpen = false;
 static bool showFps = false;
 
 // scene view content rect from last frame's layout, the renderer sizes the scene to it
@@ -503,7 +504,7 @@ static u32 EditorOpenWindowMask(void)
 {
     return ((u32)editorOpen << 0) | ((u32)sceneOpen << 1) | ((u32)texturesOpen << 2) | ((u32)settingsOpen << 3) |
            ((u32)assetsOpen << 4) | ((u32)consoleOpen << 5) | ((u32)testOpen << 6) | ((u32)sceneViewOpen << 7) |
-           ((u32)terrainOpen << 8) | ((u32)importTestOpen << 9) | ((u32)audioOpen << 10);
+           ((u32)terrainOpen << 8) | ((u32)importTestOpen << 9) | ((u32)audioOpen << 10) | ((u32)particlesOpen << 11);
 }
 
 bool EditorSceneViewActive(void)
@@ -766,8 +767,8 @@ void GraphicsEditorUI(void)
                 (bool*[]){ &sceneOpen, &texturesOpen, &terrainOpen }, 3u);
 
             EditorWindowMenu(CLAY_ID("Windows"), CLAY_STRING("Windows"),
-                (const char*[]){ "Graphics", "Settings", "Assets", "Console", "Test", "View", "Audio" },
-                (bool*[]){ &editorOpen, &settingsOpen, &assetsOpen, &consoleOpen, &testOpen, &sceneViewOpen, &audioOpen }, 7u);
+                (const char*[]){ "Graphics", "Settings", "Assets", "Console", "Test", "View", "Audio", "Particles" },
+                (bool*[]){ &editorOpen, &settingsOpen, &assetsOpen, &consoleOpen, &testOpen, &sceneViewOpen, &audioOpen, &particlesOpen }, 8u);
 
             UIPopFloat(UIFloat_CornerRadius);
             UIPopFloat(UIFloat_TextScale);
@@ -831,6 +832,7 @@ void GraphicsEditorUI(void)
         DrawTerrainWindow(&terrainOpen);
         DrawConsoleWindow(&consoleOpen);
         DrawAudioWindow(&audioOpen);
+        DrawParticlesWindow(&particlesOpen);
         DrawGraphicsWindow();
     }
 

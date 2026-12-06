@@ -2,6 +2,7 @@
 # Rocks011/Rocks016: converts the downloaded PBR sets (DX normal -> GL, fake metallic from the color).
 # RockBasalt: procedural.
 # usage: python Scripts/GenerateRockAssets.py   (run from repo root)
+import os
 import numpy as np
 from PIL import Image
 
@@ -92,6 +93,8 @@ def blur(a, r):
         a = sum(np.roll(a, i, ax) * k[i + r] for i in range(-r, r + 1))
     return a
 
+AO_STRENGTH = 0.6  # slight darkening, 0 = none, 1 = full AO
+
 def convert(name):
     d = OUT + name + "/" + name + "_1K-PNG_"
     col = np.asarray(Image.open(d + "Color.png").convert("RGB"), dtype=np.float32) / 255
@@ -100,9 +103,19 @@ def convert(name):
     nrm[..., 1] = 1.0 - nrm[..., 1]                       # DirectX -> OpenGL green
     lum = col @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
     flecks = np.clip((lum - blur(lum, 6) - 0.06) * 8.0, 0, 1)   # bright mineral glints only
+    # ambient occlusion: Rocks011 ships one, others get a cavity estimate from displacement
+    aoPath = d + "AmbientOcclusion.png"
+    if os.path.exists(aoPath):
+        ao = np.asarray(Image.open(aoPath).convert("L"), dtype=np.float32) / 255
+    else:
+        disp = np.asarray(Image.open(d + "Displacement.png"), dtype=np.float32)
+        disp = (disp - disp.min()) / max(float(disp.max() - disp.min()), 1e-6)
+        cavity = np.clip(blur(disp, 8) - disp, 0, None)
+        ao = 1.0 - np.clip(cavity / max(float(np.percentile(cavity, 99)), 1e-6), 0, 1)
     mr = np.zeros(col.shape, np.float32)
     mr[..., 1] = rgh                                       # G roughness
     mr[..., 2] = flecks * 0.35                             # B fake metallic
+    col = col * (1.0 - AO_STRENGTH * (1.0 - ao))[..., None]   # fake metallic above used the unshaded color
     save(name + "_Albedo.png", col)
     save(name + "_Normal.png", nrm)
     save(name + "_MR.png", mr)

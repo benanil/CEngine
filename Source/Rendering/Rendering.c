@@ -547,7 +547,7 @@ static SDL_GPUColorTargetInfo MakeMainColorTarget(WindowState* winstate)
     SDL_zero(target);
     target.load_op  = SDL_GPU_LOADOP_CLEAR;
     target.store_op = SDL_GPU_STOREOP_STORE;
-    target.clear_color.a = 1.0f;
+    target.clear_color.a = 0.0f; // alpha is particle coverage over the sky, see TonemapCompute.hlsl
     target.texture  = winstate->tex_color;
     target.cycle    = true;
     if (g_RenderState.sceneSampleCount != SDL_GPU_SAMPLECOUNT_1 && winstate->tex_color_msaa)
@@ -862,6 +862,7 @@ void Render(void)
         }
 
         DispatchReconstructNormalCompute(cmd, viewProj, renderW, renderH);
+        Particles_Update(cmd, viewProj, true);
         DispatchHBAOCompute(cmd, g_RenderSettings.enableHBAO, renderW, renderH);
         DispatchContactShadowsCompute(cmd, g_RenderSettings.enableContactShadows, viewProj, renderW, renderH);
         if (forwardLocalLights)
@@ -894,6 +895,7 @@ void Render(void)
         winstate->hiz_valid = true;
     }
 
+    if (!scene) Particles_Update(cmd, viewProj, false);
     RenderLines(cmd, &color_load_target, &main_depth_target, viewProj);
     DispatchBloomCompute(cmd, renderW, renderH);
     DispatchTonemapCompute(cmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat);
@@ -997,6 +999,7 @@ void DestroyPipeline(void)
     if (g_RenderState.lightIndexCounter)          SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightIndexCounter);
     if (g_LightVisFence)                        SDL_ReleaseGPUFence(g_GPUDevice, g_LightVisFence);
     if (g_LightVisTransfer)                     SDL_ReleaseGPUTransferBuffer(g_GPUDevice, g_LightVisTransfer);
+    Particles_DestroyBuffers();
     if (g_RenderState.uiShapeBuffer)            SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.uiShapeBuffer);
     if (g_RenderState.uiShapeDrawArgsBuffer)    SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.uiShapeDrawArgsBuffer);
     if (g_RenderState.sampler)                  SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.sampler);

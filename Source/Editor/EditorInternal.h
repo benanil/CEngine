@@ -39,6 +39,9 @@ typedef struct AudioSceneSound_
 // replaces the placed sounds of the active scene, listener: optional start camera, NULL keeps the camera
 void AudioSceneSounds_Set(const AudioSceneSound* sounds, u32 count, const float3* listener, f32 yaw, f32 pitch);
 
+// implemented in ParticleDemo.c, builds the compute particle showcase scene and feeds its emitters every frame
+void DrawParticlesWindow(bool* open);
+
 // implemented in AudioTestScenes.c: builds procedural acoustic test scenes in memory, nothing is saved
 void AudioTestScenesUI(void);
 void EditorImportMeshToScene(const char* path);

@@ -198,6 +198,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Editor/TexturesWindow.c
     Source/Editor/AudioWindow.c
     Source/Editor/AudioTestScenes.c
+    Source/Editor/ParticleDemo.c
     Source/Editor/PopupWindows.c
 
     Source/Rendering/Graphics.c
@@ -206,6 +207,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Rendering/RenderingPipelines.c
     Source/Rendering/RenderingCompute.c
     Source/Rendering/RenderingDraw.c
+    Source/Rendering/Particles.c
     Source/Rendering/Shadow.c
 
     Source/UI/KBTextShape.c

@@ -29,6 +29,7 @@ GRAPHICS_SHADERS = [
     ("TerrainDepthOnly", "vert", "frag"),
     ("TerrainChunk", "vert", "frag"),
     ("Grass", "vert", "frag"),
+    ("ParticleDraw", "vert", "frag"),
 ]
 
 EXTRA_GRAPHICS_SHADERS = [
@@ -57,6 +58,9 @@ COMPUTE_SHADERS = [
     ("PostProcessing/MLAAEdgeMaskCompute", "main"),
     ("PostProcessing/MLAALineLengthCompute", "main"),
     ("PostProcessing/MLAABlendCompute", "main"),
+    ("Particles/ParticleEmitCompute", "main"),
+    ("Particles/ParticleSimCompute", "main"),
+    ("Particles/ParticleFinalizeCompute", "main"),
 ]
 
 MSL_FIXUPS = {
@@ -251,8 +255,8 @@ def compile_shader(
 
     script = Path(__file__)
     # [here]
-    if header.exists() and header.stat().st_mtime > max(hlsl.stat().st_mtime, script.stat().st_mtime):
-       return False
+    # if header.exists() and header.stat().st_mtime > max(hlsl.stat().st_mtime, script.stat().st_mtime):
+    #    return False
 
     print("Compiling {}.hlsl entry {} -> {}.{}...".format(src_name, entry, out_name, fmt))
 

@@ -60,6 +60,13 @@
 #define FORWARD_MAX_TILES_Y   160u
 #define FORWARD_MAX_TILES     (FORWARD_MAX_TILES_X * FORWARD_MAX_TILES_Y)
 
+// compute particles: one ring pool, emits past the pool size or the per frame request limit are dropped
+#define PARTICLE_MAX       131072u
+#define PARTICLE_MAX_EMITS 256u
+// one r8 mask atlas shared by every particle, textures are packed with 1 px gutters
+#define PARTICLE_ATLAS_SIZE   1024u
+#define PARTICLE_MAX_TEXTURES 255u
+
 // max animation bounds is ANIMATION_MAX_METERS because we use ANIMATION_PRECISION bit precision
 #define MAX_SURFACE_VERTEX                   16000000ull /* 256 megabytes */
 #define MAX_SKINNED_SOURCE_VERTEX            262144ull

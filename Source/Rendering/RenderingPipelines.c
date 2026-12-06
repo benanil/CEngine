@@ -924,6 +924,7 @@ void InitRenderPipelines(void)
     InitUIShapePipeline();
     InitUIImagePipeline();
     InitComputePipelines();
+    Particles_CreatePipelines();
 }
 
 extern void DestroyShadows();
@@ -940,6 +941,7 @@ static void DestroyRenderSetBufferPipelines(RenderSetShared buffer)
 void DestroyRenderPipelines(void)
 {
     DestroyShadows();
+    Particles_DestroyPipelines();
     DestroyRenderSetBufferPipelines(g_RenderState.surface);
     DestroyRenderSetBufferPipelines(g_RenderState.skinned);
     

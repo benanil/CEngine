@@ -1,5 +1,6 @@
 #include "Harvest.h"
 #include "HitShake.h"
+#include "Include/Particles.h"
 
 #include <box3d/box3d.h>
 
@@ -86,8 +87,53 @@ static void UpdateDebrisSounds(f32 dt)
     }
 }
 
+// dust puff and chips thrown away from the character, bigger when the object breaks
+static void EmitHitParticles(float3 point, float3 dir, bool terrain, bool broke)
+{
+    float3 up = F3Add(F3MulF(dir, 0.6f), (float3){ 0.0f, 0.8f, 0.0f });
+
+    ParticleEmitter dust = ParticleEmitterDefault();
+    dust.position   = point;
+    dust.direction  = up;
+    dust.count      = broke ? 48u : 20u;
+    dust.coneAngle  = 0.9f;
+    dust.speedMin   = 0.4f; dust.speedMax = broke ? 3.0f : 1.8f;
+    dust.lifeMin    = 0.8f; dust.lifeMax  = 1.6f;
+    dust.sizeStart  = 0.25f; dust.sizeEnd = broke ? 1.6f : 1.0f;
+    dust.radius     = 0.15f;
+    f32 tint[3]     = { terrain ? 0.42f : 0.55f, terrain ? 0.32f : 0.52f, terrain ? 0.22f : 0.48f };
+    for (u32 i = 0; i < 3; i++) dust.colorStart[i] = dust.colorEnd[i] = tint[i];
+    dust.colorStart[3] = 0.55f;
+    dust.colorEnd[3]   = 0.0f;
+    dust.drag          = 2.0f;
+    dust.gravity       = -0.05f; // dust drifts up slowly
+    Particles_Emit(&dust);
+
+    ParticleEmitter chips = ParticleEmitterDefault();
+    chips.position   = point;
+    chips.direction  = up;
+    chips.count      = broke ? 24u : 8u;
+    chips.coneAngle  = 1.1f;
+    chips.speedMin   = 2.0f; chips.speedMax = 6.0f;
+    chips.lifeMin    = 0.4f; chips.lifeMax  = 0.9f;
+    chips.sizeStart  = 0.06f; chips.sizeEnd = 0.02f;
+    chips.sizeJitter = 0.5f;
+    chips.radius     = 0.05f;
+    f32 chipColor[4] = { terrain ? 0.35f : 0.6f, terrain ? 0.25f : 0.57f, terrain ? 0.15f : 0.5f, 1.0f };
+    for (u32 i = 0; i < 4; i++) chips.colorStart[i] = chips.colorEnd[i] = chipColor[i];
+    chips.gravity    = 1.0f;
+    chips.flags      = PARTICLE_FLAG_COLLIDE | PARTICLE_FLAG_STRETCH;
+    chips.stretch    = 0.02f;
+    chips.texture    = ParticleTex_Streak;
+    chips.friction   = 0.6f;
+    chips.bounce     = 0.35f;
+    chips.drag       = 0.3f;
+    Particles_Emit(&chips);
+}
+
 static void BreakRock(const HarvestHit* hit)
 {
+    EmitHitParticles(hit->point, hit->dir, false, true);
     Foliage_RemoveInstance(&hit->instance);
     Debris_Spawn(hit->instance.debrisSet, &hit->instance.entity, hit->point, hit->dir);
     AudioPlay3D(AudioEvent("rock_break"), hit->point);
@@ -177,8 +223,10 @@ static void ApplyHit(const Gameplay* gp, const TargetDef* def, HarvestHit* hit, 
     bool terrain = def == &targetDefs[HarvestTarget_Terrain];
     if (ApplyDamage(hit->instance.key, def->health))
         def->onBreak(hit);
-    else if (!terrain)
-        HitShake_Start(&hit->instance, hit->dir);
+    else {
+        EmitHitParticles(point, hit->dir, terrain, false);
+        if (!terrain) HitShake_Start(&hit->instance, hit->dir);
+    }
     AudioPlay3D(AudioEvent(terrain ? "dirt_hit" : "rock_hit"), point);
 }
 

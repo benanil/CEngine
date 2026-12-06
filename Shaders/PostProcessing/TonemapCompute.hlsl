@@ -148,7 +148,8 @@ void main(uint3 tid : SV_DispatchThreadID)
     if (tid.x >= outputSize.x || tid.y >= outputSize.y) return;
 
     float2 uv = (float2(tid.xy) + 0.5f) / float2(outputSize);
-    float3 color = SourceTexture.SampleLevel(SourceSampler, uv, 0.0f).rgb;
+    float4 source = SourceTexture.SampleLevel(SourceSampler, uv, 0.0f);
+    float3 color = source.rgb;
     float depth = DepthTexture.SampleLevel(DepthSampler, uv, 0.0f);
     if (bloomEnabled != 0u)
         color += BloomTexture.SampleLevel(BloomSampler, uv, 0.0f).rgb * bloomIntensity;
@@ -157,6 +158,7 @@ void main(uint3 tid : SV_DispatchThreadID)
     if (depth <= 0.0001f) // reversed-Z: sky / cleared depth is at the far plane (0)
     {
         float3 skyDir = SkyRayDirection(uv);
+        float3 sceneOverSky = color; // only particles draw here: premultiplied rgb (+ bloom), alpha is their coverage
         color = ComputeSky(skyDir);
         if (fogEnabled)
         {
@@ -166,6 +168,7 @@ void main(uint3 tid : SV_DispatchThreadID)
             float3 fogCol = FogSunTint(fogColorDensity.rgb, skyDir);
             color = lerp(color, fogCol, saturate(horizon * fogColorDensity.w));
         }
+        color = color * (1.0f - saturate(source.a)) + sceneOverSky;
     }
     else if (fogEnabled)
     {

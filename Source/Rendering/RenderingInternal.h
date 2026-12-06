@@ -141,6 +141,16 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
 void DispatchMLAACompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, f32 threshold, bool showEdges);
 void DispatchAnimationCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet, RenderSetBuffers* buffers, AnimationSystem* anims);
 
+// compute particles, implemented in Particles.c. public emit api is Include/Particles.h
+void Particles_CreatePipelines(void);
+void Particles_DestroyPipelines(void);
+void Particles_DestroyBuffers(void);
+// spawn queued emits, integrate and compact the live list. call before the forward pass.
+// useDepth: collide against tex_hiz_depth and tex_hbao_normal, so run it after the prepass and the normal reconstruct
+void Particles_Update(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj, bool useDepth);
+// draws inside the forward pass, after the opaque and transparent geometry
+void Particles_Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
+
 void RenderDepth(SDL_GPUCommandBuffer* cmd, const DepthPassContext* ctx);
 
 void RenderSceneForward(SDL_GPUCommandBuffer* cmd, const ScenePassContext* ctx, u32 width, u32 height, u32 tilesX, bool localLightsEnabled);

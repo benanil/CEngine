@@ -10,6 +10,7 @@
 #include "Source/Gameplay/Debris.h"
 #include "Source/Gameplay/HitShake.h"
 #include "Include/Physics.h"
+#include "Include/Particles.h"
 #include "Include/FileSystem.h"
 #include "Include/Algorithm.h"
 #include "Include/Memory.h"
@@ -530,6 +531,8 @@ bool SelfTest_Run(void)
     SDL_Log("SELFTEST foliage params");
     TestFoliageParams();
     TestFoliageWorld();
+    SDL_Log("SELFTEST particles");
+    CHECK(Particles_SelfTest());
     SDL_Log("SELFTEST terrain files");
     TestTerrainFiles();
 

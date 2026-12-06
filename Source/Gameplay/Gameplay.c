@@ -272,7 +272,7 @@ void HoldTool(mat4x4 hand, Gameplay* gp, const Tool* tool)
     v128f rotation = QMul(QFromEulerVec3(F3MulF(tool->euler, MATH_DegToRad)), M44ExtractRotation(hand));
     GizmoSetLineWidth(0.006f);
     hand = M44FromQuaternionV(rotation);
-    GizmoRing(position, hand.r[1], 0.05f, 314159265u | 0xFF000000u);
+    // GizmoRing(position, hand.r[1], 0.05f, 314159265u | 0xFF000000u);
     position = VecAdd(position, VecMulf(hand.r[0], VecGetX(tool->offset)));
     position = VecAdd(position, VecMulf(hand.r[1], VecGetY(tool->offset)));
     position = VecAdd(position, VecMulf(hand.r[2], VecGetZ(tool->offset)));
@@ -281,10 +281,10 @@ void HoldTool(mat4x4 hand, Gameplay* gp, const Tool* tool)
     tip = F3Add(tip, QMulVec3(F3MulF(tool->tip, tool->scale), rotation));
     gp->toolTip = tip;
     gp->toolTipValid = true;
-    u32 tipColor = gp->toolTouching ? 0xFF0000FFu : 0xFF00FF00u;
-    v128f tipV = VecSetR(tip.x, tip.y, tip.z, 0.0f);
-    for (u32 axis = 0; axis < 3; axis++)
-        GizmoRing(tipV, hand.r[axis], tool->tipRadius, tipColor);
+    // u32 tipColor = gp->toolTouching ? 0xFF0000FFu : 0xFF00FF00u;
+    // v128f tipV = VecSetR(tip.x, tip.y, tip.z, 0.0f);
+    // for (u32 axis = 0; axis < 3; axis++)
+    //     GizmoRing(tipV, hand.r[axis], tool->tipRadius, tipColor);
 
     for (u32 i = 0; i < tool->numEntity; i++)
     {
