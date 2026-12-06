@@ -237,6 +237,9 @@ typedef struct WindowState
     SDL_GPUBuffer*  buf_bloom_spd_counter; // AMD FFX SPD global atomic counter, zero-initialized once at creation
     SDL_GPUTexture* tex_bloom_spd_dummy[8]; // distinct 1x1 padding targets for SPD UAV slots >= bloom_mip_count (never written; must not alias a real mip texture or SDL_GPU's layout tracker double-transitions it)
     SDL_GPUBuffer*  buf_hiz_spd_counter; // AMD FFX SPD global atomic counter for the Hi-Z downscale chain, zero-initialized once at creation
+    SDL_GPUTexture* tex_lum;               // auto exposure rg32f log luminance pyramid (log2 lum * weight, weight), half res, lum_mip_count levels
+    SDL_GPUBuffer*  buf_lum_spd_counter;   // AMD FFX SPD global atomic counter for the luminance pyramid
+    SDL_GPUTexture* tex_lum_spd_dummy[8];  // distinct 1x1 rg32f padding targets for unused SPD UAV slots
     SDL_GPUTexture* tex_hiz_spd_dummy[8]; // distinct 1x1 r32f padding targets for SPD UAV slots with no real tex_hiz mip level (tiny-resolution edge case)
     SDL_GPUTexture* tex_mlaa_edge_mask, *tex_mlaa_edge_count, *tex_mlaa_output;
     SDL_GPUTexture* tex_shadow_depth, *tex_shadow_color;
@@ -246,6 +249,7 @@ typedef struct WindowState
     u32 prev_width, prev_height;     // swapchain size, the ui renders at this resolution
     u32 render_width, render_height; // scene texture size, prev_* scaled by renderScale
     u32 bloom_width, bloom_height, bloom_mip_count;
+    u32 lum_width, lum_height, lum_mip_count;
     u32 hiz_width, hiz_height, hiz_mip_count;
     mat4x4 hiz_view_proj;
     bool hiz_valid;
@@ -291,6 +295,7 @@ typedef struct RenderState
     SDL_GPUGraphicsPipeline* uiImagePipeline;
     SDL_GPUGraphicsPipeline* transparentForwardPipeline;
     SDL_GPUSampler*          sampler;
+    SDL_GPUBuffer*           exposureBuffer;          // one f32, the adapted auto exposure multiplier (gpu persistent state)
     SDL_GPUSampler*          hiZSampler;
     SDL_GPUSampler*          shadowSampler;
     SDL_GPUBuffer*           indexBuffer;

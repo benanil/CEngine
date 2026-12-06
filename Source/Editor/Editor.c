@@ -372,7 +372,15 @@ static void DrawGraphicsWindow()
                 UISliderFloatValue("Bloom clamp"    , &settings->bloomClamp    , 1.00f, 128.0f, 1);
                 UISliderFloatValue("Bloom intensity", &settings->bloomIntensity, 0.00f, 1.00f, 3);
                 UISliderFloatValue("Bloom radius"   , &settings->bloomRadius   , 0.25f, 4.00f, 2);
+                UICheckbox("Auto exposure", &settings->enableAutoExposure);
                 UISliderFloatValue("Exposure"      , &settings->exposure       , 0.10f, 4.00f, 2);
+                if (settings->enableAutoExposure)
+                {
+                    UISliderFloatValue("Auto exposure key"  , &settings->autoExposureKey  , 0.02f, 1.00f, 2);
+                    UISliderFloatValue("Auto exposure speed", &settings->autoExposureSpeed, 0.10f, 10.0f, 2);
+                    UISliderFloatValue("Auto exposure min"  , &settings->autoExposureMin  , 0.01f, 1.00f, 2);
+                    UISliderFloatValue("Auto exposure max"  , &settings->autoExposureMax  , 1.00f, 32.0f, 1);
+                }
                 UISliderFloatValue("Gamma"         , &settings->gamma          , 1.00f, 3.20f, 2);
                 UISliderFloatValue("God rays"      , &settings->godRayIntensity, 0.00f, 8.00f, 2);
                 UIEditInt("God ray samples", &settings->godRaySamples, 0, 128);

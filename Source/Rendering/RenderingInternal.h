@@ -94,6 +94,8 @@ extern SDL_GPUComputePipeline* g_ReconstructNormalComputePipeline;
 extern SDL_GPUComputePipeline* g_TonemapComputePipeline;
 extern SDL_GPUComputePipeline* g_BloomDownsampleSPDComputePipeline;
 extern SDL_GPUComputePipeline* g_BloomUpsampleComputePipeline;
+extern SDL_GPUComputePipeline* g_AutoExposureLumaSPDComputePipeline;
+extern SDL_GPUComputePipeline* g_AutoExposureAdaptComputePipeline;
 extern SDL_GPUComputePipeline* g_HiZBuildComputePipeline;
 extern SDL_GPUComputePipeline* g_HiZDownscaleSPDComputePipeline;
 extern SDL_GPUComputePipeline* g_HBAOComputePipeline;
@@ -137,6 +139,8 @@ void DispatchContactShadowsCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4
 void DispatchReconstructNormalCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj, u32 width, u32 height);
 void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, u32 tilesX, u32 tilesY);
 void DispatchBloomCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
+// updates g_RenderState.exposureBuffer from the scene luminance, run after the scene is fully drawn and before the tonemap
+void DispatchAutoExposureCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
 void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj, u32 tilesX, bool tileHeatEnabled);
 void DispatchMLAACompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, f32 threshold, bool showEdges);
 void DispatchAnimationCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet, RenderSetBuffers* buffers, AnimationSystem* anims);

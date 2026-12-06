@@ -14,6 +14,7 @@ typedef struct RenderSettings_
     bool enableContactShadows;
     bool enableMLAA;
     bool enableBloom;
+    bool enableAutoExposure; // adapts exposure to the scene luminance, the manual exposure slider becomes a multiplier
     bool showMLAAEdges;
     bool enableLocalLights;
     bool enableLightFrustumCulling;
@@ -39,6 +40,10 @@ typedef struct RenderSettings_
     f32 bloomIntensity;
     f32 bloomRadius;
     f32 exposure;
+    f32 autoExposureKey;   // average scene luminance mapped to exposure 1 (0.18 = middle gray)
+    f32 autoExposureSpeed; // adaptation rate, 1/seconds
+    f32 autoExposureMin;
+    f32 autoExposureMax;
     f32 gamma;
     f32 godRayIntensity;
     f32 godRaySamples;    // ray march steps, 0 disables

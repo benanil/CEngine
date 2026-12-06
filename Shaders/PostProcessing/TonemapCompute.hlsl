@@ -7,16 +7,14 @@ cbuffer TonemapParams : register(b0, space2)
     uint2 outputSize;
     float exposure;
     float gamma;
-    float2 sunPos;
-    float godRayIntensity;
-    float time;
-    float cloudTime;
-    float godRaySamples;
+    float time;              // seconds, only varies the dither pattern per frame
     float bloomIntensity;
     uint bloomEnabled;
+    uint godRayEnabled;
     uint tilesX;
     uint tileHeatEnabled;
-    uint2 bloomPadding;
+    uint autoExposureEnabled;
+    uint exposurePadding;
     float4x4 invViewProj;
     float4 cameraPosition;
     float4 sunDirection;
@@ -26,17 +24,17 @@ cbuffer TonemapParams : register(b0, space2)
 
 Texture2D<float4> SourceTexture : register(t0, space0);
 Texture2D<float> DepthTexture   : register(t1, space0);
-Texture2DArray<float> Noise3DTexture : register(t2, space0);
-Texture2D<float4> BloomTexture : register(t3, space0);
+Texture2D<float4> BloomTexture : register(t2, space0);
+Texture2D<float> GodRayTexture : register(t3, space0);
 StructuredBuffer<uint2> sLightGrid : register(t4, space0);
+StructuredBuffer<float> sAutoExposure : register(t5, space0);
 SamplerState SourceSampler      : register(s0, space0);
 SamplerState DepthSampler       : register(s1, space0);
-SamplerState NoiseSampler       : register(s2, space0);
-SamplerState BloomSampler       : register(s3, space0);
+SamplerState BloomSampler       : register(s2, space0);
+SamplerState GodRaySampler      : register(s3, space0);
 [[vk::image_format("rgba8")]] RWTexture2D<float4> OutputTexture : register(u0, space1);
 
-#include "Sky.hlsl" // ComputeSky(float3 rd)
-#include "GodRays.hlsl" // ComputeGodRays(float2 uv) 
+#include "FogCommon.hlsl" // FogSunTint
 
 float3 MulMat3(float3 row0, float3 row1, float3 row2, float3 v)
 {
@@ -84,14 +82,6 @@ float3 ReconstructWorldPosition(float2 uv, float depth)
     return world.xyz / max(abs(world.w), 0.00001f);
 }
 
-// warm tint applied to fog when looking toward the sun
-float3 FogSunTint(float3 fogCol, float3 rayDir)
-{
-    // sunDirection points toward the sun (same convention as SunDisk in Sky.hlsl)
-    float sun = saturate(dot(rayDir, normalize(sunDirection.xyz)));
-    return lerp(fogCol, fogCol * float3(1.35f, 1.08f, 0.72f), pow(sun, 3.0f) * fogParams.z);
-}
-
 // analytic exponential height fog integrated along the view ray
 float3 ApplyHeightFog(float3 color, float3 rayDir, float rayLen)
 {
@@ -125,6 +115,18 @@ float Vignette(float2 uv)
     return pow(vig, 0.2); // change pow for modifying the extend of the  vignette
 }
 
+float InterleavedGradientNoise(float2 p)
+{
+    return frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f))));
+}
+
+// triangular distributed noise in [-1, 1], animated per frame
+float DitherTriangular(uint2 pixel)
+{
+    float2 p = float2(pixel) + frac(time * 0.61803f) * 64.0f;
+    return InterleavedGradientNoise(p) + InterleavedGradientNoise(p + float2(47.0f, 17.0f)) - 1.0f;
+}
+
 float3 ApplyTileHeatDebug(float3 color, uint2 pixel)
 {
 #if TILE_HEAT_DEBUG
@@ -154,23 +156,8 @@ void main(uint3 tid : SV_DispatchThreadID)
     if (bloomEnabled != 0u)
         color += BloomTexture.SampleLevel(BloomSampler, uv, 0.0f).rgb * bloomIntensity;
 
-    bool fogEnabled = fogParams.w > 0.5f;
-    if (depth <= 0.0001f) // reversed-Z: sky / cleared depth is at the far plane (0)
-    {
-        float3 skyDir = SkyRayDirection(uv);
-        float3 sceneOverSky = color; // only particles draw here: premultiplied rgb (+ bloom), alpha is their coverage
-        color = ComputeSky(skyDir);
-        if (fogEnabled)
-        {
-            // fade the sky toward fog color near the horizon
-            float horizon = saturate(1.0f - skyDir.y); // 1 at/below horizon, 0 at zenith
-            horizon *= horizon;                        // concentrate the haze near the horizon
-            float3 fogCol = FogSunTint(fogColorDensity.rgb, skyDir);
-            color = lerp(color, fogCol, saturate(horizon * fogColorDensity.w));
-        }
-        color = color * (1.0f - saturate(source.a)) + sceneOverSky;
-    }
-    else if (fogEnabled)
+    // the sky (and its horizon fog) is already part of SourceTexture, see SkyCompositeCompute.hlsl
+    if (depth > 0.0001f && fogParams.w > 0.5f)
     {
         float3 worldPos = ReconstructWorldPosition(uv, depth);
         float3 rayDir = worldPos - cameraPosition.xyz;
@@ -178,11 +165,15 @@ void main(uint3 tid : SV_DispatchThreadID)
         rayDir /= max(rayLen, 1e-5f);
         color = ApplyHeightFog(color, rayDir, rayLen);
     }
-    float godRays = ComputeGodRays(uv);
-    color += godRays * float3(1.35f, 1.08f, 0.72f);
-    color = TonemapACES(color * exposure);
+    if (godRayEnabled != 0u)
+        color += GodRayTexture.SampleLevel(GodRaySampler, uv, 0.0f) * float3(1.35f, 1.08f, 0.72f);
+    float finalExposure = exposure;
+    if (autoExposureEnabled != 0u)
+        finalExposure *= sAutoExposure[0]; // manual exposure acts as compensation
+    color = TonemapACES(color * finalExposure);
     color = pow(color, 1.0f / max(gamma, 0.001f));
     color *= max(Vignette(uv), 0.05);
     color = ApplyTileHeatDebug(color, tid.xy);
+    color += DitherTriangular(tid.xy) / 255.0f; // breaks up 8-bit banding in smooth gradients
     OutputTexture[tid.xy] = float4(color, 1.0f);
 }

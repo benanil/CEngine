@@ -26,6 +26,7 @@ typedef struct FrameTextureSet_
     SDL_GPUTexture* tex_depth_msaa;
     SDL_GPUTexture* tex_post;
     SDL_GPUTexture* tex_hiz;
+    SDL_GPUTexture* tex_lum;
     SDL_GPUTexture* tex_hbao;
     SDL_GPUTexture* tex_hbao_blur;
     SDL_GPUTexture* tex_hbao_normal;
@@ -84,6 +85,11 @@ RenderSettings RenderSettingsDefaults()
         .enableContactShadows        = true,
         .enableMLAA                  = true,
         .enableBloom                 = true,
+        .enableAutoExposure          = true,
+        .autoExposureKey             = 0.18f,
+        .autoExposureSpeed           = 1.5f,
+        .autoExposureMin             = 0.1f,
+        .autoExposureMax             = 8.0f,
         .msaaSamples                 = 4u,
         .showMLAAEdges               = false,
         .enableLocalLights           = true,
@@ -218,6 +224,7 @@ static void ReleaseFrameTextureSet(FrameTextureSet* set)
     if (set->tex_depth_msaa)               SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_depth_msaa);
     if (set->tex_post)                     SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_post);
     if (set->tex_hiz)                      SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hiz);
+    if (set->tex_lum)                      SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_lum);
     if (set->tex_hbao)                     SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hbao);
     if (set->tex_hbao_blur)                SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hbao_blur);
     if (set->tex_hbao_normal)              SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hbao_normal);
@@ -243,6 +250,7 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
         .tex_depth_msaa               = winstate->tex_depth_msaa,
         .tex_post                     = winstate->tex_post,
         .tex_hiz                      = winstate->tex_hiz,
+        .tex_lum                      = winstate->tex_lum,
         .tex_hbao                     = winstate->tex_hbao,
         .tex_hbao_blur                = winstate->tex_hbao_blur,
         .tex_hbao_normal              = winstate->tex_hbao_normal,
@@ -261,7 +269,7 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
     }
     winstate->tex_depth = winstate->tex_hiz_depth = winstate->tex_color = winstate->tex_color_msaa
                         = winstate->tex_depth_msaa = winstate->tex_post = winstate->tex_hiz = winstate->tex_hbao 
-                        = winstate->tex_hbao_blur = winstate->tex_hbao_normal = winstate->tex_bloom_ping
+                        = winstate->tex_hbao_blur = winstate->tex_hbao_normal = winstate->tex_bloom_ping = winstate->tex_lum
                         = winstate->tex_contact_shadow = winstate->tex_bloom_pong = winstate->tex_mlaa_edge_mask 
                         = winstate->tex_mlaa_edge_count = winstate->tex_mlaa_output = NULL;
     
@@ -501,6 +509,8 @@ void InitBuffers(void)
     // flat list the forward shaders walk; lightIndexCounter is the global allocator.
     g_RenderState.lightGridBuffer      = CreateBuffer(NULL, sizeof(u32) * 2u * FORWARD_MAX_TILES                  , BReadRasterBit | BReadCompute | BWriteComputeBit, "CPLightGridBuffer");
     g_RenderState.lightIndexBuffer     = CreateBuffer(NULL, sizeof(u32) * FORWARD_MAX_TILES * MAX_LIGHTS_PER_TILE , BReadRasterBit | BWriteComputeBit, "CPLightIndexBuffer");
+    f32 initialExposure = 1.0f;
+    g_RenderState.exposureBuffer       = CreateBuffer(&initialExposure, sizeof(f32), BReadCompute | BWriteComputeBit, "CPAutoExposureBuffer");
     g_RenderState.lightIndexCounter    = CreateBuffer(NULL, sizeof(u32)                                           , BWriteComputeBit, "CPLightIndexCounter");
 
     g_LightVisTransfer = SDL_CreateGPUTransferBuffer(g_GPUDevice, &(SDL_GPUTransferBufferCreateInfo){
@@ -900,6 +910,7 @@ void Render(void)
     if (!scene) Particles_Update(cmd, viewProj, false);
     RenderLines(cmd, &color_load_target, &main_depth_target, viewProj);
     DispatchBloomCompute(cmd, renderW, renderH);
+    DispatchAutoExposureCompute(cmd, renderW, renderH);
     DispatchTonemapCompute(cmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat);
 
     if (g_RenderSettings.enableMLAA && winstate->tex_mlaa_output)
@@ -999,6 +1010,7 @@ void DestroyPipeline(void)
     if (g_RenderState.lightGridBuffer)            SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightGridBuffer);
     if (g_RenderState.lightIndexBuffer)           SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightIndexBuffer);
     if (g_RenderState.lightIndexCounter)          SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightIndexCounter);
+    if (g_RenderState.exposureBuffer)             SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.exposureBuffer);
     if (g_LightVisFence)                        SDL_ReleaseGPUFence(g_GPUDevice, g_LightVisFence);
     if (g_LightVisTransfer)                     SDL_ReleaseGPUTransferBuffer(g_GPUDevice, g_LightVisTransfer);
     Particles_DestroyBuffers();

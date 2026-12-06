@@ -412,6 +412,23 @@ void CreateWindowBuffers()
         if (!winstate->tex_hiz_spd_dummy[i])
             winstate->tex_hiz_spd_dummy[i] = CreateTexture2D(1u, 1u, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE, SDL_GPU_SAMPLECOUNT_1, 1, "Hi-Z SPD Dummy Texture");
     }
+    winstate->tex_lum = CreateTexture2D(bloomWidth, bloomHeight, SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT,
+        SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE,
+        SDL_GPU_SAMPLECOUNT_1, bloomMipCount, "Auto Exposure Luminance Pyramid");
+    if (!winstate->buf_lum_spd_counter)
+    {
+        // AMD FFX SPD self-resets this to 0 at the end of every dispatch, so it only needs zeroing once, here.
+        u32 zero = 0u;
+        winstate->buf_lum_spd_counter = CreateBuffer(&zero, sizeof(u32), BWriteComputeBit, "CPLumSPDCounter");
+    }
+    for (u32 i = 0; i < 8u; i++)
+    {
+        if (!winstate->tex_lum_spd_dummy[i])
+            winstate->tex_lum_spd_dummy[i] = CreateTexture2D(1u, 1u, SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT, SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE, SDL_GPU_SAMPLECOUNT_1, 1, "Luminance SPD Dummy Texture");
+    }
+    winstate->lum_width     = bloomWidth;
+    winstate->lum_height    = bloomHeight;
+    winstate->lum_mip_count = bloomMipCount;
     winstate->bloom_width   = bloomWidth;
     winstate->bloom_height  = bloomHeight;
     winstate->bloom_mip_count = bloomMipCount;
@@ -962,6 +979,7 @@ void GraphicsDestroy()
     if (winstate->tex_depth_msaa) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_depth_msaa);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_post);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hiz);
+    if (winstate->tex_lum) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_lum);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hbao);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hbao_blur);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hbao_normal);

@@ -25,6 +25,8 @@
 #include "Shaders/msl/PostProcessing/TonemapCompute.msl.h"
 #include "Shaders/msl/PostProcessing/BloomDownsampleSPDCompute.msl.h"
 #include "Shaders/msl/PostProcessing/BloomUpsampleCompute.msl.h"
+#include "Shaders/msl/PostProcessing/AutoExposureLumaSPDCompute.msl.h"
+#include "Shaders/msl/PostProcessing/AutoExposureAdaptCompute.msl.h"
 #include "Shaders/msl/PreProcessing/HiZBuildCompute.msl.h"
 #include "Shaders/msl/PreProcessing/HiZDownscaleSPDCompute.msl.h"
 #include "Shaders/msl/PostProcessing/HBAOCompute.msl.h"
@@ -55,6 +57,8 @@
 #define Shaders_TonemapCompute_spv Shaders_PostProcessing_TonemapCompute_msl
 #define Shaders_BloomDownsampleSPDCompute_spv Shaders_PostProcessing_BloomDownsampleSPDCompute_msl
 #define Shaders_BloomUpsampleCompute_spv Shaders_PostProcessing_BloomUpsampleCompute_msl
+#define Shaders_AutoExposureLumaSPDCompute_spv Shaders_PostProcessing_AutoExposureLumaSPDCompute_msl
+#define Shaders_AutoExposureAdaptCompute_spv Shaders_PostProcessing_AutoExposureAdaptCompute_msl
 #define Shaders_HiZBuildCompute_spv Shaders_PreProcessing_HiZBuildCompute_msl
 #define Shaders_HiZDownscaleSPDCompute_spv Shaders_PreProcessing_HiZDownscaleSPDCompute_msl
 #define Shaders_HBAOCompute_spv Shaders_PostProcessing_HBAOCompute_msl
@@ -117,6 +121,8 @@ extern const unsigned char Shaders_TerrainDepthOnlyFrag_msl[];
 #include "Shaders/spv/PostProcessing/TonemapCompute.spv.h"
 #include "Shaders/spv/PostProcessing/BloomDownsampleSPDCompute.spv.h"
 #include "Shaders/spv/PostProcessing/BloomUpsampleCompute.spv.h"
+#include "Shaders/spv/PostProcessing/AutoExposureLumaSPDCompute.spv.h"
+#include "Shaders/spv/PostProcessing/AutoExposureAdaptCompute.spv.h"
 #include "Shaders/spv/PreProcessing/HiZBuildCompute.spv.h"
 #include "Shaders/spv/PreProcessing/HiZDownscaleSPDCompute.spv.h"
 #include "Shaders/spv/PostProcessing/HBAOCompute.spv.h"
@@ -152,6 +158,10 @@ extern const unsigned char Shaders_TerrainDepthOnlyFrag_msl[];
 #define Shaders_BloomDownsampleSPDCompute_spv_size Shaders_PostProcessing_BloomDownsampleSPDCompute_spv_size
 #define Shaders_BloomUpsampleCompute_spv Shaders_PostProcessing_BloomUpsampleCompute_spv
 #define Shaders_BloomUpsampleCompute_spv_size Shaders_PostProcessing_BloomUpsampleCompute_spv_size
+#define Shaders_AutoExposureLumaSPDCompute_spv Shaders_PostProcessing_AutoExposureLumaSPDCompute_spv
+#define Shaders_AutoExposureLumaSPDCompute_spv_size Shaders_PostProcessing_AutoExposureLumaSPDCompute_spv_size
+#define Shaders_AutoExposureAdaptCompute_spv Shaders_PostProcessing_AutoExposureAdaptCompute_spv
+#define Shaders_AutoExposureAdaptCompute_spv_size Shaders_PostProcessing_AutoExposureAdaptCompute_spv_size
 #define Shaders_HiZBuildCompute_spv Shaders_PreProcessing_HiZBuildCompute_spv
 #define Shaders_HiZBuildCompute_spv_size Shaders_PreProcessing_HiZBuildCompute_spv_size
 #define Shaders_HiZDownscaleSPDCompute_spv Shaders_PreProcessing_HiZDownscaleSPDCompute_spv
@@ -229,6 +239,8 @@ SDL_GPUComputePipeline* g_ReconstructNormalComputePipeline = NULL;
 SDL_GPUComputePipeline* g_TonemapComputePipeline         = NULL;
 SDL_GPUComputePipeline* g_BloomDownsampleSPDComputePipeline = NULL;
 SDL_GPUComputePipeline* g_BloomUpsampleComputePipeline   = NULL;
+SDL_GPUComputePipeline* g_AutoExposureLumaSPDComputePipeline = NULL;
+SDL_GPUComputePipeline* g_AutoExposureAdaptComputePipeline   = NULL;
 SDL_GPUComputePipeline* g_HiZBuildComputePipeline        = NULL;
 SDL_GPUComputePipeline* g_HiZDownscaleSPDComputePipeline = NULL;
 SDL_GPUComputePipeline* g_HBAOComputePipeline            = NULL;
@@ -275,7 +287,7 @@ static void InitComputePipelines(void)
     }); CHECK_CREATE(g_HiZDownscaleSPDComputePipeline, "Hi-Z Downscale SPD Compute Pipeline");
 
     g_TonemapComputePipeline = COMPUTE_DEF(Shaders_TonemapCompute_spv),
-        .num_samplers = 4, .num_readonly_storage_buffers = 1, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+        .num_samplers = 4, .num_readonly_storage_buffers = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_TonemapComputePipeline, "Tonemap Compute Pipeline");
 
@@ -289,6 +301,17 @@ static void InitComputePipelines(void)
         .num_samplers = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_BloomUpsampleComputePipeline, "Bloom Upsample Compute Pipeline");
+
+    // Auto exposure: SPD log luminance pyramid, then a single thread adapts the persistent exposure value.
+    g_AutoExposureLumaSPDComputePipeline = COMPUTE_DEF(Shaders_AutoExposureLumaSPDCompute_spv),
+        .num_samplers = 2, .num_readwrite_storage_textures = 8, .num_readwrite_storage_buffers = 1, .num_uniform_buffers = 1,
+        THREAD_COUNT_XYZ(256, 1, 1)
+    }); CHECK_CREATE(g_AutoExposureLumaSPDComputePipeline, "Auto Exposure Luma SPD Compute Pipeline");
+
+    g_AutoExposureAdaptComputePipeline = COMPUTE_DEF(Shaders_AutoExposureAdaptCompute_spv),
+        .num_readonly_storage_textures = 1, .num_readwrite_storage_buffers = 1, .num_uniform_buffers = 1,
+        THREAD_COUNT_XYZ(1, 1, 1)
+    }); CHECK_CREATE(g_AutoExposureAdaptComputePipeline, "Auto Exposure Adapt Compute Pipeline");
 
     g_HBAOComputePipeline = COMPUTE_DEF(Shaders_HBAOCompute_spv),
         .num_samplers = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
@@ -964,6 +987,8 @@ void DestroyRenderPipelines(void)
     if (g_TonemapComputePipeline)          SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_TonemapComputePipeline);
     if (g_BloomDownsampleSPDComputePipeline) SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_BloomDownsampleSPDComputePipeline);
     if (g_BloomUpsampleComputePipeline)    SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_BloomUpsampleComputePipeline);
+    if (g_AutoExposureLumaSPDComputePipeline) SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_AutoExposureLumaSPDComputePipeline);
+    if (g_AutoExposureAdaptComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_AutoExposureAdaptComputePipeline);
     if (g_HiZBuildComputePipeline)         SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_HiZBuildComputePipeline);
     if (g_HiZDownscaleSPDComputePipeline)  SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_HiZDownscaleSPDComputePipeline);
     if (g_HBAOComputePipeline)             SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_HBAOComputePipeline);

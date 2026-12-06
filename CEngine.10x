@@ -545,6 +545,12 @@
 							<File>
 								<Path>Shaders/PostProcessing/BloomDownsampleSPDCompute.hlsl</Path>
 							</File>
+							<File>
+								<Path>Shaders/PostProcessing/AutoExposureAdaptCompute.hlsl</Path>
+							</File>
+							<File>
+								<Path>Shaders/PostProcessing/AutoExposureLumaSPDCompute.hlsl</Path>
+							</File>
 						</Children>
 					</Folder>
 					<Folder>
