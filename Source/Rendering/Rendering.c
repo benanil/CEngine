@@ -127,7 +127,7 @@ RenderSettings RenderSettingsDefaults()
         .hbaoDirections              = 8.0f,
         .lodDistanceModifier         = 1.0f,
         .renderScale                 = 1.0f,
-        .enableTimeOfDay             = false,
+        .enableTimeOfDay             = true,
         .timeOfDay                   = 10.0f,
         .dayLengthSeconds            = 240.0f,
         .sunYaw                      = 116.565f,

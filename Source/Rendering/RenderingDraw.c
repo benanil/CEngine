@@ -433,9 +433,10 @@ void RenderOutline(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarge
         const RenderSet* set = &scene->surfaceSet;
         if (target->groupIdx >= set->numGroups) continue;
         const PrimitiveGroup* group = &set->primitiveGroups[target->groupIdx];
-        if (target->entityIdx >= group->numEntities || group->lodNumIndices[0] == 0) continue;
+        if (group->lodNumIndices[0] == 0) continue;
 
-        const Entity* entity = &set->entities[group->entityOffset + target->entityIdx];
+        const Entity* entity = Scene_GetEntity(scene, target->entityID);
+        if (entity == NULL) continue; // deleted since the selection was captured
         v128f rotation = VecNorm(UnpackQuaternionS16Norm1(entity->rotation));
         v128f scale = EntityGetScaleV(entity);
 

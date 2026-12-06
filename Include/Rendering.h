@@ -74,7 +74,7 @@ typedef struct OutlineTarget_
 {
     u32 skinned;
     u32 groupIdx;
-    u32 entityIdx;
+    u32 entityID; // EntityID, scene wide, resolved with Scene_GetEntity
 } OutlineTarget;
 
 typedef struct RenderLightDebugInfo_
