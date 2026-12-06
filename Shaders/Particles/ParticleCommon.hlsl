@@ -75,15 +75,4 @@ EmitRequest EmitRequestFromRaw(uint4 a, uint4 b, uint4 c, uint4 d, uint4 e)
     return r;
 }
 
-// the hardware conversion intrinsics, the bit reinterpret helpers of Bitpack.hlsl read wrong values here
-f16_2 ParticleUnpackHalf2(uint v) { return f16_2(f16tof32(v & 0xFFFFu), f16tof32(v >> 16)); }
-uint  ParticlePackHalf2(f16_2 v)  { return f32tof16(float(v.x)) | (f32tof16(float(v.y)) << 16); }
-f16_4 UnpackHalf4(uint2 v) { return f16_4(ParticleUnpackHalf2(v.x), ParticleUnpackHalf2(v.y)); }
-uint2 PackHalf4(f16_4 v)   { return uint2(ParticlePackHalf2(v.xy), ParticlePackHalf2(v.zw)); }
-
-f16_4 UnpackRGBA8(uint c)
-{
-    return f16_4(uint4(c & 255u, (c >> 8) & 255u, (c >> 16) & 255u, c >> 24)) * f16(1.0 / 255.0);
-}
-
 #endif

@@ -4,6 +4,11 @@
 #include "../Include/RenderLimits.h"
 #include "Common.hlsl"
 
+f16_4 UnpackRGBA8(uint c)
+{
+    return f16_4(uint4(c & 255u, (c >> 8) & 255u, (c >> 16) & 255u, c >> 24)) * f16(1.0 / 255.0);
+}
+
 f16_3 UnpackVec3XY11Z10Snorm(uint packed) {
     const f16 scale11 = f16(1.0 / 1023.0);
     const f16 scale10 = f16(1.0 / 511.0);
@@ -56,7 +61,7 @@ f16_2 UnpackHalf2(uint packed) {
     #if INT16_SUPPORTED
     return asfloat16(uint16_t2(u16(packed), u16(packed >> 16)));
     #else
-    return f16_2(f16tof32(packed), f16tof32(packed >> 16));
+    return f16_2(f16tof32(packed & 0xFFFFu), f16tof32(packed >> 16));
     #endif
 }
 
@@ -64,7 +69,7 @@ float2 UnpackHalf2_f32(uint packed) {
     #if INT16_SUPPORTED
     return asfloat16(uint16_t2(u16(packed), u16(packed >> 16)));
     #else
-    return float2(f16tof32(packed), f16tof32(packed >> 16));
+    return float2(f16tof32(packed & 0xFFFFu), f16tof32(packed >> 16));
     #endif
 }
 
@@ -78,6 +83,14 @@ uint PackHalf2(f16_2 v)
     uint hi = f32tof16(v.y);
     return (hi << 16) | lo;
     #endif
+}
+
+f16_4 UnpackHalf4(uint2 v) {
+    return f16_4(UnpackHalf2(v.x), UnpackHalf2(v.y)); 
+}
+
+uint2 PackHalf4(f16_4 v) {
+    return uint2(PackHalf2(v.xy), PackHalf2(v.zw)); 
 }
 
 uint2 PackRGBA16Snorm(float4 v)
