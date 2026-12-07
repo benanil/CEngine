@@ -15,6 +15,11 @@
 #define HARVEST_MAX_PENDING  16u // delayed debris sounds
 #define HARVEST_MIN_DESCENT_SPEED 0.3f // m/s the contact point has to drop to count as a down swing
 
+// terrain voxels are 1m apart, a radius much below this misses them and digs nothing
+#define HARVEST_DIG_RADIUS   1.6f
+#define HARVEST_DIG_DEPTH    0.6f // meters the surface drops at the center of one dig
+#define HARVEST_DIG_SOFTNESS 0.6f
+
 typedef struct HarvestHit_
 {
     FoliageInstance instance; // zeroed for terrain hits
@@ -236,10 +241,16 @@ static void BreakRock(const HarvestHit* hit)
     QueueDebrisSounds(hit->point);
 }
 
+static void DigTerrain(const HarvestHit* hit)
+{
+    EmitHitParticles(hit->point, hit->dir, true, false);
+    Terrain_SculptSphere(hit->point, HARVEST_DIG_RADIUS, -HARVEST_DIG_DEPTH, HARVEST_DIG_SOFTNESS);
+}
+
 static const TargetDef targetDefs[HarvestTarget_Count] = {
     [HarvestTarget_Rock]    = { .tool = ToolPickaxe, .health = 3, .onBreak = BreakRock, .downSwing = true },
     [HarvestTarget_Wood]    = { .tool = ToolAxe,     .health = 3, .onBreak = NULL },
-    [HarvestTarget_Terrain] = { .tool = ToolShovel,  .health = 1, .onBreak = NULL, .downSwing = true }
+    [HarvestTarget_Terrain] = { .tool = ToolShovel,  .health = 1, .onBreak = DigTerrain, .downSwing = true }
 };
 
 static struct
@@ -353,7 +364,7 @@ void Harvest_Update(Gameplay* gp, f32 dt)
     const Tool* tool = &gp->tools[gp->currentTool - 1];
     PhysTouch touch;
     Physics_OverlapCapsule(from, tip, tool->tipRadius, PhysBit_Foliage | PhysBit_Terrain, &touch);
-    gp->toolTouching = touch.numFoliage > 0u;
+    gp->toolTouching = touch.numFoliage > 0u || touch.terrain;
     if (!gHarvest.active || gHarvest.resolved) return;
     if (an->actionState != ActionState_Play || an->actionPhase < tool->hitDelay) return;
     // looking up a target stops its shake, only do it when a hit can happen

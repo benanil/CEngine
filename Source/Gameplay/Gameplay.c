@@ -214,7 +214,7 @@ static void CharacterUI(Character* ch, Gameplay* gp)
             const Tool* tool = &gp->tools[toolIdx - 1];
             UIEditFloatN("tool offset", (f32*)&tool->offset, 3, -1.5f, 1.5f, 3);
             UIEditFloatN("tool euler", (f32*)&tool->euler, 3, -180.0f, 180.0f, 3);
-            UIEditFloat("tool scale", (f32*)&tool->scale, -1.0f, 1.0f, 0.01f, 3);
+            UIEditFloat("tool scale", (f32*)&tool->scale, -1.0f, 10.0f, 0.01f, 3);
             f32 tipRange = 3.0f / Maxf32(tool->scale, 0.001f); // 3 meters in mesh units
             UIEditFloatN("tool tip", (f32*)&tool->tip, 3, -tipRange, tipRange, 3);
             UIEditFloat("tip radius", (f32*)&tool->tipRadius, 0.01f, 1.0f, 0.01f, 2);
@@ -281,10 +281,10 @@ void HoldTool(mat4x4 hand, Gameplay* gp, const Tool* tool)
     tip = F3Add(tip, QMulVec3(F3MulF(tool->tip, tool->scale), rotation));
     gp->toolTip = tip;
     gp->toolTipValid = true;
-    // u32 tipColor = gp->toolTouching ? 0xFF0000FFu : 0xFF00FF00u;
-    // v128f tipV = VecSetR(tip.x, tip.y, tip.z, 0.0f);
-    // for (u32 axis = 0; axis < 3; axis++)
-    //     GizmoRing(tipV, hand.r[axis], tool->tipRadius, tipColor);
+    u32 tipColor = gp->toolTouching ? 0xFF00FF00u : 0xFF0000FFu; // green touching, red not
+    v128f tipV = VecSetR(tip.x, tip.y, tip.z, 0.0f);
+    for (u32 axis = 0; axis < 3; axis++)
+        GizmoRing(tipV, hand.r[axis], tool->tipRadius, tipColor);
 
     for (u32 i = 0; i < tool->numEntity; i++)
     {

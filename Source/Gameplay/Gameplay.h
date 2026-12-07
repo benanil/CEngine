@@ -69,7 +69,7 @@ typedef struct Gameplay_
 
     float3 toolTip;          // world position of the held tool's contact point
     bool   toolTipValid;
-    bool   toolTouching;     // contact point overlaps foliage, tints the gizmo
+    bool   toolTouching;     // contact point overlaps foliage or terrain, tints the gizmo
     float3 cameraOffset;     // { 0.0f, -1.33, 0.3f };
     float  gravity;          // -25.0f;
     float  groundMinNormalY; // 0.7f;
