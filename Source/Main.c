@@ -28,6 +28,7 @@
 #include "Include/JobSystem.h"
 #include "Include/AssetManager.h"
 #include "Include/Audio.h"
+#include "Include/Profiler.h"
 #include "Source/Gameplay/Gameplay.h"
 #include "Math/Quaternion.h"
 
@@ -110,28 +111,43 @@ static void MainLoopTick(void)
 
     SetPressedAndReleasedKeys();
     PlatformUpdate();
+    ProfilerFrame();
     UIBeginFrame();
 
+    ProfilerBegin(CpuZone_Editor);
     if (!TerrainEditorUpdate(&g_Camera) && !EditorGizmoUpdate(&g_Camera) && !EditorLightGizmoUpdate(&g_Camera))
         EditorPickingUpdate(&g_Camera);
+    ProfilerEnd(CpuZone_Editor);
 
+    ProfilerBegin(CpuZone_Gameplay);
     Gameplay_Update(PlatformCtx.DeltaTime);
     DemoScene_Update(PlatformCtx.DeltaTime);
+    ProfilerEnd(CpuZone_Gameplay);
+    ProfilerBegin(CpuZone_Physics);
     Scene_Update(PlatformCtx.DeltaTime);
-    SDL_GPUFence* animFence = RendererUploadAnimations(GetActiveScene(), g_Gameplay.character.sparse, g_Gameplay.boneTransfer);
+    ProfilerEnd(CpuZone_Physics);
+    ProfilerBegin(CpuZone_Animation);
+    Gameplay_UpdateBones();
+    ProfilerEnd(CpuZone_Animation);
+    ProfilerBegin(CpuZone_EditorUI);
     EditorSceneHotkeys();
     GraphicsEditorUI();
+    ProfilerEnd(CpuZone_EditorUI);
     tUpdate(); // after the camera, it frustum culls the chunks and grass that Render draws
     
-    Gameplay_UseBones(animFence);
+    Gameplay_UseBones();
     
     CameraUpdate(&g_Camera, PlatformCtx.DeltaTime);
+    ProfilerBegin(CpuZone_Audio);
     AudioSetListener(g_Camera.position, g_Camera.front, g_Camera.up);
     AudioUpdate(PlatformCtx.DeltaTime);
+    ProfilerEnd(CpuZone_Audio);
     
+    ProfilerBegin(CpuZone_GizmoLights);
     SetGizmoLines();
 
     Scene_SubmitLights();
+    ProfilerEnd(CpuZone_GizmoLights);
     if (!done) Render();
     // else emscripten_cancel_main_loop();
 

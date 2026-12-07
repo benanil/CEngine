@@ -5,6 +5,7 @@
 #include "Include/Platform.h"
 #include "Include/Scene.h"
 #include "Include/Memory.h"
+#include "Include/Profiler.h"
 #include "Include/JobSystem.h"
 #include "Include/DataStructures/HashMap.h"
 #include "Include/Bitset.h"
@@ -1097,10 +1098,15 @@ void tUpdate(void)
     s64 tBegin = TimeNow();
     u32 chunkCountBefore = gMarchingTerrain.chunkCount;
 
+    ProfilerBegin(CpuZone_TerrainIntegrate);
     IntegrateFinishedBuilds();
+    ProfilerEnd(CpuZone_TerrainIntegrate);
     s64 tIntegrate = TimeNow();
+    ProfilerBegin(CpuZone_Foliage);
     Foliage_Update();
+    ProfilerEnd(CpuZone_Foliage);
     s64 tFoliage = TimeNow();
+    ProfilerBegin(CpuZone_TerrainResidency);
     tPromotePendingMeshes();
     s64 tPromote = TimeNow();
 
@@ -1110,8 +1116,10 @@ void tUpdate(void)
     gMarchingTerrain.frustum = &frustum;
 
     tRemoveOutOfRangeChunks();
+    ProfilerEnd(CpuZone_TerrainResidency);
     s64 tResidency = TimeNow();
 
+    ProfilerBegin(CpuZone_TerrainSubmit);
     tSubmitTerrain(true);
     bool frustumCulled = gMarchingTerrain.numChunkDraws != 0;
     if (!frustumCulled) {
@@ -1121,11 +1129,16 @@ void tUpdate(void)
     if (frustumCulled) {
         tSubmitShadowCasters();
     }
+    ProfilerEnd(CpuZone_TerrainSubmit);
     s64 tSubmit = TimeNow();
+    ProfilerBegin(CpuZone_Grass);
     tUpdateGrass();
+    ProfilerEnd(CpuZone_Grass);
 
+    ProfilerBegin(CpuZone_TerrainPhysics);
     tSyncDirtyPhysics();
     s64 tPhysics = TimeNow();
+    ProfilerEnd(CpuZone_TerrainPhysics);
     tLogStats();
     RendererSetTerrainChunkDraws(gMarchingTerrain.chunkDraws, numVisibleDraws, gMarchingTerrain.numChunkDraws);
     RendererSetTerrainBrush(gMarchingTerrain.brushPos, gMarchingTerrain.brushActive ? gMarchingTerrain.brushRadius : 0.0f);
@@ -1147,6 +1160,35 @@ void tUpdate(void)
         //         gMarchingTerrain.chunkCount - chunkCountBefore,
         //         gMarchingTerrain.chunkCount, gMarchingTerrain.numChunkDraws);
     }
+}
+
+// benchmark hooks of the profiler. the job slot with the heaviest built chunk, nothing is uploaded
+void* ProfilerTerrainAcquireJob(u32* outIndexCount)
+{
+    if (!gMarchingTerrain.initialized) return NULL;
+    tDrainBuildJobs();
+
+    const tChunk* heaviest = NULL;
+    for (u32 i = 0; i < gMarchingTerrain.chunkCount; i++)
+    {
+        const tChunk* chunk = &gMarchingTerrain.chunks[i];
+        if (!heaviest || chunk->mesh.indices.count > heaviest->mesh.indices.count) heaviest = chunk;
+    }
+    if (!heaviest || heaviest->mesh.indices.count == 0u) return NULL;
+
+    tBuildJob* job = &gMarchingTerrain.buildJobs[0];
+    job->min = heaviest->min;
+    *outIndexCount = heaviest->mesh.indices.count;
+    return job;
+}
+
+void ProfilerTerrainBuildChunk(void* userData)
+{
+    tBuildJob* job = (tBuildJob*)userData;
+    BeginBuildJob(job);
+    if (!PrepareBuildScratch(job) || !GenerateChunkMesh(job))
+        AX_WARN("profiler chunk build failed");
+    FinishBuildJob(job);
 }
 
 void tInvalidateAll(void)

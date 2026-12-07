@@ -407,6 +407,9 @@
 					<File>
 						<Path>Include/Particles.h</Path>
 					</File>
+					<File>
+						<Path>Include/Profiler.h</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>
@@ -1002,6 +1005,12 @@
 					<File>
 						<Path>Source/SelfTest.c</Path>
 					</File>
+					<File>
+						<Path>Source/Profiler.c</Path>
+					</File>
+					<File>
+						<Path>Source/ProfilerBench.c</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>
@@ -1124,6 +1133,15 @@
 			</File>
 			<File>
 				<Path>AudioShapeTest.c</Path>
+			</File>
+			<File>
+				<Path>profile_cpu.csv</Path>
+			</File>
+			<File>
+				<Path>profile_gpu.csv</Path>
+			</File>
+			<File>
+				<Path>profile_bench.csv</Path>
 			</File>
 		</Children>
 	</Workspace>

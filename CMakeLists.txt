@@ -140,6 +140,8 @@ set_source_files_properties(
 
 target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Main.c
+    Source/Profiler.c
+    Source/ProfilerBench.c
     Source/DataStructures/Array.c
     Extern/tlsf.c
     Extern/mikktspace.c
@@ -261,6 +263,9 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(${EXECUTABLE_NAME} PRIVATE -mavx2 -mf16c -mfma)
 elseif(MSVC)
     target_compile_options(${EXECUTABLE_NAME} PRIVATE /arch:AVX2)
+    # symbols for profilers, optimization stays on. /OPT is restated because /DEBUG turns it off
+    target_compile_options(${EXECUTABLE_NAME} PRIVATE $<$<CONFIG:Release>:/Zi>)
+    target_link_options(${EXECUTABLE_NAME} PRIVATE $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
 endif()
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm")

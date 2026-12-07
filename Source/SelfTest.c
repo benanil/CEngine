@@ -416,7 +416,12 @@ static void TestRockBreaking(void)
         Foliage_GetParams(i, &foliage);
         Foliage_SetParams(i, &foliage);
     }
-    tUpdate(); // dirty chunks are replaced within one frame
+    // dirty chunks are rebuilt in worker batches over several frames
+    for (u32 i = 0; i < 1200; i++)
+    {
+        tUpdate();
+        SDL_Delay(2);
+    }
     CHECK(CountRocks(rock.key, &withKey) > 0u && withKey == 0u);
 }
 

@@ -237,11 +237,18 @@ u32 GraphicsGetActiveMSAASamples(void)
 
 void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
 {
+    // validation layers cost cpu time on every call, debug builds only
+#ifdef NDEBUG
+    const bool gpuDebug = false;
+#else
+    const bool gpuDebug = true;
+#endif
+
 #if defined(PLATFORM_MACOSX)
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetHint(SDL_HINT_GPU_DRIVER, "metal");
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, true);
-    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, gpuDebug);
     SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "metal");
 #else
     VkPhysicalDeviceFeatures vk10_features = { .shaderInt16 = VK_TRUE };
@@ -270,7 +277,7 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
     SDL_SetHint(SDL_HINT_GPU_DRIVER, "vulkan");
     SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &options);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
-    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, gpuDebug);
     SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
 #endif
     g_GPUDevice = SDL_CreateGPUDeviceWithProperties(props);

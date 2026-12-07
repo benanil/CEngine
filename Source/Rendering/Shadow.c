@@ -56,7 +56,7 @@ void UploadShadowCascadeBuffer(const ShadowCascadeData* cascades)
     }
     gpuCascades.splitDistances[3] = cascades->splitDistances[SHADOW_CASCADE_COUNT - 1u];
 
-    UpdateGPUBuffer(g_RenderState.shadowCascadeBuffer, &gpuCascades, sizeof(gpuCascades), 0);
+    UpdateGPUBufferCycle(g_RenderState.shadowCascadeBuffer, &gpuCascades, sizeof(gpuCascades), 0, true);
 }
 
 static SDL_GPUColorTargetInfo MakeShadowColorTarget(WindowState* winstate, u32 layer)

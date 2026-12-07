@@ -1,0 +1,76 @@
+#ifndef PROFILER_H
+#define PROFILER_H
+
+#include <stdbool.h>
+#include "IntFloat.h"
+
+// F9 : capture cpu zones to profile_cpu.csv, press again to stop early
+// F10: capture approximate gpu time per pass group to profile_gpu.csv, the engine stalls while it runs
+// F11: miniperf benchmark of the terrain chunk build, appended to profile_bench.csv
+
+enum {
+    CpuZone_Frame, // whole frame, includes the swapchain wait
+    CpuZone_Editor,
+    CpuZone_Gameplay,
+    CpuZone_Physics,
+    CpuZone_Animation,
+    CpuZone_EditorUI,
+    CpuZone_TerrainIntegrate,
+    CpuZone_Foliage,
+    CpuZone_TerrainResidency,
+    CpuZone_TerrainSubmit,
+    CpuZone_Grass,
+    CpuZone_TerrainPhysics,
+    CpuZone_Audio,
+    CpuZone_GizmoLights,
+    CpuZone_SwapchainWait,
+    CpuZone_RenderUpload,
+    CpuZone_RenderRecord,
+    CpuZone_RenderSubmit,
+    // parts of CpuZone_Foliage. colliders are also counted inside add
+    CpuZone_FoliageRemove,
+    CpuZone_FoliageMakeSpace,
+    CpuZone_FoliageAdd,
+    CpuZone_FoliageCollider,
+    CpuZone_FoliageValidate,
+    CpuZone_Count
+};
+
+enum {
+    GpuZone_Animation,
+    GpuZone_LocalShadows,
+    GpuZone_CascadeShadows,
+    GpuZone_CullDepth,
+    GpuZone_ScreenSpace, // normals, particles, HBAO, contact shadows, light grid
+    GpuZone_Forward,
+    GpuZone_HiZ,
+    GpuZone_PostFX,      // sky, bloom, exposure, god rays, tonemap
+    GpuZone_Overlays,    // MLAA, outline, gizmos
+    GpuZone_BlitUI,
+    GpuZone_EmptySubmit, // cost of the measurement itself, subtract it from the others
+    GpuZone_Count
+};
+
+struct SDL_GPUCommandBuffer;
+
+// once per frame after input is polled: finishes the previous row and reads the capture keys
+void ProfilerFrame(void);
+
+// main thread only, a zone may run several times per frame
+void ProfilerBegin(u32 cpuZone);
+void ProfilerEnd(u32 cpuZone);
+
+bool ProfilerGpuCapturing(void);
+u64  ProfilerGpuBegin(void);
+// waits for the gpu to drain and adds the time since begin to the zone
+void ProfilerGpuEnd(u32 gpuZone, u64 begin);
+// while capturing: submits cmd, times it and replaces it with a new one. otherwise does nothing
+void ProfilerGpuSplit(struct SDL_GPUCommandBuffer** cmd, u32 gpuZone);
+
+void ProfilerRunBenchmarks(void);
+
+// terrain hooks of the benchmark (MarchingTerrain.c). acquire returns NULL without a built chunk
+void* ProfilerTerrainAcquireJob(u32* outIndexCount);
+void  ProfilerTerrainBuildChunk(void* job);
+
+#endif

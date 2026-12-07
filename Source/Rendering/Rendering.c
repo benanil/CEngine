@@ -1,3 +1,4 @@
+#include "Include/Profiler.h"
 #include "Include/Rendering.h"
 #include "RenderingInternal.h"
 #include "Include/Slug.h"
@@ -474,9 +475,10 @@ static void UploadRenderSetStatics(const RenderSet* set, RenderSetBuffers* buffe
         VecStoreI(lodGroups[i].lodNumVertices , VeciLoad(group->lodNumVertices));
     }
 
-    UpdateGPUBuffer(buffers->primitiveGroup, gpuGroups, set->numGroups * sizeof(PrimitiveGroupGPU), 0);
-    UpdateGPUBuffer(buffers->primitiveGroupLOD, lodGroups, set->numGroups * sizeof(PrimitiveGroupLOD), 0);
-    UpdateGPUBuffer(buffers->sparseToDense, set->sparseData, set->maxEntities * sizeof(u32), 0);
+    // cycle: runs every frame while physics bodies or debris move, must not wait on the gpu
+    UpdateGPUBufferCycle(buffers->primitiveGroup, gpuGroups, set->numGroups * sizeof(PrimitiveGroupGPU), 0, true);
+    UpdateGPUBufferCycle(buffers->primitiveGroupLOD, lodGroups, set->numGroups * sizeof(PrimitiveGroupLOD), 0, true);
+    UpdateGPUBufferCycle(buffers->sparseToDense, set->sparseData, set->maxEntities * sizeof(u32), 0, true);
     ArenaRestore(&GlobalArena, mark);
 }
 
@@ -499,8 +501,9 @@ void Rendering_QueueGeometryUpload(GeometryBufferKind kind, u32 begin, u32 end)
     SDL_UnlockSpinlock(&g_GeometryUploadLock);
 }
 
-// uploads the queued geometry ranges, called every frame and on init
-static void UploadDirtyGeometry(void)
+// records the queued geometry ranges into one copy pass of cmd, called every frame and on init.
+// never waits: submission order keeps draws of earlier frames ahead of the overwrite
+static void UploadDirtyGeometry(SDL_GPUCommandBuffer* cmd)
 {
     if (!g_RenderState.indexBuffer) return;
 
@@ -531,18 +534,47 @@ static void UploadDirtyGeometry(void)
     }
     SDL_UnlockSpinlock(&g_GeometryUploadLock);
 
+    SDL_GPUBufferRegion regions[GeometryBuffer_Count * GEOMETRY_DIRTY_MAX];
+    const u8* regionSources[GeometryBuffer_Count * GEOMETRY_DIRTY_MAX];
+    u32 numRegions = 0u, totalBytes = 0u;
     for (u32 kind = 0; kind < GeometryBuffer_Count; kind++)
     {
         if (!gpuBuffers[kind]) continue;
         for (u32 i = 0; i < counts[kind]; i++)
         {
             GeometryDirtyRange range = ranges[kind][i];
-            UpdateGPUBuffer(gpuBuffers[kind],
-                            sources[kind] + (size_t)range.begin * strides[kind],
-                            (size_t)(range.end - range.begin) * strides[kind],
-                            (size_t)range.begin * strides[kind]);
+            u32 offset = (u32)((size_t)range.begin * strides[kind]);
+            u32 size   = (u32)((size_t)(range.end - range.begin) * strides[kind]);
+            regions[numRegions] = (SDL_GPUBufferRegion){ .buffer = gpuBuffers[kind], .offset = offset, .size = size };
+            regionSources[numRegions++] = sources[kind] + offset;
+            totalBytes += size;
         }
     }
+    if (numRegions == 0u) return;
+
+    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(g_GPUDevice, &(SDL_GPUTransferBufferCreateInfo){
+        .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+        .size  = totalBytes
+    });
+    if (!transfer) { AX_WARN("geometry transfer buffer: %s", SDL_GetError()); return; }
+
+    u8* mapped = (u8*)SDL_MapGPUTransferBuffer(g_GPUDevice, transfer, false);
+    if (!mapped)
+    {
+        AX_WARN("geometry transfer map: %s", SDL_GetError());
+        SDL_ReleaseGPUTransferBuffer(g_GPUDevice, transfer);
+        return;
+    }
+    for (u32 i = 0, at = 0; i < numRegions; at += regions[i].size, i++)
+        MemCopy(mapped + at, regionSources[i], regions[i].size);
+    SDL_UnmapGPUTransferBuffer(g_GPUDevice, transfer);
+
+    SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
+    for (u32 i = 0, at = 0; i < numRegions; at += regions[i].size, i++)
+        SDL_UploadToGPUBuffer(copyPass, &(SDL_GPUTransferBufferLocation){ .transfer_buffer = transfer, .offset = at },
+                              &regions[i], false);
+    SDL_EndGPUCopyPass(copyPass);
+    SDL_ReleaseGPUTransferBuffer(g_GPUDevice, transfer); // SDL defers the teardown until the gpu is done
 }
 
 void InitBuffers(void)
@@ -575,7 +607,12 @@ void InitBuffers(void)
     for (u32 i = 0; i < MAX_LIGHT_COUNT; i++)
         g_LightVisiblePrev[i] = 1u;
 
-    UploadDirtyGeometry();
+    SDL_GPUCommandBuffer* geometryCmd = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
+    if (geometryCmd)
+    {
+        UploadDirtyGeometry(geometryCmd);
+        SDL_SubmitGPUCommandBuffer(geometryCmd);
+    }
     g_LightDebugInfo.maxLights = MAX_LIGHT_COUNT;
     UIInit();
 }
@@ -587,7 +624,7 @@ static void UploadLightBuffer(void)
         g_LightDebugInfo.submittedLights = 0u;
         return;
     }
-    UpdateGPUBuffer(g_RenderState.lightBuffer, g_RenderLights, sizeof(LightGPU) * g_RenderState.numLights, 0);
+    UpdateGPUBufferCycle(g_RenderState.lightBuffer, g_RenderLights, sizeof(LightGPU) * g_RenderState.numLights, 0, true);
     g_LightDebugInfo.submittedLights = g_RenderState.numLights;
 }
 
@@ -743,7 +780,7 @@ static void GatherSkinnedAnimationVisibility(SDL_GPUCommandBuffer* cmd, RenderSe
 
 SDL_GPUFence* RendererUploadAnimations(Scene* scene, SparseData* readEntitySparse, SDL_GPUTransferBuffer* boneTransfer)
 {
-    if (!scene || !readEntitySparse || !scene->animSystem.boneBuffer || !boneTransfer) return NULL;
+    if (!scene || !readEntitySparse || !scene->animSystem.boneBuffer) return NULL;
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
     if (!cmd) return NULL;
     AnimationSystem_FlushInstances(&scene->animSystem);
@@ -756,6 +793,12 @@ SDL_GPUFence* RendererUploadAnimations(Scene* scene, SparseData* readEntitySpars
 
     DispatchAnimationCompute(cmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->animSystem);
 
+    if (!boneTransfer) // every readback slot is still in flight
+    {
+        SDL_SubmitGPUCommandBuffer(cmd);
+        return NULL;
+    }
+
     u32 base = readEntitySparse->id * MAX_BONES * AnimMtxNumF32;
     SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
     SDL_DownloadFromGPUBuffer(copyPass,
@@ -767,7 +810,10 @@ SDL_GPUFence* RendererUploadAnimations(Scene* scene, SparseData* readEntitySpars
                               .transfer_buffer = boneTransfer,
                               .offset = 0});
     SDL_EndGPUCopyPass(copyPass);
-    return SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    u64 gpuBegin = ProfilerGpuBegin();
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    ProfilerGpuEnd(GpuZone_Animation, gpuBegin);
+    return fence;
 }
 
 void Render(void)
@@ -788,7 +834,9 @@ void Render(void)
     static int swapchainLogged = 0;
     SDL_GPUTexture* swapchainTexture;
     Uint32 screenW, screenH;
-    if (!SDL_AcquireGPUSwapchainTexture(cmd, g_SDLWindow, &swapchainTexture, &screenW, &screenH)) {
+    // blocks while all frames in flight are queued, this is where vsync paces the loop
+    ProfilerBegin(CpuZone_SwapchainWait);
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, g_SDLWindow, &swapchainTexture, &screenW, &screenH)) {
         if (swapchainLogged++ < 4) AX_WARN("Failed to acquire swapchain texture: %s", SDL_GetError());
         SDL_CancelGPUCommandBuffer(cmd);
         return;
@@ -799,6 +847,8 @@ void Render(void)
         SDL_CancelGPUCommandBuffer(cmd);
         return;
     }
+
+    ProfilerEnd(CpuZone_SwapchainWait);
 
     // the camera projection and picking work in scene view coordinates while one is open
     u32 viewW = screenW, viewH = screenH;
@@ -822,7 +872,15 @@ void Render(void)
     SDL_GPUDepthStencilTargetInfo main_depth_target = MakeDepthTarget(winstate->tex_depth, SDL_GPU_LOADOP_LOAD, false);
     SDL_GPUDepthStencilTargetInfo forward_depth_target = MakeForwardDepthTarget(winstate);
     SDL_GPUColorTargetInfo        hiz_depth_target  = MakeHiZDepthTarget(winstate);
-    UploadDirtyGeometry();
+    // a gpu capture submits the passes in pieces, so they cannot share the swapchain command buffer
+    SDL_GPUCommandBuffer* passCmd = cmd;
+    if (ProfilerGpuCapturing())
+    {
+        SDL_GPUCommandBuffer* captureCmd = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
+        if (captureCmd) passCmd = captureCmd;
+    }
+    ProfilerBegin(CpuZone_RenderUpload);
+    UploadDirtyGeometry(passCmd);
     
     mat4x4 viewProj = M44Multiply(g_Camera.view, g_Camera.projection);
     bool enableHiZ  = g_RenderSettings.enableOcclusion && winstate->hiz_valid;
@@ -879,34 +937,38 @@ void Render(void)
 
         UpdateLightShadows();
         UploadLightBuffer();
+        ProfilerEnd(CpuZone_RenderUpload);
+        ProfilerBegin(CpuZone_RenderRecord);
         // AnimationSystem_FlushInstances(&scene->animSystem);
-        // GatherSkinnedAnimationVisibility(cmd, &scene->skinnedSet, &scene->skinnedBuffers,
+        // GatherSkinnedAnimationVisibility(passCmd, &scene->skinnedSet, &scene->skinnedBuffers,
         //                                  cameraFrustum, hiZViewProj, enableHiZ, &pointShadows, &spotShadows);
-        // DispatchAnimationCompute(cmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->animSystem);
+        // DispatchAnimationCompute(passCmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->animSystem);
         
 
         if (g_RenderSettings.enableLocalLights) {
-            RenderShadows(cmd);
+            RenderShadows(passCmd);
         }
 
-        ShadowCascadeData shadowCascades = CascadedShadowmaps(cmd);
+        ProfilerGpuSplit(&passCmd, GpuZone_LocalShadows);
+        ShadowCascadeData shadowCascades = CascadedShadowmaps(passCmd);
+        ProfilerGpuSplit(&passCmd, GpuZone_CascadeShadows);
         // Only enable the Hi-Z occlusion test when the Hi-Z pair is valid: hiZViewProj is the
         // matrix the depth pyramid was rendered with (last frame). With occlusion off, hiZViewProj
         // falls back to the *current* viewProj, which would not match last frame's depth texture and
         // would produce flicker, so the flag must be gated on enableHiZ rather than hardcoded on.
         CullDrawFlags cullFlags = CullDrawFlag_None;
         if (enableHiZ) cullFlags |= CullDrawFlag_EnableHiZ;
-        CullScene(cmd, cameraFrustum, hiZViewProj, cullFlags);
+        CullScene(passCmd, cameraFrustum, hiZViewProj, cullFlags);
 
         // foliage is not merged into SceneManager::ActiveScene, so it is culled by hand here.
         // RenderDepth/RenderSceneForward draw it as an extra pass alongside the main scene.
         if (foliageScene && foliageScene->surfaceSet.numGroups > 0)
         {
-            DispatchCullDrawArgsCompute(cmd, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
+            DispatchCullDrawArgsCompute(passCmd, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
                                         cameraFrustum, hiZViewProj, cullFlags, 1u, NULL);
         }
 
-        RenderDepth(cmd, &(DepthPassContext){
+        RenderDepth(passCmd, &(DepthPassContext){
             .colorTarget       = &hiz_depth_target,
             .depthTarget       = &depth_target,
             .skinnedPipeline   = g_RenderState.skinned.depthPipeline,
@@ -915,6 +977,7 @@ void Render(void)
             .cascadeIndex      = 0,
             .flags             = DepthPassFlag_AlphaClip | DepthPassFlag_EnableLOD
         });
+        ProfilerGpuSplit(&passCmd, GpuZone_CullDepth);
         // Tiled Forward+: AO + light grid run off the prepass depth, then a single
         // forward opaque pass shades everything into tex_color.
         u32 tilesX = (renderW + FORWARD_TILE_SIZE - 1u) / FORWARD_TILE_SIZE;
@@ -929,20 +992,22 @@ void Render(void)
             AX_WARN("Forward+ render resolution exceeds the tile budget; local lights disabled");
         }
 
-        DispatchReconstructNormalCompute(cmd, viewProj, renderW, renderH);
-        Particles_Update(cmd, viewProj, true);
-        DispatchHBAOCompute(cmd, g_RenderSettings.enableHBAO, renderW, renderH);
-        DispatchContactShadowsCompute(cmd, g_RenderSettings.enableContactShadows, viewProj, renderW, renderH);
+        DispatchReconstructNormalCompute(passCmd, viewProj, renderW, renderH);
+        Particles_Update(passCmd, viewProj, true);
+        DispatchHBAOCompute(passCmd, g_RenderSettings.enableHBAO, renderW, renderH);
+        DispatchContactShadowsCompute(passCmd, g_RenderSettings.enableContactShadows, viewProj, renderW, renderH);
         if (forwardLocalLights)
-            DispatchBuildLightGridCompute(cmd, renderW, renderH, tilesX, tilesY);
-        RenderSceneForward(cmd, &(ScenePassContext){
+            DispatchBuildLightGridCompute(passCmd, renderW, renderH, tilesX, tilesY);
+        ProfilerGpuSplit(&passCmd, GpuZone_ScreenSpace);
+        RenderSceneForward(passCmd, &(ScenePassContext){
             .colorTargets    = &color_target,
             .numColorTargets = 1u,
             .depthTarget     = &forward_depth_target,
             .shadowCascades  = shadowCascades,
             .viewProj        = viewProj
         }, renderW, renderH, tilesX, forwardLocalLights);
-        DispatchHiZBuildCompute(cmd);
+        ProfilerGpuSplit(&passCmd, GpuZone_Forward);
+        DispatchHiZBuildCompute(passCmd);
 
         // Per-light visibility readback (one frame of latency) for shadow assignment.
         // The forward light-grid pass fills lightVisibilityBuffer. Only issue when the
@@ -950,40 +1015,49 @@ void Render(void)
         if (g_RenderSettings.enableLocalLights && !g_LightVisPending &&
             g_RenderState.numLights > 0u && g_RenderState.lightVisibilityBuffer)
         {
-            SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
+            SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(passCmd);
             SDL_DownloadFromGPUBuffer(copyPass,
                 &(SDL_GPUBufferRegion){ .buffer = g_RenderState.lightVisibilityBuffer, .offset = 0, .size = sizeof(u32) * MAX_LIGHT_COUNT },
                 &(SDL_GPUTransferBufferLocation){ .transfer_buffer = g_LightVisTransfer, .offset = 0 });
             SDL_EndGPUCopyPass(copyPass);
             submitLightVisReadback = true;
         }
-        RenderTerrainWireframe(cmd, &color_load_target, &main_depth_target, viewProj);
+        RenderTerrainWireframe(passCmd, &color_load_target, &main_depth_target, viewProj);
 
         winstate->hiz_view_proj = viewProj;
         winstate->hiz_valid = true;
+        ProfilerGpuSplit(&passCmd, GpuZone_HiZ);
     }
 
-    if (!scene) Particles_Update(cmd, viewProj, false);
-    RenderLines(cmd, &color_load_target, &main_depth_target, viewProj);
-    DispatchSkyCompositeCompute(cmd, renderW, renderH, viewProj); // before bloom and auto exposure so both see the sky
-    DispatchBloomCompute(cmd, renderW, renderH);
-    DispatchAutoExposureCompute(cmd, renderW, renderH);
-    bool godRays = DispatchGodRaysCompute(cmd, viewProj);
-    DispatchTonemapCompute(cmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat, godRays);
+    if (!scene) Particles_Update(passCmd, viewProj, false);
+    RenderLines(passCmd, &color_load_target, &main_depth_target, viewProj);
+    DispatchSkyCompositeCompute(passCmd, renderW, renderH, viewProj); // before bloom and auto exposure so both see the sky
+    DispatchBloomCompute(passCmd, renderW, renderH);
+    DispatchAutoExposureCompute(passCmd, renderW, renderH);
+    bool godRays = DispatchGodRaysCompute(passCmd, viewProj);
+    DispatchTonemapCompute(passCmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat, godRays);
+
+    ProfilerGpuSplit(&passCmd, GpuZone_PostFX);
 
     if (g_RenderSettings.enableMLAA && winstate->tex_mlaa_output)
     {
-        DispatchMLAACompute(cmd, renderW, renderH, g_RenderSettings.mlaaThreshold, g_RenderSettings.showMLAAEdges);
+        DispatchMLAACompute(passCmd, renderW, renderH, g_RenderSettings.mlaaThreshold, g_RenderSettings.showMLAAEdges);
         finalTexture = winstate->tex_mlaa_output;
         final_load_target = MakeLoadedTextureTarget(finalTexture);
     }
 
     if (scene)
-        RenderOutline(cmd, &final_load_target, &main_depth_target, viewProj);
+        RenderOutline(passCmd, &final_load_target, &main_depth_target, viewProj);
 
-    RenderGizmo(cmd, &final_load_target, viewProj);
-    RenderSlugDemo(cmd, &final_load_target, &main_depth_target, viewProj);
+    RenderGizmo(passCmd, &final_load_target, viewProj);
+    RenderSlugDemo(passCmd, &final_load_target, &main_depth_target, viewProj);
     g_RenderFinalTexture = finalTexture;
+    if (passCmd != cmd)
+    {
+        u64 gpuBegin = ProfilerGpuBegin();
+        SDL_SubmitGPUCommandBuffer(passCmd);
+        ProfilerGpuEnd(GpuZone_Overlays, gpuBegin);
+    }
 
     if (sceneViewActive)
     {
@@ -1016,6 +1090,10 @@ void Render(void)
     SDL_GPUColorTargetInfo ui_target = MakeLoadedTextureTarget(swapchainTexture);
     UIEndFrame(cmd, &ui_target);
 
+    ProfilerEnd(CpuZone_RenderRecord);
+
+    ProfilerBegin(CpuZone_RenderSubmit);
+    u64 blitBegin = ProfilerGpuBegin();
     if (submitLightVisReadback) {
         // Acquire a fence so next frame can tell when the visibility download has
         // landed before mapping the transfer buffer.
@@ -1025,6 +1103,8 @@ void Render(void)
     else {
         SDL_SubmitGPUCommandBuffer(cmd);
     }
+    ProfilerGpuEnd(GpuZone_BlitUI, blitBegin);
+    ProfilerEnd(CpuZone_RenderSubmit);
 }
 
 void RendererInit(void)

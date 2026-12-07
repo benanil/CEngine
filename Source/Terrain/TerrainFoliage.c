@@ -15,6 +15,7 @@
 #include "Include/Algorithm.h"
 #include "Source/Gameplay/Debris.h"
 #include "Source/Terrain/TerrainInternal.h"
+#include "Include/Profiler.h"
 
 #include "Math/Noise.h"
 #include "Math/Quaternion.h"
@@ -37,6 +38,7 @@
 #define T_ROCK_PIECES   8u
 #define T_BROKEN_CAPACITY 4096u // power of two, open addressing, 0 is empty
 #define T_ROCK_HULL_VERTS 48
+#define T_FOLIAGE_BATCH 32u // chunks per batch, bounds the main thread integration cost of a frame
 
 #define T_MIN_DENSITY 0.25f
 #define T_NOISE_AXIS_MAX (int)(T_CHUNK_CELLS * (1.0f / T_MIN_DENSITY)) 
@@ -68,7 +70,9 @@ typedef struct tFoliagePlacement_
 typedef struct tFoliageJob_
 {
     int3        chunkMin;
-    const s8*   density;
+    s8          density[T_SAMPLES_TOTAL]; // copy, the chunk may be evicted while the job runs
+    u64         changedGroups;
+    JobHandle   handle;
     // true for a chunk that has never had foliage decided (see tChunk.foliageBuilt): place
     // every currently-enabled type for it, not just the ones flagged paramsDirty this round.
     bool        placeAllEnabled;
@@ -97,8 +101,8 @@ typedef struct tFoliageState_
     u32   broken[T_BROKEN_CAPACITY]; // keys of harvested objects, session only
 
     FoliageType types[T_MAX_FOLIAGE_SCENE];
-    tFoliageJob  jobs[T_MAX_CHUNKS]; // one slot per resident chunk, all dispatched and
-                                     // awaited within a single Foliage_Update call
+    u32          numPending;         // jobs of the batch in flight, 0 when idle
+    tFoliageJob  jobs[T_FOLIAGE_BATCH];
 } tFoliageState;
 
 static tFoliageState gFoliage = {0};
@@ -575,7 +579,7 @@ static void RunFoliageJob(void* userData)
         u8 group = g;
         u8 foliages[T_MAX_FOLIAGE_SCENE] = {0};
         u8 numFoliages = GetFoliageGroups(group, foliages);
-        bool changed = BitsetGet(&gFoliage.changedGroups, g) || job->placeAllEnabled;
+        bool changed = BitsetGet(&job->changedGroups, g) || job->placeAllEnabled;
         if (numFoliages == 0 || !changed) continue;
         
         const FoliageType* baseType = &gFoliage.types[foliages[0]];
@@ -622,18 +626,38 @@ static void RunFoliageJob(void* userData)
 }
 
 // Safe because group entries remain contiguous and never reorder.
-static void ScheduleFoliageJob(JobSystem* js, tFoliageJob* job, const tChunk* chunk, bool placeAllEnabled)
+// false when the job system is full, the chunk stays stale and retries later
+static bool ScheduleFoliageJob(JobSystem* js, tFoliageJob* job, tChunk* chunk)
 {
-	if (!chunk->density) return; // chunk had no cached density grid yet, nothing to sample
     job->chunkMin = chunk->min;
-    job->density = chunk->density;
-    job->placeAllEnabled = placeAllEnabled;
+    MemCopy(job->density, chunk->density, T_SAMPLES_TOTAL);
+    job->placeAllEnabled = !chunk->foliageBuilt;
+    job->changedGroups = chunk->foliageDirtyGroups;
     job->count = 0u;
-    JobSystem_Execute(js, RunFoliageJob, job);
+    job->handle = JobSystem_Execute(js, RunFoliageJob, job);
+    if (job->handle == 0) return false;
+
+    chunk->foliageBuilt = true; // decided (even a zero-placement result counts)
+    chunk->foliageDirtyGroups = 0ull;
+    return true;
+}
+
+// drops the batch in flight, its chunks get a fresh initial placement
+static void DiscardPendingFoliage(void)
+{
+    JobSystem* js = tGetTerrainJobSystem();
+    for (u32 i = 0; i < gFoliage.numPending; i++)
+    {
+        JobSystem_WaitJob(js, gFoliage.jobs[i].handle);
+        tChunk* chunk = tFindChunkByMin(gFoliage.jobs[i].chunkMin);
+        if (chunk) chunk->foliageBuilt = false;
+    }
+    gFoliage.numPending = 0u;
 }
 
 void Foliage_ClearEntities()
 {
+    DiscardPendingFoliage();
     Debris_Reset();
     RenderSet_ClearEntities(&gFoliage.scene.surfaceSet);
 }
@@ -839,7 +863,7 @@ void Foliage_RemoveInstance(const FoliageInstance* instance)
     chunk->foliageEntities[slotInChunk] = chunk->foliageEntities[--chunk->foliageCount]; // unordered remove
 }
 
-// Runs once per Foliage_Update burst after JobSystem_Wait.
+// Runs once per batch, after all of its jobs are done.
 // Bulk-adds dirty placements via RenderSet_AddEntities per (type, render group).
 static void IntegrateFinishedFoliage(u32 scheduledCount)
 {
@@ -852,10 +876,13 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
     u32 totalEntityRemoved = 0;
     MemSet32((s32*)primitiveCounts, 0, set->numGroups);
 
+    ProfilerBegin(CpuZone_FoliageRemove);
     for (u32 i = 0; i < scheduledCount; i++)
     {
         tFoliageJob* job = &gFoliage.jobs[i];
         tChunk* chunk = tFindChunkByMin(job->chunkMin);
+        // evicted while the job ran, even if streamed in again (a fresh chunk is not built yet)
+        if (chunk && !chunk->foliageBuilt) chunk = NULL;
         resolvedChunks[i] = chunk;
         if (!chunk) continue;
         // remove invalidated foliages only
@@ -864,7 +891,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
             FoliageEntity foliage = chunk->foliageEntities[j];
             FoliageType* type = &gFoliage.types[foliage.typeIndex];
             bool removed = type->params.enabled == false;
-            if (removed || BitsetGet(&gFoliage.changedGroups, type->params.groupIndex))
+            if (removed || BitsetGet(&job->changedGroups, type->params.groupIndex))
             {
                 chunk->foliageEntities[j--] = chunk->foliageEntities[--chunk->foliageCount]; // unordered remove
                 RenderSet_RemoveEntityRangeStaged(set, foliage.range);
@@ -885,6 +912,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
         RenderSet_CompactEntities(set);
         gFoliage.scene.renderDataDirty = true;
     }
+    ProfilerEnd(CpuZone_FoliageRemove);
 
     if (!BitsetHasAtLeastEmptyBits(set->sparseSlots, set->maxEntities, totalEntityAdded)) {
         AX_WARN("popcount: %d", BitsetPopCount(set->sparseSlots, set->maxEntities));
@@ -894,8 +922,11 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
         return;
     }
   
+    ProfilerBegin(CpuZone_FoliageMakeSpace);
     BatchLeaveSpacePrimitives(set, 0, set->numGroups, primitiveCounts, totalEntityAdded);
-    
+    ProfilerEnd(CpuZone_FoliageMakeSpace);
+
+    ProfilerBegin(CpuZone_FoliageAdd);
     for (u32 i = 0; i < scheduledCount; i++)
     {
         tChunk* chunk = resolvedChunks[i];
@@ -927,12 +958,17 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
                 PlacementKey(job->chunkMin, placement)
             };
 
+            ProfilerBegin(CpuZone_FoliageCollider);
             SetFolliageCollider(type, numEntityAdded, set, sparseCursor, rise);
+            ProfilerEnd(CpuZone_FoliageCollider);
         }
     }
+    ProfilerEnd(CpuZone_FoliageAdd);
     ArenaPopGlobal(set->numGroups * sizeof(u32)); // primitiveCounts
     ArenaPopGlobal(scheduledCount * sizeof(tChunk*)); /* resolvedChunks */ 
+    ProfilerBegin(CpuZone_FoliageValidate);
     RenderSet_Validate(set, "omassey");
+    ProfilerEnd(CpuZone_FoliageValidate);
     gFoliage.scene.renderDataDirty = true;
 }
 
@@ -940,31 +976,37 @@ void Foliage_Update(void)
 {
     JobSystem* js = tGetTerrainJobSystem();
     if (!js) return;
-    // Always walk residents (ignoring anyDirty) so streamed-in chunks get an initial foliage pass.
-    // Uses the occupied-chunks bitset instead of trusting chunkCount density.
     const u64* occupied = tGetOccupiedChunksBitset();
-    u32 scheduledCount = 0u;
-    bool anyDirty = gFoliage.changedGroups > 0ull;
+
+    // hand param changes to the resident chunks, so none is lost while a batch is in flight
+    if (gFoliage.changedGroups != 0ull)
+    {
+        IterateSetBits(occupied, T_CHUNK_BITSET_WORDS * 64,
+        {
+            tChunk* chunk = tGetChunkByIndex(bitId);
+            if (chunk && chunk->foliageBuilt) chunk->foliageDirtyGroups |= gFoliage.changedGroups;
+        });
+        gFoliage.changedGroups = 0ull;
+    }
+
+    // JobSystem_Wait would also wait for every terrain and grass job, so only poll
+    for (u32 i = 0; i < gFoliage.numPending; i++)
+        if (!JobSystem_IsJobDone(js, gFoliage.jobs[i].handle)) return;
+
+    IntegrateFinishedFoliage(gFoliage.numPending);
+    gFoliage.numPending = 0u;
+
+    // Uses the occupied-chunks bitset instead of trusting chunkCount density.
     IterateSetBits(occupied, T_CHUNK_BITSET_WORDS * 64,
     {
+        if (gFoliage.numPending == T_FOLIAGE_BATCH) continue;
         tChunk* chunk = tGetChunkByIndex(bitId);
         if (!chunk || chunk->buildState != CHUNK_READY || !chunk->mesh.vertices.heapPtr) continue;
         if (!chunk->density) continue; // no cached density grid yet, nothing to sample
-    
-        bool needsInitialBuild = !chunk->foliageBuilt;
-        if (!anyDirty && !needsInitialBuild) continue; // nothing to do for this chunk right now
-    
-        ScheduleFoliageJob(js, &gFoliage.jobs[scheduledCount], chunk, needsInitialBuild);
-        chunk->foliageBuilt = true; // decided (even a zero-placement result counts)
-        scheduledCount++;
+        if (chunk->foliageBuilt && chunk->foliageDirtyGroups == 0ull) continue;
+
+        if (ScheduleFoliageJob(js, &gFoliage.jobs[gFoliage.numPending], chunk))
+            gFoliage.numPending++;
     });
-
-    if (scheduledCount > 0u)
-    {
-        JobSystem_Wait(js);
-        IntegrateFinishedFoliage(scheduledCount);
-    }
-
-    gFoliage.changedGroups = 0ull;
 }
 

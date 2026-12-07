@@ -4,6 +4,8 @@
 #include "CharacterAnim.h"
 #include "DynamicMover.h"
 
+#define BONE_READBACK_COUNT 3 // matches GPU frames in flight
+
 enum {
     ToolNone,
     ToolAxe,
@@ -61,7 +63,11 @@ typedef struct Gameplay_
         };
         Tool tools[NumTools-1];
     };
-    struct SDL_GPUTransferBuffer* boneTransfer;
+    // bone readback ring, a slot is busy while its fence is not NULL
+    struct SDL_GPUTransferBuffer* boneTransfer[BONE_READBACK_COUNT];
+    struct SDL_GPUFence* boneFence[BONE_READBACK_COUNT];
+    u32  boneWrite;
+    bool bonesValid; // bone matrices below hold a finished readback
     Scene* scene;
     mat4x4 headBoneMat;
     mat4x4 headTopBoneMat;
@@ -90,7 +96,10 @@ void Gameplay_Update(f32 dt);
 
 void Gameplay_Destroy();
 
-void Gameplay_UseBones(SDL_GPUFence* fence);
+// dispatches animation and queues a bone readback, never waits on the GPU
+void Gameplay_UpdateBones(void);
+
+void Gameplay_UseBones(void);
 
 v128f Gameplay_GetCharacterPivot(Entity* character);
 

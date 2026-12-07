@@ -91,6 +91,18 @@ static inline u16 GetToolAnim(ToolID tool, cAnim* anim)
     }
 }
 
+// drops pending readbacks so bones of a previous character are never consumed
+static void ResetBoneReadback(Gameplay* gp)
+{
+    for (u32 i = 0; i < BONE_READBACK_COUNT; i++)
+    {
+        if (gp->boneFence[i]) SDL_ReleaseGPUFence(g_GPUDevice, gp->boneFence[i]);
+        gp->boneFence[i] = NULL;
+    }
+    gp->boneWrite = 0u;
+    gp->bonesValid = false;
+}
+
 static void OnBeforeDestroyScene(void* ctx, void* scene)
 {
     Gameplay* gp = (Gameplay*)ctx;
@@ -98,6 +110,7 @@ static void OnBeforeDestroyScene(void* ctx, void* scene)
     for (s32 i = 1; i < NumTools; i++)
         Scene_RemoveEntity((Scene*)scene, gp->tools[i-1].id);
     gp->character.entity = gp->axe.id = gp->pickAxe.id = INVALID_ENTITY;
+    ResetBoneReadback(gp);
 }
 
 static s32 LoadObjectAsync(void* userData)
@@ -298,28 +311,52 @@ void HoldTool(mat4x4 hand, Gameplay* gp, const Tool* tool)
     }
 }
 
-void Gameplay_UseBones(SDL_GPUFence* fence)
+// reads every finished readback oldest first, so the newest one wins
+static void ConsumeBoneReadbacks(Gameplay* gp, Entity* character)
+{
+    Character* ch = &gp->character;
+    for (u32 i = 0; i < BONE_READBACK_COUNT; i++)
+    {
+        u32 slot = (gp->boneWrite + i) % BONE_READBACK_COUNT;
+        if (!gp->boneFence[slot]) continue;
+        if (!SDL_QueryGPUFence(g_GPUDevice, gp->boneFence[slot])) break; // newer ones are not done either
+
+        void* mapped = SDL_MapGPUTransferBuffer(g_GPUDevice, gp->boneTransfer[slot], false);
+        if (mapped)
+        {
+            gp->headBoneMat    = GetBone(mapped, ch->anim.headJoint, ch, character);
+            gp->headTopBoneMat = GetBone(mapped, ch->anim.headTopJoint, ch, character);
+            gp->handBoneMat    = GetBone(mapped, ch->anim.rightHandJoint, ch, character);
+            gp->bonesValid = true;
+            SDL_UnmapGPUTransferBuffer(g_GPUDevice, gp->boneTransfer[slot]);
+        }
+        SDL_ReleaseGPUFence(g_GPUDevice, gp->boneFence[slot]);
+        gp->boneFence[slot] = NULL;
+    }
+}
+
+void Gameplay_UpdateBones(void)
+{
+    Gameplay* gp = &g_Gameplay;
+    Entity* character = RenderSet_GetEntity(&gp->scene->skinnedSet, gp->character.entity);
+    if (character) ConsumeBoneReadbacks(gp, character);
+
+    u32 slot = gp->boneWrite;
+    // all slots busy: animate without a readback this frame
+    SDL_GPUTransferBuffer* transfer = gp->boneFence[slot] ? NULL : gp->boneTransfer[slot];
+    SDL_GPUFence* fence = RendererUploadAnimations(GetActiveScene(), gp->character.sparse, transfer);
+    if (!fence) return;
+
+    gp->boneFence[slot] = fence;
+    gp->boneWrite = (slot + 1u) % BONE_READBACK_COUNT;
+}
+
+void Gameplay_UseBones(void)
 {
     Gameplay* gp = &g_Gameplay;
     Character* ch = &gp->character;
     Entity* character = RenderSet_GetEntity(&gp->scene->skinnedSet, gp->character.entity);
-    if (!character) { if (fence) SDL_ReleaseGPUFence(g_GPUDevice, fence); return; }
-
-    if (fence)
-    {
-        if (gp->boneTransfer && SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1))
-        {
-            void* mapped = SDL_MapGPUTransferBuffer(g_GPUDevice, gp->boneTransfer, false);
-            if (mapped)
-            {
-                gp->headBoneMat    = GetBone(mapped, ch->anim.headJoint, ch, character);
-                gp->headTopBoneMat = GetBone(mapped, ch->anim.headTopJoint, ch, character);
-                gp->handBoneMat = GetBone(mapped, ch->anim.rightHandJoint, ch, character);
-                SDL_UnmapGPUTransferBuffer(g_GPUDevice, gp->boneTransfer);
-            }
-        }
-        SDL_ReleaseGPUFence(g_GPUDevice, fence);
-    }
+    if (!character) return;
 
     if (ch->active)
     {
@@ -336,7 +373,7 @@ void Gameplay_UseBones(SDL_GPUFence* fence)
     }
 
     gp->toolTipValid = false;
-    if (gp->currentTool != ToolNone)
+    if (gp->currentTool != ToolNone && gp->bonesValid)
     {
         mat4x4 hand = gp->handBoneMat;
         hand.r[0] = VecNorm(hand.r[0]);
@@ -358,10 +395,13 @@ void Gameplay_InitEvents()
     EventAdd(&sm->OpenEvent, OnOpenScene, &g_Gameplay);
     EventAdd(&sm->BeforeDestroyEvent, OnBeforeDestroyScene, &g_Gameplay);
     Physics_AddOnAfterUpdateEvent(OnAfterPhysicsUpdate, &g_Gameplay);
-    g_Gameplay.boneTransfer = SDL_CreateGPUTransferBuffer(g_GPUDevice, &(SDL_GPUTransferBufferCreateInfo){
-        .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,
-        .size  = sizeof(u32) * AnimMtxNumF32 * MAX_BONES
-    });
+    for (u32 i = 0; i < BONE_READBACK_COUNT; i++)
+    {
+        g_Gameplay.boneTransfer[i] = SDL_CreateGPUTransferBuffer(g_GPUDevice, &(SDL_GPUTransferBufferCreateInfo){
+            .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,
+            .size  = sizeof(u32) * AnimMtxNumF32 * MAX_BONES
+        });
+    }
 }
 
 void Gameplay_Init()
@@ -371,13 +411,11 @@ void Gameplay_Init()
     g_Gameplay.moveTolerance      = 0.001f;
     g_Gameplay.cameraOffset       = (float3){ 0.0f, -0.0, 0.3f };
     g_Gameplay.cameraXRotation    = MATH_HalfPI;
-    g_Gameplay.boneTransfer       = NULL;
     g_Gameplay.character.scale    = 1.8f;
     g_Gameplay.character.rotation = QIdentity();
     g_Gameplay.character.entity   = INVALID_ENTITY;
     g_Gameplay.axe.id             = INVALID_ENTITY;
     g_Gameplay.pickAxe.id         = INVALID_ENTITY;
-    g_Gameplay.boneTransfer = NULL;
     g_Gameplay.currentTool  = ToolNone;
     
     g_Gameplay.axe.scale    = 0.0035f;
@@ -443,8 +481,12 @@ void Gameplay_Destroy()
     SceneManager* sm = GetSceneManager();
     sm->OpenEvent.numAction = sm->BeforeDestroyEvent.numAction = 0;
 
-    if (g_Gameplay.boneTransfer) SDL_ReleaseGPUTransferBuffer(g_GPUDevice, g_Gameplay.boneTransfer);
-    g_Gameplay.boneTransfer = NULL;
+    ResetBoneReadback(&g_Gameplay);
+    for (u32 i = 0; i < BONE_READBACK_COUNT; i++)
+    {
+        if (g_Gameplay.boneTransfer[i]) SDL_ReleaseGPUTransferBuffer(g_GPUDevice, g_Gameplay.boneTransfer[i]);
+        g_Gameplay.boneTransfer[i] = NULL;
+    }
 }
 
 

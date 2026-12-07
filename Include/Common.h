@@ -634,6 +634,7 @@ static inline int StringLengthSafe(const char* s, size_t maxLen)
 // capacity 
 static inline u32 U16SetGetEmptyRange(const u16* set, u32 capacity, u32 count)
 {
+    if (count == 0) return 0; // the loop below never matches 0 and would scan the whole set
     for (u32 i = 0, streak = 0; i < capacity; i++) {
         if (set[i] == 0) {
             if (++streak == count) 

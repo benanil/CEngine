@@ -245,6 +245,7 @@ typedef struct tChunk_
     // foliage"). Lets newly streamed-in chunks get an initial placement pass even on a
     // frame where no foliage type's params changed; MemsetZero on chunk reuse resets it.
     bool  foliageBuilt;
+    u64   foliageDirtyGroups; // changed foliage groups this chunk still has to rebuild
     u8    pendingFrames;
     // terrain collider owned directly by this chunk (no shared slot pool/cap anymore).
     // physicsBody is a stored b3BodyId (b3StoreBodyId/b3LoadBodyId), 0 = none.
@@ -273,8 +274,8 @@ const u64* tGetOccupiedChunksBitset(void);
 // called by MarchingTerrain.c before a chunk slot is wiped/reused (eviction, cache
 // clear, shutdown): frees the chunk's render entities, colliders and instance array
 void Foliage_DestroyChunkFoliage(tChunk* chunk);
-// per-frame: schedules foliage (re)builds for stale resident chunks and integrates
-// finished worker jobs. called once from tUpdate
+// per-frame: integrates the finished batch of worker jobs and schedules the next one for stale
+// resident chunks. never waits, foliage shows up a few frames after its chunk. called once from tUpdate
 void Foliage_Update(void);
 // placement noises over an axis*axis grid of world meters starting at (chunkX, chunkZ),
 // indexed [x * axis + z]. axis must be a multiple of 4, outputs SIMD aligned. thread safe
