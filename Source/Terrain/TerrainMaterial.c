@@ -1,8 +1,8 @@
 #include "TerrainInternal.h"
 #include "Include/Terrain.h"
 #include "Math/Color.h"
+#include "Math/Noise.h"
 
-#define T_GRASS_LAYER 0u
 #define T_DIRT_LAYER  1u
 #define T_ROCK_LAYER  2u
 #define T_SAND_LAYER  3u
@@ -70,6 +70,11 @@ static v128u ApplyMaterialOverrides(Vec3W worldPosSoa, v128f seaLevel, MaterialB
     
     return VeciOr(VeciOr(blend->primary, VeciSll32(blend->secondary, 8)), VeciSll32(blend->primaryWeight, 16));
     // TerrainEdit_MaterialWeights(Vec3Get(worldPos.r[i]), matIndex, matWeight);
+}
+
+v128f VCALL tTerrainSeaLevelNoise(v128f x, v128f z)
+{
+    return PerlinDistinct2(Vec2WFromV(x, z), 1.0f / 32.0f, 0.1f, 0x623ECCu);
 }
 
 v128u VCALL tTerrainMaterial(Vec3W worldPos, Vec3W normal, v128f oreNoise, v128f seaLevelNoise)

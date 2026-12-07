@@ -8,6 +8,7 @@
 #include "Include/Scene.h"
 #include "Include/Terrain.h"
 #include "Include/Platform.h"
+#include "Include/Rendering.h"
 
 extern WindowState g_WindowState;
 
@@ -164,7 +165,7 @@ bool TerrainEditorUpdate(Camera* camera)
                                     Absf32(terrainUI.brushStrength) * 520.0f * PlatformCtx.DeltaTime,
                                     terrainUI.brushSoftness);
             break;
-        default: // foliage and grass placement land with their systems
+        default: // grass mode has no brush, it only shows the grass settings
             break;
         }
         return true;
@@ -323,6 +324,12 @@ static void TerrainEditModeUI(void)
         if (UIButtonFlags("Manipulate", (Clay_Dimensions){ 72.0f, 26.0f }, terrainUI.mode == TerrainEditorMode_Manipulate, UIButtonFlag_FitText)) terrainUI.mode = TerrainEditorMode_Manipulate;
         if (UIButtonFlags("Paint", (Clay_Dimensions){ 58.0f, 26.0f }, terrainUI.mode == TerrainEditorMode_Paint, UIButtonFlag_FitText)) terrainUI.mode = TerrainEditorMode_Paint;
         if (UIButtonFlags("Grass", (Clay_Dimensions){ 58.0f, 26.0f }, terrainUI.mode == TerrainEditorMode_Grass, UIButtonFlag_FitText)) terrainUI.mode = TerrainEditorMode_Grass;
+    }
+    if (terrainUI.mode == TerrainEditorMode_Grass)
+    {
+        UISliderFloatValue("Grass density", &g_RenderSettings.grassDensity, 0.0f, 1.0f, 2);
+        UISliderFloatValue("Grass distance", &g_RenderSettings.grassDistance, 20.0f, TERRAIN_GRASS_MAX_DISTANCE, 0);
+        return;
     }
     UIEditFloat("Brush radius", &terrainUI.brushRadius, 0.1f, 200.0f, 1.0f, 2);
     UIEditFloat("Brush strength", &terrainUI.brushStrength, -10.0f, 10.0f, 0.1f, 2);

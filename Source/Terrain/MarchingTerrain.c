@@ -26,6 +26,7 @@ typedef struct tGrassJob_
     JobHandle     handle;
     u32           count;
     bool          busy;
+    s8            density[T_SAMPLES_TOTAL]; // copy, the chunk may rebuild or evict mid job
     GrassInstance instances[GRASS_PER_CHUNK];
 } tGrassJob;
 
@@ -63,14 +64,8 @@ static tMarchingTerrain gMarchingTerrain;
 
 static void tClearChunks(void);
 
-u32 tGetChunkCount(void) { return gMarchingTerrain.chunkCount; }
-
 tChunk* tGetChunkByIndex(u32 index) {
     return &gMarchingTerrain.chunks[index];
-}
-
-tChunk* tGetAllChunks() {
-    return gMarchingTerrain.chunks;
 }
 
 tChunk* tFindChunkByMin(int3 min) {
@@ -171,7 +166,7 @@ static bool tAppendMeshSlotTriangles(tBuildJob* job)
 
         const float oreNoiseScale = 1.0f / 32.0f;
         v128f oreNoise    = Perlin3FBM(Vec3WMulf(position, oreNoiseScale), 2, 0.5, 2.0f, 38u);
-        v128f seaLevel    = PerlinDistinct2(Vec2WFromV(position.x, position.z), oreNoiseScale, 0.1f, 0x623ECCu);
+        v128f seaLevel    = tTerrainSeaLevelNoise(position.x, position.z);
         v128u materials   = tTerrainMaterial(position, normal, oreNoise, seaLevel);
         
         for (s32 i = 0; i < 4 && v + i < vertexCount; i++)
@@ -575,13 +570,12 @@ static void IntegrateFinishedBuilds(void)
 static void RunGrassJob(void* userData)
 {
     tGrassJob* job = (tGrassJob*)userData;
-    job->count = Terrain_BuildChunkGrass(job->min, job->instances, &job->aabbMin, &job->aabbMax);
+    job->count = Terrain_BuildChunkGrass(job->min, job->density, job->instances, &job->aabbMin, &job->aabbMax);
 }
 
 static void tIntegrateGrassJobs(void)
 {
-    u32 uploads = 0u;
-    for (u32 i = 0; i < T_GRASS_MAX_JOBS && uploads < T_GRASS_UPLOADS_PER_FRAME; i++)
+    for (u32 i = 0; i < T_GRASS_MAX_JOBS; i++)
     {
         tGrassJob* job = &gMarchingTerrain.grassJobs[i];
         if (!job->busy || !JobSystem_IsJobDone(gMarchingTerrain.jobSystem, job->handle))
@@ -604,9 +598,7 @@ static void tIntegrateGrassJobs(void)
         {
             AX_WARN("terrain grass slots exhausted");
             chunk->grassStale = true;
-            continue;
         }
-        uploads++;
     }
 }
 
@@ -622,7 +614,7 @@ static bool tGrassJobInFlight(int3 min)
 
 static void tScheduleGrassJob(tChunk* chunk)
 {
-    if (tGrassJobInFlight(chunk->min)) return;
+    if (!chunk->density || tGrassJobInFlight(chunk->min)) return;
 
     for (u32 i = 0; i < T_GRASS_MAX_JOBS; i++)
     {
@@ -630,6 +622,7 @@ static void tScheduleGrassJob(tChunk* chunk)
         if (job->busy) continue;
 
         job->min = chunk->min;
+        MemCopy(job->density, chunk->density, T_SAMPLES_TOTAL);
         job->busy = true;
         job->handle = JobSystem_Execute(gMarchingTerrain.jobSystem, RunGrassJob, job);
         if (job->handle == 0) {
@@ -643,9 +636,9 @@ static void tScheduleGrassJob(tChunk* chunk)
 }
 
 // nearest bands first, so the blades around the camera appear before the horizon
-static void tScheduleGrassJobs(void)
+static void tScheduleGrassJobs(f32 viewDistance)
 {
-    const f32 bands[3] = { T_GRASS_NEAR_DISTANCE, T_GRASS_MID_DISTANCE, T_GRASS_VIEW_DISTANCE };
+    const f32 bands[3] = { Minf32(T_GRASS_NEAR_DISTANCE, viewDistance), Minf32(T_GRASS_MID_DISTANCE, viewDistance), viewDistance };
     for (u32 b = 0; b < 3u; b++)
     for (u32 i = 0; i < gMarchingTerrain.chunkCount; i++)
     {
@@ -665,11 +658,12 @@ static void tUpdateGrass(void)
     TerrainGrassState* grass = &gMarchingTerrain.grass;
     TerrainGrass_BeginFrame(grass, gMarchingTerrain.frustum);
     tIntegrateGrassJobs();
+    f32 viewDistance = Clampf32(g_RenderSettings.grassDistance, 0.0f, TERRAIN_GRASS_MAX_DISTANCE);
 
     for (u32 i = 0; i < gMarchingTerrain.chunkCount; i++)
     {
         tChunk* chunk = &gMarchingTerrain.chunks[i];
-        if (!tChunkWithinRadius(chunk, T_GRASS_KEEP_DISTANCE))
+        if (!tChunkWithinRadius(chunk, viewDistance + T_GRASS_KEEP_MARGIN))
         {
             if (chunk->grass.slot != UINT32_MAX) {
                 TerrainGrass_FreeChunk(grass, &chunk->grass);
@@ -681,7 +675,7 @@ static void tUpdateGrass(void)
         TerrainGrass_AppendDraw(grass, &chunk->grass);
     }
     TerrainGrass_EndFrame(grass);
-    tScheduleGrassJobs();
+    tScheduleGrassJobs(viewDistance);
 }
 
 // waits for every in-flight build and discards results that never got integrated;

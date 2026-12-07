@@ -20,7 +20,6 @@
 #include "Math/Quaternion.h"
 #include "Math/Bitpack.h"
 
-#include "Include/UIWindow.h"
 
 #include <box3d/box3d.h>
 #include <SDL3/SDL_stdinc.h>
@@ -103,10 +102,10 @@ typedef struct tFoliageState_
 } tFoliageState;
 
 static tFoliageState gFoliage = {0};
-static f32 densityNoiseScale = 1.0f / T_CHUNK_CELLS; 
-static f32 densityVary = 0.5f;
-static f32 rarityNoiseScale = 1.0f / (T_CHUNK_CELLS * 4.0f);
-static f32 rarityVary = 0.1f;
+static const f32 densityNoiseScale = 1.0f / T_CHUNK_CELLS; 
+static const f32 densityVary = 0.5f;
+static const f32 rarityNoiseScale = 1.0f / (T_CHUNK_CELLS * 4.0f);
+static const f32 rarityVary = 0.1f;
 
 Scene* GetFoliageScene() {
     return &gFoliage.scene;
@@ -465,83 +464,12 @@ void Foliage_RandomizeParams(void)
 
 // inverse of TerrainDensity_Quantize (>0 air, <0 solid). NOT T_DENSITY_DECODE_SCALE -
 // that's negated on purpose for MarchingMesher's own flipped internal convention
-#define T_FOLIAGE_DENSITY_DECODE_SCALE (TERRAIN_SDF_CLAMP / 127.0f)
-
-// trilinear sample of the cached 19^3 density grid at a chunk-local point (0..T_CHUNK_CELLS).
-// GetDensityFromTerrainPoint, cheap lookup instead of an analytic field eval. sample
-// (ix,iy,iz) = world corner (ix-1,iy-1,iz-1), same layout tMesherDensityAt reads
-static f32 tFoliageSampleDensity(const s8* density, float3 localPos)
-{
-    f32 px = Clampf32(localPos.x, 0.0f, (f32)T_CHUNK_CELLS);
-    f32 py = Clampf32(localPos.y, 0.0f, (f32)T_CHUNK_CELLS);
-    f32 pz = Clampf32(localPos.z, 0.0f, (f32)T_CHUNK_CELLS);
-
-    f32 fx = Floorf32(px), fy = Floorf32(py), fz = Floorf32(pz);
-    s32 x0 = (s32)fx + 1, x1 = x0 + 1;
-    s32 y0 = (s32)fy + 1, y1 = y0 + 1;
-    s32 z0 = (s32)fz + 1, z1 = z0 + 1;
-    f32 xd = px - fx, yd = py - fy, zd = pz - fz;
-
-    const s32 axis = T_SAMPLES_AXIS;
-    // reads tChunk.density directly (see MarchingTerrain.c's tBuildDensity / IntegrateFinishedBuilds),
-    // which is already transposed to [x][y][z] for the mesher - no separate raw copy exists anymore.
-    #define TFOL_AT(ix, iy, iz) ((f32)density[(ix) * axis * axis + (iy) * axis + (iz)] * T_FOLIAGE_DENSITY_DECODE_SCALE)
-    f32 c000 = TFOL_AT(x0, y0, z0), c100 = TFOL_AT(x1, y0, z0);
-    f32 c010 = TFOL_AT(x0, y1, z0), c110 = TFOL_AT(x1, y1, z0);
-    f32 c001 = TFOL_AT(x0, y0, z1), c101 = TFOL_AT(x1, y0, z1);
-    f32 c011 = TFOL_AT(x0, y1, z1), c111 = TFOL_AT(x1, y1, z1);
-    #undef TFOL_AT
-
-    f32 c00 = c000 * (1.0f - xd) + c100 * xd;
-    f32 c10 = c010 * (1.0f - xd) + c110 * xd;
-    f32 c01 = c001 * (1.0f - xd) + c101 * xd;
-    f32 c11 = c011 * (1.0f - xd) + c111 * xd;
-    f32 c0 = c00 * (1.0f - yd) + c10 * yd;
-    f32 c1 = c01 * (1.0f - yd) + c11 * yd;
-    return c0 * (1.0f - zd) + c1 * zd;
-}
-
-// GetNearestSurfaceY: March top-down for the first air-to-solid crossing.
-// Prevents latching onto cave ceilings/overhangs (fixing floating foliage).
-// Rejects buried chunks, thin shells, and steep slopes.
-// Out: false if no valid surface found.
+// shared column march plus the foliage only rejects: thin shells and steep slopes
 static bool tFoliageFindSurfaceY(const s8* density, f32 x, f32 z, f32* outY, float3* outNormal)
 {
-    const f32 step = 0.5f, fineStep = 0.1f, maxY = (f32)T_CHUNK_CELLS;
-    float3 p = { x, maxY, z };
-    f32 d = tFoliageSampleDensity(density, p);
-    if (d < 0.0f) return false; // ceiling already solid: buried, real surface is above
-
-    f32 y = maxY;
-    while (d >= 0.0f)
-    {
-        y -= step;
-        if (y < 0.0f) return false; // no ground here, real surface is in a lower chunk
-        p.y = y;
-        d = tFoliageSampleDensity(density, p);
-    }
-    while (d < 0.0f && y < maxY) 
-    {
-        y += fineStep;
-        p.y = y;
-        d = tFoliageSampleDensity(density, p);
-    }
-    y = Clampf32(y - fineStep * 0.5f, 0.0f, maxY);
-
-    if (tFoliageSampleDensity(density, (float3){ x, y - 0.75f, z }) >= 0.0f) return false; // thin/floating shell
-
-    const f32 e = 0.5f;
-    float3 grad = {
-        tFoliageSampleDensity(density, (float3){ x + e, y, z }) - tFoliageSampleDensity(density, (float3){ x - e, y, z }),
-        tFoliageSampleDensity(density, (float3){ x, y + e, z }) - tFoliageSampleDensity(density, (float3){ x, y - e, z }),
-        tFoliageSampleDensity(density, (float3){ x, y, z + e }) - tFoliageSampleDensity(density, (float3){ x, y, z - e })
-    };
-    float3 normal = F3NormSafe(grad);
-    if (normal.y < 0.6f) return false; // too steep, mirrors grass's slope cutoff
-
-    *outY = y;
-    *outNormal = normal;
-    return true;
+    if (!TD_ColumnSurface(density, x, z, outY, outNormal)) return false;
+    if (TD_SampleDensity(density, (float3){ x, *outY - 0.75f, z }) >= 0.0f) return false; // thin/floating shell
+    return outNormal->y >= 0.6f; // too steep
 }
 
 // fills rnd[0..count) with a chained WangHashx4 stream, 4 lanes/store. count must be a
@@ -1008,82 +936,6 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
     gFoliage.scene.renderDataDirty = true;
 }
 
-static void NoiseUI()
-{
-    static bool open = true;
-    static SDL_GPUTexture* noiseTex = NULL;
-    static float noiseScale = 0.002f;
-
-    UIImageData noisePreviewImage = (UIImageData){ .texture = noiseTex };
-
-    Clay_ElementId windowID = CLAY_ID("Noise");
-    static bool updated = false;
-    
-    if (!noiseTex || updated)
-    {
-        updated = false;
-        #define TexSize 512
-        if (!noiseTex)
-            noiseTex = CreateTexture2D(TexSize, TexSize, SDL_GPU_TEXTUREFORMAT_R8_UNORM,
-                                       SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
-                                       SDL_GPU_SAMPLECOUNT_1, 1u, "TextureNoisePreview");
-        Texture texture;
-        texture.handle = noiseTex;
-        texture.width  = texture.height = TexSize;
-        texture.format = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
-        static f32 noise[TexSize * TexSize];
-        static f32 rarity[TexSize * TexSize];
-        
-        Foliage_GetExistance(0, 0, TexSize, 0.005f, Seed32(), noise);
-        Foliage_GetRarityGate(0, 0, TexSize, 0.6f, rarity, 325u);
-        
-        u8 result[TexSize * TexSize];
-        for (s32 i = 0; i < TexSize * TexSize; i++)
-        {
-            f32 r = rarity[i] * 0.2f + 0.5f;
-            result[i] = (u8)(SmoothStep(r-0.05f, r+0.05, noise[i]) * 128.0f);
-        }
-        UploadTextureRegion(texture, 0, 0, 0, TexSize, TexSize, TexSize, TexSize, result);
-        #undef TexSize
-    }
-
-    if (UIBeginWindowId(windowID, "Noise",
-                        (float2) { 800.0f, 40.0f }, (float2) { 500.0f, 260.0f }, 
-                        &open, UIWindowFlags_NoClose))
-    {
-        UIWindow* window = UIGetWindow(windowID);
-        f32 side = window ? window->scale.x - 48.0f : 256.0f;
-
-        if (noisePreviewImage.texture)
-        {
-            CLAY(CLAY_ID("TexturePagePreview"), {
-                .layout = { .sizing = { CLAY_SIZING_FIXED(side), CLAY_SIZING_FIXED(side) } },
-                .image  = { .imageData = &noisePreviewImage },
-                .border = { .color = UIGetClayColor(UIColor_Border), .width = CLAY_BORDER_ALL(1) }
-            }) {}
-        }
-        
-        updated = UIEditFloat("noiseScale", &noiseScale, 0.005f, 1.0f, 0.001f, 4);
-        
-        bool noiseChanged = UIEditFloat("densityNoise", &densityNoiseScale, 0.000f, 4.0f, 0.001f, 4);
-        noiseChanged |= UIEditFloat("densityVary", &densityVary, 0.000f, 1.0f, 0.001f, 4);
-        noiseChanged |= UIEditFloat("rarityNoise", &rarityNoiseScale, 0.000f, 1.0f, 0.001f, 4);
-        noiseChanged |= UIEditFloat("rarityVary", &rarityVary, 0.000f, 1.0f, 0.001f, 4);
-
-        if (noiseChanged)
-        {
-            gFoliage.changedGroups = ~0ull;
-            Debris_Reset();
-            Scene_ClearEntities(&gFoliage.scene);
-            tChunk* allChunks = tGetAllChunks();
-            for (s32 c = 0; c < T_MAX_CHUNKS; c++)
-                allChunks[c].foliageCount = 0;
-        }
-
-        UIEndWindow();
-    }
-}
-
 void Foliage_Update(void)
 {
     JobSystem* js = tGetTerrainJobSystem();
@@ -1114,6 +966,5 @@ void Foliage_Update(void)
     }
 
     gFoliage.changedGroups = 0ull;
-    NoiseUI();
 }
 

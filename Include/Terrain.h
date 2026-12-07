@@ -207,6 +207,12 @@ TerrainStats tGetStats(void);
 // grass multidraw for the port terrain path, called inside the forward pass right
 // after the port terrain surface; no-op until the grass system is initialized
 void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
+
+#define TERRAIN_GRASS_MAX_DISTANCE 200.0f // more needs more grass slots
+#define TERRAIN_GRASS_MAX_PUSHERS  8u
+
+// spheres that bend the grass away this frame: xyz world position, w radius
+void tSetGrassPushers(const v128f* pushers, u32 count);
 bool tGetMaterialTextures(SDL_GPUTexture** albedo, SDL_GPUTexture** normal, SDL_GPUTexture** arm);
 // line overlay over the lit scene, enabled by g_RenderSettings.terrainWireframe
 void RenderTerrainWireframe(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget,

@@ -26,6 +26,9 @@ void Debris_Update(f32 dt);
 // drops all bursts without touching entities, call when the foliage entities are cleared
 void Debris_Reset(void);
 
+// writes the live pieces as xyz position + w radius, returns how many were written
+u32 Debris_GetPushers(v128f* out, u32 capacity, f32 radius);
+
 // reset and release the registered sets
 void Debris_Destroy(void);
 

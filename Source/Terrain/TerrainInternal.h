@@ -10,16 +10,16 @@
 #define GRASS_PER_METER        4
 #define GRASS_PER_CHUNK        (2 * GRASS_PER_METER * T_CHUNK_CELLS * T_CHUNK_CELLS) // 2048, slot size
 // element COUNT (not bytes) of the shared grass instance heap. only near lod0 chunks
-// grow grass, so a fraction of MAX_CHUNKS * GRASS_PER_CHUNK is plenty. ~1M * 8B = 8 MB, 512 slots
-#define T_MAX_GRASS      (1u << 20)
+// grow grass, so a fraction of MAX_CHUNKS * GRASS_PER_CHUNK is plenty. ~2M * 8B = 16 MB, 1024 slots
+#define T_MAX_GRASS      (1u << 21)
 #define T_GRASS_MAX_SLOTS (T_MAX_GRASS / GRASS_PER_CHUNK)
 #define T_GRASS_MAX_DRAWS 4096u
 #define T_GRASS_NEAR_DISTANCE   40.0f  // all blades
 #define T_GRASS_MID_DISTANCE    80.0f  // half of the blades, a quarter past this
-#define T_GRASS_VIEW_DISTANCE   200.0f
-#define T_GRASS_KEEP_DISTANCE   165.0f // hysteresis, slots are freed past this
-#define T_GRASS_MAX_JOBS        4u
-#define T_GRASS_UPLOADS_PER_FRAME 2u  // every upload waits on a gpu fence
+#define T_GRASS_KEEP_MARGIN     15.0f  // hysteresis, slots are freed past view distance + this
+#define T_GRASS_MAX_JOBS        4u     // also the most chunk uploads a frame can hold
+// one staged chunk: its blades followed by its TerrainGrassChunkInfo
+#define T_GRASS_STAGE_STRIDE    (GRASS_PER_CHUNK * sizeof(GrassInstance) + sizeof(TerrainGrassChunkInfo))
 
 // chunk grid: 16^3 cells, 17^3 cell corners, one extra sample on every side for
 // central difference gradients -> 19^3 samples. sample (x,y,z) maps to corner (x-1,y-1,z-1)
@@ -33,7 +33,6 @@
 #define TERRAIN_BEDROCK_Y      (-60.0f)
 #define TERRAIN_BEDROCK_SURFACE_Y (TERRAIN_BEDROCK_Y + 0.5f)
 
-#define T_LOD_COUNT                   4u
 #define T_MAX_CHUNKS                 (16384u*2)
 #define T_CHUNK_BITSET_WORDS        ((T_MAX_CHUNKS + 63ull) / 64ull)
 #define T_CHUNK_CELLS_PER_VOLUME (T_CHUNK_CELLS * T_CHUNK_CELLS * T_CHUNK_CELLS)
@@ -44,7 +43,6 @@
 #define T_CHUNK_INDEX_CAP  (T_CHUNK_CELLS_PER_VOLUME * 24u)
 // Non-indexed Marching Cubes needs one vertex for every triangle index.
 #define T_MARCHING_VERTEX_CAP (T_CHUNK_INDEX_CAP * 2u / 3u)
-#define T_CHUNK_SECONDARY_VERTEX_CAP (2048u)
 #define T_MAX_BUILDS_PER_FRAME        32u
 // bump buffer for buildVertices + buildIndices + mesher edgeCache; scales ~cubically
 // with T_CHUNK_CELLS. undersizing spills to the slow TLSF fallback (AX_WARN "arena spilled")
@@ -64,24 +62,22 @@
 // T_MARCHING_VERTEX_CAP == 65536); sized ~5x T_MAX_VERTICES for the real indices:vertices
 // ratio of an indexed mesh, or the index heap exhausts first and silently caps vertex use
 #define T_MAX_INDICES          (105u << 20) // 210MB at 2B/index, 5x T_MAX_VERTICES
-#define T_VERTEX_CACHE_BUDGET (T_MAX_VERTICES * 7u / 8u)
-#define T_VERTEX_CACHE_TARGET (T_MAX_VERTICES * 3u / 4u)
-#define T_INDEX_CACHE_BUDGET  (T_MAX_INDICES * 7u / 8u)
-#define T_INDEX_CACHE_TARGET  (T_MAX_INDICES * 3u / 4u)
-#define T_HEAP_PRESSURE_EVICT_CHUNKS 32u
-#define T_CACHE_KEEP_FRAMES 2u
 
 // densities are clamped signed distance in meters, negative inside the solid, scaled so
 // that +-TERRAIN_SDF_CLAMP maps to +-127. the scale is world fixed (NOT per lod): the
 // transvoxel transition cells are only crack free when a coarse sample equals the fine
 // sample at the same world position, which per lod scaling would break
 #define TERRAIN_SDF_CLAMP      4.0f
+// meters to the s8 samples of the density grid and the sculpt deltas, and back
+#define T_SDF_ENCODE           (127.0f / TERRAIN_SDF_CLAMP)
+#define T_SDF_DECODE           (TERRAIN_SDF_CLAMP / 127.0f)
 
 // chunk density array storage: source samples already are s8 (+-127), so the mesher
 // array stores them unchanged (1 byte/sample) and decodes to meters on read
 #define T_DENSITY_DECODE_SCALE (-(TERRAIN_SDF_CLAMP) / 127.0f)
 
 #define T_LAYER_COUNT 4u
+#define T_GRASS_LAYER 0u
 
 #define T_FOLIAGE_MAX_PER_CHUNK 256u
 
@@ -117,6 +113,11 @@ typedef struct TerrainFoliageState_
     SDL_GPUBuffer* chunkBuffer;
     SDL_GPUBuffer* indirectBuffer;
     Texture grassLayers;
+    SDL_GPUTransferBuffer* transfer; // T_GRASS_MAX_JOBS staged chunks, then the draw commands
+    u8* mapped;                      // non null while chunks are staged
+    u16 stagedSlots[T_GRASS_MAX_JOBS];
+    u16 stagedCounts[T_GRASS_MAX_JOBS];
+    u32 numStaged;
     FrustumPlanes frustum;
     SDL_GPUIndirectDrawCommand draws[T_GRASS_MAX_DRAWS];
     u16 freeSlots[T_GRASS_MAX_SLOTS];
@@ -260,8 +261,6 @@ typedef struct tChunk_
 // resident chunk accessors for TerrainFoliage.c (MarchingTerrain.c owns the array;
 // indices are NOT stable across evictions, callers must re-resolve by position after
 // yielding a frame - tFindChunkByMin is the stable lookup)
-u32     tGetChunkCount(void);
-tChunk* tGetAllChunks();
 tChunk* tGetChunkByIndex(u32 index);
 tChunk* tFindChunkByMin(int3 min);
 JobSystem* tGetTerrainJobSystem(void);
@@ -340,36 +339,31 @@ inline void tCoordsFromKey(u64 key, s32* x, s32* y, s32* z)
 void TerrainInitMaterialTextures(void);
 
 v128u VCALL tTerrainMaterial(Vec3W worldPos, Vec3W normal, v128f oreNoise, v128f seaLevelNoise);
+v128f VCALL tTerrainSeaLevelNoise(v128f x, v128f z);
 
 // procedural density field, pure and thread safe (TerrainDensity.c)
-v128f TD_SDF(v128f x, v128f y, v128f z);
 void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out /*19^3*/);
 // world vertical band that can contain surface, chunks outside it are never created
 void TD_GetYRange(f32* outMin, f32* outMax);
 
-// analytic column surface height (heightfield term, before the 3D carve). a good seed
-// for the vertical surface march below.
+// analytic column surface height (heightfield term, before the 3D carve)
 v128f TD_HeightV(v128f x, v128f z);
 // island falloff mask 0..1: 0 on the island proper, ramping to 1 out on the open sea
 // plane (always 0 when island mode is off). lets grass stay on the island, off the beach.
 v128f TD_IslandFadeV(v128f x, v128f z);
+f32   TD_SampleDensity(const s8* density, float3 localPos);
+bool  TD_ColumnSurface(const s8* density, f32 x, f32 z, f32* outY, float3* outNormal);
 // signed field at a world point, sculpt edits included: > 0 air, < 0 solid, 0 = surface.
 f32  TD_At(f32 x, f32 y, f32 z);
-// nearest surface world Y at column (x,z), marched from startY (Newton on the sdf, whose
-// d/dy is ~1). outNormal, when non-null, gets the up-facing surface normal. lets grass and
-// anything else sample the surface directly from the density field without a meshed chunk.
-f32  TD_SurfaceY(f32 x, f32 z, f32 startY, float3* outNormal);
 
 struct TerrainGenParams_;
 void TD_SetParams(const struct TerrainGenParams_* params);
-const struct TerrainGenParams_* TD_GetParams(void);
 
 bool tMeshDataInit(tMeshData* data);
 void tMeshDataDestroy(tMeshData* data);
 void tMeshDataClear(tMeshData* data);
 bool tMeshDataPushVertex(tMeshData* data, tVertex vertex);
 bool tMeshDataPushIndex(tMeshData* data, u32 index);
-u16* tMeshDataBuildValidIndices(const tMeshData* data);
 bool tMesherMesh(const tDensityGenerator* generator, const s8* density, tBuildJob* job);
 
 // ---------------------------------------------------------------------------------
@@ -415,7 +409,7 @@ bool TerrainEdit_LoadChunks(const char* path);
 
 // density-driven grass helpers. Transvoxel owns the state and chunk lifetime;
 // this file owns only placement, GPU upload, draw submission, and shader binding.
-u32  Terrain_BuildChunkGrass(int3 chunkMin, GrassInstance* out, float3* outMin, float3* outMax);
+u32  Terrain_BuildChunkGrass(int3 chunkMin, const s8* density, GrassInstance* out, float3* outMin, float3* outMax);
 bool TerrainGrass_Init(TerrainGrassState* tf);
 void TerrainGrass_BeginFrame(TerrainGrassState* tf, const FrustumPlanes* frustum);
 bool TerrainGrass_UploadChunk(TerrainGrassState* tf, TerrainGrassChunk* chunk, const GrassInstance* src);

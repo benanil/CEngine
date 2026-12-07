@@ -87,6 +87,7 @@ void tInit(void)
 }
 
 void tDestroy(void) {
+    tMarchingDestroy(); // first, its build jobs still read the sculpt edits
     if (!tp.initialized) return;
     ReleaseTexture(&tp.albedoLayers);
     ReleaseTexture(&tp.normalLayers);

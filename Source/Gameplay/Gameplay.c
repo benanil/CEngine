@@ -16,6 +16,9 @@
 #include "Include/AssetManager.h"
 #include "Include/Editor.h"
 #include "Debris.h"
+
+#define GRASS_CHARACTER_RADIUS 1.6f
+#define GRASS_DEBRIS_RADIUS    1.0f
 #include "Include/Rendering.h" // light
 
 #include "Include/UIWindow.h"
@@ -399,6 +402,17 @@ void Gameplay_Init()
     g_Gameplay.shovel.hitDelay = 0.30f;
 }
 
+// the character first, loose debris takes the remaining slots
+static void UpdateGrassPushers(const Character* ch)
+{
+    v128f pushers[TERRAIN_GRASS_MAX_PUSHERS];
+    u32 count = 0u;
+    if (ch)
+        pushers[count++] = VecSetR(ch->position.x, ch->position.y, ch->position.z, GRASS_CHARACTER_RADIUS);
+    count += Debris_GetPushers(pushers + count, TERRAIN_GRASS_MAX_PUSHERS - count, GRASS_DEBRIS_RADIUS);
+    tSetGrassPushers(pushers, count);
+}
+
 void Gameplay_Update(f32 dt)
 {
     Debris_Update(dt);
@@ -408,7 +422,7 @@ void Gameplay_Update(f32 dt)
     
     Gameplay* gp = &g_Gameplay;
     Entity* character = RenderSet_GetEntity(&gp->scene->skinnedSet, gp->character.entity);
-    if (character == NULL) return;
+    if (character == NULL) { UpdateGrassPushers(NULL); return; }
     Character* ch = &gp->character;
     
     CharacterUI(ch, &g_Gameplay);
@@ -416,6 +430,7 @@ void Gameplay_Update(f32 dt)
     
     CharacterMovement(&g_Gameplay, character, dt);
     Harvest_Update(&g_Gameplay, dt);
+    UpdateGrassPushers(ch);
 
     // DynamicMover_Draw(&ch->mover);
     // GizmoSetLineWidth(0.02f);

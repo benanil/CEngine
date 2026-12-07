@@ -59,8 +59,6 @@ void TD_SetParams(const TerrainGenParams* params) {
     td_Params.offsetZ = (f32)((h >> 16) & 0xFFFFu) * 0.517f;
 }
 
-const TerrainGenParams* TD_GetParams(void) { return &td_Params; }
-
 static inline v128f Ridge(v128f n)
 {
     v128f a = VecFmadd(VecNeg(n), n, VecOne());
@@ -152,17 +150,10 @@ static v128f VCALL RawV(v128f x, v128f y, v128f z)
     return VecAdd(VecSub(y, TD_HeightV(x, z)), carve);
 }
 
-v128f TD_SDF(v128f x, v128f y, v128f z)
-{
-    // solid bedrock floor: min with (y - surface) keeps integer samples at/below
-    // TERRAIN_BEDROCK_Y negative (solid), so the world has no bottom to fall through
-    return VecMax(RawV(x, y, z), VecSubf(y, TERRAIN_BEDROCK_SURFACE_Y));
-}
-
 f32 TD_At(f32 x, f32 y, f32 z)
 {
     f32 density = VecGetX(RawV(VecSet1(x), VecSet1(y), VecSet1(z)));
-    // sculpt edits raise/lower the field so grass follows painted/sculpted terrain, added
+    // sculpt edits raise/lower the field so raycasts follow the sculpted terrain, added
     // BEFORE the floor min so a dig can never punch through the bedrock (floor always wins).
     // skip the map probe when nothing is edited.
     if (TerrainEdit_NumChunks() != 0u)
@@ -170,26 +161,59 @@ f32 TD_At(f32 x, f32 y, f32 z)
     return Minf32(density, y - TERRAIN_BEDROCK_SURFACE_Y);
 }
 
-f32 TD_SurfaceY(f32 x, f32 z, f32 startY, float3* outNormal)
+// trilinear read of a chunk's cached density grid at a chunk local point, in meters of sdf
+// (positive is air). much cheaper than TD_At, which evaluates the noise field
+f32 TD_SampleDensity(const s8* density, float3 localPos)
 {
-    // the sdf is ~signed distance in meters and d(sdf)/dy is ~1, so y -= sdf is a Newton
-    // step that converges in a couple of iterations from the analytic height seed
-    f32 y = startY;
-    for (s32 i = 0; i < 6; i++)
-        y -= TD_At(x, y, z);
+    const s32 strideY = T_SAMPLES_AXIS;
+    const s32 strideX = T_SAMPLES_AXIS * T_SAMPLES_AXIS;
+    f32 px = Clampf32(localPos.x, 0.0f, (f32)T_CHUNK_CELLS);
+    f32 py = Clampf32(localPos.y, 0.0f, (f32)T_CHUNK_CELLS);
+    f32 pz = Clampf32(localPos.z, 0.0f, (f32)T_CHUNK_CELLS);
+    s32 ix = (s32)px, iy = (s32)py, iz = (s32)pz;
+    f32 fx = px - (f32)ix, fy = py - (f32)iy, fz = pz - (f32)iz;
+    // sample (1,1,1) is chunk corner (0,0,0), see tBuildDensity
+    const s8* lo = density + (ix + 1) * strideX + (iy + 1) * strideY + (iz + 1);
+    const s8* hi = lo + strideY;
+    f32 bottom = Lerpf32(Lerpf32(lo[0], lo[1], fz), Lerpf32(lo[strideX], lo[strideX + 1], fz), fx);
+    f32 top    = Lerpf32(Lerpf32(hi[0], hi[1], fz), Lerpf32(hi[strideX], hi[strideX + 1], fz), fx);
+    return Lerpf32(bottom, top, fy) * T_SDF_DECODE;
+}
 
-    if (outNormal)
+// topmost air to solid crossing of a chunk's cached density column at a chunk local point
+// (x,z in 0..T_CHUNK_CELLS). false when the column is buried or the surface is not in this
+// chunk. density is linear in y between two levels, so 1 m steps cannot skip a crossing
+bool TD_ColumnSurface(const s8* density, f32 x, f32 z, f32* outY, float3* outNormal)
+{
+    const s32 strideY = T_SAMPLES_AXIS;
+    const s32 strideX = T_SAMPLES_AXIS * T_SAMPLES_AXIS;
+    s32 ix = (s32)x, iz = (s32)z;
+    f32 fx = x - (f32)ix, fz = z - (f32)iz;
+    // sample (1,1,1) is chunk corner (0,0,0), see tBuildDensity
+    const s8* level = density + (ix + 1) * strideX + (T_CHUNK_CELLS + 1) * strideY + (iz + 1);
+    // the four corners of the level above, named a<x><z>, each sample is read once
+    f32 a00 = level[0], a01 = level[1], a10 = level[strideX], a11 = level[strideX + 1];
+    f32 above = Lerpf32(Lerpf32(a00, a01, fz), Lerpf32(a10, a11, fz), fx);
+    if (above < 0.0f) return false; // positive is air
+
+    for (s32 y = T_CHUNK_CELLS - 1; y >= 0; y--)
     {
-        const f32 e = 0.5f;
-        float3 grad = {
-            TD_At(x + e, y, z) - TD_At(x - e, y, z),
-            TD_At(x, y + e, z) - TD_At(x, y - e, z),
-            TD_At(x, y, z + e) - TD_At(x, y, z - e)
-        };
-        // the sdf increases toward air, so its gradient is the outward (up-facing) normal
-        *outNormal = F3NormSafe(grad);
+        level -= strideY;
+        f32 b00 = level[0], b01 = level[1], b10 = level[strideX], b11 = level[strideX + 1];
+        f32 below = Lerpf32(Lerpf32(b00, b01, fz), Lerpf32(b10, b11, fz), fx);
+        if (below < 0.0f)
+        {
+            f32 t = below / (below - above);
+            f32 dx = Lerpf32(Lerpf32(b10 - b00, b11 - b01, fz), Lerpf32(a10 - a00, a11 - a01, fz), t);
+            f32 dz = Lerpf32(Lerpf32(b01 - b00, b11 - b10, fx), Lerpf32(a01 - a00, a11 - a10, fx), t);
+            *outY = (f32)y + t;
+            *outNormal = F3NormSafe((float3){ dx, above - below, dz });
+            return true;
+        }
+        above = below;
+        a00 = b00; a01 = b01; a10 = b10; a11 = b11;
     }
-    return y;
+    return false;
 }
 
 void TD_GetYRange(f32* outMin, f32* outMax)
@@ -215,7 +239,7 @@ void TD_GetYRange(f32* outMin, f32* outMax)
 // sample bit-matches the fine sample at the same position (see TERRAIN_SDF_CLAMP)
 static s8 TD_Quantize(f32 sdf)
 {
-    f32 q = Clampf32(sdf * (127.0f / TERRAIN_SDF_CLAMP), -127.0f, 127.0f);
+    f32 q = Clampf32(sdf * T_SDF_ENCODE, -127.0f, 127.0f);
     s32 v = (s32)(q >= 0.0f ? q + 0.5f : q - 0.5f);
     return v == 0 ? (s8)Signf(q) : (s8)v;
 }

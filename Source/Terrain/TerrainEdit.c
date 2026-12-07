@@ -208,7 +208,7 @@ f32 TerrainEdit_DeltaAt(s32 wx, s32 wy, s32 wz)
     TerrainEditChunk* chunk = TerrainEditFind(wx >> TERRAIN_EDIT_SHIFT, wy >> TERRAIN_EDIT_SHIFT, wz >> TERRAIN_EDIT_SHIFT);
     s16 delta = chunk ? chunk->delta[((wz & TERRAIN_EDIT_MASK) * TERRAIN_EDIT_CELLS + (wy & TERRAIN_EDIT_MASK)) * TERRAIN_EDIT_CELLS + (wx & TERRAIN_EDIT_MASK)] : 0;
     SDL_UnlockMutex(g_TerrainEdit.lock);
-    return (f32)delta * (TERRAIN_SDF_CLAMP / 127.0f);
+    return (f32)delta * T_SDF_DECODE;
 }
 
 u16 TerrainEdit_MaterialAt(s32 wx, s32 wy, s32 wz)
@@ -281,7 +281,7 @@ static void TerrainBrushSculpt(TerrainEditChunk* chunk, u32 idx, f32 weight, f32
     (void)unused;
     // positive strength raises the surface (lowers the sdf). quantized like the field
     f32 centerPressure = weight * weight;
-    f32 d = -strength * centerPressure * (127.0f / TERRAIN_SDF_CLAMP);
+    f32 d = -strength * centerPressure * T_SDF_ENCODE;
     s32 v = (s32)chunk->delta[idx] + (s32)(d >= 0.0f ? d + 0.5f : d - 0.5f);
     chunk->delta[idx] = (s16)Clamps32(v, -32767, 32767);
 }

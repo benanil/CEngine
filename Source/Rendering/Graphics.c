@@ -75,7 +75,6 @@ static char* GeometryHeapBase(GeometryBufferKind kind)
     {
         case GeometryBuffer_SkinnedVertex: return (char*)gGFX.SkinnedVertexBuffer;
         case GeometryBuffer_SurfaceVertex: return (char*)gGFX.SurfaceVertexBuffer;
-        case GeometryBuffer_GrassInstance: return (char*)gGFX.TerrainGrassBuffer;
         case GeometryBuffer_TerrainVert:   return (char*)gGFX.TerrainVertexBuffer;
         case GeometryBuffer_TerrainIndex:  return (char*)gGFX.TerrainIndexBuffer;
         default:                           return (char*)gGFX.IndexBuffer;
@@ -88,7 +87,6 @@ static u32 GeometryHeapStride(GeometryBufferKind kind)
     {
         case GeometryBuffer_SkinnedVertex: return sizeof(ASkinedVertex);
         case GeometryBuffer_SurfaceVertex: return sizeof(AVertex);
-        case GeometryBuffer_GrassInstance: return sizeof(GrassInstance);
         case GeometryBuffer_TerrainVert:   return sizeof(tVertex);
         case GeometryBuffer_TerrainIndex:  return sizeof(u16);
         default:                           return sizeof(u32);
@@ -101,7 +99,6 @@ static void InitGeometryHeaps(void)
         sizeof(ASkinedVertex) * MAX_SKINNED_SOURCE_VERTEX,
         sizeof(AVertex)       * MAX_SURFACE_VERTEX,
         sizeof(u32)           * MAX_INDEX,
-        sizeof(GrassInstance) * T_MAX_GRASS,
         sizeof(tVertex)       * T_MAX_VERTICES,
         sizeof(u16)           * T_MAX_INDICES
     };
@@ -139,7 +136,7 @@ u32 GeometryHeapAlloc(GeometryBufferKind kind, u32 count, void** raw)
         (u32)MAX_SKINNED_SOURCE_VERTEX,
         (u32)MAX_SURFACE_VERTEX,
         (u32)MAX_INDEX,
-        T_MAX_GRASS, T_MAX_VERTICES, T_MAX_INDICES,
+        T_MAX_VERTICES, T_MAX_INDICES,
     };
     if (count > maxCount[kind])
     {
@@ -306,7 +303,6 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
     // heaps above, so heap pointers are directly usable for SIMD-typed elements
     gGFX.SkinnedVertexBuffer = OSAllocAligned(sizeof(ASkinedVertex) * MAX_SKINNED_SOURCE_VERTEX, 64);
     gGFX.SurfaceVertexBuffer = OSAllocAligned(sizeof(AVertex) * MAX_SURFACE_VERTEX, 64);
-    gGFX.TerrainGrassBuffer  = OSAllocAligned(sizeof(GrassInstance) * T_MAX_GRASS, 64);
     gGFX.TerrainVertexBuffer = OSAllocAligned(sizeof(tVertex) * T_MAX_VERTICES, 64);
     gGFX.TerrainIndexBuffer  = OSAllocAligned(sizeof(u16) * T_MAX_INDICES, 64);
     gGFX.IndexBuffer         = OSAllocAligned(sizeof(u32) * MAX_INDEX + 16, 4); // 16->give little bit of space for memcpy
@@ -1009,7 +1005,6 @@ void GraphicsDestroy()
     DestroyGeometryHeaps();
     OSFreeAligned(gGFX.SkinnedVertexBuffer, sizeof(ASkinedVertex) * MAX_SKINNED_SOURCE_VERTEX);
     OSFreeAligned(gGFX.SurfaceVertexBuffer, sizeof(AVertex) * MAX_SURFACE_VERTEX);
-    OSFreeAligned(gGFX.TerrainGrassBuffer , sizeof(GrassInstance) * T_MAX_GRASS);
     OSFreeAligned(gGFX.TerrainVertexBuffer, sizeof(tVertex) * T_MAX_VERTICES);
     OSFreeAligned(gGFX.TerrainIndexBuffer , sizeof(u16) * T_MAX_INDICES);
     OSFreeAligned(gGFX.IndexBuffer        , sizeof(u32) * MAX_INDEX + 16);

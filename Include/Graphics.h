@@ -113,7 +113,6 @@ typedef enum GeometryBufferKind_
     GeometryBuffer_SkinnedVertex,
     GeometryBuffer_SurfaceVertex,
     GeometryBuffer_Index,
-    GeometryBuffer_GrassInstance,
     GeometryBuffer_TerrainVert,
     GeometryBuffer_TerrainIndex,
     GeometryBuffer_Count
@@ -304,7 +303,6 @@ typedef struct RenderState
     SDL_GPUBuffer*           lineBuffer;
     SDL_GPUBuffer*           lineDrawArgsBuffer;
     SDL_GPUBuffer*           gizmoLineBuffer;
-    SDL_GPUBuffer*           terrainGrassBuffer;      
     SDL_GPUBuffer*           terrainVertexBuffer;
     SDL_GPUBuffer*           terrainIndexBuffer; 
     SDL_GPUBuffer*           terrainDrawArgsBuffer;
@@ -332,7 +330,6 @@ typedef struct Graphics_
 {
     ASkinedVertex* SkinnedVertexBuffer;
     AVertex*       SurfaceVertexBuffer;
-    void*          TerrainGrassBuffer;
     void*          TerrainVertexBuffer;
     u32*           TerrainIndexBuffer;
     u32*           IndexBuffer;

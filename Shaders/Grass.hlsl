@@ -1,4 +1,4 @@
-// Camera-facing billboard grass, ported from the project's Unity URP grass shader.
+// Billboard grass that stands upright and leans to the camera seen from above, ported from the project's Unity URP grass shader.
 // Drawn as one indirect multidraw with a command per visible terrain chunk. The grass
 // instance stream (fp16 chunk-relative position + chunk slot index) is an instance-rate
 // vertex attribute; the quad corner comes from SV_VertexID; the chunk world origin is
@@ -11,20 +11,28 @@
 
 #define GRASS_SHADOW_LIFT  0.3f    // meters above the root, keeps the base out of the terrain depth
 #define GRASS_SHADOW_BIAS  0.0001f
+#define GRASS_MAX_PUSHERS  8            // TERRAIN_GRASS_MAX_PUSHERS
+#define GRASS_LEAN_START   0.5          // view steepness (sin of the angle) where blades start to lean
+#define GRASS_LEAN_END     0.95         // from here up they fully face the camera
+#define WIND_STRENGTH      0.15         // tip sway in meters
+#define PUSH_STRENGTH      0.45
+#define PUSH_FLATTEN       0.55
+
+static const float3 kTint        = float3(0.286, 0.341, 0.153); // #495727
+static const float3 kTintVariant = float3(0.386, 0.460, 0.206);
 
 cbuffer vs_params : register(b0, space1)
 {
     float4x4 uView;
     float4x4 uProj;
     float4   uCameraTime;  // xyz: camera world pos, w: time seconds (wind phase)
-    float4   uGrassParams; // x: view distance, y/z: scale min/max
+    float4   uGrassParams; // x: view distance, y/z: scale min/max, w: pusher count
+    float4   uPushers[GRASS_MAX_PUSHERS]; // xyz world position, w radius
 };
 
 cbuffer ps_params : register(b0, space3)
 {
-    float4 uSunDirection;      // xyz sun direction
-    float4 uGrassColor;        // rgb base tint
-    float4 uGrassColorVariant; // rgb variant tint
+    float4 uSunDirection; // xyz sun direction
 };
 
 // one float4 per terrain chunk slot: world origin of the chunk in meters (w unused)
@@ -49,8 +57,9 @@ struct VSOutput
     float4 position  : SV_Position;
     float2 uv        : TEXCOORD0;
     float  occlusion : TEXCOORD1;
-    float  texNoise  : TEXCOORD2;
-    float  shadow    : TEXCOORD3;
+    float  shadow    : TEXCOORD2;
+    float3 tint      : TEXCOORD3;
+    nointerpolation uint layer : TEXCOORD4;
 };
 
 float Rand1(float p)  { return frac(sin(p * 12.9898) * 43758.5453); }
@@ -97,6 +106,23 @@ float GrassSunShadow(float3 pos, float viewDepth)
     return ShadowCompareBilinear(ShadowMap, ShadowSampler, uv, size, float(cascade), proj.z - GRASS_SHADOW_BIAS);
 }
 
+// tip offset from nearby characters and objects
+float3 GrassPush(float3 root)
+{
+    float3 bend = float3(0.0, 0.0, 0.0);
+    uint count = uint(uGrassParams.w);
+    for (uint i = 0u; i < count; i++)
+    {
+        float3 away = root - uPushers[i].xyz;
+        float radius = max(uPushers[i].w, 0.01);
+        float len = length(away.xz);
+        float force = saturate(1.0 - len / radius) * saturate(1.0 - abs(away.y) / (radius * 2.0));
+        bend.xz += away.xz / max(len, 0.001) * (force * PUSH_STRENGTH);
+        bend.y -= force * PUSH_FLATTEN;
+    }
+    return bend;
+}
+
 VSOutput vert(VSInput input)
 {
     VSOutput o = (VSOutput)0;
@@ -126,41 +152,38 @@ VSOutput vert(VSInput input)
     local.y += step(0.55, corner.y) * Rand1(worldPos.x) * 0.23;   // tip jitter
     float scaleMul = lerp(uGrassParams.y, uGrassParams.z, EaseOutCubic(rnd));
     local *= scaleMul;
-    local.x += corner.y * sin(time + worldPos.x + sin(worldPos.z + 123.33)) * 0.1; // wind sway, tip bends most
+    local.x += corner.y * sin(time + worldPos.x + worldPos.z * 0.6) * WIND_STRENGTH; // wind sway, tip bends most
 
     float4 camPos = mul(uView, float4(worldPos, 1.0));
-    o.position    = mul(uProj, camPos + float4(local.x, local.y, 0.0, 0.0));
+    float3 bent = worldPos + GrassPush(worldPos) * corner.y; // only the tip moves
+    // blades stand along world up. seen from above that is edge on, so the up axis leans
+    // toward the screen up as the view gets steeper
+    float steepness = (uCameraTime.y - worldPos.y) / max(dist, 0.001);
+    float3 worldUp = mul(uView, float4(0.0, 1.0, 0.0, 0.0)).xyz;
+    float3 up = normalize(lerp(worldUp, float3(0.0, 1.0, 0.0), smoothstep(GRASS_LEAN_START, GRASS_LEAN_END, steepness)));
+    float3 offset = float3(local.x, 0.0, 0.0) + up * local.y;
+    o.position    = mul(uProj, mul(uView, float4(bent, 1.0)) + float4(offset, 0.0));
     o.uv          = uv;
     o.occlusion   = corner.y; // 0 root -> darker, 1 tip -> lit
-    o.texNoise    = GNoise(worldPos.xz * 0.2);
+    float texNoise = GNoise(worldPos.xz * 0.05);
+    o.layer       = texNoise > 0.6 ? 1u : 0u;
+    o.tint        = lerp(kTint, kTintVariant, smoothstep(0.6, 0.7, texNoise));
     float3 shadowSample = worldPos + float3(0.0, max(local.y, GRASS_SHADOW_LIFT), 0.0);
     o.shadow      = GrassSunShadow(shadowSample, -camPos.z);
     return o;
 }
 
-// samples the two blade atlases, cuts out on the real alpha channel, tints the blade
-float4 SampleGrassColor(float2 uv, float texNoise, out float cutout)
-{
-    float4 tex0 = GrassTex.Sample(GrassSampler, float3(uv, 0.0));
-    float4 tex1 = GrassTex.Sample(GrassSampler, float3(uv, 1.0));
-    float4 color = lerp(tex0, tex1, step(0.6, texNoise));
-    cutout = color.a - 0.5; // discard the transparent (alpha 0) background pixels
-    float3 tint = lerp(uGrassColor.rgb, uGrassColorVariant.rgb, smoothstep(0.6, 0.7, texNoise));
-    color.rgb *= tint; // modulate the blade texture with the grass tint (#495727 / #a46d48)
-    return color;
-}
-
 float4 frag(VSOutput i) : SV_Target0
 {
-    float cutout;
-    float4 color = SampleGrassColor(i.uv, i.texNoise, cutout);
-    clip(cutout);
+    float4 tex = GrassTex.Sample(GrassSampler, float3(i.uv, float(i.layer)));
+    clip(tex.a - 0.5); // discard the transparent background pixels
+    float3 color = tex.rgb * i.tint;
 
     float NdotL = clamp(uSunDirection.y, 0.2, 1.0);
     float3 ambient = float3(0.35, 0.42, 0.50);
     float3 diffuse = float3(1.0, 0.98, 0.90) * NdotL;
     // ambient dims a little too, otherwise shadowed grass glows next to the shadowed terrain
-    float3 lit = color.rgb * (ambient * lerp(0.6, 1.0, i.shadow) + diffuse * i.shadow);
+    float3 lit = color * (ambient * lerp(0.6, 1.0, i.shadow) + diffuse * i.shadow);
     lit *= max(EaseOutCubic(i.occlusion), 0.35); // gently darken toward the root
 
     return float4(lit, 1.0);

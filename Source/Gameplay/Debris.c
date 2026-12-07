@@ -216,6 +216,23 @@ void Debris_Update(f32 dt)
     }
 }
 
+u32 Debris_GetPushers(v128f* out, u32 capacity, f32 radius)
+{
+    u32 count = 0u;
+    for (u32 b = 0; b < DEBRIS_MAX_BURSTS; b++)
+    {
+        const DebrisBurst* burst = &gBursts[b];
+        if (!burst->active) continue;
+        for (u32 i = 0; i < DEBRIS_MAX_PIECES && count < capacity; i++)
+        {
+            if (B3_IS_NULL(burst->bodies[i]) || !b3Body_IsValid(burst->bodies[i])) continue;
+            float3 p = B3VecToFloat3(b3Body_GetPosition(burst->bodies[i]));
+            out[count++] = VecSetR(p.x, p.y, p.z, radius);
+        }
+    }
+    return count;
+}
+
 void Debris_Reset(void)
 {
     for (u32 i = 0; i < DEBRIS_MAX_BURSTS; i++)

@@ -67,6 +67,8 @@ typedef struct RenderSettings_
     f32 shadowPSSMLambda;
     f32 maxVisiblePointShadows;
     f32 maxVisibleSpotShadows;
+    f32 grassDensity;       // 0..1 share of the placed blades that gets drawn
+    f32 grassDistance;      // meters, up to TERRAIN_GRASS_MAX_DISTANCE
 } RenderSettings;
 
 // one outlined render set entity of the active scene

@@ -129,7 +129,7 @@ RenderSettings RenderSettingsDefaults()
         .renderScale                 = 1.0f,
         .enableTimeOfDay             = true,
         .timeOfDay                   = 10.0f,
-        .dayLengthSeconds            = 240.0f,
+        .dayLengthSeconds            = 940.0f,
         .sunYaw                      = 116.565f,
         .sunPitch                    = 43.435f,
         .shadowMaxDistance           = SHADOW_MAX_DISTANCE,
@@ -139,7 +139,9 @@ RenderSettings RenderSettingsDefaults()
         .shadowSplitNearDistance     = SHADOW_SPLIT_NEAR_DISTANCE,
         .shadowPSSMLambda            = SHADOW_PSSM_LAMBDA,
         .maxVisiblePointShadows      = 8.0f,
-        .maxVisibleSpotShadows       = 8.0f
+        .maxVisibleSpotShadows       = 8.0f,
+        .grassDensity                = 1.0f,
+        .grassDistance               = TERRAIN_GRASS_MAX_DISTANCE
     };
 }
 
@@ -166,6 +168,8 @@ void ApplyQualityPreset(u32 quality)
             settings->godRaySamples         = 0.0f;
             settings->hbaoDirections        = 4.0f;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE * 0.35f;
+            settings->grassDensity          = 0.35f;
+            settings->grassDistance         = 60.0f;
             settings->maxVisiblePointShadows = 0.0f;
             settings->maxVisibleSpotShadows  = 0.0f;
             break;
@@ -180,6 +184,8 @@ void ApplyQualityPreset(u32 quality)
             settings->godRaySamples         = 32.0f;
             settings->hbaoDirections        = 4.0f;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE * 0.6f;
+            settings->grassDensity          = 0.65f;
+            settings->grassDistance         = 100.0f;
             settings->maxVisiblePointShadows = 4.0f;
             settings->maxVisibleSpotShadows  = 4.0f;
             break;
@@ -194,6 +200,8 @@ void ApplyQualityPreset(u32 quality)
             settings->godRaySamples         = 48.0f;
             settings->hbaoDirections        = 8.0f;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE;
+            settings->grassDensity          = 1.0f;
+            settings->grassDistance         = TERRAIN_GRASS_MAX_DISTANCE;
             settings->maxVisiblePointShadows = 8.0f;
             settings->maxVisibleSpotShadows  = 8.0f;
             break;
@@ -208,6 +216,8 @@ void ApplyQualityPreset(u32 quality)
             settings->godRaySamples         = 64.0f;
             settings->hbaoDirections        = 12.0f;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE;
+            settings->grassDensity          = 1.0f;
+            settings->grassDistance         = TERRAIN_GRASS_MAX_DISTANCE;
             settings->maxVisiblePointShadows = (f32)POINT_SHADOW_MAX_LIGHTS;
             settings->maxVisibleSpotShadows  = (f32)SPOT_SHADOW_MAX_LIGHTS;
             break;
@@ -493,15 +503,15 @@ static void UploadDirtyGeometry(void)
 
     SDL_GPUBuffer* gpuBuffers[GeometryBuffer_Count] = {
         g_RenderState.skinned.vertexBuffer, g_RenderState.surface.vertexBuffer, g_RenderState.indexBuffer,
-        g_RenderState.terrainGrassBuffer, g_RenderState.terrainVertexBuffer, g_RenderState.terrainIndexBuffer
+        g_RenderState.terrainVertexBuffer, g_RenderState.terrainIndexBuffer
     };
     const u8* sources[GeometryBuffer_Count] = {
         (const u8*)gGFX.SkinnedVertexBuffer, (const u8*)gGFX.SurfaceVertexBuffer, (const u8*)gGFX.IndexBuffer,
-        (const u8*)gGFX.TerrainGrassBuffer , (const u8*)gGFX.TerrainVertexBuffer, (const u8*)gGFX.TerrainIndexBuffer
+        (const u8*)gGFX.TerrainVertexBuffer, (const u8*)gGFX.TerrainIndexBuffer
     };
     const size_t strides[GeometryBuffer_Count] = {
         sizeof(ASkinedVertex), sizeof(AVertex), sizeof(u32),
-        sizeof(GrassInstance), sizeof(tVertex), sizeof(u16)
+        sizeof(tVertex), sizeof(u16)
     };
 
     // Snapshot and clear the queue under the lock, then do the (slower) GPU copies without holding

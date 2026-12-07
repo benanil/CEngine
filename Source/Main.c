@@ -120,8 +120,8 @@ static void MainLoopTick(void)
     Scene_Update(PlatformCtx.DeltaTime);
     SDL_GPUFence* animFence = RendererUploadAnimations(GetActiveScene(), g_Gameplay.character.sparse, g_Gameplay.boneTransfer);
     EditorSceneHotkeys();
-    tUpdate();
     GraphicsEditorUI();
+    tUpdate(); // after the camera, it frustum culls the chunks and grass that Render draws
     
     Gameplay_UseBones(animFence);
     
@@ -167,8 +167,8 @@ static void SDLCALL MainAppQuit(void* appstate, SDL_AppResult result)
     (void)result;
     AudioDestroy();
     Gameplay_Destroy();
+    tDestroy(); // before foliage, clearing the chunks removes their foliage entities
     Foliage_Destroy();
-    tDestroy();
     Physics_Destroy();
 }
 
