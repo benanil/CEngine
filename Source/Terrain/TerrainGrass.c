@@ -18,9 +18,17 @@
 
 #define GRASS_BEACH_BAND      5.0f
 #define GRASS_ISLAND_MAX      0.02f
-#define GRASS_PATCH_THRESHOLD 0.55f
+#define GRASS_GRID            45     // jittered cells per chunk axis, 45*45 <= GRASS_PER_CHUNK
+#define GRASS_JITTER          0.9f   // in cells
+#define GRASS_NOISE_AXIS      20     // 1m noise samples, covers 0..16 for bilinear reads
+#define GRASS_NOISE_FREQUENCY 0.06f
+#define GRASS_RARITY          0.38f  // higher leaves more bare ground
+#define GRASS_PATCH_SOFTNESS  0.1f   // half width of the thinning band at patch edges
+#define GRASS_NOISE_SEED      0x6A55u
 #define GRASS_BLADE_EXTENT    0.7f
 #define GRASS_BLADE_HEIGHT    2.0f
+#define GRASS_SCALE_MIN       0.6f
+#define GRASS_SCALE_MAX       1.2f
 #define TERRAIN_GRASS_SIZE    512
 
 typedef struct GrassVSParams_
@@ -49,21 +57,33 @@ static f32 TerrainChunkSize0(void) {
     return (f32)T_CHUNK_CELLS * T_VOXEL_SIZE;
 }
 
+static f32 TerrainGrassSampleNoise(const f32* noise, f32 x, f32 z)
+{
+    s32 ix = (s32)x, iz = (s32)z;
+    const f32* n = noise + ix * GRASS_NOISE_AXIS + iz;
+    f32 a = Lerpf32(n[0], n[1], z - (f32)iz);
+    f32 b = Lerpf32(n[GRASS_NOISE_AXIS], n[GRASS_NOISE_AXIS + 1], z - (f32)iz);
+    return Lerpf32(a, b, x - (f32)ix);
+}
+
 u32 Terrain_BuildChunkGrass(int3 chunkMin, GrassInstance* out, float3* outMin, float3* outMax)
 {
-    TerrainAuthoring* authoring = Terrain_GetAuthoring();
+    // 2x2 interleave: the first quarter of the blades is every other cell on both axes and
+    // the first half is a checkerboard, so the distance lods stay evenly spread
+    static const u8 passX[4] = { 0, 1, 1, 0 };
+    static const u8 passZ[4] = { 0, 1, 0, 1 };
     const TerrainGenParams* params = Terrain_GetGenParams();
     f32 size0 = TerrainChunkSize0();
+    f32 cellSize = size0 / (f32)GRASS_GRID;
     f32 originX = (f32)chunkMin.x;
     f32 originY = (f32)chunkMin.y;
     f32 originZ = (f32)chunkMin.z;
     f32 seaLevel = params ? params->seaLevel : 0.0f;
-    f32 density = GRASS_PER_METER;
-    f32 bladesPerSqM = density > 0.0f ? 2.0f * density : 0.0f;
-    if (bladesPerSqM <= 0.0f) return 0u;
 
-    u32 target = (u32)(bladesPerSqM * size0 * size0);
-    if (target > GRASS_PER_CHUNK) target = GRASS_PER_CHUNK;
+    ALIGNSIMD f32 existance[GRASS_NOISE_AXIS * GRASS_NOISE_AXIS];
+    ALIGNSIMD f32 rarity[GRASS_NOISE_AXIS * GRASS_NOISE_AXIS];
+    Foliage_GetExistance(chunkMin.x, chunkMin.z, GRASS_NOISE_AXIS, GRASS_NOISE_FREQUENCY, GRASS_NOISE_SEED, existance);
+    Foliage_GetRarityGate(chunkMin.x, chunkMin.z, GRASS_NOISE_AXIS, GRASS_RARITY, rarity, GRASS_NOISE_SEED);
 
     s32 cx = FloorDiv(chunkMin.x, T_CHUNK_CELLS);
     s32 cz = FloorDiv(chunkMin.z, T_CHUNK_CELLS);
@@ -71,10 +91,21 @@ u32 Terrain_BuildChunkGrass(int3 chunkMin, GrassInstance* out, float3* outMin, f
     float3 aMin = { 1e30f, 1e30f, 1e30f };
     float3 aMax = { -1e30f, -1e30f, -1e30f };
     u32 count = 0u;
-    for (u32 b = 0u; b < target; b++)
+    for (u32 pass = 0u; pass < 4u; pass++)
+    for (u32 ix = passX[pass]; ix < GRASS_GRID; ix += 2u)
+    for (u32 iz = passZ[pass]; iz < GRASS_GRID; iz += 2u)
     {
-        f32 wx = originX + NextFloat01(PCG2Next(&seed)) * size0;
-        f32 wz = originZ + NextFloat01(PCG2Next(&seed)) * size0;
+        f32 localX = ((f32)ix + 0.5f + (NextFloat01(PCG2Next(&seed)) - 0.5f) * GRASS_JITTER) * cellSize;
+        f32 localZ = ((f32)iz + 0.5f + (NextFloat01(PCG2Next(&seed)) - 0.5f) * GRASS_JITTER) * cellSize;
+        f32 chance = NextFloat01(PCG2Next(&seed));
+
+        // patch gate first, it is far cheaper than the surface march
+        f32 gate = TerrainGrassSampleNoise(rarity, localX, localZ);
+        f32 cover = TerrainGrassSampleNoise(existance, localX, localZ) - gate + GRASS_PATCH_SOFTNESS;
+        if (chance * 2.0f * GRASS_PATCH_SOFTNESS >= cover) continue;
+
+        f32 wx = originX + localX;
+        f32 wz = originZ + localZ;
         if (VecGetX(TD_IslandFadeV(VecSet1(wx), VecSet1(wz))) > GRASS_ISLAND_MAX) continue;
 
         float3 normal;
@@ -83,11 +114,8 @@ u32 Terrain_BuildChunkGrass(int3 chunkMin, GrassInstance* out, float3* outMin, f
         if (wy < seaLevel + GRASS_BEACH_BAND) continue;
         if (normal.y < 0.55f) continue;
 
-        Vec2W cellular = Cellular2(Vec2WFromf(wx * 0.15f, wz * 0.15f));
-        if (VecGetX(cellular.x) > GRASS_PATCH_THRESHOLD) continue;
-
-        out[count].positionXY = MakeHalf2(FloatToHalf(wx - originX), FloatToHalf(wy));
-        out[count].positionZChunkIndex = (u32)FloatToHalf(wz - originZ);
+        out[count].positionXY = MakeHalf2(FloatToHalf(localX), FloatToHalf(wy - originY));
+        out[count].positionZChunkIndex = (u32)FloatToHalf(localZ);
         count++;
 
         float3 root = { wx, wy, wz };
@@ -123,7 +151,8 @@ static void TerrainGrassCreatePipeline(TerrainGrassState* tf)
         .stage = SDL_GPU_SHADERSTAGE_VERTEX,
         .entrypoint = "vert",
         .num_uniform_buffers = 1,
-        .num_storage_buffers = 1
+        .num_samplers = 1,
+        .num_storage_buffers = 2
     });
     SDL_GPUShader* frag = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
         .code = Shaders_GrassFrag_spv,
@@ -157,6 +186,7 @@ static void TerrainGrassCreatePipeline(TerrainGrassState* tf)
         .vertex_input_state = grassInput
     });
     CHECK_CREATE(tf->pipeline, "Terrain Grass Pipeline");
+    tf->sampleCount = g_RenderState.sceneSampleCount;
     SDL_ReleaseGPUShader(g_GPUDevice, vert);
     SDL_ReleaseGPUShader(g_GPUDevice, frag);
 }
@@ -222,7 +252,7 @@ bool TerrainGrass_UploadChunk(TerrainGrassState* tg, TerrainGrassChunk* chunk, c
         instances[i].positionZChunkIndex = (instances[i].positionZChunkIndex & 0xFFFFu) | (slot << 16);
     }
 
-    TerrainGrassChunkInfo info = { .origin = { chunk->origin.x, 0.0f, chunk->origin.z, 0.0f } };
+    TerrainGrassChunkInfo info = { .origin = { chunk->origin.x, chunk->origin.y, chunk->origin.z, 0.0f } };
     UpdateGPUBuffer(tg->grassBuffer, instances, chunk->count * sizeof(GrassInstance), (size_t)slot * GRASS_PER_CHUNK * sizeof(GrassInstance));
     UpdateGPUBuffer(tg->chunkBuffer, &info, sizeof(info), (size_t)slot * sizeof(TerrainGrassChunkInfo));
     chunk->slot = slot;
@@ -237,12 +267,25 @@ void TerrainGrass_FreeChunk(TerrainGrassState* tg, TerrainGrassChunk* chunk)
     *chunk = (TerrainGrassChunk){ .slot = UINT32_MAX };
 }
 
+// blades are stored interleaved, so a quarter or half prefix of a chunk covers it evenly
+static u32 TerrainGrassLodCount(const TerrainGrassChunk* chunk)
+{
+    float3 p = g_Camera.position;
+    f32 dx = p.x - Clampf32(p.x, chunk->aabbMin.x, chunk->aabbMax.x);
+    f32 dy = p.y - Clampf32(p.y, chunk->aabbMin.y, chunk->aabbMax.y);
+    f32 dz = p.z - Clampf32(p.z, chunk->aabbMin.z, chunk->aabbMax.z);
+    f32 distSq = dx * dx + dy * dy + dz * dz;
+    u32 lod = (u32)(distSq > T_GRASS_NEAR_DISTANCE * T_GRASS_NEAR_DISTANCE) +
+              (u32)(distSq > T_GRASS_MID_DISTANCE * T_GRASS_MID_DISTANCE);
+    return Maxu32(chunk->count >> lod, 1u);
+}
+
 void TerrainGrass_AppendDraw(TerrainGrassState* tg, const TerrainGrassChunk* chunk)
 {
     if (!tg || !tg->initialized || !chunk || chunk->slot == UINT32_MAX || chunk->count == 0u) return;
     if (!CheckAABBCulled(Vec3Load(&chunk->aabbMin.x), Vec3Load(&chunk->aabbMax.x), tg->frustum.planes)) return;
     if (tg->drawCount >= T_GRASS_MAX_DRAWS) return;
-    tg->draws[tg->drawCount++] = (SDL_GPUIndirectDrawCommand){ 6u, chunk->count, 0u, chunk->slot * GRASS_PER_CHUNK };
+    tg->draws[tg->drawCount++] = (SDL_GPUIndirectDrawCommand){ 6u, TerrainGrassLodCount(chunk), 0u, chunk->slot * GRASS_PER_CHUNK };
 }
 
 void TerrainGrass_EndFrame(TerrainGrassState* tg)
@@ -266,11 +309,19 @@ void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
     TerrainGrassState* tg = tgActive;
     if (!tg || !tg->initialized || tg->drawCount == 0u || !tg->pipeline || !tg->grassLayers.handle) return;
 
+    if (tg->sampleCount != g_RenderState.sceneSampleCount) // msaa setting changed
+    {
+        SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, tg->pipeline);
+        TerrainGrassCreatePipeline(tg);
+    }
+
     SDL_BindGPUGraphicsPipeline(pass, tg->pipeline);
     SDL_GPUBufferBinding instanceBinding = { tg->grassBuffer, 0 };
     SDL_BindGPUVertexBuffers(pass, 0, &instanceBinding, 1);
-    SDL_GPUBuffer* storage[1] = { tg->chunkBuffer };
-    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 1);
+    SDL_GPUTextureSamplerBinding shadowMap = { .texture = g_WindowState.tex_shadow_color, .sampler = g_RenderState.shadowSampler };
+    SDL_BindGPUVertexSamplers(pass, 0, &shadowMap, 1);
+    SDL_GPUBuffer* storage[2] = { tg->chunkBuffer, g_RenderState.shadowCascadeBuffer };
+    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 2);
     SDL_GPUTextureSamplerBinding grassTex = { .texture = tg->grassLayers.handle, .sampler = g_RenderState.sampler };
     SDL_BindGPUFragmentSamplers(pass, 0, &grassTex, 1);
 
@@ -282,6 +333,9 @@ void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
     vs.cameraTime[1] = g_Camera.position.y;
     vs.cameraTime[2] = g_Camera.position.z;
     vs.cameraTime[3] = (f32)SDL_GetTicks() * 0.001f;
+    vs.grassParams[0] = T_GRASS_VIEW_DISTANCE;
+    vs.grassParams[1] = GRASS_SCALE_MIN;
+    vs.grassParams[2] = GRASS_SCALE_MAX;
     SDL_PushGPUVertexUniformData(cmd, 0, &vs, sizeof(vs));
 
     float3 sun = GetRenderSunDirection();

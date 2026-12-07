@@ -17,6 +17,18 @@
 // box3d's collider build (b3CreateMesh, BVH) runs synchronously on the main thread; terrain
 // past this radius is unreachable, so gate collider creation by distance, not draw distance
 #define T_PHYSICS_COLLIDER_RADIUS 64.0f
+// one in-flight grass placement. keyed by chunk position, indices move on eviction
+typedef struct tGrassJob_
+{
+    int3          min;
+    float3        aabbMin;
+    float3        aabbMax;
+    JobHandle     handle;
+    u32           count;
+    bool          busy;
+    GrassInstance instances[GRASS_PER_CHUNK];
+} tGrassJob;
+
 typedef struct tMarchingTerrainState_
 {
     tDensityGenerator generator;
@@ -24,6 +36,8 @@ typedef struct tMarchingTerrainState_
     tBuildJob  buildJobs[T_MAX_BUILD_JOBS];
     TerrainChunkDraw* chunkDraws; // per-frame heap ranges, one indirect multidraw
     tChunk  chunks[T_MAX_CHUNKS];
+    tGrassJob grassJobs[T_GRASS_MAX_JOBS];
+    TerrainGrassState grass;
     HashMap chunkLookup; // key: tChunkKey, value: u32 index into chunks
     const FrustumPlanes* frustum;
     u64*    occupiedChunksBitset;
@@ -558,12 +572,126 @@ static void IntegrateFinishedBuilds(void)
     }
 }
 
+static void RunGrassJob(void* userData)
+{
+    tGrassJob* job = (tGrassJob*)userData;
+    job->count = Terrain_BuildChunkGrass(job->min, job->instances, &job->aabbMin, &job->aabbMax);
+}
+
+static void tIntegrateGrassJobs(void)
+{
+    u32 uploads = 0u;
+    for (u32 i = 0; i < T_GRASS_MAX_JOBS && uploads < T_GRASS_UPLOADS_PER_FRAME; i++)
+    {
+        tGrassJob* job = &gMarchingTerrain.grassJobs[i];
+        if (!job->busy || !JobSystem_IsJobDone(gMarchingTerrain.jobSystem, job->handle))
+            continue;
+
+        job->busy = false;
+        tChunk* chunk = tFindChunkByMin(job->min);
+        if (!chunk || !chunk->mesh.vertices.heapPtr)
+            continue;
+
+        TerrainGrass_FreeChunk(&gMarchingTerrain.grass, &chunk->grass);
+        if (job->count == 0u)
+            continue;
+
+        chunk->grass.count   = job->count;
+        chunk->grass.origin  = ToFloat3(job->min);
+        chunk->grass.aabbMin = job->aabbMin;
+        chunk->grass.aabbMax = job->aabbMax;
+        if (!TerrainGrass_UploadChunk(&gMarchingTerrain.grass, &chunk->grass, job->instances))
+        {
+            AX_WARN("terrain grass slots exhausted");
+            chunk->grassStale = true;
+            continue;
+        }
+        uploads++;
+    }
+}
+
+static bool tGrassJobInFlight(int3 min)
+{
+    for (u32 i = 0; i < T_GRASS_MAX_JOBS; i++) {
+        const tGrassJob* job = &gMarchingTerrain.grassJobs[i];
+        if (job->busy && job->min.x == min.x && job->min.y == min.y && job->min.z == min.z)
+            return true;
+    }
+    return false;
+}
+
+static void tScheduleGrassJob(tChunk* chunk)
+{
+    if (tGrassJobInFlight(chunk->min)) return;
+
+    for (u32 i = 0; i < T_GRASS_MAX_JOBS; i++)
+    {
+        tGrassJob* job = &gMarchingTerrain.grassJobs[i];
+        if (job->busy) continue;
+
+        job->min = chunk->min;
+        job->busy = true;
+        job->handle = JobSystem_Execute(gMarchingTerrain.jobSystem, RunGrassJob, job);
+        if (job->handle == 0) {
+            AX_WARN("terrain grass job submit failed");
+            job->busy = false;
+            return;
+        }
+        chunk->grassStale = false;
+        return;
+    }
+}
+
+// nearest bands first, so the blades around the camera appear before the horizon
+static void tScheduleGrassJobs(void)
+{
+    const f32 bands[3] = { T_GRASS_NEAR_DISTANCE, T_GRASS_MID_DISTANCE, T_GRASS_VIEW_DISTANCE };
+    for (u32 b = 0; b < 3u; b++)
+    for (u32 i = 0; i < gMarchingTerrain.chunkCount; i++)
+    {
+        tChunk* chunk = &gMarchingTerrain.chunks[i];
+        if (!chunk->grassStale || !chunk->mesh.vertices.heapPtr || !tChunkWithinRadius(chunk, bands[b]))
+            continue;
+        // out of slots: only chunks that already own one can be replaced
+        if (chunk->grass.slot == UINT32_MAX && gMarchingTerrain.grass.freeCount == 0u)
+            continue;
+        tScheduleGrassJob(chunk);
+    }
+}
+
+// places grass on near chunks, releases far ones and records this frame's draws
+static void tUpdateGrass(void)
+{
+    TerrainGrassState* grass = &gMarchingTerrain.grass;
+    TerrainGrass_BeginFrame(grass, gMarchingTerrain.frustum);
+    tIntegrateGrassJobs();
+
+    for (u32 i = 0; i < gMarchingTerrain.chunkCount; i++)
+    {
+        tChunk* chunk = &gMarchingTerrain.chunks[i];
+        if (!tChunkWithinRadius(chunk, T_GRASS_KEEP_DISTANCE))
+        {
+            if (chunk->grass.slot != UINT32_MAX) {
+                TerrainGrass_FreeChunk(grass, &chunk->grass);
+                chunk->grassStale = true;
+            }
+            continue;
+        }
+
+        TerrainGrass_AppendDraw(grass, &chunk->grass);
+    }
+    TerrainGrass_EndFrame(grass);
+    tScheduleGrassJobs();
+}
+
 // waits for every in-flight build and discards results that never got integrated;
 // must run before anything invalidates chunk indices or tears the system down
 static void tDrainBuildJobs(void)
 {
     if (!gMarchingTerrain.jobSystem) return;
     JobSystem_Wait(gMarchingTerrain.jobSystem);
+    for (u32 i = 0; i < T_GRASS_MAX_JOBS; i++)
+        gMarchingTerrain.grassJobs[i].busy = false;
     for (u32 i = 0; i < T_MAX_BUILD_JOBS; i++)
     {
         tBuildJob* job = &gMarchingTerrain.buildJobs[i];
@@ -594,6 +722,7 @@ static void tFreeChunkSlot(u32 index)
     tFreeMeshHandle(&chunk->mesh);
     tFreePendingMesh(chunk);
     Foliage_DestroyChunkFoliage(chunk);
+    TerrainGrass_FreeChunk(&gMarchingTerrain.grass, &chunk->grass);
     chunk->foliageCount = 0;
     DeAllocTLSF(chunk->density);
 
@@ -657,6 +786,7 @@ static void tClearChunks(void)
     tDrainBuildJobs();
     RendererSetTerrainChunkDraws(NULL, 0, 0);
     Foliage_ClearEntities();
+    TerrainGrass_Clear(&gMarchingTerrain.grass);
     IterateSetBits(gMarchingTerrain.occupiedChunksBitset, T_MAX_CHUNKS,
         tChunk* chunk = &gMarchingTerrain.chunks[bitId];
         tDestroyChunkPhysics(chunk);
@@ -689,6 +819,7 @@ static void tPromotePendingMeshes(void)
 
         tFreeMeshHandle(&chunk->mesh);
         if (chunk->pendingState == PENDING_EMPTY) {
+            TerrainGrass_FreeChunk(&gMarchingTerrain.grass, &chunk->grass);
             tClearChunkPending(chunk);
             tSetChunkState(chunk, CHUNK_READY);
             continue;
@@ -696,6 +827,7 @@ static void tPromotePendingMeshes(void)
 
         chunk->mesh = chunk->pendingMesh;
         chunk->pendingMesh = (tMeshHandle){0};
+        chunk->grassStale = true;
         tClearChunkPending(chunk);
         tSetChunkState(chunk, CHUNK_READY);
     });
@@ -767,7 +899,8 @@ static tChunk* GetOrCreateChunk(int3 min)
     *chunk = (tChunk){
         .min = min,
         .buildState = CHUNK_UNBUILT,
-        .pendingState = PENDING_NONE
+        .pendingState = PENDING_NONE,
+        .grass = { .slot = UINT32_MAX }
     };
     chunk->aabbMin = ToFloat3(min);
     chunk->aabbMax = F3AddF(chunk->aabbMin, (f32)T_CHUNK_CELLS);
@@ -963,6 +1096,7 @@ void tUpdate(void)
 {
     if (!tMarchingInit() || !tGetEnabled()) {
         RendererSetTerrainChunkDraws(NULL, 0, 0);
+        gMarchingTerrain.grass.drawCount = 0u;
         return;
     }
 
@@ -994,6 +1128,7 @@ void tUpdate(void)
         tSubmitShadowCasters();
     }
     s64 tSubmit = TimeNow();
+    tUpdateGrass();
 
     tSyncDirtyPhysics();
     s64 tPhysics = TimeNow();
@@ -1064,6 +1199,7 @@ void tMarchingDestroy()
 
     RendererSetTerrainChunkDraws(NULL, 0, 0);
     tClearChunks(); // drains in-flight builds first
+    TerrainGrass_Destroy(&gMarchingTerrain.grass);
     HMDestroy(&gMarchingTerrain.chunkLookup);
     DeAllocTLSF(gMarchingTerrain.chunkDraws);
     DeAllocTLSF(gMarchingTerrain.occupiedChunksBitset);

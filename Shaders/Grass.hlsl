@@ -7,6 +7,10 @@
 
 #include "Common.hlsl"
 #include "Bitpack.hlsl"
+#include "Shadow/Shadow.hlsl"
+
+#define GRASS_SHADOW_LIFT  0.3f    // meters above the root, keeps the base out of the terrain depth
+#define GRASS_SHADOW_BIAS  0.0001f
 
 cbuffer vs_params : register(b0, space1)
 {
@@ -25,7 +29,11 @@ cbuffer ps_params : register(b0, space3)
 
 // one float4 per terrain chunk slot: world origin of the chunk in meters (w unused)
 struct GrassChunkInfo { float4 origin; };
-StructuredBuffer<GrassChunkInfo> Chunks : register(t0);
+// vertex stage: sampled textures come first, storage buffers after them
+Texture2D<float> ShadowMap     : register(t0);
+SamplerState     ShadowSampler : register(s0);
+StructuredBuffer<GrassChunkInfo> Chunks : register(t1);
+StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t2);
 
 Texture2DArray<float4> GrassTex     : register(t0, space2);
 SamplerState           GrassSampler : register(s0, space2);
@@ -42,6 +50,7 @@ struct VSOutput
     float2 uv        : TEXCOORD0;
     float  occlusion : TEXCOORD1;
     float  texNoise  : TEXCOORD2;
+    float  shadow    : TEXCOORD3;
 };
 
 float Rand1(float p)  { return frac(sin(p * 12.9898) * 43758.5453); }
@@ -66,6 +75,27 @@ static const float2 kCorners[6] = {
     float2(-0.5, 0.0), float2(0.5, 0.0), float2(-0.5, 1.0),
     float2( 0.5, 0.0), float2(0.5, 1.0), float2(-0.5, 1.0)
 };
+
+// one filtered sun shadow lookup per vertex, interpolated over the blade. it uses an upright
+// position instead of the billboard corner so the shadow does not swim with the camera
+float GrassSunShadow(float3 pos, float viewDepth)
+{
+    ShadowCascadeBuffer cascades = sShadowCascades[0];
+    uint cascade = 0u;
+    if (viewDepth > cascades.splitDistances.x) cascade = 1u;
+    if (viewDepth > cascades.splitDistances.y) cascade = 2u;
+
+    float4 shadowPos = MulShadowCascade(cascades, cascade, float4(pos, 1.0));
+    float3 proj = shadowPos.xyz / shadowPos.w;
+    float2 uv = proj.xy * float2(0.5, -0.5) + 0.5;
+    if (any(uv < 0.0) || any(uv > 1.0) || proj.z < 0.0 || proj.z > 1.0)
+        return 1.0;
+
+    uint width, height;
+    ShadowMap.GetDimensions(width, height);
+    float size = float(max(width >> cascade, 1u));
+    return ShadowCompareBilinear(ShadowMap, ShadowSampler, uv, size, float(cascade), proj.z - GRASS_SHADOW_BIAS);
+}
 
 VSOutput vert(VSInput input)
 {
@@ -103,6 +133,8 @@ VSOutput vert(VSInput input)
     o.uv          = uv;
     o.occlusion   = corner.y; // 0 root -> darker, 1 tip -> lit
     o.texNoise    = GNoise(worldPos.xz * 0.2);
+    float3 shadowSample = worldPos + float3(0.0, max(local.y, GRASS_SHADOW_LIFT), 0.0);
+    o.shadow      = GrassSunShadow(shadowSample, -camPos.z);
     return o;
 }
 
@@ -124,10 +156,11 @@ float4 frag(VSOutput i) : SV_Target0
     float4 color = SampleGrassColor(i.uv, i.texNoise, cutout);
     clip(cutout);
 
-    float NdotL = clamp(-uSunDirection.y, 0.2, 1.0);
+    float NdotL = clamp(uSunDirection.y, 0.2, 1.0);
     float3 ambient = float3(0.35, 0.42, 0.50);
     float3 diffuse = float3(1.0, 0.98, 0.90) * NdotL;
-    float3 lit = color.rgb * (ambient + diffuse);
+    // ambient dims a little too, otherwise shadowed grass glows next to the shadowed terrain
+    float3 lit = color.rgb * (ambient * lerp(0.6, 1.0, i.shadow) + diffuse * i.shadow);
     lit *= max(EaseOutCubic(i.occlusion), 0.35); // gently darken toward the root
 
     return float4(lit, 1.0);

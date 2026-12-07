@@ -555,7 +555,7 @@ static void GetRandom(u32 s, s32 count, f32* rnd)
     }
 }
 
-static void GetExistance(s32 chunkX, s32 chunkZ, s32 axis, f32 frequency, u32 seed, f32* cx)
+void Foliage_GetExistance(s32 chunkX, s32 chunkZ, s32 axis, f32 frequency, u32 seed, f32* cx)
 {
     u32 hash = WangHash(seed ^ 0xA511E9B3U);
     f32 offsetX = (f32)(hash & 0xFFFFu) * 0.481632f;
@@ -589,7 +589,7 @@ static void GetDensityPerlin(s32 chunkX, s32 chunkZ, v128f density, s32 axis, u3
     }
 }
 
-static void GetRarityGate(s32 chunkX, s32 chunkZ, s32 axis, f32 rarity, f32* r, u32 seed)
+void Foliage_GetRarityGate(s32 chunkX, s32 chunkZ, s32 axis, f32 rarity, f32* r, u32 seed)
 {
     for (s32 x = 0; x < axis; x++)
     {
@@ -661,9 +661,9 @@ static void RunFoliageJob(void* userData)
         noiseAxis = Clamps32((noiseAxis + 3) & ~3, 4, T_NOISE_AXIS_MAX);
 
         GetRandom(seed, noiseAxis * noiseAxis * 6, rnd);
-        GetExistance(job->chunkMin.x, job->chunkMin.z, noiseAxis, noiseFrequency, typeNoiseSeed, existance);
+        Foliage_GetExistance(job->chunkMin.x, job->chunkMin.z, noiseAxis, noiseFrequency, typeNoiseSeed, existance);
         GetDensityPerlin(job->chunkMin.x, job->chunkMin.z, VecSet1(density), noiseAxis, typeNoiseSeed, densityX, densityY);
-        GetRarityGate(job->chunkMin.x, job->chunkMin.z, noiseAxis, rarityGate, rarity, typeNoiseSeed);
+        Foliage_GetRarityGate(job->chunkMin.x, job->chunkMin.z, noiseAxis, rarityGate, rarity, typeNoiseSeed);
         s32 rId = 0, ix = 0, iz = 0;
         for (f32 x = density * 0.5f; x < T_CHUNK_CELLS && ix < noiseAxis; x += densityX[ix], ix++)
         {
@@ -1034,8 +1034,8 @@ static void NoiseUI()
         static f32 noise[TexSize * TexSize];
         static f32 rarity[TexSize * TexSize];
         
-        GetExistance(0, 0, TexSize, 0.005f, Seed32(), noise);
-        GetRarityGate(0, 0, TexSize, 0.6f, rarity, 325u);
+        Foliage_GetExistance(0, 0, TexSize, 0.005f, Seed32(), noise);
+        Foliage_GetRarityGate(0, 0, TexSize, 0.6f, rarity, 325u);
         
         u8 result[TexSize * TexSize];
         for (s32 i = 0; i < TexSize * TexSize; i++)

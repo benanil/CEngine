@@ -8,13 +8,18 @@
 #include "Math/Vec3Wide.h"
 
 #define GRASS_PER_METER        4
-#define GRASS_PER_ROW          (GRASS_PER_METER * T_CHUNK_CELLS)     // 64 blades per chunk axis
-#define GRASS_PER_CHUNK        (GRASS_PER_ROW * GRASS_PER_ROW)            // 4096, per grass column cap
+#define GRASS_PER_CHUNK        (2 * GRASS_PER_METER * T_CHUNK_CELLS * T_CHUNK_CELLS) // 2048, slot size
 // element COUNT (not bytes) of the shared grass instance heap. only near lod0 chunks
-// grow grass, so a fraction of MAX_CHUNKS * GRASS_PER_CHUNK is plenty. ~1M * 8B = 8 MB
+// grow grass, so a fraction of MAX_CHUNKS * GRASS_PER_CHUNK is plenty. ~1M * 8B = 8 MB, 512 slots
 #define T_MAX_GRASS      (1u << 20)
 #define T_GRASS_MAX_SLOTS (T_MAX_GRASS / GRASS_PER_CHUNK)
 #define T_GRASS_MAX_DRAWS 4096u
+#define T_GRASS_NEAR_DISTANCE   40.0f  // all blades
+#define T_GRASS_MID_DISTANCE    80.0f  // half of the blades, a quarter past this
+#define T_GRASS_VIEW_DISTANCE   200.0f
+#define T_GRASS_KEEP_DISTANCE   165.0f // hysteresis, slots are freed past this
+#define T_GRASS_MAX_JOBS        4u
+#define T_GRASS_UPLOADS_PER_FRAME 2u  // every upload waits on a gpu fence
 
 // chunk grid: 16^3 cells, 17^3 cell corners, one extra sample on every side for
 // central difference gradients -> 19^3 samples. sample (x,y,z) maps to corner (x-1,y-1,z-1)
@@ -107,6 +112,7 @@ typedef struct TerrainGrassChunk_
 typedef struct TerrainFoliageState_
 {
     SDL_GPUGraphicsPipeline* pipeline;
+    SDL_GPUSampleCount sampleCount; // msaa count the pipeline was built with
     SDL_GPUBuffer* grassBuffer;
     SDL_GPUBuffer* chunkBuffer;
     SDL_GPUBuffer* indirectBuffer;
@@ -241,6 +247,8 @@ typedef struct tChunk_
     u8    pendingFrames;
     // terrain collider owned directly by this chunk (no shared slot pool/cap anymore).
     // physicsBody is a stored b3BodyId (b3StoreBodyId/b3LoadBodyId), 0 = none.
+    TerrainGrassChunk grass;
+    bool  grassStale; // live mesh changed, blades need placing again
     u64   physicsBody;
     struct b3MeshData* physicsMesh;
     ChunkBuildState  buildState;
@@ -269,6 +277,10 @@ void Foliage_DestroyChunkFoliage(tChunk* chunk);
 // per-frame: schedules foliage (re)builds for stale resident chunks and integrates
 // finished worker jobs. called once from tUpdate
 void Foliage_Update(void);
+// placement noises over an axis*axis grid of world meters starting at (chunkX, chunkZ),
+// indexed [x * axis + z]. axis must be a multiple of 4, outputs SIMD aligned. thread safe
+void Foliage_GetExistance(s32 chunkX, s32 chunkZ, s32 axis, f32 frequency, u32 seed, f32* cx);
+void Foliage_GetRarityGate(s32 chunkX, s32 chunkZ, s32 axis, f32 rarity, f32* r, u32 seed);
 
 // one in-flight chunk build on a JobSystem worker. the main thread fills the inputs,
 // launches the job and reads the outputs after JobSystem_IsJobDone; exactly one job
