@@ -24,7 +24,6 @@ typedef struct RenderSettings_
     bool enableHeightFog;
     bool enableSoftParticles; // particles fade out near opaque geometry, needs the depth texture. off on low and mobile
     u32 msaaSamples;        // requested scene MSAA samples: 1, 2, 4, or 8. UI/post stay single-sample
-    f32 terrainLodFactor;   // scales the terrain lod ring radii, 1 = default reach
     f32 hbaoRadius;
     f32 hbaoBias;
     f32 hbaoIntensity;
@@ -59,6 +58,10 @@ typedef struct RenderSettings_
     f32 dayLengthSeconds;   // real seconds per 24h, 0 freezes the clock
     f32 sunYaw;
     f32 sunPitch;
+    bool enableWeather;     // cloudCoverage and fogginess follow the weather cycle
+    f32 weatherSeconds;     // real seconds per weather state
+    f32 cloudCoverage;      // 0 clear sky, 1 overcast
+    f32 fogginess;          // 0 height fog only, 1 thick distance fog
     f32 shadowMaxDistance;
     f32 shadowCameraDistance;
     f32 shadowCasterDepthMargin;

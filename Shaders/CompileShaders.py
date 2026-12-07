@@ -12,6 +12,9 @@ SPV_DIR = SHADER_DIR / "spv"
 MSL_DIR = SHADER_DIR / "msl"
 BUILD_DIR = SHADER_DIR / "Build"
 
+# preprocessor defines passed to every shader, filled by the command line (--mobile)
+DEFINES: List[str] = []
+
 GRAPHICS_SHADERS = [
     ("SurfaceForward", "vert", "frag"),
     ("SkinnedForward", "vert", "frag"),
@@ -210,6 +213,7 @@ def compile_spv_with_dxc(
             "-T", target,
             "-E", entry,
             "-enable-16bit-types",
+            *["-D" + define for define in DEFINES],
             "-I", str(SHADER_DIR),
             "-I", str(hlsl.parent),
             str(hlsl),
@@ -235,6 +239,7 @@ def compile_with_shadercross(
             "-t", shader_stage(target),
             "-e", entry,
             "-I", str(hlsl.parent),
+            *["-D" + define for define in DEFINES],
             "-o", str(output),
             str(hlsl),
         ],
@@ -364,7 +369,16 @@ def main() -> int:
         help="Output shader header format. Defaults to msl on macOS, spv elsewhere.",
     )
 
+    parser.add_argument(
+        "--mobile",
+        action="store_true",
+        help="Compile the cheaper mobile variants (defines IS_MOBILE). Overwrites the same headers as the desktop build.",
+    )
+
     args = parser.parse_args()
+
+    if args.mobile:
+        DEFINES.append("IS_MOBILE=1")
 
     compile_all_shaders(args.format)
 

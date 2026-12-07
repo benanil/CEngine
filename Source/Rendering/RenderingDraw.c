@@ -34,6 +34,9 @@ float3 GetSkySunDirection(void)
 float3 GetRenderSunDirection(void)
 {
     float3 direction = GetSkySunDirection();
+    // the moon sits opposite the sun, it takes over lighting and shadows once the sun is down
+    if (g_RenderSettings.enableTimeOfDay && direction.y < 0.0f)
+        direction = (float3){ -direction.x, -direction.y, -direction.z };
     const f32 minElevation = 0.139f; // sin(8 degrees)
     if (direction.y >= minElevation)
         return direction;
@@ -52,6 +55,119 @@ void UpdateTimeOfDay(f32 deltaTime)
     if (!settings->enableTimeOfDay || settings->dayLengthSeconds <= 0.0f) return;
     f32 hours = settings->timeOfDay + Clampf32(deltaTime, 0.0f, 0.1f) * (24.0f / settings->dayLengthSeconds);
     settings->timeOfDay = hours - 24.0f * (f32)((s32)(hours / 24.0f)); // wrap without a stdlib fmod
+}
+
+f32 GetDayFactor(void)
+{
+    return SmoothStep(-0.10f, 0.25f, GetSkySunDirection().y);
+}
+
+// share of the direct light that gets through the clouds and fog
+static f32 GetWeatherTransmittance(void)
+{
+    f32 overcast = SmoothStep(0.5f, 1.0f, g_RenderSettings.cloudCoverage);
+    return (1.0f - 0.75f * overcast) * (1.0f - 0.5f * Saturatef32(g_RenderSettings.fogginess));
+}
+
+void GetRenderSunLight(f32 outColor[4])
+{
+    f32 elevation = GetSkySunDirection().y;
+    bool moon = g_RenderSettings.enableTimeOfDay && elevation < 0.0f;
+    // fades to zero at the horizon, so the sun / moon direction swap is invisible
+    f32 height = g_RenderSettings.enableTimeOfDay ? SmoothStep(0.0f, 0.2f, Absf32(elevation)) : 1.0f;
+    f32 strength = height * GetWeatherTransmittance();
+    static const f32 bodyColor[2][3] = {
+        { 1.0f  , 1.0f  , 1.0f   }, // sun
+        { 0.018f, 0.028f, 0.052f }  // moon
+    };
+    for (u32 i = 0; i < 3u; i++)
+        outColor[i] = bodyColor[moon][i] * strength;
+    outColor[3] = Lerpf32(0.08f, 1.0f, GetDayFactor());
+}
+
+void GetVertexLighting(VertexLighting* out)
+{
+    *out = (VertexLighting){0};
+    float3 sun = GetRenderSunDirection();
+    out->sunDirection[0] = sun.x;
+    out->sunDirection[1] = sun.y;
+    out->sunDirection[2] = sun.z;
+    GetRenderSunLight(out->sunColor);
+    if (!g_RenderSettings.enableLocalLights) return;
+
+    const u32 maxLights = IsMobilePlatform() ? VERTEX_LIGHT_COUNT / 4u : VERTEX_LIGHT_COUNT;
+    // insertion sort into the closest set, score is the distance from the camera to the light's sphere
+    f32 scores[VERTEX_LIGHT_COUNT];
+    u32 count = 0u;
+    for (u32 i = 0; i < g_RenderState.numLights; i++)
+    {
+        const f32* positionRadius = (const f32*)&g_RenderLights[i].positionRadius;
+        float3 toLight = F3Sub((float3){ positionRadius[0], positionRadius[1], positionRadius[2] }, g_Camera.position);
+        f32 radius = positionRadius[3];
+        if (F3Dot(toLight, g_Camera.front) < -radius) continue; // fully behind the camera
+
+        f32 score = Sqrtf(F3Dot(toLight, toLight)) - radius;
+        if (count == maxLights && score >= scores[count - 1u]) continue;
+        u32 slot = count < maxLights ? count++ : count - 1u;
+        for (; slot > 0u && scores[slot - 1u] > score; slot--)
+        {
+            scores[slot] = scores[slot - 1u];
+            out->lightIndices[slot] = out->lightIndices[slot - 1u];
+        }
+        scores[slot] = score;
+        out->lightIndices[slot] = i;
+    }
+    out->lightCount[0] = count;
+}
+
+void GetFogParams(f32 colorDensity[4], f32 params[4], f32 weather[4])
+{
+    const RenderSettings* settings = &g_RenderSettings;
+    f32 day = GetDayFactor();
+    f32 fogginess = Saturatef32(settings->fogginess);
+    f32 coverage = Saturatef32(settings->cloudCoverage);
+    f32 light = Lerpf32(0.025f, 1.0f, day) * Lerpf32(1.0f, 0.75f, SmoothStep(0.5f, 1.0f, coverage));
+    // overcast and thick fog lose the blue tint
+    f32 gray = Maxf32(fogginess, SmoothStep(0.5f, 1.0f, coverage));
+    f32 luminance = settings->fogColor[0] * 0.2126f + settings->fogColor[1] * 0.7152f + settings->fogColor[2] * 0.0722f;
+    for (u32 i = 0; i < 3u; i++)
+        colorDensity[i] = Lerpf32(settings->fogColor[i], luminance, gray * 0.7f) * light;
+    // foggy weather thickens the height layer and lifts it up from the valleys
+    colorDensity[3] = Lerpf32(settings->fogDensity, Maxf32(settings->fogDensity, 0.6f), fogginess);
+    params[0] = settings->fogHeight + 15.0f * fogginess;
+    params[1] = Lerpf32(settings->fogFalloff, settings->fogFalloff * 0.8f, fogginess);
+    params[2] = settings->fogSunScatter * day * (1.0f - gray);
+    params[3] = settings->enableHeightFog ? 1.0f : 0.0f;
+    weather[0] = coverage;
+    weather[1] = fogginess;
+    weather[2] = 0.0f;
+    weather[3] = 0.0f;
+}
+
+void UpdateWeather(f32 deltaTime)
+{
+    // x cloud coverage, y fogginess
+    static const f32 states[][2] = {
+        { 0.40f, 0.00f }, // fair
+        { 0.65f, 0.00f }, // cloudy
+        { 0.20f, 0.00f }, // clear
+        { 0.95f, 0.15f }, // overcast
+        { 0.60f, 1.00f }, // foggy
+        { 0.45f, 0.20f }  // hazy
+    };
+    static f32 clock = 0.0f; // in states
+    RenderSettings* settings = &g_RenderSettings;
+    if (!settings->enableWeather || settings->weatherSeconds <= 0.0f) return;
+
+    const u32 count = (u32)SDL_arraysize(states);
+    clock += Clampf32(deltaTime, 0.0f, 0.1f) / settings->weatherSeconds;
+    if (clock >= (f32)count) clock -= (f32)count;
+    u32 index = (u32)clock % count;
+    u32 next = (index + 1u) % count;
+    // hold the state, then blend into the next one
+    f32 blend = SmoothStep(0.6f, 1.0f, clock - (f32)(u32)clock);
+    settings->cloudCoverage = Lerpf32(states[index][0], states[next][0], blend);
+    settings->fogginess = Lerpf32(states[index][1], states[next][1], blend);
 }
 
 static void DrawRenderBufferDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, bool isSkinned, Scene* scene,
@@ -216,7 +332,9 @@ void RenderSceneForward(SDL_GPUCommandBuffer* cmd, const ScenePassContext* ctx, 
         u32 localLightsEnabled;
         f32 ambientBoost;
         u32 pad0[2];
+        f32 sunColor[4];
     } fragmentParams = {0};
+    GetRenderSunLight(fragmentParams.sunColor);
     fragmentParams.sunDirection[0] = sunDirection.x;
     fragmentParams.sunDirection[1] = sunDirection.y;
     fragmentParams.sunDirection[2] = sunDirection.z;
@@ -396,7 +514,9 @@ void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 vi
         u32 tileSize;
         u32 localLightsEnabled;
         u32 pad0[3];
+        f32 sunColor[4];
     } fragmentParams = {0};
+    GetRenderSunLight(fragmentParams.sunColor);
     fragmentParams.brushPosRadius[0] = g_TerrainBrushPosRadius[0];
     fragmentParams.brushPosRadius[1] = g_TerrainBrushPosRadius[1];
     fragmentParams.brushPosRadius[2] = g_TerrainBrushPosRadius[2];

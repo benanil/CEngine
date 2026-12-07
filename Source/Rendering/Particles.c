@@ -581,7 +581,7 @@ void Particles_CreatePipelines(void)
     SDL_GPUShader* vert = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
         .code = Shaders_ParticleDrawVert_spv, .code_size = sizeof(Shaders_ParticleDrawVert_spv),
         .format = shaderformat, .stage = SDL_GPU_SHADERSTAGE_VERTEX, .entrypoint = "vert",
-        .num_uniform_buffers = 1, .num_storage_buffers = 3
+        .num_uniform_buffers = 2, .num_samplers = 1, .num_storage_buffers = 5
     });
     SDL_GPUShader* frag = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
         .code = Shaders_ParticleDrawFrag_spv, .code_size = sizeof(Shaders_ParticleDrawFrag_spv),
@@ -725,15 +725,20 @@ void Particles_Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
 
     ParticleViewParams params = { .view = g_Camera.view, .proj = g_Camera.projection };
     mat4x4 invProj = M44Inverse(g_Camera.projection);
-    SDL_GPUBuffer* storage[3] = { gPoolBuffer, gAliveBuffer, gRectBuffer };
+    SDL_GPUBuffer* storage[5] = { gPoolBuffer, gAliveBuffer, gRectBuffer, g_RenderState.shadowCascadeBuffer, g_RenderState.lightBuffer };
+    SDL_GPUTextureSamplerBinding shadowMap = { .texture = g_WindowState.tex_shadow_color, .sampler = g_RenderState.shadowSampler };
     SDL_GPUTextureSamplerBinding samplers[2] = {
         { .texture = gAtlasTexture,                .sampler = gAtlasSampler },
         { .texture = g_WindowState.tex_hiz_depth,  .sampler = g_RenderState.hiZSampler }
     };
     SDL_BindGPUGraphicsPipeline(pass, gDrawPipeline);
-    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 3);
+    SDL_BindGPUVertexSamplers(pass, 0, &shadowMap, 1);
+    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 5);
     SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
     SDL_PushGPUVertexUniformData(cmd, 0, &params, sizeof(params));
+    VertexLighting lighting;
+    GetVertexLighting(&lighting);
+    SDL_PushGPUVertexUniformData(cmd, 1, &lighting, sizeof(lighting));
     struct { mat4x4 invProj; f32 soft[4]; } fragParams = { invProj, { g_RenderSettings.enableSoftParticles ? gSoftness : 0.0f, 0.0f, 0.0f, 0.0f } };
     SDL_PushGPUFragmentUniformData(cmd, 0, &fragParams, sizeof(fragParams));
     SDL_DrawGPUPrimitivesIndirect(pass, gArgsBuffer, 0, 1);

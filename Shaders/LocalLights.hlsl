@@ -21,6 +21,12 @@
 #include "CommonStructs.hlsl"
 #include "Shadow/Shadow.hlsl"
 
+#ifdef IS_MOBILE
+    #define LOCAL_SHADOW_TAPS 4
+#else
+    #define LOCAL_SHADOW_TAPS 8
+#endif
+
 uint LocalLights_PointShadowFace(float3 lightToWorld)
 {
     float3 a = abs(lightToWorld);
@@ -78,14 +84,14 @@ float LocalLights_SamplePointShadow(LightGPU light, float3 worldPos, float3 norm
     float shadow = 0.0f;
 
     [unroll]
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < LOCAL_SHADOW_TAPS; i++)
     {
         float2 sampleUV = clamp(uv + ShadowKernel[i] * texel * 1.5f, texel * 0.5f, 1.0f - texel * 0.5f);
         float2 atlasUV = float2((sampleUV.x + float(face)) / float(POINT_SHADOW_FACE_COUNT), sampleUV.y);
         float mapDepth = PointShadowTexture.SampleLevel(PointShadowSampler, float3(atlasUV, float(shadowIndex)), 0.0f);
         shadow += float(LocalLights_LinearDepth(mapDepth, POINT_SHADOW_NEAR_PLANE, zFar) >= receiver);
     }
-    return shadow * 0.125f;
+    return shadow * (1.0f / LOCAL_SHADOW_TAPS);
 }
 
 float LocalLights_SampleSpotShadow(LightGPU light, float3 worldPos, float3 normal, float3 lightDir)
@@ -115,13 +121,13 @@ float LocalLights_SampleSpotShadow(LightGPU light, float3 worldPos, float3 norma
     float shadow = 0.0f;
 
     [unroll]
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < LOCAL_SHADOW_TAPS; i++)
     {
         float2 sampleUV = uv + ShadowKernel[i] * texel * 1.25f;
         float mapDepth = SpotShadowTexture.SampleLevel(SpotShadowSampler, float3(sampleUV, float(shadowIndex)), 0.0f);
         shadow += float(LocalLights_LinearDepth(mapDepth, SPOT_SHADOW_NEAR_PLANE, zFar) >= receiver);
     }
-    return shadow * (1.0f / 8.0f);
+    return shadow * (1.0f / LOCAL_SHADOW_TAPS);
 }
 
 // discard-free local light: returns 0 contribution when the surface is outside the

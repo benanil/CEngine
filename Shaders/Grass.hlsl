@@ -7,10 +7,10 @@
 
 #include "Common.hlsl"
 #include "Bitpack.hlsl"
+#include "CommonStructs.hlsl"
 #include "Shadow/Shadow.hlsl"
 
 #define GRASS_SHADOW_LIFT  0.3f    // meters above the root, keeps the base out of the terrain depth
-#define GRASS_SHADOW_BIAS  0.0001f
 #define GRASS_MAX_PUSHERS  8            // TERRAIN_GRASS_MAX_PUSHERS
 #define GRASS_LEAN_START   0.5          // view steepness (sin of the angle) where blades start to lean
 #define GRASS_LEAN_END     0.95         // from here up they fully face the camera
@@ -30,11 +30,6 @@ cbuffer vs_params : register(b0, space1)
     float4   uPushers[GRASS_MAX_PUSHERS]; // xyz world position, w radius
 };
 
-cbuffer ps_params : register(b0, space3)
-{
-    float4 uSunDirection; // xyz sun direction
-};
-
 // one float4 per terrain chunk slot: world origin of the chunk in meters (w unused)
 struct GrassChunkInfo { float4 origin; };
 // vertex stage: sampled textures come first, storage buffers after them
@@ -42,6 +37,9 @@ Texture2D<float> ShadowMap     : register(t0);
 SamplerState     ShadowSampler : register(s0);
 StructuredBuffer<GrassChunkInfo> Chunks : register(t1);
 StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t2);
+StructuredBuffer<LightGPU> sLights : register(t3);
+
+#include "VertexLighting.hlsl"
 
 Texture2DArray<float4> GrassTex     : register(t0, space2);
 SamplerState           GrassSampler : register(s0, space2);
@@ -57,7 +55,7 @@ struct VSOutput
     float4 position  : SV_Position;
     float2 uv        : TEXCOORD0;
     float  occlusion : TEXCOORD1;
-    float  shadow    : TEXCOORD2;
+    float3 light     : TEXCOORD2;
     float3 tint      : TEXCOORD3;
     nointerpolation uint layer : TEXCOORD4;
 };
@@ -84,27 +82,6 @@ static const float2 kCorners[6] = {
     float2(-0.5, 0.0), float2(0.5, 0.0), float2(-0.5, 1.0),
     float2( 0.5, 0.0), float2(0.5, 1.0), float2(-0.5, 1.0)
 };
-
-// one filtered sun shadow lookup per vertex, interpolated over the blade. it uses an upright
-// position instead of the billboard corner so the shadow does not swim with the camera
-float GrassSunShadow(float3 pos, float viewDepth)
-{
-    ShadowCascadeBuffer cascades = sShadowCascades[0];
-    uint cascade = 0u;
-    if (viewDepth > cascades.splitDistances.x) cascade = 1u;
-    if (viewDepth > cascades.splitDistances.y) cascade = 2u;
-
-    float4 shadowPos = MulShadowCascade(cascades, cascade, float4(pos, 1.0));
-    float3 proj = shadowPos.xyz / shadowPos.w;
-    float2 uv = proj.xy * float2(0.5, -0.5) + 0.5;
-    if (any(uv < 0.0) || any(uv > 1.0) || proj.z < 0.0 || proj.z > 1.0)
-        return 1.0;
-
-    uint width, height;
-    ShadowMap.GetDimensions(width, height);
-    float size = float(max(width >> cascade, 1u));
-    return ShadowCompareBilinear(ShadowMap, ShadowSampler, uv, size, float(cascade), proj.z - GRASS_SHADOW_BIAS);
-}
 
 // tip offset from nearby characters and objects
 float3 GrassPush(float3 root)
@@ -168,8 +145,14 @@ VSOutput vert(VSInput input)
     float texNoise = GNoise(worldPos.xz * 0.05);
     o.layer       = texNoise > 0.6 ? 1u : 0u;
     o.tint        = lerp(kTint, kTintVariant, smoothstep(0.6, 0.7, texNoise));
-    float3 shadowSample = worldPos + float3(0.0, max(local.y, GRASS_SHADOW_LIFT), 0.0);
-    o.shadow      = GrassSunShadow(shadowSample, -camPos.z);
+    // lit per vertex at an upright position instead of the billboard corner so the light does not swim with the camera
+    float3 lightSample = worldPos + float3(0.0, max(local.y, GRASS_SHADOW_LIFT), 0.0);
+    float shadow  = VertexSunShadow(lightSample, -camPos.z);
+    float NdotL   = clamp(uSunDirection.y, 0.2, 1.0);
+    // ambient dims a little too, otherwise shadowed grass glows next to the shadowed terrain
+    float3 ambient = float3(0.35, 0.42, 0.50) * uSunColor.w * lerp(0.6, 1.0, shadow);
+    float3 diffuse = float3(1.0, 0.98, 0.90) * NdotL * uSunColor.rgb * shadow;
+    o.light       = ambient + diffuse + VertexLocalLights(lightSample);
     return o;
 }
 
@@ -179,11 +162,7 @@ float4 frag(VSOutput i) : SV_Target0
     clip(tex.a - 0.5); // discard the transparent background pixels
     float3 color = tex.rgb * i.tint;
 
-    float NdotL = clamp(uSunDirection.y, 0.2, 1.0);
-    float3 ambient = float3(0.35, 0.42, 0.50);
-    float3 diffuse = float3(1.0, 0.98, 0.90) * NdotL;
-    // ambient dims a little too, otherwise shadowed grass glows next to the shadowed terrain
-    float3 lit = color * (ambient * lerp(0.6, 1.0, i.shadow) + diffuse * i.shadow);
+    float3 lit = color * i.light;
     lit *= max(EaseOutCubic(i.occlusion), 0.35); // gently darken toward the root
 
     return float4(lit, 1.0);

@@ -1,15 +1,23 @@
-#define GODRAY_MAX_SAMPLES 128
+#ifdef IS_MOBILE
+    #define GODRAY_MAX_SAMPLES 24
+#else
+    #define GODRAY_MAX_SAMPLES 128
+#endif
 
 float ComputeGodRays(float2 uv)
 {
     const float rayExposure = 0.2f;
-    const float decay = 0.96815f;
     const float density = 0.926f;
     const float weight = 0.587f;
 
     int numSamples = clamp((int)godRaySamples, 0, GODRAY_MAX_SAMPLES);
     if (numSamples <= 0 || godRayIntensity <= 0.0f) return 0.0f;
     if (any(sunPos < -0.5f) || any(sunPos > 1.5f)) return 0.0f;
+#ifdef IS_MOBILE
+    float decay = pow(0.96815f, 64.0f / float(numSamples)); // same falloff along the ray with the longer steps
+#else
+    const float decay = 0.96815f;
+#endif
 
     float2 deltaTexCoord = (uv - sunPos) * (density / float(numSamples));
     float illuminationDecay = 1.0f;

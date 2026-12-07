@@ -72,6 +72,7 @@ cbuffer ps_params : register(b0, space3)
     uint   uTileSize;
     uint   uLocalLightsEnabled;
     uint3  uPad0;
+    float4 uSunColor; // rgb direct light scale, w ambient scale
 };
 
 int DecodeS16(uint v) {
@@ -154,8 +155,12 @@ float4 frag(VSOutput i) : SV_Target0
 
     float4 albedoSample = SampleTriplanarLayer(AlbedoLayers, layerA, i.worldPos, triBlend) * wA
                         + SampleTriplanarLayer(AlbedoLayers, layerB, i.worldPos, triBlend) * wB;
+#ifdef IS_MOBILE
+    float4 armSample = SampleTriplanarLayer(ArmLayers, wA >= wB ? layerA : layerB, i.worldPos, triBlend);
+#else
     float4 armSample = SampleTriplanarLayer(ArmLayers, layerA, i.worldPos, triBlend) * wA
                      + SampleTriplanarLayer(ArmLayers, layerB, i.worldPos, triBlend) * wB;
+#endif
 
     // float normalLayer = wA >= wB ? layerA : layerB;
 	float3 shadingN = N; // SampleTriplanarNormal(normalLayer, i.worldPos, triBlend, N);
@@ -180,8 +185,8 @@ float4 frag(VSOutput i) : SV_Target0
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0);
     
     float3 color = ApplyPBR(baseColor, shadingN, viewDir, metallic, roughness,
-                            shadow, ao, uSunDirection.xyz, 2.0f);
-    color += baseColor * (0.08 + saturate(shadingN.y) * 0.08);
+                            shadow, ao, uSunDirection.xyz, 2.0f, uSunColor);
+    color += baseColor * (0.08 + saturate(shadingN.y) * 0.08) * uSunColor.w;
     if (uLocalLightsEnabled != 0u)
         color += AccumulateTileLights(baseColor, shadingN, viewDir, metallic, roughness,
                                       i.worldPos, ao, uint2(i.position.xy), uTilesX, uTileSize);

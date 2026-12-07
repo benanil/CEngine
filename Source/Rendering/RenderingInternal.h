@@ -126,8 +126,28 @@ void InitRenderPipelines(void);
 void DestroyRenderPipelines(void);
 
 ShadowCascadeData GetShadowCascades(void);
-// direction used for lighting and shadows, never drops far below the horizon so the shading does not invert at night
+// direction used for lighting and shadows, the sun by day and the moon by night. never drops far below the
+// horizon so the shading does not invert
 float3 GetRenderSunDirection(void);
+// rgb scales the direct light (sun or moon, dimmed by the weather), w scales the ambient light
+void GetRenderSunLight(f32 outColor[4]);
+// per vertex lighting of grass and particles, vertex uniform slot 1. matches Shaders/VertexLighting.hlsl
+#define VERTEX_LIGHT_COUNT 16u
+typedef struct VertexLighting_
+{
+    f32 sunDirection[4];
+    f32 sunColor[4];
+    u32 lightCount[4];
+    u32 lightIndices[VERTEX_LIGHT_COUNT];
+} VertexLighting;
+// sun or moon plus the local lights closest to the camera
+void GetVertexLighting(VertexLighting* out);
+// 0 night, 1 day, continuous over twilight
+f32 GetDayFactor(void);
+// fog constants shared by the sky composite and tonemap passes. weather: x cloud coverage, y fogginess
+void GetFogParams(f32 colorDensity[4], f32 params[4], f32 weather[4]);
+// advances the weather cycle, call once per frame
+void UpdateWeather(f32 deltaTime);
 // true sun direction (toward the sun) for the sky, god rays and fog tint, goes below the horizon at night
 float3 GetSkySunDirection(void);
 // hour angle in radians, 0 sunrise, pi/2 noon, drives the galaxy rotation

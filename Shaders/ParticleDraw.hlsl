@@ -4,9 +4,15 @@
 // positions stay fp32
 #include "../Include/RenderLimits.h"
 #include "Common.hlsl"
+#include "CommonStructs.hlsl"
+#include "Shadow/Shadow.hlsl"
 #include "Particles/ParticleCommon.hlsl"
 
-#define SOFT_PARTICLE 1
+#ifdef IS_MOBILE
+    #define SOFT_PARTICLE 0 // no depth read per particle pixel
+#else
+    #define SOFT_PARTICLE 1
+#endif
 
 cbuffer vs_params : register(b0, space1)
 {
@@ -20,9 +26,16 @@ cbuffer ps_params : register(b0, space3)
     float4   uSoft; // x: fade distance scale, 0 turns soft particles off
 };
 
-StructuredBuffer<uint4>    particles : register(t0); // 3 uint4 per particle
-StructuredBuffer<uint>     aliveList : register(t1);
-StructuredBuffer<uint2>    atlasRects : register(t2); // u16x4 pixel rect per texture: x | y << 16, w | h << 16
+// vertex stage: sampled textures come first, storage buffers after them
+Texture2D<float>           ShadowMap     : register(t0);
+SamplerState               ShadowSampler : register(s0);
+StructuredBuffer<uint4>    particles : register(t1); // 3 uint4 per particle
+StructuredBuffer<uint>     aliveList : register(t2);
+StructuredBuffer<uint2>    atlasRects : register(t3); // u16x4 pixel rect per texture: x | y << 16, w | h << 16
+StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t4);
+StructuredBuffer<LightGPU> sLights : register(t5);
+
+#include "VertexLighting.hlsl"
 
 Texture2D<float> AtlasTexture : register(t0, space2);
 SamplerState     AtlasSampler : register(s0, space2);
@@ -82,6 +95,16 @@ VSOutput vert(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
     }
 
     float4 viewPos = mul(uView, float4(p.position, 1.0));
+
+    // additive and strongly emissive particles glow on their own, the rest (smoke, dust, debris) is lit at its center
+    float3 lighting = float3(1.0, 1.0, 1.0);
+    if ((p.flags & PARTICLE_FLAG_ADDITIVE) == 0u && lifeParams.w < f16(1.5))
+    {
+        float shadow = VertexSunShadow(p.position, -viewPos.z);
+        lighting = float3(0.40, 0.45, 0.52) * uSunColor.w
+                 + float3(0.65, 0.62, 0.55) * uSunColor.rgb * shadow
+                 + VertexLocalLights(p.position);
+    }
     viewPos.xy += float2(offset * size * f16(0.5)); // the fp16 offset joins the fp32 view position
 
     // flipbook: frame from the particle age, ids of the frames are consecutive
@@ -104,7 +127,7 @@ VSOutput vert(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
     VSOutput o;
     o.position = mul(uProj, viewPos);
     o.uv       = (rectPos + quad * rectSize) * (1.0 / PARTICLE_ATLAS_SIZE);
-    o.color    = f16_4(color.rgb * lifeParams.w, color.a);
+    o.color    = f16_4(color.rgb * lifeParams.w * f16_3(lighting), color.a);
     o.additive = (p.flags & PARTICLE_FLAG_ADDITIVE) != 0u ? f16(1.0) : f16(0.0);
     #if SOFT_PARTICLE == 1
     o.soft     = max(softSize * 0.5, 0.05);
@@ -125,7 +148,6 @@ float4 frag(VSOutput i) : SV_Target0
 {
     f16 mask = f16(AtlasTexture.Sample(AtlasSampler, i.uv));
     // soft particle: fade out as the quad approaches the opaque surface behind it
-    // maybe disable with mobile devices
     #if SOFT_PARTICLE == 1
     float2 dims;
     DepthTexture.GetDimensions(dims.x, dims.y);

@@ -21,6 +21,7 @@ cbuffer TonemapParams : register(b0, space2)
     float4 sunDirection;
     float4 fogColorDensity;   // rgb = fog color, w = overall density scale
     float4 fogParams;         // x = base height, y = height falloff, z = sun scatter amt, w = enable (0/1)
+    float4 weather;           // x = cloud coverage, y = fogginess
 };
 
 Texture2D<float4> SourceTexture : register(t0, space0);
@@ -144,7 +145,8 @@ float3 ApplyHeightFog(float3 color, float3 rayDir, float rayLen)
         fogInt = density * exp(-falloff * camRel)
                * (1.0f - exp(-rayLen * rayDir.y * falloff)) / (rayDir.y * falloff);
     }
-    float fogAmt = saturate(fogInt);
+    // weather adds a light distance fog on top of the height layer
+    float fogAmt = 1.0f - exp(-(max(fogInt, 0.0f) + rayLen * weather.y * 0.004f));
     float3 fogCol = FogSunTint(fogColorDensity.rgb, rayDir);
     return lerp(color, fogCol, fogAmt);
 }
@@ -207,7 +209,11 @@ void main(uint3 tid : SV_DispatchThreadID)
         color = ApplyHeightFog(color, rayDir, rayLen);
     }
     if (godRayEnabled != 0u)
-        color += GodRayTexture.SampleLevel(GodRaySampler, uv, 0.0f) * float3(1.35f, 1.08f, 0.72f);
+    {
+        // the shafts come from the moon while the sun is below the horizon
+        float3 rayTint = sunDirection.y < 0.0f ? float3(0.05f, 0.08f, 0.14f) : float3(1.35f, 1.08f, 0.72f);
+        color += GodRayTexture.SampleLevel(GodRaySampler, uv, 0.0f) * rayTint;
+    }
     float finalExposure = exposure;
     if (autoExposureEnabled != 0u)
         finalExposure *= sAutoExposure[0]; // manual exposure acts as compensation

@@ -116,7 +116,11 @@ float SampleShadow(Texture2D<float> shadowMap, SamplerState samp,
     float ndotl = saturate(dot(normal, lightDir));
     float bias  = max(0.00012f * (1.0f - ndotl), 0.00005f) * cascadeBiasScale;
 
+#ifdef IS_MOBILE
+    uint tapCount = cascadeIndex == 0u ? 3u : 1u;
+#else
     uint tapCount = 8u - cascadeIndex * 2u;
+#endif
     float shadow = 0.0f;
 
     [loop]
@@ -144,6 +148,17 @@ float SampleCascadedShadow(Texture2D<float> shadowMap, SamplerState samp,
 
     // interleaved gradient noise rotates the kernel per pixel
     float rotation = frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f)))) * 6.2831853f;
+#ifdef IS_MOBILE
+    // one lookup per pixel, the noise picks between the two cascades inside the blend band
+    if (cascade < SHADOW_CASCADE_COUNT - 1u)
+    {
+        float split = splits[cascade];
+        float blend = saturate((viewDepth - split * (1.0f - SHADOW_CASCADE_BLEND)) / (split * SHADOW_CASCADE_BLEND));
+        if (blend > rotation * (1.0f / 6.2831853f))
+            cascade++;
+    }
+    return SampleShadow(shadowMap, samp, positions[cascade], cascade, normal, lightDir, rotation);
+#else
     float shadow = SampleShadow(shadowMap, samp, positions[cascade], cascade, normal, lightDir, rotation);
 
     if (cascade < SHADOW_CASCADE_COUNT - 1u)
@@ -157,6 +172,7 @@ float SampleCascadedShadow(Texture2D<float> shadowMap, SamplerState samp,
         }
     }
     return shadow;
+#endif
 }
 
 #endif

@@ -45,11 +45,6 @@ typedef struct GrassVSParams_
     v128f pushers[TERRAIN_GRASS_MAX_PUSHERS];
 } GrassVSParams;
 
-typedef struct GrassFSParams_
-{
-    f32 sunDirection[4];
-} GrassFSParams;
-
 // four surface candidates waiting for the SIMD material test
 typedef struct GrassBatch_
 {
@@ -226,9 +221,9 @@ static void TerrainGrassCreatePipeline(TerrainGrassState* tf)
         .format = AX_GPU_SHADER_FORMAT,
         .stage = SDL_GPU_SHADERSTAGE_VERTEX,
         .entrypoint = "vert",
-        .num_uniform_buffers = 1,
+        .num_uniform_buffers = 2,
         .num_samplers = 1,
-        .num_storage_buffers = 2
+        .num_storage_buffers = 3
     });
     SDL_GPUShader* frag = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
         .code = Shaders_GrassFrag_spv,
@@ -236,7 +231,6 @@ static void TerrainGrassCreatePipeline(TerrainGrassState* tf)
         .format = AX_GPU_SHADER_FORMAT,
         .stage = SDL_GPU_SHADERSTAGE_FRAGMENT,
         .entrypoint = "frag",
-        .num_uniform_buffers = 1,
         .num_samplers = 1
     });
     CHECK_CREATE(vert, "Grass Vertex Shader");
@@ -452,8 +446,8 @@ void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
     SDL_BindGPUVertexBuffers(pass, 0, &instanceBinding, 1);
     SDL_GPUTextureSamplerBinding shadowTex = { .texture = g_WindowState.tex_shadow_color, .sampler = g_RenderState.shadowSampler };
     SDL_BindGPUVertexSamplers(pass, 0, &shadowTex, 1);
-    SDL_GPUBuffer* storage[2] = { tg->chunkBuffer, g_RenderState.shadowCascadeBuffer };
-    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 2);
+    SDL_GPUBuffer* storage[3] = { tg->chunkBuffer, g_RenderState.shadowCascadeBuffer, g_RenderState.lightBuffer };
+    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 3);
     SDL_GPUTextureSamplerBinding grassTex = { .texture = tg->grassLayers.handle, .sampler = g_RenderState.sampler };
     SDL_BindGPUFragmentSamplers(pass, 0, &grassTex, 1);
 
@@ -471,12 +465,9 @@ void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
     MemCopy(vs.pushers, tgPushers, sizeof(tgPushers));
     SDL_PushGPUVertexUniformData(cmd, 0, &vs, sizeof(vs));
 
-    float3 sun = GetRenderSunDirection();
-    GrassFSParams fs = {0};
-    fs.sunDirection[0] = sun.x;
-    fs.sunDirection[1] = sun.y;
-    fs.sunDirection[2] = sun.z;
-    SDL_PushGPUFragmentUniformData(cmd, 0, &fs, sizeof(fs));
+    VertexLighting lighting;
+    GetVertexLighting(&lighting);
+    SDL_PushGPUVertexUniformData(cmd, 1, &lighting, sizeof(lighting));
 
     SDL_DrawGPUPrimitivesIndirect(pass, tg->indirectBuffer, 0, tg->drawCount);
 }

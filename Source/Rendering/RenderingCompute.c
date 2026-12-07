@@ -1,4 +1,5 @@
 #include "RenderingInternal.h"
+#include "Include/Terrain.h"
 #include "bend_sss_cpu.h"
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_time.h>
@@ -50,7 +51,10 @@ void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet
     params.hiZMipCount    = hiZMipCount;
     params.hiZDepthBias   = 0.02f;
     params.sparseIndexLODStride = renderSet->maxEntities;
-    params.lodDistanceModifier = Maxf32(g_RenderSettings.lodDistanceModifier + isShadow, 0.001f);
+    Scene* foliageScene = Foliage_GetScene();
+    // foliage is dense, it switches to the cheaper lods sooner
+    f32 lodScale = (foliageScene && renderSet == &foliageScene->surfaceSet) ? 0.5f : 1.0f;
+    params.lodDistanceModifier = Maxf32((g_RenderSettings.lodDistanceModifier + isShadow) * lodScale, 0.001f);
     params.instanceMultiplier = Maxu32(instanceMultiplier, 1u);
     params.padding[0] = params.padding[1] = 0;
     if (cullSphere) MemCopy(params.cullSphere, cullSphere, sizeof(params.cullSphere));
@@ -449,6 +453,8 @@ void DispatchContactShadowsCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4
 static float2 GetGodRaySunPos(mat4x4 viewProj, float* intensity)
 {
     float3 dir = GetSkySunDirection();
+    if (g_RenderSettings.enableTimeOfDay && dir.y < 0.0f)
+        dir = (float3){ -dir.x, -dir.y, -dir.z }; // moon shafts at night, tinted in the tonemap pass
     float3 sunWorld = F3Add(g_Camera.position, F3MulF(dir, 100.0f));
     v128f clip = Vec3Transform(Vec3Load(&sunWorld.x), viewProj.r);
     float w = VecGetW(clip);
@@ -463,7 +469,8 @@ static float2 GetGodRaySunPos(mat4x4 viewProj, float* intensity)
     float ndcX = VecGetX(ndcV);
     float ndcY = VecGetY(ndcV);
     *intensity *= Saturatef32((facing + 0.2f) / 0.7f);
-    *intensity *= Saturatef32((dir.y + 0.02f) / 0.17f); // no shafts once the sun is below the horizon
+    *intensity *= Saturatef32(dir.y / 0.17f); // fades out at the horizon, so the sun / moon swap is invisible
+    *intensity *= (1.0f - SmoothStep(0.5f, 0.9f, g_RenderSettings.cloudCoverage)) * (1.0f - Saturatef32(g_RenderSettings.fogginess));
     return (float2){ Clampf32(ndcX * 0.5f + 0.5f, -0.5f, 1.5f), Clampf32(0.5f - ndcY * 0.5f, -0.5f, 1.5f) };
 }
 
@@ -673,6 +680,9 @@ void DispatchAutoExposureCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
     adaptParams.adaptSpeed  = Maxf32(g_RenderSettings.autoExposureSpeed, 0.0f);
     adaptParams.minExposure = Maxf32(g_RenderSettings.autoExposureMin, 0.001f);
     adaptParams.maxExposure = Maxf32(g_RenderSettings.autoExposureMax, adaptParams.minExposure);
+    f32 day = GetDayFactor();
+    adaptParams.targetKey  *= Lerpf32(0.35f, 1.0f, day);
+    adaptParams.maxExposure = Maxf32(Lerpf32(Minf32(adaptParams.maxExposure, 1.5f), adaptParams.maxExposure, day), adaptParams.minExposure);
 
     SDL_GPUStorageBufferReadWriteBinding exposureBinding = { .buffer = g_RenderState.exposureBuffer, .cycle = false };
     pass = SDL_BeginGPUComputePass(cmd, NULL, 0, &exposureBinding, 1);
@@ -701,6 +711,7 @@ void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
         f32 sunDirection[4];
         f32 fogColorDensity[4];
         f32 fogParams[4];
+        f32 weather[4];
     } params = {0};
     float3 sunDir = GetSkySunDirection();
     params.outputSize[0] = width;
@@ -715,14 +726,7 @@ void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
     params.sunDirection[1] = sunDir.y;
     params.sunDirection[2] = sunDir.z;
     params.sunDirection[3] = GetSkyHourAngle();
-    params.fogColorDensity[0] = g_RenderSettings.fogColor[0];
-    params.fogColorDensity[1] = g_RenderSettings.fogColor[1];
-    params.fogColorDensity[2] = g_RenderSettings.fogColor[2];
-    params.fogColorDensity[3] = g_RenderSettings.fogDensity;
-    params.fogParams[0] = g_RenderSettings.fogHeight;
-    params.fogParams[1] = g_RenderSettings.fogFalloff;
-    params.fogParams[2] = g_RenderSettings.fogSunScatter;
-    params.fogParams[3] = g_RenderSettings.enableHeightFog ? 1.0f : 0.0f;
+    GetFogParams(params.fogColorDensity, params.fogParams, params.weather);
 
     SDL_GPUStorageTextureReadWriteBinding rwTexture = { .texture = winstate->tex_scene, .mip_level = 0, .layer = 0, .cycle = true };
     SDL_GPUTextureSamplerBinding inputs[3] = {
@@ -815,6 +819,7 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
         f32 sunDirection[4];
         f32 fogColorDensity[4];
         f32 fogParams[4];
+        f32 weather[4];
     } params = {0};
     float3 sunDir = GetSkySunDirection();
     params.outputSize[0] = width;
@@ -835,14 +840,7 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
     params.sunDirection[0] = sunDir.x;
     params.sunDirection[1] = sunDir.y;
     params.sunDirection[2] = sunDir.z;
-    params.fogColorDensity[0] = g_RenderSettings.fogColor[0];
-    params.fogColorDensity[1] = g_RenderSettings.fogColor[1];
-    params.fogColorDensity[2] = g_RenderSettings.fogColor[2];
-    params.fogColorDensity[3] = g_RenderSettings.fogDensity;
-    params.fogParams[0] = g_RenderSettings.fogHeight;
-    params.fogParams[1] = g_RenderSettings.fogFalloff;
-    params.fogParams[2] = g_RenderSettings.fogSunScatter;
-    params.fogParams[3] = g_RenderSettings.enableHeightFog ? 1.0f : 0.0f;
+    GetFogParams(params.fogColorDensity, params.fogParams, params.weather);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
     SDL_DispatchGPUCompute(pass, (width + 7u) / 8u, (height + 7u) / 8u, 1);
     SDL_EndGPUComputePass(pass);

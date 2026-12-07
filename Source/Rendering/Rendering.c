@@ -99,7 +99,6 @@ RenderSettings RenderSettingsDefaults()
         .enableLightOcclusionCulling = true,
         .showLightRects              = false,
         .terrainWireframe            = false,
-        .terrainLodFactor            = 1.0f,
         .hbaoRadius                  = 4.0f,
         .hbaoBias                    = 0.333f,
         .hbaoIntensity               = 1.5f,
@@ -132,6 +131,10 @@ RenderSettings RenderSettingsDefaults()
         .dayLengthSeconds            = 940.0f,
         .sunYaw                      = 116.565f,
         .sunPitch                    = 43.435f,
+        .enableWeather               = true,
+        .weatherSeconds              = 120.0f,
+        .cloudCoverage               = 0.4f,
+        .fogginess                   = 0.0f,
         .shadowMaxDistance           = SHADOW_MAX_DISTANCE,
         .shadowCameraDistance        = SHADOW_CAMERA_DISTANCE,
         .shadowCasterDepthMargin     = SHADOW_CASTER_DEPTH_MARGIN,
@@ -771,6 +774,7 @@ void Render(void)
 {
     g_RenderFrameIndex++;
     UpdateTimeOfDay(GetDeltaTime());
+    UpdateWeather(GetDeltaTime());
     ReleaseQueuedResizeTextures(false);
     WindowState* winstate = &g_WindowState;
     ApplyRuntimeGraphicsSettings(winstate);

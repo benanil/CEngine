@@ -27,6 +27,7 @@ cbuffer ps_params : register(b0, space3)
     uint   uLocalLightsEnabled;
     float  ambientBoost;
     uint2  uPad0;
+    float4 uSunColor; // rgb direct light scale, w ambient scale
 };
 
 StructuredBuffer<Entity>         sEntities          : register(t0);
@@ -173,7 +174,7 @@ float4 frag(VSOutput input) : SV_Target0
     float ao = AmbientOcclusion.SampleLevel(Sampler, uv, 0.0f);
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0f);
     float3 color = ApplyPBR(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
-                            saturate(shadow), ao, uSunDirection.xyz, ambientBoost);
+                            saturate(shadow), ao, uSunDirection.xyz, ambientBoost, uSunColor);
     if (uLocalLightsEnabled != 0u)
         color += AccumulateTileLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
                                       worldPos, ao, uint2(input.position.xy), uTilesX, uTileSize);

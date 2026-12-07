@@ -3,7 +3,11 @@
 // the full-res reversed-Z depth prepass before including the shared implementation.
 
 #define WAVE_SIZE 64
-#define SAMPLE_COUNT 48
+#ifdef IS_MOBILE
+    #define SAMPLE_COUNT 24
+#else
+    #define SAMPLE_COUNT 48
+#endif
 #define HARD_SHADOW_SAMPLES 4
 #define FADE_OUT_SAMPLES 8
 

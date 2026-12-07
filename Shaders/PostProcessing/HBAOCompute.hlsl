@@ -19,7 +19,13 @@ Texture2D<float4> NormalTexture : register(t1, space0);
 [[vk::image_format("r8")]] RWTexture2D<float> OutputAO : register(u0, space1);
 
 static const float HBAO_PI = 3.14159265f;
+#ifdef IS_MOBILE
+static const uint NUM_STEPS = 3u;
+static const uint MAX_DIRECTIONS = 4u;
+#else
 static const uint NUM_STEPS = 4u;
+static const uint MAX_DIRECTIONS = 16u;
+#endif
 
 // OPTIMIZATION 1: Combined Hash logic to output both float values simultaneously.
 // This reduces ALU instructions, hash register shifting, and duplicate operations.
@@ -108,7 +114,7 @@ void main(uint3 tid : SV_DispatchThreadID)
     sincos(jitterAngle, rot.y, rot.x); // Fast hardware sincos assembly intrinsic
     
     float ao = 0.0f;
-    uint directions = clamp(numDirections, 2u, 16u);
+    uint directions = clamp(numDirections, 2u, MAX_DIRECTIONS);
 
     // OPTIMIZATION 4: Unrolling loops with 32 texture loads spills registers (VGPRs).
     // We explicitly instruct the compiler to keep this as a tight dynamic execution loop.
@@ -123,7 +129,7 @@ void main(uint3 tid : SV_DispatchThreadID)
         dir = float2(dir.x * rot.x - dir.y * rot.y, dir.x * rot.y + dir.y * rot.x);
         float rayPixels = 1.0f + jitterStep * stepPixels;
 
-        [unroll] // Keep the inner 4 steps unrolled for texture pipelining
+        [unroll] // Keep the inner steps unrolled for texture pipelining
         for (uint stepIndex = 0u; stepIndex < NUM_STEPS; stepIndex++)
         {
             int2 samplePixel = int2(p) + int2(round(dir * rayPixels));

@@ -730,6 +730,9 @@
 						<IncludeFilesWithoutExt>false</IncludeFilesWithoutExt>
 						<Children></Children>
 					</Folder>
+					<File>
+						<Path>Shaders/VertexLighting.hlsl</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>

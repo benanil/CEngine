@@ -11,6 +11,7 @@ cbuffer SkyParams : register(b0, space2)
     float4 sunDirection;
     float4 fogColorDensity;   // rgb = fog color, w = overall density scale
     float4 fogParams;         // x = base height, y = height falloff, z = sun scatter amt, w = enable (0/1)
+    float4 weather;           // x = cloud coverage, y = fogginess
 };
 
 Texture2D<float4> SourceTexture : register(t0, space0);
@@ -44,6 +45,8 @@ void main(uint3 tid : SV_DispatchThreadID)
             horizon *= horizon;                        // concentrate the haze near the horizon
             float3 fogCol = FogSunTint(fogColorDensity.rgb, skyDir);
             sky = lerp(sky, fogCol, saturate(horizon * fogColorDensity.w));
+            // thick fog swallows the sky, a bit less toward the zenith
+            sky = lerp(sky, fogCol, weather.y * lerp(0.97f, 0.6f, saturate(skyDir.y * 2.0f)));
         }
         color = sky * (1.0f - saturate(source.a)) + source.rgb; // premultiplied particle rgb over the sky
     }

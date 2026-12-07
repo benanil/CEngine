@@ -56,11 +56,15 @@ f16_2 SampleTexturePageRG(Texture2DArray<float2> pages, SamplerState samplerStat
 
 f16_3 SRGBToLinear(f16_3 srgb)
 {
-    // return srgb * (srgb * (srgb * f16(0.305306011) + f16(0.682171111)) + f16(0.012522878));
+#ifdef IS_MOBILE
+    // cubic fit, no pow
+    return srgb * (srgb * (srgb * f16(0.305306011) + f16(0.682171111)) + f16(0.012522878));
+#else
     float3 s = float3(srgb);
     float3 lo = s / 12.92f;
     float3 hi = pow((s + 0.055f) / 1.055f, 2.4f);
     return f16_3(select(s <= 0.04045f, lo, hi));
+#endif
 }
 
 #endif

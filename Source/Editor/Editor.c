@@ -319,7 +319,6 @@ static void DrawGraphicsWindow()
                 }
                 UICheckbox("Show MLAA edge mask", &settings->showMLAAEdges);
                 UICheckbox("Terrain wireframe", &settings->terrainWireframe);
-                UISliderFloatValue("Terrain LOD factor", &settings->terrainLodFactor, 0.5f, 2.0f, 2);
                 UISliderFloatValue("LOD distance", &settings->lodDistanceModifier, 0.05f, 16.0f, 2);
                 // scene resolution multiplier, the ui stays at native resolution
                 UIEditFloat("Render scale", &settings->renderScale, 0.25f, 2.0f, 0.25, 3);
@@ -348,6 +347,14 @@ static void DrawGraphicsWindow()
                     UISliderFloatValue("Hour", &settings->timeOfDay, 0.0f, 24.0f, 2);
                     UISliderFloatValue("Day length (s)", &settings->dayLengthSeconds, 0.0f, 1200.0f, 0);
                 }
+            }
+            CLAY(CLAY_ID("GraphicsEditorWeatherBox"), EditorPanelBoxDeclaration) {
+                UISectionHeader("Weather");
+                UICheckbox("Weather cycle", &settings->enableWeather);
+                if (settings->enableWeather)
+                    UISliderFloatValue("State length (s)", &settings->weatherSeconds, 10.0f, 600.0f, 0);
+                UISliderFloatValue("Cloud coverage", &settings->cloudCoverage, 0.0f, 1.0f, 2);
+                UISliderFloatValue("Fogginess"     , &settings->fogginess    , 0.0f, 1.0f, 2);
             }
             CLAY(CLAY_ID("GraphicsEditorShadowBox"), EditorPanelBoxDeclaration) {
                 UISectionHeader("Shadows");
