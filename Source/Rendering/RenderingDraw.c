@@ -129,10 +129,18 @@ void RenderDepth(SDL_GPUCommandBuffer* cmd, const DepthPassContext* ctx)
         DrawRenderBufferDepth(cmd, pass, false, foliageScene, surfaceVertex, foliageAlbedoSampler, ctx, foliageFragmentBuffers);
     }
 
-    // terrain draws into the main depth prepass only, it does not cast shadows yet
-    if ((ctx->flags & DepthPassFlag_AnyShadow) == 0)
+    // terrain casts sun shadows only, local light shadow passes skip it
+    if (ctx->flags & DepthPassFlag_ShadowCascades)
     {
-        RenderTerrainTrianglesDepth(cmd, pass, ctx->viewProj);
+        // this cascade's culled list, see RendererCullTerrainShadowDraws
+        u32 offset = ctx->cascadeIndex * g_NumTerrainShadowDraws * sizeof(SDL_GPUIndexedIndirectDrawCommand);
+        RenderTerrainTrianglesDepth(cmd, pass, g_TerrainTriangleShadowPipeline, ctx->viewProj,
+                                    g_RenderState.terrainShadowArgsBuffer, offset, g_NumTerrainShadowDraws);
+    }
+    else if ((ctx->flags & DepthPassFlag_AnyShadow) == 0)
+    {
+        RenderTerrainTrianglesDepth(cmd, pass, g_TerrainTriangleDepthPipeline, ctx->viewProj,
+                                    g_RenderState.terrainDrawArgsBuffer, 0, g_NumTerrainChunkDraws);
     }
 
     SDL_EndGPURenderPass(pass);
@@ -318,19 +326,19 @@ void RenderGizmo(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget,
 
 // every visible chunk in one indirect multidraw straight from the geometry heap's GPU
 // mirror; the caller has already bound the terrain pipeline and pushed its uniforms
-static void RenderTerrainChunkRanges(SDL_GPURenderPass* pass, SDL_GPUBuffer* shadowCascadeBuffer)
+static void RenderTerrainChunkRanges(SDL_GPURenderPass* pass, SDL_GPUBuffer* drawArgs, u32 drawArgsOffset, u32 drawCount)
 {
-    if (g_NumTerrainChunkDraws == 0 || !g_RenderState.terrainVertexBuffer ||
-        !g_RenderState.terrainIndexBuffer || !g_RenderState.terrainDrawArgsBuffer ||
+    if (drawCount == 0 || !g_RenderState.terrainVertexBuffer ||
+        !g_RenderState.terrainIndexBuffer || !drawArgs ||
         !g_RenderState.terrainChunkLocationBuffer) return;
 
     SDL_GPUBufferBinding heapBinding = { g_RenderState.terrainVertexBuffer, 0 };
     SDL_BindGPUVertexBuffers(pass, 0, &heapBinding, 1);
-    SDL_GPUBuffer* storageBuffers[2] = { g_RenderState.terrainChunkLocationBuffer, shadowCascadeBuffer };
-    SDL_BindGPUVertexStorageBuffers(pass, 0, storageBuffers, shadowCascadeBuffer ? 2u : 1u);
+    SDL_GPUBuffer* storageBuffers[2] = { g_RenderState.terrainChunkLocationBuffer, g_RenderState.shadowCascadeBuffer };
+    SDL_BindGPUVertexStorageBuffers(pass, 0, storageBuffers, 2u);
     SDL_GPUBufferBinding indexBinding = { g_RenderState.terrainIndexBuffer, 0 };
     SDL_BindGPUIndexBuffer(pass, &indexBinding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-    SDL_DrawGPUIndexedPrimitivesIndirect(pass, g_RenderState.terrainDrawArgsBuffer, 0, g_NumTerrainChunkDraws);
+    SDL_DrawGPUIndexedPrimitivesIndirect(pass, drawArgs, drawArgsOffset, drawCount);
 }
 
 void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 viewProj,
@@ -405,16 +413,17 @@ void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 vi
     fragmentParams.tileSize = FORWARD_TILE_SIZE;
     fragmentParams.localLightsEnabled = localLightsEnabled ? 1u : 0u;
     SDL_PushGPUFragmentUniformData(cmd, 0, &fragmentParams, sizeof(fragmentParams));
-    RenderTerrainChunkRanges(pass, g_RenderState.shadowCascadeBuffer);
+    RenderTerrainChunkRanges(pass, g_RenderState.terrainDrawArgsBuffer, 0, g_NumTerrainChunkDraws);
 }
 
-void RenderTerrainTrianglesDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 viewProj)
+void RenderTerrainTrianglesDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipeline,
+                                 mat4x4 viewProj, SDL_GPUBuffer* drawArgs, u32 drawArgsOffset, u32 drawCount)
 {
-    if (g_NumTerrainChunkDraws == 0 || !g_TerrainTriangleDepthPipeline) return;
+    if (drawCount == 0 || !pipeline) return;
 
-    SDL_BindGPUGraphicsPipeline(pass, g_TerrainTriangleDepthPipeline);
+    SDL_BindGPUGraphicsPipeline(pass, pipeline);
     SDL_PushGPUVertexUniformData(cmd, 0, &viewProj, sizeof(viewProj));
-    RenderTerrainChunkRanges(pass, NULL);
+    RenderTerrainChunkRanges(pass, drawArgs, drawArgsOffset, drawCount);
 }
 
 // re-draws every selected primitive as a grown inverted hull on top of the lit scene

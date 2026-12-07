@@ -31,6 +31,19 @@ uint LocalLights_PointShadowFace(float3 lightToWorld)
     return lightToWorld.z >= 0.0f ? 4u : 5u;
 }
 
+// the maps store non linear perspective depth, turn it back into distance along the light view axis
+float LocalLights_LinearDepth(float depth, float zNear, float zFar)
+{
+    return (2.0f * zNear * zFar) / (zFar + zNear - depth * (zFar - zNear));
+}
+
+// world space bias, grows with the size of a shadow texel and the surface slope
+float LocalLights_ShadowBias(float texelWorld, float ndotl)
+{
+    float slope = min(sqrt(saturate(1.0f - ndotl * ndotl)) / max(ndotl, 0.2f), 4.0f);
+    return 0.01f + texelWorld * (0.5f + 1.5f * slope);
+}
+
 float LocalLights_SamplePointShadow(LightGPU light, float3 worldPos, float3 normal, float3 lightDir)
 {
     uint shadowIndex = LightGPU_ShadowIndex(light);
@@ -58,9 +71,10 @@ float LocalLights_SamplePointShadow(LightGPU light, float3 worldPos, float3 norm
     if (shadowIndex >= layers)
         return 1.0f;
 
-    float bias = max(0.0035f * (1.0f - ndotl), 0.0008f);
     uint faceWidth = max(width / POINT_SHADOW_FACE_COUNT, 1u);
     float2 texel = 1.0f / float2(faceWidth, max(height, 1u));
+    float zFar = max(light.positionRadius.w, POINT_SHADOW_NEAR_PLANE + 0.1f); // same as BuildPointShadowData
+    float receiver = shadowPos.w - LocalLights_ShadowBias(2.0f * shadowPos.w * texel.x, ndotl); // 90 degree faces
     float shadow = 0.0f;
 
     [unroll]
@@ -69,9 +83,9 @@ float LocalLights_SamplePointShadow(LightGPU light, float3 worldPos, float3 norm
         float2 sampleUV = clamp(uv + ShadowKernel[i] * texel * 1.5f, texel * 0.5f, 1.0f - texel * 0.5f);
         float2 atlasUV = float2((sampleUV.x + float(face)) / float(POINT_SHADOW_FACE_COUNT), sampleUV.y);
         float mapDepth = PointShadowTexture.SampleLevel(PointShadowSampler, float3(atlasUV, float(shadowIndex)), 0.0f);
-        shadow += float(mapDepth >= depth - bias);
+        shadow += float(LocalLights_LinearDepth(mapDepth, POINT_SHADOW_NEAR_PLANE, zFar) >= receiver);
     }
-    return max(shadow * 0.125f, 0.15f);
+    return shadow * 0.125f;
 }
 
 float LocalLights_SampleSpotShadow(LightGPU light, float3 worldPos, float3 normal, float3 lightDir)
@@ -93,8 +107,11 @@ float LocalLights_SampleSpotShadow(LightGPU light, float3 worldPos, float3 norma
         return 1.0f;
 
     float ndotl = saturate(dot(normal, lightDir));
-    float bias = max(0.003f * (1.0f - ndotl), 0.0005f);
     float2 texel = 1.0f / float2(max(width, 1u), max(height, 1u));
+    float zFar = max(light.positionRadius.w, SPOT_SHADOW_NEAR_PLANE + 0.1f); // same as BuildSpotShadowData
+    float coneCos = clamp(float(light.directionCone.w), 0.1f, 0.995f);
+    float tanHalfFov = sqrt(1.0f - coneCos * coneCos) / coneCos;
+    float receiver = shadowPos.w - LocalLights_ShadowBias(2.0f * shadowPos.w * tanHalfFov * texel.x, ndotl);
     float shadow = 0.0f;
 
     [unroll]
@@ -102,9 +119,9 @@ float LocalLights_SampleSpotShadow(LightGPU light, float3 worldPos, float3 norma
     {
         float2 sampleUV = uv + ShadowKernel[i] * texel * 1.25f;
         float mapDepth = SpotShadowTexture.SampleLevel(SpotShadowSampler, float3(sampleUV, float(shadowIndex)), 0.0f);
-        shadow += float(mapDepth >= depth - bias);
+        shadow += float(LocalLights_LinearDepth(mapDepth, SPOT_SHADOW_NEAR_PLANE, zFar) >= receiver);
     }
-    return max(shadow * (1.0f / 8.0f), 0.15f);
+    return shadow * (1.0f / 8.0f);
 }
 
 // discard-free local light: returns 0 contribution when the surface is outside the

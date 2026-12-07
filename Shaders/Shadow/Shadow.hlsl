@@ -1,6 +1,8 @@
 #ifndef SHADOW_HLSL
 #define SHADOW_HLSL
 
+#include "../../Include/RenderLimits.h"
+
 static const float2 ShadowKernel[32] =
 {
     float2(0.382143, -0.750672),
@@ -63,9 +65,40 @@ float4 MulPointShadowSide(PointShadowMatrix side, float4 p)
                   dot(p, side.lightViewProj[3u]));
 }
 
+#define SHADOW_SLOPE_BIAS     2.0f   // in shadow texels, covers the pcf kernel radius
+#define SHADOW_SLOPE_BIAS_MAX 0.005f // limits light leaking on grazing surfaces
+
+// cascade caster depth. fwidth is the depth change over one shadow texel, so the bias
+// follows the texel size, which grows with every cascade
+float ShadowCasterDepth(float depth)
+{
+    return depth + min(fwidth(depth) * SHADOW_SLOPE_BIAS, SHADOW_SLOPE_BIAS_MAX);
+}
+
+#define SHADOW_PCF_RADIUS   1.75f       // in shadow texels
+#define SHADOW_GOLDEN_ANGLE 2.39996323f
+
+// bilinearly weighted 2x2 depth compare. the cascades are mips of a color texture, so
+// neither a comparison sampler nor Gather can be used. samp is a nearest, clamping sampler
+float ShadowCompareBilinear(Texture2D<float> shadowMap, SamplerState samp, float2 uv,
+                            float size, float mip, float depth)
+{
+    float2 texelPos = uv * size - 0.5f;
+    float2 base = floor(texelPos);
+    float2 f = texelPos - base;
+    float invSize = 1.0f / size;
+    float2 uv00 = (base + 0.5f) * invSize;
+
+    float s00 = float(shadowMap.SampleLevel(samp, uv00, mip) >= depth);
+    float s10 = float(shadowMap.SampleLevel(samp, uv00 + float2(invSize, 0.0f), mip) >= depth);
+    float s01 = float(shadowMap.SampleLevel(samp, uv00 + float2(0.0f, invSize), mip) >= depth);
+    float s11 = float(shadowMap.SampleLevel(samp, uv00 + float2(invSize, invSize), mip) >= depth);
+    return lerp(lerp(s00, s10, f.x), lerp(s01, s11, f.x), f.y);
+}
+
 float SampleShadow(Texture2D<float> shadowMap, SamplerState samp,
                    float4 shadowPos, uint cascadeIndex,
-                   float3 normal, float3 lightDir)
+                   float3 normal, float3 lightDir, float rotation)
 {
     float3 proj  = shadowPos.xyz / shadowPos.w;
     float2 uv    = proj.xy * float2(0.5f, -0.5f) + 0.5f;
@@ -76,24 +109,54 @@ float SampleShadow(Texture2D<float> shadowMap, SamplerState samp,
     uint width, height;
     shadowMap.GetDimensions(width, height);
     float cascadeSize = float(max(width >> cascadeIndex, 1u));
-    float2 texel = 1.0f / float2(cascadeSize, cascadeSize);
+    float texel = 1.0f / cascadeSize;
 
+    // small on purpose, the slope part of the bias is applied by ShadowCasterDepth
     float cascadeBiasScale = 1.0 + (cascadeIndex * 0.15);
     float ndotl = saturate(dot(normal, lightDir));
-    float bias  = max(0.0009f * (1.0f - ndotl), 0.00025f) * cascadeBiasScale;
+    float bias  = max(0.00012f * (1.0f - ndotl), 0.00005f) * cascadeBiasScale;
 
-    int kernelSize = 16 - (cascadeIndex * 4);
+    uint tapCount = 8u - cascadeIndex * 2u;
     float shadow = 0.0f;
 
-    [unroll]
-    for (int i = 0; i < 16; i++)
+    [loop]
+    for (uint i = 0u; i < tapCount; i++)
     {
-        if (i >= kernelSize) break;
-        float2 sampleUV = uv + ShadowKernel[i] * texel * (1.0f + float(i >> 3));
-        float  mapDepth = shadowMap.SampleLevel(samp, sampleUV, float(cascadeIndex));
-        shadow += float(mapDepth >= (depth - bias));
+        // vogel disk, evenly covers the disk for any tap count
+        float radius = sqrt((float(i) + 0.5f) / float(tapCount)) * SHADOW_PCF_RADIUS;
+        float angle = rotation + float(i) * SHADOW_GOLDEN_ANGLE;
+        float2 sampleUV = uv + float2(cos(angle), sin(angle)) * (radius * texel);
+        shadow += ShadowCompareBilinear(shadowMap, samp, sampleUV, cascadeSize, float(cascadeIndex), depth - bias);
     }
-    return max(shadow / float(kernelSize), 0.02f);
+    return max(shadow / float(tapCount), 0.02f);
+}
+
+// selects the cascade by view depth and cross fades into the next one near the split
+float SampleCascadedShadow(Texture2D<float> shadowMap, SamplerState samp,
+                           float4 shadowPos0, float4 shadowPos1, float4 shadowPos2,
+                           float viewDepth, float3 splits,
+                           float3 normal, float3 lightDir, float2 pixel)
+{
+    float4 positions[3] = { shadowPos0, shadowPos1, shadowPos2 };
+    uint cascade = 0u;
+    if (viewDepth > splits.x) cascade = 1u;
+    if (viewDepth > splits.y) cascade = 2u;
+
+    // interleaved gradient noise rotates the kernel per pixel
+    float rotation = frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f)))) * 6.2831853f;
+    float shadow = SampleShadow(shadowMap, samp, positions[cascade], cascade, normal, lightDir, rotation);
+
+    if (cascade < SHADOW_CASCADE_COUNT - 1u)
+    {
+        float split = splits[cascade];
+        float blend = saturate((viewDepth - split * (1.0f - SHADOW_CASCADE_BLEND)) / (split * SHADOW_CASCADE_BLEND));
+        if (blend > 0.0f)
+        {
+            float next = SampleShadow(shadowMap, samp, positions[cascade + 1u], cascade + 1u, normal, lightDir, rotation);
+            shadow = lerp(shadow, next, blend);
+        }
+    }
+    return shadow;
 }
 
 #endif

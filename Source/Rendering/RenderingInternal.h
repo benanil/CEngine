@@ -111,10 +111,12 @@ extern SDL_GPUGraphicsPipeline* g_OutlinePipeline;
 extern SDL_GPUGraphicsPipeline* g_GizmoLinePipeline;
 extern SDL_GPUGraphicsPipeline* g_TerrainTrianglePipeline;
 extern SDL_GPUGraphicsPipeline* g_TerrainTriangleDepthPipeline;
+extern SDL_GPUGraphicsPipeline* g_TerrainTriangleShadowPipeline;
 extern ALineVertex g_GizmoVertices[MAX_GIZMO_VERTICES];
 extern u32         g_NumGizmoVertices;
 extern TerrainChunkDraw g_TerrainChunkDraws[MAX_TERRAIN_CHUNK_DRAWS];
-extern u32              g_NumTerrainChunkDraws;
+extern u32              g_NumTerrainChunkDraws;  // camera visible, first in the draw list
+extern u32              g_NumTerrainShadowDraws; // visible + off screen shadow casters
 extern f32              g_TerrainBrushPosRadius[4];
 
 extern OutlineTarget g_OutlineTargets[MAX_OUTLINE_TARGETS];
@@ -177,10 +179,12 @@ void RenderOutline(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarge
 void RenderGizmo(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, mat4x4 viewProj);
 void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 viewProj,
                    u32 width, u32 height, u32 tilesX, bool localLightsEnabled);
-void RenderTerrainTrianglesDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 viewProj);
+void RenderTerrainTrianglesDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipeline,
+                                 mat4x4 viewProj, SDL_GPUBuffer* drawArgs, u32 drawArgsOffset, u32 drawCount);
 
 SDL_GPUDepthStencilTargetInfo MakeDepthTarget(SDL_GPUTexture* texture, SDL_GPULoadOp loadOp, bool cycle);
 void UploadShadowCascadeBuffer(const ShadowCascadeData* cascades);
+void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_CASCADE_COUNT], const bool updateCascades[SHADOW_CASCADE_COUNT]);
 void UpdateLightShadows(void);
 void CullScene(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags flags);
 

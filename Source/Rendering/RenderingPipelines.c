@@ -40,6 +40,7 @@
 #include "Shaders/msl/SurfaceDepthOnlyVert.msl.h"
 #include "Shaders/msl/SurfaceDepthOnlyFrag.msl.h"
 #include "Shaders/msl/TerrainDepthOnlyFrag.msl.h"
+#include "Shaders/msl/TerrainShadowFrag.msl.h"
 #include "Shaders/msl/SkinnedDepthOnlyVert.msl.h"
 #include "Shaders/msl/SkinnedDepthOnlyFrag.msl.h"
 #include "Shaders/msl/Shadow/SurfaceShadowDepthOnlyVert.msl.h"
@@ -88,6 +89,8 @@
 #define Shaders_TerrainDepthOnlyFrag_spv_size Shaders_TerrainDepthOnlyFrag_msl_size
 extern const unsigned int Shaders_TerrainDepthOnlyFrag_msl_size;
 extern const unsigned char Shaders_TerrainDepthOnlyFrag_msl[];
+#define Shaders_TerrainShadowFrag_spv Shaders_TerrainShadowFrag_msl
+#define Shaders_TerrainShadowFrag_spv_size Shaders_TerrainShadowFrag_msl_size
 #define Shaders_SkinnedDepthOnlyVert_spv Shaders_SkinnedDepthOnlyVert_msl
 #define Shaders_SkinnedDepthOnlyFrag_spv Shaders_SkinnedDepthOnlyFrag_msl
 #define Shaders_SurfaceShadowDepthOnlyVert_spv Shaders_Shadow_SurfaceShadowDepthOnlyVert_msl
@@ -140,6 +143,7 @@ extern const unsigned char Shaders_TerrainDepthOnlyFrag_msl[];
 #include "Shaders/spv/SurfaceDepthOnlyVert.spv.h"
 #include "Shaders/spv/SurfaceDepthOnlyFrag.spv.h"
 #include "Shaders/spv/TerrainDepthOnlyFrag.spv.h"
+#include "Shaders/spv/TerrainShadowFrag.spv.h"
 #include "Shaders/spv/SkinnedDepthOnlyVert.spv.h"
 #include "Shaders/spv/SkinnedDepthOnlyFrag.spv.h"
 #include "Shaders/spv/Shadow/SurfaceShadowDepthOnlyVert.spv.h"
@@ -488,6 +492,7 @@ SDL_GPUGraphicsPipeline* g_OutlinePipeline;
 SDL_GPUGraphicsPipeline* g_GizmoLinePipeline;
 SDL_GPUGraphicsPipeline* g_TerrainTrianglePipeline;
 SDL_GPUGraphicsPipeline* g_TerrainTriangleDepthPipeline;
+SDL_GPUGraphicsPipeline* g_TerrainTriangleShadowPipeline;
 
 static void InitTerrainTrianglePipeline(void)
 {
@@ -538,7 +543,7 @@ static void InitTerrainTrianglePipeline(void)
         .num_uniform_buffers = 0
     });
     CHECK_CREATE(depth_fragment_shader, "Terrain Triangle Depth Fragment Shader")
-    g_TerrainTriangleDepthPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &(SDL_GPUGraphicsPipelineCreateInfo){
+    SDL_GPUGraphicsPipelineCreateInfo depthDesc = {
         .vertex_shader   = vertex_shader,
         .fragment_shader = depth_fragment_shader,
         .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
@@ -563,8 +568,23 @@ static void InitTerrainTrianglePipeline(void)
             .vertex_attributes     = vertex_attributes,
             .num_vertex_attributes = ARRAY_SIZE(vertex_attributes)
         }
-    });
+    };
+    g_TerrainTriangleDepthPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &depthDesc);
     CHECK_CREATE(g_TerrainTriangleDepthPipeline, "Terrain Triangle Depth Pipeline")
+    // shadow maps are standard-Z, unlike the reversed-Z camera depth
+    depthDesc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+    SDL_GPUShader* shadow_fragment_shader = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
+        .code = Shaders_TerrainShadowFrag_spv,
+        .code_size = Shaders_TerrainShadowFrag_spv_size,
+        .format = shaderformat,
+        .stage = SDL_GPU_SHADERSTAGE_FRAGMENT,
+        .entrypoint = "shadowFrag"
+    });
+    CHECK_CREATE(shadow_fragment_shader, "Terrain Triangle Shadow Fragment Shader")
+    depthDesc.fragment_shader = shadow_fragment_shader;
+    g_TerrainTriangleShadowPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &depthDesc);
+    CHECK_CREATE(g_TerrainTriangleShadowPipeline, "Terrain Triangle Shadow Pipeline")
+    SDL_ReleaseGPUShader(g_GPUDevice, shadow_fragment_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, vertex_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, fragment_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, depth_fragment_shader);
@@ -996,6 +1016,7 @@ void DestroyRenderPipelines(void)
     if (g_GizmoLinePipeline)                 SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_GizmoLinePipeline);
     if (g_TerrainTrianglePipeline)           SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_TerrainTrianglePipeline);
     if (g_TerrainTriangleDepthPipeline)      SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_TerrainTriangleDepthPipeline);
+    if (g_TerrainTriangleShadowPipeline)     SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_TerrainTriangleShadowPipeline);
     if (g_RenderState.slugPipeline)          SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.slugPipeline);
     if (g_RenderState.slug2DPipeline)        SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.slug2DPipeline);
     if (g_RenderState.slugDepthPipeline)     SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.slugDepthPipeline);

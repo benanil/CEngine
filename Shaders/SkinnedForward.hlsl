@@ -147,10 +147,8 @@ float4 frag(VSOutput input) : SV_Target0
     float metallic  = float(mr.x) * metallicFactor;
     float roughness = float(mr.y) * roughnessFactor;
 
-    uint cascadeIndex = input.viewDepth > input.cascadeSplits.x ? 1u : 0u;
-    cascadeIndex = input.viewDepth > input.cascadeSplits.y ? 2u : cascadeIndex;
-    float4 shadowPos = cascadeIndex == 0u ? input.shadowPos0 : (cascadeIndex == 1u ? input.shadowPos1 : input.shadowPos2);
-    float shadow = SampleShadow(ShadowMap, ShadowSampler, shadowPos, cascadeIndex, N, uSunDirection.xyz);
+    float shadow = SampleCascadedShadow(ShadowMap, ShadowSampler, input.shadowPos0, input.shadowPos1, input.shadowPos2,
+                                        input.viewDepth, input.cascadeSplits, N, uSunDirection.xyz, input.position.xy);
 
     roughness = SpecularAntiAliasing(roughness, ddx(N), ddy(N));
 

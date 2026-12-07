@@ -35,6 +35,7 @@ GRAPHICS_SHADERS = [
 EXTRA_GRAPHICS_SHADERS = [
     ("UI/Slug", "Slug2DVert", "vert2d", "vs_6_6"),
     ("TerrainDepthOnly", "TerrainWireFrag", "wireFrag", "ps_6_6"),
+    ("TerrainDepthOnly", "TerrainShadowFrag", "shadowFrag", "ps_6_6"),
     ("Shadow/SurfaceSpotShadowDepthOnly", "Shadow/SurfaceSpotShadowDepthOnlyVert", "vert", "vs_6_6"),
     ("Shadow/SkinnedSpotShadowDepthOnly", "Shadow/SkinnedSpotShadowDepthOnlyVert", "vert", "vs_6_6"),
 ]

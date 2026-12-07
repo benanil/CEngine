@@ -307,7 +307,8 @@ typedef struct RenderState
     SDL_GPUBuffer*           terrainGrassBuffer;      
     SDL_GPUBuffer*           terrainVertexBuffer;
     SDL_GPUBuffer*           terrainIndexBuffer; 
-    SDL_GPUBuffer*           terrainDrawArgsBuffer;   
+    SDL_GPUBuffer*           terrainDrawArgsBuffer;
+    SDL_GPUBuffer*           terrainShadowArgsBuffer; // per cascade culled copy of the draw args
     SDL_GPUBuffer*           terrainChunkLocationBuffer;
     SDL_GPUBuffer*           lightBuffer;
     SDL_GPUBuffer*           pointShadowMatrixBuffer;

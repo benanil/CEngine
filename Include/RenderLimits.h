@@ -11,12 +11,12 @@
 #define SHADOW_MAP_SIZE            (1024u * 3u)
 #define SHADOW_CASCADE_COUNT       3u
 #define SHADOW_MAX_DISTANCE        90.0f
-#define SHADOW_NEAR_PLANE          1.0f
+#define SHADOW_CASCADE_BLEND       0.1f /* fraction of the split distance cross faded into the next cascade */
 #define SHADOW_CAMERA_DISTANCE     200.0f
 #define SHADOW_CASTER_DEPTH_MARGIN 450.0f
 #define SHADOW_CASCADE_OVERLAP     1.0f
-#define SHADOW_SPLIT_NEAR_DISTANCE 40.0f
-#define SHADOW_PSSM_LAMBDA         0.5f
+#define SHADOW_SPLIT_NEAR_DISTANCE 8.0f
+#define SHADOW_PSSM_LAMBDA         0.8f
 
 #define POINT_SHADOW_SIZE          256u
 #define POINT_SHADOW_FACE_COUNT    6u

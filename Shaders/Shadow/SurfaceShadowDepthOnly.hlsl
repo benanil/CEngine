@@ -50,6 +50,7 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
 
 float frag(VSOutput input) : SV_Target0
 {
+    float depth = ShadowCasterDepth(input.position.z); // derivative before the discard
     if (EntityDitherDiscarded(input.fade, input.position.xy)) discard;
-    return input.position.z;
+    return depth;
 }

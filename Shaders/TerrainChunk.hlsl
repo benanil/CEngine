@@ -173,14 +173,8 @@ float4 frag(VSOutput i) : SV_Target0
     float metallic = saturate(armSample.b);
     float roughness = SpecularAntiAliasing(saturate(armSample.g), ddx(shadingN), ddy(shadingN));
 
-    uint cascadeIndex = 0u;
-    if (i.viewDepth > i.cascadeSplits.x) cascadeIndex = 1u;
-    if (i.viewDepth > i.cascadeSplits.y) cascadeIndex = 2u;
-    float4 shadowPos = i.shadowPos0;
-    if (cascadeIndex == 1u) shadowPos = i.shadowPos1;
-    if (cascadeIndex == 2u) shadowPos = i.shadowPos2;
-    float shadow = SampleShadow(ShadowMap, ShadowSampler, shadowPos, cascadeIndex, shadingN, uSunDirection.xyz);
-	shadow = max(shadow, 0.4);
+    float shadow = SampleCascadedShadow(ShadowMap, ShadowSampler, i.shadowPos0, i.shadowPos1, i.shadowPos2,
+                                        i.viewDepth, i.cascadeSplits, shadingN, uSunDirection.xyz, i.position.xy);
     float2 uv = saturate(i.position.xy / float2(uOutputSize));
     float ao = AmbientOcclusion.SampleLevel(Sampler, uv, 0.0);
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0);

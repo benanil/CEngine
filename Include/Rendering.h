@@ -129,7 +129,8 @@ void RendererClearOutlineTarget(void);
 // submits its lines every frame, count 0 hides it
 void RendererSetGizmoLines(const ALineVertex* vertices, u32 count);
 
-void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 count);
+// first visibleCount draws are camera visible, the rest only cast shadows
+void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 visibleCount, u32 count);
 
 // editor brush highlight, applied in the terrain fragment shader around the cursor.
 // radius <= 0 disables it

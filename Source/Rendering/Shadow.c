@@ -102,8 +102,9 @@ ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
     static ShadowCascadeData cachedShadowCascades;
     static u32 shadowFrameIndex = 0;
     static bool shadowCacheValid = false;
-    // static const u8 cascadeCadance[] = { 0x5D, 0x22, 0x44 }; // 01011101, 00100010, 01000100
-    static const u8 cascadeCadance[] = { 0xFF, 0xFF, 0xFF };
+    // one bit per frame of an 8 frame loop: cascade 0 every frame, 1 every 2nd, 2 every 4th.
+    // the two far cascades never redraw in the same frame
+    static const u8 cascadeCadance[] = { 0xFF, 0x55, 0x22 };
     ShadowCascadeData shadowCascades = GetShadowCascades();
     bool updateCascades[SHADOW_CASCADE_COUNT];
     u32 shadowFrame = (shadowFrameIndex++) & 7;
@@ -120,6 +121,7 @@ ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
     }
 
     UploadShadowCascadeBuffer(&cachedShadowCascades);
+    RendererCullTerrainShadowDraws(cachedShadowCascades.lightViewProj, updateCascades);
 
     for (u32 cascade = 0; cascade < SHADOW_CASCADE_COUNT; cascade++)
     {
@@ -429,7 +431,8 @@ ShadowCascadeData GetShadowCascades(void)
     {
         float split = CascadeSplitDistance(shadowNear, shadowFar, cascade);
         result.splitDistances[cascade] = split;
-        float overlap = Maxf32(g_RenderSettings.shadowCascadeOverlap, 0.0f);
+        // the cascade has to reach back over the range the shader cross fades from the previous one
+        float overlap = Maxf32(g_RenderSettings.shadowCascadeOverlap, previousSplit * SHADOW_CASCADE_BLEND);
         float nearDist = cascade > 0 ? Maxf32(shadowNear, previousSplit - overlap) : previousSplit;
         float farDist  = cascade + 1u < SHADOW_CASCADE_COUNT ? Minf32(shadowFar, split + overlap) : split;
         previousSplit  = split;
@@ -461,37 +464,28 @@ ShadowCascadeData GetShadowCascades(void)
             v128f toCorner = VecSub(corners[i], center);
             radiusSq = VecMax(radiusSq, Vec3DotV(toCorner, toCorner));
         }
-        float radius = Maxf32(Sqrtf(VecGetX(radiusSq)), 1.0f);
-        float casterMargin = Maxf32(g_RenderSettings.shadowCasterDepthMargin, 1.0f);
-        float eyeDistance = radius + Maxf32(g_RenderSettings.shadowCameraDistance, 1.0f) + casterMargin;
-        v128f eye = AddScaled(center, lightDir, eyeDistance);
-        
+        float radius = Ceilf(Maxf32(Sqrtf(VecGetX(radiusSq)), 1.0f));
+        // how far toward the sun from the cascade a caster can be
+        float casterReach = Maxf32(g_RenderSettings.shadowCameraDistance, 1.0f) + Maxf32(g_RenderSettings.shadowCasterDepthMargin, 1.0f);
+
         // prevent LookAt NaN failures if the sun points straight down (e.g. at noon)
         v128f upVec = VecSetR(0.0f, 1.0f, 0.0f, 0.0f);
         if (Absf32(sunLightDir.y) > 0.999f) {
             upVec = VecSetR(0.0f, 0.0f, 1.0f, 0.0f);
         }
-        mat4x4 view = M44LookAtRHVec(eye, lightViewDir, upVec);
-        v128f minLight = VecSet1( FLT_MAX);
-        v128f maxLight = VecSet1(-FLT_MAX);
-        for (u32 i = 0; i < 8u; i++)
-        {
-            v128f cornerLight = TransformPoint(view, corners[i]);
-            minLight = VecMin(minLight, cornerLight);
-            maxLight = VecMax(maxLight, cornerLight);
-        }
-
-        v128f extentXY = VecSub(maxLight, minLight);
-        extentXY = VecMax(extentXY, VecSwapPairs(extentXY));
-        float extent = Ceilf(VecGetX(VecAddf(extentXY, 2.0f)));
+        // rotation only view anchored at the world origin, so the texel grid does not move with the camera
+        mat4x4 view = M44LookAtRHVec(VecZero(), lightViewDir, upVec);
+        // fit the bounding sphere, so the texel size does not change when the camera rotates
+        float extent = radius * 2.0f + 2.0f;
         float halfExtent = extent * 0.5f;
         float texelSize = extent / (float)Maxu32(SHADOW_MAP_SIZE >> cascade, 1u);
-        v128f centerLight = VecMul(VecAdd(minLight, maxLight), VecSet1(0.5f));
+        v128f centerLight = TransformPoint(view, center);
+        float centerDepth = -VecGetZ(centerLight);
         centerLight = VecMul(VecFloor(VecAddf(VecDiv(centerLight, VecSet1(texelSize)), 0.5f)), VecSet1(texelSize));
 
         mat4x4 proj = M44OrthoRH(VecGetX(centerLight) - halfExtent, VecGetX(centerLight) + halfExtent,
                                  VecGetY(centerLight) - halfExtent, VecGetY(centerLight) + halfExtent,
-                                 SHADOW_NEAR_PLANE, eyeDistance + radius + casterMargin);
+                                 centerDepth - radius - casterReach, centerDepth + radius);
         result.lightViewProj[cascade] = M44Multiply(view, proj);
     }
 

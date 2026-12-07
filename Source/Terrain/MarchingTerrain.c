@@ -12,6 +12,8 @@
 #include "Math/Bitpack.h"
 
 #define T_MARCHING_DRAW_DISTANCE 400.0f
+// off screen chunks within shadowMaxDistance * this can cast shadows
+#define T_SHADOW_CASTER_RADIUS_SCALE 2.0f
 // box3d's collider build (b3CreateMesh, BVH) runs synchronously on the main thread; terrain
 // past this radius is unreachable, so gate collider creation by distance, not draw distance
 #define T_PHYSICS_COLLIDER_RADIUS 64.0f
@@ -653,7 +655,7 @@ static void tClearChunks(void)
 {
     AX_LOG("marching terrain chunks reset");
     tDrainBuildJobs();
-    RendererSetTerrainChunkDraws(NULL, 0);
+    RendererSetTerrainChunkDraws(NULL, 0, 0);
     Foliage_ClearEntities();
     IterateSetBits(gMarchingTerrain.occupiedChunksBitset, T_MAX_CHUNKS,
         tChunk* chunk = &gMarchingTerrain.chunks[bitId];
@@ -878,6 +880,22 @@ static void tSubmitTerrain(bool useFrustum)
     }
 }
 
+// off screen chunks still cast into the view, append them after the visible draws
+static void tSubmitShadowCasters(void)
+{
+    f32 casterRadius = g_RenderSettings.shadowMaxDistance * T_SHADOW_CASTER_RADIUS_SCALE;
+
+    for (u32 i = 0; i < gMarchingTerrain.chunkCount; i++)
+    {
+        const tChunk* chunk = &gMarchingTerrain.chunks[i];
+        if (!tChunkWithinRadius(chunk, casterRadius) ||
+            tAABBVisible(chunk->aabbMin, chunk->aabbMax, gMarchingTerrain.frustum))
+            continue;
+        if (!tDrawChunk(chunk))
+            return;
+    }
+}
+
 static void tLogStats(void)
 {
     #if T_ENABLE_STATS
@@ -944,7 +962,7 @@ bool tMarchingInit(void)
 void tUpdate(void)
 {
     if (!tMarchingInit() || !tGetEnabled()) {
-        RendererSetTerrainChunkDraws(NULL, 0);
+        RendererSetTerrainChunkDraws(NULL, 0, 0);
         return;
     }
 
@@ -967,15 +985,20 @@ void tUpdate(void)
     s64 tResidency = TimeNow();
 
     tSubmitTerrain(true);
-    if (gMarchingTerrain.numChunkDraws == 0) {
+    bool frustumCulled = gMarchingTerrain.numChunkDraws != 0;
+    if (!frustumCulled) {
         tSubmitTerrain(false);
+    }
+    u32 numVisibleDraws = gMarchingTerrain.numChunkDraws;
+    if (frustumCulled) {
+        tSubmitShadowCasters();
     }
     s64 tSubmit = TimeNow();
 
     tSyncDirtyPhysics();
     s64 tPhysics = TimeNow();
     tLogStats();
-    RendererSetTerrainChunkDraws(gMarchingTerrain.chunkDraws, gMarchingTerrain.numChunkDraws);
+    RendererSetTerrainChunkDraws(gMarchingTerrain.chunkDraws, numVisibleDraws, gMarchingTerrain.numChunkDraws);
     RendererSetTerrainBrush(gMarchingTerrain.brushPos, gMarchingTerrain.brushActive ? gMarchingTerrain.brushRadius : 0.0f);
     s64 tEnd = TimeNow();
 
@@ -1039,7 +1062,7 @@ void tMarchingDestroy()
         return;
     }
 
-    RendererSetTerrainChunkDraws(NULL, 0);
+    RendererSetTerrainChunkDraws(NULL, 0, 0);
     tClearChunks(); // drains in-flight builds first
     HMDestroy(&gMarchingTerrain.chunkLookup);
     DeAllocTLSF(gMarchingTerrain.chunkDraws);

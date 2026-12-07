@@ -48,5 +48,5 @@ float4 vert(VSInput input,
 
 float frag(float4 position : SV_Position) : SV_Target0
 {
-    return position.z;
+    return ShadowCasterDepth(position.z);
 }

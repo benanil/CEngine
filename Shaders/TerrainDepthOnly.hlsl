@@ -1,6 +1,7 @@
 // terrain depth prepass: decodes the compact chunk relative vertex and writes linear-z
 // to the hi-z color target like SurfaceDepthOnly. terrain is always opaque, no alpha clip
 #include "Common.hlsl"
+#include "Shadow/Shadow.hlsl"
 
 cbuffer vs_params : register(b0, space1)
 {
@@ -34,6 +35,12 @@ VSOutput vert(VSInput input)
 float frag(VSOutput input) : SV_Target0
 {
     return input.position.z;
+}
+
+// sun cascade variant, standard-z with the caster slope bias
+float shadowFrag(VSOutput input) : SV_Target0
+{
+    return ShadowCasterDepth(input.position.z);
 }
 
 // wireframe overlay fragment: same vertex shader, line fill pipeline, draws after

@@ -13,7 +13,7 @@ set GRAPHICS_SHADERS=SurfaceForward:vert:frag SkinnedForward:vert:frag SurfaceDe
 
 rem Extra single-stage graphics passes with custom entry/output/target:
 rem FileName:OutputName:Entry:Target
-set EXTRA_GRAPHICS_SHADERS=UI\Slug:Slug2DVert:vert2d:vs_6_6 TerrainDepthOnly:TerrainWireFrag:wireFrag:ps_6_6 Shadow\SurfaceSpotShadowDepthOnly:Shadow\SurfaceSpotShadowDepthOnlyVert:vert:vs_6_6 Shadow\SkinnedSpotShadowDepthOnly:Shadow\SkinnedSpotShadowDepthOnlyVert:vert:vs_6_6
+set EXTRA_GRAPHICS_SHADERS=UI\Slug:Slug2DVert:vert2d:vs_6_6 TerrainDepthOnly:TerrainWireFrag:wireFrag:ps_6_6 TerrainDepthOnly:TerrainShadowFrag:shadowFrag:ps_6_6Shadow\SurfaceSpotShadowDepthOnly:Shadow\SurfaceSpotShadowDepthOnlyVert:vert:vs_6_6 Shadow\SkinnedSpotShadowDepthOnly:Shadow\SkinnedSpotShadowDepthOnlyVert:vert:vs_6_6
 
 rem One HLSL file per compute pass:
 rem FileName:ComputeEntry

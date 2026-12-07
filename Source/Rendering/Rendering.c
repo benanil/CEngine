@@ -300,14 +300,16 @@ void RendererSetGizmoLines(const ALineVertex* vertices, u32 count)
 // is flushed by UploadDirtyGeometry)
 TerrainChunkDraw g_TerrainChunkDraws[MAX_TERRAIN_CHUNK_DRAWS];
 u32              g_NumTerrainChunkDraws;
+u32              g_NumTerrainShadowDraws;
 f32              g_TerrainBrushPosRadius[4]; // xyz brush position, w radius (<= 0 inactive)
 
-void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 count)
+void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 visibleCount, u32 count)
 {
     count = draws ? Minu32(count, MAX_TERRAIN_CHUNK_DRAWS) : 0;
     if (count > 0)
         MemCopy(g_TerrainChunkDraws, draws, count * sizeof(TerrainChunkDraw));
-    g_NumTerrainChunkDraws = count;
+    g_NumTerrainShadowDraws = count;
+    g_NumTerrainChunkDraws = Minu32(visibleCount, count);
     if (count == 0 || !g_RenderState.terrainDrawArgsBuffer)
         return;
 
@@ -325,6 +327,37 @@ void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 count)
                          count * sizeof(SDL_GPUIndexedIndirectDrawCommand), 0, true);
     if (g_RenderState.terrainChunkLocationBuffer)
         UpdateGPUBufferCycle(g_RenderState.terrainChunkLocationBuffer, chunkLocations, count * sizeof(u32) * 2u, 0, true);
+}
+
+// writes one draw list per cascade, chunks outside of it get zero instances. the draw index
+// stays the same as in the full list, so every list shares the chunk location buffer.
+// the lists are packed back to back, g_NumTerrainShadowDraws commands each
+void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_CASCADE_COUNT], const bool updateCascades[SHADOW_CASCADE_COUNT])
+{
+    u32 count = g_NumTerrainShadowDraws;
+    if (count == 0 || !g_RenderState.terrainShadowArgsBuffer)
+        return;
+
+    static SDL_GPUIndexedIndirectDrawCommand commands[MAX_TERRAIN_CHUNK_DRAWS * SHADOW_CASCADE_COUNT];
+    for (u32 cascade = 0; cascade < SHADOW_CASCADE_COUNT; cascade++)
+    {
+        if (!updateCascades[cascade]) continue; // not drawn this frame
+
+        FrustumPlanes frustum = CreateFrustumPlanes(cascadeViewProj[cascade]);
+        SDL_GPUIndexedIndirectDrawCommand* list = commands + cascade * count;
+        for (u32 i = 0; i < count; i++)
+        {
+            const TerrainChunkDraw* draw = &g_TerrainChunkDraws[i];
+            v128f chunkMin = VecSetR((f32)(s16)(draw->chunkXY & 0xFFFFu) * (f32)T_CHUNK_CELLS,
+                                     (f32)(s16)(draw->chunkXY >> 16)     * (f32)T_CHUNK_CELLS,
+                                     (f32)(s16)(draw->chunkZ & 0xFFFFu)  * (f32)T_CHUNK_CELLS, 0.0f);
+            v128f chunkMax = VecAdd(chunkMin, VecSet1((f32)T_CHUNK_CELLS));
+            u32 visible = CheckAABBCulled(chunkMin, chunkMax, frustum.planes) ? 1u : 0u;
+            list[i] = (SDL_GPUIndexedIndirectDrawCommand){ draw->indexCount, visible, draw->firstIndex, draw->baseVertex, 0u };
+        }
+    }
+    UpdateGPUBufferCycle(g_RenderState.terrainShadowArgsBuffer, commands,
+                         count * SHADOW_CASCADE_COUNT * sizeof(SDL_GPUIndexedIndirectDrawCommand), 0, true);
 }
 
 void RendererSetTerrainBrush(float3 position, f32 radius)
@@ -510,6 +543,7 @@ void InitBuffers(void)
     g_RenderState.terrainVertexBuffer      = CreateBuffer(NULL, sizeof(tVertex) * T_MAX_VERTICES    , BVertexBit, "CPTerrainChunkVertexBuffer");
     g_RenderState.terrainIndexBuffer       = CreateBuffer(NULL, sizeof(u16) * T_MAX_INDICES, SDL_GPU_BUFFERUSAGE_INDEX, "CPTerrainChunkIndexBuffer");
     g_RenderState.terrainDrawArgsBuffer    = CreateBuffer(NULL, sizeof(SDL_GPUIndexedIndirectDrawCommand) * MAX_TERRAIN_CHUNK_DRAWS, BIndirectBit, "CPTerrainDrawArgsBuffer");
+    g_RenderState.terrainShadowArgsBuffer  = CreateBuffer(NULL, sizeof(SDL_GPUIndexedIndirectDrawCommand) * MAX_TERRAIN_CHUNK_DRAWS * SHADOW_CASCADE_COUNT, BIndirectBit, "CPTerrainShadowArgsBuffer");
     g_RenderState.terrainChunkLocationBuffer = CreateBuffer(NULL, sizeof(u32) * 2u * MAX_TERRAIN_CHUNK_DRAWS, BReadRasterBit, "CPTerrainChunkLocationBuffer");
     g_RenderState.lightBuffer              = CreateBuffer(NULL, sizeof(LightGPU) * MAX_LIGHT_COUNT     , BReadRasterBit | BReadCompute    , "CPLightBuffer");
     g_RenderState.lightVisibilityBuffer    = CreateBuffer(NULL, sizeof(u32) * MAX_LIGHT_COUNT          , BWriteComputeBit, "CPLightVisibilityBuffer");
@@ -842,7 +876,6 @@ void Render(void)
         }
 
         ShadowCascadeData shadowCascades = CascadedShadowmaps(cmd);
-        UploadShadowCascadeBuffer(&shadowCascades);
         // Only enable the Hi-Z occlusion test when the Hi-Z pair is valid: hiZViewProj is the
         // matrix the depth pyramid was rendered with (last frame). With occlusion off, hiZViewProj
         // falls back to the *current* viewProj, which would not match last frame's depth texture and
@@ -1015,6 +1048,7 @@ void DestroyPipeline(void)
     if (g_RenderState.terrainVertexBuffer)      SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.terrainVertexBuffer);
     if (g_RenderState.terrainIndexBuffer)       SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.terrainIndexBuffer);
     if (g_RenderState.terrainDrawArgsBuffer)    SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.terrainDrawArgsBuffer);
+    if (g_RenderState.terrainShadowArgsBuffer)  SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.terrainShadowArgsBuffer);
     if (g_RenderState.terrainChunkLocationBuffer) SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.terrainChunkLocationBuffer);
     if (g_RenderState.lightBuffer)                SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightBuffer);
     if (g_RenderState.lightVisibilityBuffer)      SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightVisibilityBuffer);
