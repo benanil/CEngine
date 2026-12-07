@@ -1,6 +1,7 @@
 #include "../../Include/RenderLimits.h"
 
 #define TILE_HEAT_DEBUG 0
+#define TONEMAP_USE_ACES 1 // 0: AgX, 1: fitted ACES
 
 cbuffer TonemapParams : register(b0, space2)
 {
@@ -41,18 +42,7 @@ float3 MulMat3(float3 row0, float3 row1, float3 row2, float3 v)
     return float3(dot(row0, v), dot(row1, v), dot(row2, v));
 }
 
-float3 AgXDefaultContrastApprox(float3 x)
-{
-    float3 x2 = x * x;
-    float3 x4 = x2 * x2;
-    return 15.5f * x4 * x2
-         - 40.14f * x4 * x
-         + 31.96f * x4
-         - 6.868f * x2 * x
-         + 0.4298f * x2
-         + 0.1191f * x
-         - 0.00232f;
-}
+#if TONEMAP_USE_ACES
 
 float3 TonemapACES(float3 color)
 {
@@ -73,6 +63,57 @@ float3 TonemapACES(float3 color)
         v);
 
     return saturate(v);
+}
+
+#else
+
+float3 AgXDefaultContrastApprox(float3 x)
+{
+    float3 x2 = x * x;
+    float3 x4 = x2 * x2;
+    return 15.5f * x4 * x2
+         - 40.14f * x4 * x
+         + 31.96f * x4
+         - 6.868f * x2 * x
+         + 0.4298f * x2
+         + 0.1191f * x
+         - 0.00232f;
+}
+
+// minimal AgX (Benjamin Wrensch's fit of Troy Sobotka's AgX), default look
+float3 TonemapAgX(float3 color)
+{
+    const float minEv = -12.47393f;
+    const float maxEv = 4.026069f;
+
+    float3 v = MulMat3(
+        float3(0.842479f, 0.078434f, 0.079224f),
+        float3(0.042328f, 0.878469f, 0.079166f),
+        float3(0.042376f, 0.078434f, 0.879143f),
+        max(color, 0.0f));
+
+    v = clamp(log2(max(v, 1e-10f)), minEv, maxEv);
+    v = AgXDefaultContrastApprox((v - minEv) / (maxEv - minEv));
+
+    v = MulMat3(
+        float3( 1.196879f, -0.098021f, -0.099030f),
+        float3(-0.052897f,  1.151903f, -0.098961f),
+        float3(-0.052972f, -0.098043f,  1.151074f),
+        v);
+
+    // the AgX curve output is display encoded, go back to linear for the shared gamma step
+    return pow(saturate(v), 2.2f);
+}
+
+#endif
+
+float3 Tonemap(float3 color)
+{
+#if TONEMAP_USE_ACES
+    return TonemapACES(color);
+#else
+    return TonemapAgX(color);
+#endif
 }
 
 float3 ReconstructWorldPosition(float2 uv, float depth)
@@ -170,7 +211,7 @@ void main(uint3 tid : SV_DispatchThreadID)
     float finalExposure = exposure;
     if (autoExposureEnabled != 0u)
         finalExposure *= sAutoExposure[0]; // manual exposure acts as compensation
-    color = TonemapACES(color * finalExposure);
+    color = Tonemap(color * finalExposure);
     color = pow(color, 1.0f / max(gamma, 0.001f));
     color *= max(Vignette(uv), 0.05);
     color = ApplyTileHeatDebug(color, tid.xy);
