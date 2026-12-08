@@ -139,6 +139,7 @@ static void SceneRenderSetTree(RenderSet* rs, bool skinned)
 
 void SceneTreeRender(Scene* scene, Clay_ElementId windowID)
 {
+    return;
     sceneTreeRowBudget = SCENE_TREE_MAX_NODES;
     CLAY(CLAY_ID("SceneWindowTree"), UIScrollPanelDeclaration(UIWindowRemainingHeight(windowID, CLAY_ID("SceneWindowTree"), 0.0f), 2u)) 
     {

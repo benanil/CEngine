@@ -274,7 +274,7 @@ static void WindowTestUI(void)
     UIEndWindow();
 }
 
-static u32 editorQualityIndex = 2u; // High matches the startup defaults
+static u32 editorQualityIndex = 2u; // the startup defaults are High with msaa off
 
 static void DrawGraphicsWindow()
 {
@@ -317,6 +317,8 @@ static void DrawGraphicsWindow()
                 {
                     settings->msaaSamples = 1 << msaaIndex;
                 }
+                static const char* vsyncOptions[VSync_Count] = { "On", "Half rate", "Off" };
+                UIDropdown("VSync", vsyncOptions, VSync_Count, &settings->vsyncMode);
                 UICheckbox("Show MLAA edge mask", &settings->showMLAAEdges);
                 UICheckbox("Terrain wireframe", &settings->terrainWireframe);
                 UISliderFloatValue("LOD distance", &settings->lodDistanceModifier, 0.05f, 16.0f, 2);
@@ -416,7 +418,7 @@ static void DrawGraphicsWindow()
         }) {
             if (UIButton("Reset", (Clay_Dimensions){ 100.0f, 34.0f }, false))
             {
-                editorQualityIndex = 2u; // defaults are the High preset
+                editorQualityIndex = 2u;
                 *settings = RenderSettingsDefaults();
             }
         }

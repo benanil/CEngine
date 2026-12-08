@@ -29,11 +29,14 @@
 #include "Include/AssetManager.h"
 #include "Include/Audio.h"
 #include "Include/Profiler.h"
+#include "Include/BVH.h"
 #include "Source/Gameplay/Gameplay.h"
 #include "Math/Quaternion.h"
 
 static s32 done = 0;
 static bool g_MainLoopTicking;
+static bool   s_Bench;
+static f32    s_BenchView[4] = { -6.0f, 0.0f, 0.0f, -5.0f }; // x, z, yaw, pitch
 
 Camera       g_Camera;
 extern Gameplay g_Gameplay;
@@ -52,6 +55,39 @@ static void MainSyncWindowSize(void)
         PlatformCtx.WindowWidth = width;
         PlatformCtx.WindowHeight = height;
     }
+}
+
+// --bench [x z yaw pitch]: fixed view, sun and weather at render scale 1, for repeatable gpu captures
+static void BenchInit(int argc, char* argv[])
+{
+    for (int i = 1; i < argc; i++)
+    {
+        if (SDL_strcmp(argv[i], "--bench") != 0) continue;
+        s_Bench = true;
+        if (i + 4 < argc)
+        {
+            s_BenchView[0] = (f32)SDL_atof(argv[i + 1]);
+            s_BenchView[1] = (f32)SDL_atof(argv[i + 2]);
+            s_BenchView[2] = (f32)SDL_atof(argv[i + 3]);
+            s_BenchView[3] = (f32)SDL_atof(argv[i + 4]);
+        }
+        g_RenderSettings.renderScale     = 1.0f;
+        g_RenderSettings.enableTimeOfDay = false;
+        g_RenderSettings.enableWeather   = false;
+    }
+}
+
+static void BenchApplyView(void)
+{
+    BVHHit hit;
+    float3 origin = { s_BenchView[0], 300.0f, s_BenchView[1] };
+    if (!tRaycastField(origin, (float3){ 0.0f, -1.0f, 0.0f }, 600.0f, &hit)) return;
+
+    g_Camera.position = (float3){ origin.x, origin.y - hit.hit.t + 1.8f, origin.z };
+    g_Camera.yaw      = s_BenchView[2];
+    g_Camera.pitch    = s_BenchView[3];
+    Camera_CalculateLook(&g_Camera);
+    Camera_RecalculateView(&g_Camera);
 }
 
 void DestroyMain()
@@ -82,7 +118,6 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
 
     EditorConsoleInit();
     GraphicsInit(msaa, window, width, height);
-    ApplyQualityPreset(0);
     TextureSystem_InitDevice();
     RendererInit();
 
@@ -99,6 +134,7 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     if (!lastSceneLoaded && !Scene_NewActive()) return SDL_APP_FAILURE;
     
     CameraInit(&g_Camera, width, height);
+    BenchInit(argc, argv);
     return SDL_APP_CONTINUE;
 }
 
@@ -138,6 +174,7 @@ static void MainLoopTick(void)
     Gameplay_UseBones();
     
     CameraUpdate(&g_Camera, PlatformCtx.DeltaTime);
+    if (s_Bench) BenchApplyView();
     ProfilerBegin(CpuZone_Audio);
     AudioSetListener(g_Camera.position, g_Camera.front, g_Camera.up);
     AudioUpdate(PlatformCtx.DeltaTime);
@@ -149,6 +186,9 @@ static void MainLoopTick(void)
     Scene_SubmitLights();
     ProfilerEnd(CpuZone_GizmoLights);
     if (!done) Render();
+    ProfilerBegin(CpuZone_SwapchainWait);
+    GraphicsPaceFrame(); // after submit, so the next frame reads fresh input
+    ProfilerEnd(CpuZone_SwapchainWait);
     // else emscripten_cancel_main_loop();
 
     RecordLastKeys();

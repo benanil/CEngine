@@ -20,6 +20,7 @@
 #include "Extern/ufbx.h"
 #include "Extern/tlsf.h"
 #include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_atomic.h>
 
 #define STBI_NO_BMP
@@ -235,6 +236,48 @@ u32 GraphicsGetActiveMSAASamples(void)
     return SampleCountValue(g_RenderState.sceneSampleCount);
 }
 
+void GraphicsApplyVSync(void)
+{
+    static u32 applied = VSync_Count; // none yet
+    u32 requested = g_RenderSettings.vsyncMode;
+    if (requested == applied) return;
+    applied = requested;
+
+    // half rate presents with vsync too, GraphicsPaceFrame drops every second refresh
+    SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;
+    if (requested == VSync_Off)
+    {
+        if (SDL_WindowSupportsGPUPresentMode(g_GPUDevice, g_SDLWindow, SDL_GPU_PRESENTMODE_IMMEDIATE))
+            mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
+        else if (SDL_WindowSupportsGPUPresentMode(g_GPUDevice, g_SDLWindow, SDL_GPU_PRESENTMODE_MAILBOX))
+            mode = SDL_GPU_PRESENTMODE_MAILBOX;
+        else
+            AX_WARN("vsync cannot be turned off on this window");
+    }
+
+    if (!SDL_SetGPUSwapchainParameters(g_GPUDevice, g_SDLWindow, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode))
+        AX_WARN("failed to set present mode: %s", SDL_GetError());
+}
+
+// the gpu api has no swap interval, so half rate is a timer: one frame every two refreshes
+void GraphicsPaceFrame(void)
+{
+    static u64 nextFrame = 0; // nanoseconds
+    if (g_RenderSettings.vsyncMode != VSync_Half) return;
+
+    f64 refreshRate = 60.0;
+    const SDL_DisplayMode* display = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_SDLWindow));
+    if (display && display->refresh_rate_numerator > 0 && display->refresh_rate_denominator > 0)
+        refreshRate = (f64)display->refresh_rate_numerator / (f64)display->refresh_rate_denominator;
+    else if (display && display->refresh_rate > 0.0f)
+        refreshRate = (f64)display->refresh_rate;
+
+    nextFrame += (u64)(2.0e9 / refreshRate);
+    u64 now = SDL_GetTicksNS();
+    if (nextFrame > now) SDL_DelayPrecise(nextFrame - now);
+    else nextFrame = now; // the frame was late, count from here
+}
+
 void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
 {
     // validation layers cost cpu time on every call, debug builds only
@@ -302,8 +345,7 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
     winstate->tex_spot_shadow_color  = CreateTexture2DArray(SPOT_SHADOW_SIZE , SPOT_SHADOW_SIZE , POINT_SHADOW_LAYER_COUNT, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, "Spot Shadow Depth Texture");
     winstate->window = window;
     wGetWindowSize((s32*)&winstate->prev_width, (s32*)&winstate->prev_height);
-    // try this for half refresh rate SDL_SimulateRenderVSync
-    SDL_SetGPUSwapchainParameters(g_GPUDevice, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_VSYNC);
+    GraphicsApplyVSync();
 
     g_RenderState.skyNoise3D = CreateNoise3DTexture(64u);
     // 64-byte base alignment keeps every power-of-two element stride aligned in the

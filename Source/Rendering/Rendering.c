@@ -93,7 +93,8 @@ RenderSettings RenderSettingsDefaults()
         .autoExposureSpeed           = 1.5f,
         .autoExposureMin             = 0.1f,
         .autoExposureMax             = 8.0f,
-        .msaaSamples                 = 4u,
+        .vsyncMode                   = VSync_On,
+        .msaaSamples                 = 1u, // msaa shades hidden foliage, MLAA smooths the edges instead
         .showMLAAEdges               = false,
         .enableLocalLights           = true,
         .enableLightFrustumCulling   = true,
@@ -708,6 +709,7 @@ static SDL_GPUDepthStencilTargetInfo MakeForwardDepthTarget(WindowState* winstat
 }
 
 static void ApplyRuntimeGraphicsSettings(WindowState* winstate) {
+    GraphicsApplyVSync();
     if (!GraphicsApplyMSAASettings()) return;
 
     SDL_WaitForGPUIdle(g_GPUDevice);
@@ -945,17 +947,22 @@ void Render(void)
         // DispatchAnimationCompute(passCmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->animSystem);
         
 
+        SDL_PushGPUDebugGroup(passCmd, "local_shadows");
         if (g_RenderSettings.enableLocalLights) {
             RenderShadows(passCmd);
         }
 
+        SDL_PopGPUDebugGroup(passCmd);
         ProfilerGpuSplit(&passCmd, GpuZone_LocalShadows);
+        SDL_PushGPUDebugGroup(passCmd, "cascade_shadows");
         ShadowCascadeData shadowCascades = CascadedShadowmaps(passCmd);
+        SDL_PopGPUDebugGroup(passCmd);
         ProfilerGpuSplit(&passCmd, GpuZone_CascadeShadows);
         // Only enable the Hi-Z occlusion test when the Hi-Z pair is valid: hiZViewProj is the
         // matrix the depth pyramid was rendered with (last frame). With occlusion off, hiZViewProj
         // falls back to the *current* viewProj, which would not match last frame's depth texture and
         // would produce flicker, so the flag must be gated on enableHiZ rather than hardcoded on.
+        SDL_PushGPUDebugGroup(passCmd, "cull_depth");
         CullDrawFlags cullFlags = CullDrawFlag_None;
         if (enableHiZ) cullFlags |= CullDrawFlag_EnableHiZ;
         CullScene(passCmd, cameraFrustum, hiZViewProj, cullFlags);
@@ -977,6 +984,7 @@ void Render(void)
             .cascadeIndex      = 0,
             .flags             = DepthPassFlag_AlphaClip | DepthPassFlag_EnableLOD
         });
+        SDL_PopGPUDebugGroup(passCmd);
         ProfilerGpuSplit(&passCmd, GpuZone_CullDepth);
         // Tiled Forward+: AO + light grid run off the prepass depth, then a single
         // forward opaque pass shades everything into tex_color.
@@ -992,21 +1000,24 @@ void Render(void)
             AX_WARN("Forward+ render resolution exceeds the tile budget; local lights disabled");
         }
 
+        SDL_PushGPUDebugGroup(passCmd, "screen_space");
         DispatchReconstructNormalCompute(passCmd, viewProj, renderW, renderH);
         Particles_Update(passCmd, viewProj, true);
         DispatchHBAOCompute(passCmd, g_RenderSettings.enableHBAO, renderW, renderH);
         DispatchContactShadowsCompute(passCmd, g_RenderSettings.enableContactShadows, viewProj, renderW, renderH);
         if (forwardLocalLights)
             DispatchBuildLightGridCompute(passCmd, renderW, renderH, tilesX, tilesY);
+        SDL_PopGPUDebugGroup(passCmd);
         ProfilerGpuSplit(&passCmd, GpuZone_ScreenSpace);
-        RenderSceneForward(passCmd, &(ScenePassContext){
+        RenderSceneForward(&passCmd, &(ScenePassContext){
             .colorTargets    = &color_target,
             .numColorTargets = 1u,
             .depthTarget     = &forward_depth_target,
             .shadowCascades  = shadowCascades,
             .viewProj        = viewProj
         }, renderW, renderH, tilesX, forwardLocalLights);
-        ProfilerGpuSplit(&passCmd, GpuZone_Forward);
+        ProfilerGpuSplit(&passCmd, GpuZone_Particles);
+        SDL_PushGPUDebugGroup(passCmd, "hiz");
         DispatchHiZBuildCompute(passCmd);
 
         // Per-light visibility readback (one frame of latency) for shadow assignment.
@@ -1026,10 +1037,12 @@ void Render(void)
 
         winstate->hiz_view_proj = viewProj;
         winstate->hiz_valid = true;
+        SDL_PopGPUDebugGroup(passCmd);
         ProfilerGpuSplit(&passCmd, GpuZone_HiZ);
     }
 
     if (!scene) Particles_Update(passCmd, viewProj, false);
+    SDL_PushGPUDebugGroup(passCmd, "postfx");
     RenderLines(passCmd, &color_load_target, &main_depth_target, viewProj);
     DispatchSkyCompositeCompute(passCmd, renderW, renderH, viewProj); // before bloom and auto exposure so both see the sky
     DispatchBloomCompute(passCmd, renderW, renderH);
@@ -1037,7 +1050,9 @@ void Render(void)
     bool godRays = DispatchGodRaysCompute(passCmd, viewProj);
     DispatchTonemapCompute(passCmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat, godRays);
 
+    SDL_PopGPUDebugGroup(passCmd);
     ProfilerGpuSplit(&passCmd, GpuZone_PostFX);
+    SDL_PushGPUDebugGroup(passCmd, "overlays");
 
     if (g_RenderSettings.enableMLAA && winstate->tex_mlaa_output)
     {
@@ -1051,6 +1066,7 @@ void Render(void)
 
     RenderGizmo(passCmd, &final_load_target, viewProj);
     RenderSlugDemo(passCmd, &final_load_target, &main_depth_target, viewProj);
+    SDL_PopGPUDebugGroup(passCmd);
     g_RenderFinalTexture = finalTexture;
     if (passCmd != cmd)
     {

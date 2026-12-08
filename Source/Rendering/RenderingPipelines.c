@@ -793,12 +793,13 @@ static void InitUIImagePipeline(void)
 // Forward+ opaque pipelines. Single HDR color target,
 // depth EQUAL for prepass reuse, or LESS_OR_EQUAL when MSAA uses a separate depth target. The fragment
 // stage binds 8 sampled textures (material pages + shadow atlases + AO/contact) and 7 storage
-// buffers (materials, descriptors, lights, light grid/index, point/spot shadow matrices).
+// buffers (materials, descriptors, lights, light grid/index, point/spot shadow matrices),
+// the surface shader an 8th one with the shadow cascades.
 static void InitForwardPipelines(void)
 {
     SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* sur_vert = PIPELINE_VERT_DEF(Shaders_SurfaceForwardVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 4 }); CHECK_CREATE(sur_vert, "Surface Forward Vertex Shader")
-    SDL_GPUShader* sur_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceForwardFrag_spv), .num_uniform_buffers = 1, .num_samplers = 8, .num_storage_buffers = 7 }); CHECK_CREATE(sur_frag, "Surface Forward Fragment Shader")
+    SDL_GPUShader* sur_vert = PIPELINE_VERT_DEF(Shaders_SurfaceForwardVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 3 }); CHECK_CREATE(sur_vert, "Surface Forward Vertex Shader")
+    SDL_GPUShader* sur_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceForwardFrag_spv), .num_uniform_buffers = 1, .num_samplers = 8, .num_storage_buffers = 8 }); CHECK_CREATE(sur_frag, "Surface Forward Fragment Shader")
     SDL_GPUShader* ski_vert = PIPELINE_VERT_DEF(Shaders_SkinnedForwardVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 6 }); CHECK_CREATE(ski_vert, "Skinned Forward Vertex Shader")
     SDL_GPUShader* ski_frag = PIPELINE_FRAG_DEF(Shaders_SkinnedForwardFrag_spv), .num_uniform_buffers = 1, .num_samplers = 8, .num_storage_buffers = 7 }); CHECK_CREATE(ski_frag, "Skinned Forward Fragment Shader")
 
@@ -863,6 +864,32 @@ static void InitForwardPipelines(void)
     desc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
     g_RenderState.transparentForwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
     CHECK_CREATE(g_RenderState.transparentForwardPipeline, "Transparent Surface Forward Pipeline")
+
+    // with msaa the forward pass cannot reuse the 1 sample prepass depth, and a shader that discards
+    // and writes depth is shaded before it is depth tested. foliage overlaps so much that it pays to
+    // draw its depth first and shade only the visible pixels
+    if (g_RenderState.sceneSampleCount != SDL_GPU_SAMPLECOUNT_1)
+    {
+        desc.target_info.color_target_descriptions = &(SDL_GPUColorTargetDescription){ .format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT };
+        desc.depth_stencil_state.enable_depth_write = false;
+        desc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_EQUAL;
+        g_RenderState.foliageForwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
+        CHECK_CREATE(g_RenderState.foliageForwardPipeline, "Foliage Forward Pipeline")
+
+        SDL_GPUShader* depth_vert = PIPELINE_VERT_DEF(Shaders_SurfaceDepthOnlyVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 3 }); CHECK_CREATE(depth_vert, "Foliage Depth Vertex Shader")
+        SDL_GPUShader* depth_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceDepthOnlyFrag_spv), .num_samplers = 1, .num_storage_buffers = 2 }); CHECK_CREATE(depth_frag, "Foliage Depth Fragment Shader")
+        desc.vertex_shader   = depth_vert;
+        desc.fragment_shader = depth_frag;
+        desc.target_info.color_target_descriptions = &(SDL_GPUColorTargetDescription){
+            .format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
+            .blend_state = { .enable_color_write_mask = true, .color_write_mask = 0 }
+        };
+        desc.depth_stencil_state.enable_depth_write = true;
+        desc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
+        g_RenderState.foliageDepthPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
+        CHECK_CREATE(g_RenderState.foliageDepthPipeline, "Foliage Depth Pipeline")
+        SDL_ReleaseGPUShader(g_GPUDevice, depth_vert); SDL_ReleaseGPUShader(g_GPUDevice, depth_frag);
+    }
 
     desc.vertex_shader   = ski_vert;
     desc.fragment_shader = ski_frag;
@@ -1023,6 +1050,9 @@ void DestroyRenderPipelines(void)
     if (g_RenderState.uiShapePipeline)       SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.uiShapePipeline);
     if (g_RenderState.uiImagePipeline)       SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.uiImagePipeline);
     if (g_RenderState.transparentForwardPipeline) SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.transparentForwardPipeline);
+    if (g_RenderState.foliageDepthPipeline)       SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.foliageDepthPipeline);
+    if (g_RenderState.foliageForwardPipeline)     SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.foliageForwardPipeline);
+    g_RenderState.foliageDepthPipeline = g_RenderState.foliageForwardPipeline = NULL; // only recreated with msaa
     
     if (g_AnimComputePipeline)             SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_AnimComputePipeline);
     if (g_CullDrawArgsComputePipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_CullDrawArgsComputePipeline);

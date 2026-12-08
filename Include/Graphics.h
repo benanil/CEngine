@@ -295,6 +295,8 @@ typedef struct RenderState
     SDL_GPUGraphicsPipeline* uiShapePipeline;
     SDL_GPUGraphicsPipeline* uiImagePipeline;
     SDL_GPUGraphicsPipeline* transparentForwardPipeline;
+    SDL_GPUGraphicsPipeline* foliageDepthPipeline;    // msaa only: foliage depth inside the forward pass
+    SDL_GPUGraphicsPipeline* foliageForwardPipeline;  // msaa only: shades where the depth is equal
     SDL_GPUSampler*          sampler;
     SDL_GPUBuffer*           exposureBuffer;          // one f32, the adapted auto exposure multiplier (gpu persistent state)
     SDL_GPUSampler*          hiZSampler;
@@ -371,6 +373,11 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height);
 // the active sample count changed and scene pipelines/textures must be recreated.
 bool GraphicsApplyMSAASettings(void);
 u32  GraphicsGetActiveMSAASamples(void);
+
+// applies g_RenderSettings.vsyncMode to the swapchain, not between acquire and submit
+void GraphicsApplyVSync(void);
+// once per frame after submit: waits for the frame's slot at half rate, otherwise returns at once
+void GraphicsPaceFrame(void);
 
 void CreateWindowBuffers();
 

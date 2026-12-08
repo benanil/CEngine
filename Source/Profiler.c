@@ -22,7 +22,7 @@ static const char* s_CpuNames[CpuZone_Count] = {
 
 static const char* s_GpuNames[GpuZone_Count] = {
     "animation", "local_shadows", "cascade_shadows", "cull_depth", "screen_space",
-    "forward", "hiz", "postfx", "overlays", "blit_ui", "empty_submit"
+    "terrain", "grass", "skinned", "meshes", "foliage", "transparent", "particles", "hiz", "postfx", "overlays", "blit_ui", "empty_submit"
 };
 
 static f32 s_Samples[PROFILER_CPU_FRAMES][PROFILER_MAX_COLUMNS]; // milliseconds
@@ -91,7 +91,7 @@ void ProfilerFrame(void)
         else if (s_Mode == ProfilerMode_Off) ProfilerStart(ProfilerMode_Cpu);
     }
     if (GetKeyPressed(SDLK_F10) && s_Mode == ProfilerMode_Off) ProfilerStart(ProfilerMode_Gpu);
-    if (GetKeyPressed(SDLK_F11) && s_Mode == ProfilerMode_Off) ProfilerRunBenchmarks();
+    if (GetKeyPressed(SDLK_F8) && s_Mode == ProfilerMode_Off) ProfilerRunBenchmarks();
 
     if (s_Mode == ProfilerMode_Gpu)
     {

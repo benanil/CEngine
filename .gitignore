@@ -45,3 +45,9 @@
 
 crash.txt
 Assets/Meshes/Bistro/Bistro.glbTests/Audio/bin/
+
+# profiler and Nsight captures
+/nsight/
+/profile_*.csv
+/imgui.ini
+/ucode.elf

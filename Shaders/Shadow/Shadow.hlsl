@@ -76,7 +76,7 @@ float ShadowCasterDepth(float depth)
 }
 
 #define SHADOW_PCF_RADIUS   1.75f       // in shadow texels
-#define SHADOW_GOLDEN_ANGLE 2.39996323f
+#define SHADOW_GOLDEN_STEP  float2(-0.73736888f, 0.67549029f) // cos, sin of the golden angle
 
 // bilinearly weighted 2x2 depth compare. the cascades are mips of a color texture, so
 // neither a comparison sampler nor Gather can be used. samp is a nearest, clamping sampler
@@ -96,9 +96,18 @@ float ShadowCompareBilinear(Texture2D<float> shadowMap, SamplerState samp, float
     return lerp(lerp(s00, s10, f.x), lerp(s01, s11, f.x), f.y);
 }
 
+uint ShadowTapCount(uint cascadeIndex)
+{
+#ifdef IS_MOBILE
+    return cascadeIndex == 0u ? 3u : 1u;
+#else
+    return 8u - cascadeIndex * 2u;
+#endif
+}
+
 float SampleShadow(Texture2D<float> shadowMap, SamplerState samp,
                    float4 shadowPos, uint cascadeIndex,
-                   float3 normal, float3 lightDir, float rotation)
+                   float3 normal, float3 lightDir, float rotation, uint tapCount)
 {
     float3 proj  = shadowPos.xyz / shadowPos.w;
     float2 uv    = proj.xy * float2(0.5f, -0.5f) + 0.5f;
@@ -116,63 +125,119 @@ float SampleShadow(Texture2D<float> shadowMap, SamplerState samp,
     float ndotl = saturate(dot(normal, lightDir));
     float bias  = max(0.00012f * (1.0f - ndotl), 0.00005f) * cascadeBiasScale;
 
-#ifdef IS_MOBILE
-    uint tapCount = cascadeIndex == 0u ? 3u : 1u;
-#else
-    uint tapCount = 8u - cascadeIndex * 2u;
-#endif
     float shadow = 0.0f;
+    float2 direction;
+    sincos(rotation, direction.y, direction.x);
 
     [loop]
     for (uint i = 0u; i < tapCount; i++)
     {
         // vogel disk, evenly covers the disk for any tap count
-        float radius = sqrt((float(i) + 0.5f) / float(tapCount)) * SHADOW_PCF_RADIUS;
-        float angle = rotation + float(i) * SHADOW_GOLDEN_ANGLE;
-        float2 sampleUV = uv + float2(cos(angle), sin(angle)) * (radius * texel);
+        // a single tap stays in the center, so it does not turn into noise
+        float radius = sqrt((float(i) + 0.5f) / float(tapCount)) * SHADOW_PCF_RADIUS * float(tapCount > 1u);
+        float2 sampleUV = uv + direction * (radius * texel);
+        direction = float2(direction.x * SHADOW_GOLDEN_STEP.x - direction.y * SHADOW_GOLDEN_STEP.y,
+                           direction.x * SHADOW_GOLDEN_STEP.y + direction.y * SHADOW_GOLDEN_STEP.x);
         shadow += ShadowCompareBilinear(shadowMap, samp, sampleUV, cascadeSize, float(cascadeIndex), depth - bias);
     }
     return max(shadow / float(tapCount), 0.02f);
 }
 
-// selects the cascade by view depth and cross fades into the next one near the split
+struct ShadowSelection
+{
+    uint  cascade;
+    float blend;    // weight of cascade + 1, 0 when only one is sampled
+    float rotation; // of the kernel
+    uint  cheap;
+};
+
+// selects the cascade by view depth, with a cross fade into the next one near the split
+// cheap: one tap in one cascade
+ShadowSelection SelectShadowCascade(float viewDepth, float3 splits, float2 pixel, bool cheap)
+{
+    ShadowSelection selection;
+    uint cascade = 0u;
+    if (viewDepth > splits.x) cascade = 1u;
+    if (viewDepth > splits.y) cascade = 2u;
+
+    // interleaved gradient noise rotates the kernel per pixel
+    float noise = frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f))));
+    float blend = 0.0f;
+    if (cascade < SHADOW_CASCADE_COUNT - 1u)
+    {
+        float split = splits[cascade];
+        blend = saturate((viewDepth - split * (1.0f - SHADOW_CASCADE_BLEND)) / (split * SHADOW_CASCADE_BLEND));
+    }
+
+    bool singleCascade = cheap;
+#ifdef IS_MOBILE
+    singleCascade = true;
+#endif
+    if (singleCascade)
+    {
+        // the noise picks between the two cascades inside the blend band
+        if (blend > noise)
+            cascade++;
+        blend = 0.0f;
+    }
+
+    selection.cascade  = cascade;
+    selection.blend    = blend;
+    selection.rotation = noise * 6.2831853f;
+    selection.cheap    = uint(cheap);
+    return selection;
+}
+
+float SampleSelectedShadow(Texture2D<float> shadowMap, SamplerState samp, ShadowSelection selection,
+                           float4 shadowPos, uint cascade, float3 normal, float3 lightDir)
+{
+    uint tapCount = selection.cheap != 0u ? 1u : ShadowTapCount(cascade);
+    return SampleShadow(shadowMap, samp, shadowPos, cascade, normal, lightDir, selection.rotation, tapCount);
+}
+
+// for light space positions interpolated from the vertex shader
 float SampleCascadedShadow(Texture2D<float> shadowMap, SamplerState samp,
                            float4 shadowPos0, float4 shadowPos1, float4 shadowPos2,
                            float viewDepth, float3 splits,
                            float3 normal, float3 lightDir, float2 pixel)
 {
     float4 positions[3] = { shadowPos0, shadowPos1, shadowPos2 };
-    uint cascade = 0u;
-    if (viewDepth > splits.x) cascade = 1u;
-    if (viewDepth > splits.y) cascade = 2u;
-
-    // interleaved gradient noise rotates the kernel per pixel
-    float rotation = frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f)))) * 6.2831853f;
-#ifdef IS_MOBILE
-    // one lookup per pixel, the noise picks between the two cascades inside the blend band
-    if (cascade < SHADOW_CASCADE_COUNT - 1u)
+    ShadowSelection selection = SelectShadowCascade(viewDepth, splits, pixel, false);
+    uint cascade = selection.cascade;
+    float shadow = SampleSelectedShadow(shadowMap, samp, selection, positions[cascade], cascade, normal, lightDir);
+    if (selection.blend > 0.0f)
     {
-        float split = splits[cascade];
-        float blend = saturate((viewDepth - split * (1.0f - SHADOW_CASCADE_BLEND)) / (split * SHADOW_CASCADE_BLEND));
-        if (blend > rotation * (1.0f / 6.2831853f))
-            cascade++;
-    }
-    return SampleShadow(shadowMap, samp, positions[cascade], cascade, normal, lightDir, rotation);
-#else
-    float shadow = SampleShadow(shadowMap, samp, positions[cascade], cascade, normal, lightDir, rotation);
-
-    if (cascade < SHADOW_CASCADE_COUNT - 1u)
-    {
-        float split = splits[cascade];
-        float blend = saturate((viewDepth - split * (1.0f - SHADOW_CASCADE_BLEND)) / (split * SHADOW_CASCADE_BLEND));
-        if (blend > 0.0f)
-        {
-            float next = SampleShadow(shadowMap, samp, positions[cascade + 1u], cascade + 1u, normal, lightDir, rotation);
-            shadow = lerp(shadow, next, blend);
-        }
+        float next = SampleSelectedShadow(shadowMap, samp, selection, positions[cascade + 1u], cascade + 1u, normal, lightDir);
+        shadow = lerp(shadow, next, selection.blend);
     }
     return shadow;
-#endif
+}
+
+// reads only the matrix of one cascade, a dynamic index into a copy of the buffer would load all of it
+float4 LoadShadowCascadePosition(StructuredBuffer<ShadowCascadeBuffer> cascades, uint cascadeIndex, float4 p)
+{
+    uint row = cascadeIndex * 4u;
+    return float4(dot(p, cascades[0].lightViewProj[row + 0u]),
+                  dot(p, cascades[0].lightViewProj[row + 1u]),
+                  dot(p, cascades[0].lightViewProj[row + 2u]),
+                  dot(p, cascades[0].lightViewProj[row + 3u]));
+}
+
+// per pixel: only transforms into the cascades it samples
+float SampleCascadedShadowWorld(Texture2D<float> shadowMap, SamplerState samp, StructuredBuffer<ShadowCascadeBuffer> cascades,
+                                float3 worldPos, float viewDepth,
+                                float3 normal, float3 lightDir, float2 pixel, bool cheap)
+{
+    ShadowSelection selection = SelectShadowCascade(viewDepth, cascades[0].splitDistances.xyz, pixel, cheap);
+    uint cascade = selection.cascade;
+    float4 world = float4(worldPos, 1.0f);
+    float shadow = SampleSelectedShadow(shadowMap, samp, selection, LoadShadowCascadePosition(cascades, cascade, world), cascade, normal, lightDir);
+    if (selection.blend > 0.0f)
+    {
+        float next = SampleSelectedShadow(shadowMap, samp, selection, LoadShadowCascadePosition(cascades, cascade + 1u, world), cascade + 1u, normal, lightDir);
+        shadow = lerp(shadow, next, selection.blend);
+    }
+    return shadow;
 }
 
 #endif

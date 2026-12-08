@@ -7,6 +7,9 @@
 #define MAX_GIZMO_VERTICES (8192u*2)
 #define MAX_TERRAIN_CHUNK_DRAWS 8192u
 
+// VSync_On is 0, so settings that are not filled in yet stay synced
+enum { VSync_On, VSync_Half, VSync_Off, VSync_Count };
+
 typedef struct RenderSettings_
 {
     bool enableOcclusion;
@@ -24,6 +27,7 @@ typedef struct RenderSettings_
     bool enableHeightFog;
     bool enableSoftParticles; // particles fade out near opaque geometry, needs the depth texture. off on low and mobile
     u32 msaaSamples;        // requested scene MSAA samples: 1, 2, 4, or 8. UI/post stay single-sample
+    u32 vsyncMode;          // VSync_On, VSync_Half or VSync_Off
     f32 hbaoRadius;
     f32 hbaoBias;
     f32 hbaoIntensity;

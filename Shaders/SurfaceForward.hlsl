@@ -9,6 +9,7 @@
 #include "Entity.hlsl"
 
 #define LOD_VISUALIZE 0
+#define FOLIAGE_SIMPLE_LOD 2u // foliage at this lod or coarser: no normal and metallic roughness maps, 1 tap shadow
 
 cbuffer vs_params : register(b0, space1)
 {
@@ -26,14 +27,14 @@ cbuffer ps_params : register(b0, space3)
     uint   uTileSize;
     uint   uLocalLightsEnabled;
     float  ambientBoost;
-    uint2  uPad0;
+    uint   uSimplifyDistantLod; // set for foliage
+    uint   uPad0;
     float4 uSunColor; // rgb direct light scale, w ambient scale
 };
 
 StructuredBuffer<Entity>         sEntities          : register(t0);
 StructuredBuffer<PrimitiveGroup> sPrimitiveGroups   : register(t1);
 StructuredBuffer<uint>           sDrawSparseIndices : register(t2);
-StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t3);
 
 // Fragment sampled textures (space2): material pages + shadow atlases + AO/contact.
 Texture2DArray<float4> AlbedoPages            : register(t0, space2);
@@ -57,6 +58,7 @@ StructuredBuffer<uint2>              sLightGrid          : register(t11, space2)
 StructuredBuffer<uint>               sLightIndex         : register(t12, space2);
 StructuredBuffer<PointShadowMatrix>  PointShadowMatrices : register(t13, space2);
 StructuredBuffer<PointShadowMatrix>  SpotShadowMatrices  : register(t14, space2);
+StructuredBuffer<ShadowCascadeBuffer> sShadowCascades    : register(t15, space2);
 
 #include "LocalLights.hlsl"
 
@@ -74,13 +76,9 @@ struct VSOutput
     f16_3_io normal      : NORMAL;
     f16_3_io tangent     : TANGENT0;
     f16_3_io bitangent   : TEXCOORD1;
-    float4   shadowPos0  : TEXCOORD3;
-    float4   shadowPos1  : TEXCOORD4;
-    float4   shadowPos2  : TEXCOORD5;
     float    viewDepth   : TEXCOORD6;
     float3   worldPos    : TEXCOORD11;
     nointerpolation f16_4_io vertexColor : COLOR0;
-    nointerpolation float3   cascadeSplits : TEXCOORD7;
     nointerpolation uint     materialIndexLod : TEXCOORD8;
 };
 
@@ -115,12 +113,7 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     o.bitangent = tbn[0];
     o.vertexColor = f16_4_io(UnpackAVertexColor(input.aPos));
     o.worldPos  = finalWorldPos;
-    ShadowCascadeBuffer cascades = sShadowCascades[0];
-    o.shadowPos0 = MulShadowCascade(cascades, 0u, float4(finalWorldPos, 1.0));
-    o.shadowPos1 = MulShadowCascade(cascades, 1u, float4(finalWorldPos, 1.0));
-    o.shadowPos2 = MulShadowCascade(cascades, 2u, float4(finalWorldPos, 1.0));
     o.viewDepth = dot(finalWorldPos - uCameraPosition.xyz, uCameraForward.xyz);
-    o.cascadeSplits = cascades.splitDistances.xyz;
     o.materialIndexLod = PrimitiveGroup_MaterialIndex(group) | (EntityGetFade(entity) << MATERIAL_FADE_SHIFT) | (lod << 30);
     return o;
 }
@@ -152,24 +145,38 @@ float4 frag(VSOutput input) : SV_Target0
     
     f16_3 baseColor = SRGBToLinear(albedoSample.rgb) * f16_3(baseFactor.rgb) * f16_3(vertexColor.rgb);
     float alpha = float(albedoSample.a * baseFactor.a * vertexColor.a);
-    f16_2 mr = SampleTexturePageRG(MetallicRoughnessPages, Sampler, mrDesc, float2(input.texCoords), f16_2(1.0, 1.0));
-    // mr.x = 1.0f - mr.x;
-    float3 tangentNormal = DecodeNormalRG(float2(SampleTexturePageRG(NormalPages, Sampler, normalDesc, float2(input.texCoords), f16_2(0.5f, 0.5f))));
-    float3 N = normalize(tangentNormal.x * normalize(float3(input.tangent)) +
-                         tangentNormal.y * normalize(float3(input.bitangent)) +
-                         tangentNormal.z * normalize(float3(input.normal)));
+    // lod is constant over a primitive, so the implicit derivatives inside the branch stay valid
+    bool detailMaps = uSimplifyDistantLod == 0u || (input.materialIndexLod >> 30) < FOLIAGE_SIMPLE_LOD;
+    f16_2 mr = f16_2(0.0, 1.0); // without the map: not metal, roughness from the material factor
+    float3 N = normalize(float3(input.normal));
+    if (detailMaps)
+    {
+        mr = SampleTexturePageRG(MetallicRoughnessPages, Sampler, mrDesc, float2(input.texCoords), f16_2(1.0, 1.0));
+        // mr.x = 1.0f - mr.x;
+        float3 tangentNormal = DecodeNormalRG(float2(SampleTexturePageRG(NormalPages, Sampler, normalDesc, float2(input.texCoords), f16_2(0.5f, 0.5f))));
+        N = normalize(tangentNormal.x * normalize(float3(input.tangent)) +
+                      tangentNormal.y * normalize(float3(input.bitangent)) +
+                      tangentNormal.z * normalize(float3(input.normal)));
+    }
 
     float metallicFactor  = float((material.metallicRoughnessFactor >> 16u) & 0xFFFFu) * (1.0f / 65535.0f);
     float roughnessFactor = float(material.metallicRoughnessFactor & 0xFFFFu) * (1.0f / 65535.0f);
     float metallic  = float(mr.x) * metallicFactor;
     float roughness = float(mr.y) * roughnessFactor;
 
-    float shadow = SampleCascadedShadow(ShadowMap, ShadowSampler, input.shadowPos0, input.shadowPos1, input.shadowPos2,
-                                        input.viewDepth, input.cascadeSplits, N, uSunDirection.xyz, input.position.xy);
-    roughness = SpecularAntiAliasing(roughness, ddx(N), ddy(N));
-
     float3 worldPos = input.worldPos;
     float3 viewDir = uCameraPositionPS.xyz - worldPos;
+    // ApplyPBR lights the side that faces the viewer. when that side faces away from the sun the
+    // direct term is zero whatever the shadow is, so it does not have to be sampled
+    float3 litNormal = dot(N, viewDir) < 0.0f ? -N : N;
+    float shadow = 1.0f;
+    if (dot(litNormal, uSunDirection.xyz) > 0.0f)
+    {
+        shadow = SampleCascadedShadowWorld(ShadowMap, ShadowSampler, sShadowCascades, worldPos, input.viewDepth,
+                                           N, uSunDirection.xyz, input.position.xy, !detailMaps);
+    }
+    roughness = SpecularAntiAliasing(roughness, ddx(N), ddy(N));
+
     float2 uv = (input.position.xy) / float2(uOutputSize);
     float ao = AmbientOcclusion.SampleLevel(Sampler, uv, 0.0f);
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0f);

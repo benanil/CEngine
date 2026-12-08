@@ -6,7 +6,7 @@
 
 // F9 : capture cpu zones to profile_cpu.csv, press again to stop early
 // F10: capture approximate gpu time per pass group to profile_gpu.csv, the engine stalls while it runs
-// F11: miniperf benchmark of the terrain chunk build, appended to profile_bench.csv
+// F8 : miniperf benchmark of the terrain chunk build, appended to profile_bench.csv
 
 enum {
     CpuZone_Frame, // whole frame, includes the swapchain wait
@@ -42,7 +42,14 @@ enum {
     GpuZone_CascadeShadows,
     GpuZone_CullDepth,
     GpuZone_ScreenSpace, // normals, particles, HBAO, contact shadows, light grid
-    GpuZone_Forward,
+    // parts of the forward pass, in draw order
+    GpuZone_Terrain,
+    GpuZone_Grass,
+    GpuZone_Skinned,
+    GpuZone_Meshes,
+    GpuZone_Foliage,
+    GpuZone_Transparent,
+    GpuZone_Particles,   // includes the MSAA resolve
     GpuZone_HiZ,
     GpuZone_PostFX,      // sky, bloom, exposure, god rays, tonemap
     GpuZone_Overlays,    // MLAA, outline, gizmos
