@@ -139,6 +139,8 @@ void Terrain_LoadWorld(const char* path);
 
 void Foliage_Init();
 void Foliage_Destroy();
+// regenerates the procedural tree meshes from the saved .tree files and places foliage again
+void Foliage_ReloadTrees(void);
 void Foliage_SetSeed(u32 seed);
 Scene* GetFoliageScene();
 

@@ -686,6 +686,12 @@ s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, voi
 
             u32 primitiveVertexCursor = vertexCursor;
             u32 primitiveIndexCursor = indexCursor;
+            u32 sourceIndices = (u32)primitive->numIndices;
+            bool authoredLods = !isSkinned && (primitive->attributes & AAttribType_AUTHORED_LODS) != 0;
+            // read before SetPrimitiveLODFallback overwrites them
+            u32 authored[MESH_LOD_COUNT] = { 0 };
+            for (u32 lod = 0; authoredLods && lod < MESH_LOD_COUNT; lod++)
+                authored[lod] = (u32)primitive->lodNumIndices[lod];
             IndicesForPrimitive(primitive, currIndices, primitiveVertexCursor);
             // Bounds first: surface vertices quantize their position against this AABB.
             BoundsForPrimitive(primitive);
@@ -702,7 +708,8 @@ s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, voi
                 SurfaceVerticesForPrimitive(primitive, currSurfaceVertex, currIndices, primitiveVertexCursor);
                 currSurfaceVertex += primitive->numVertices;
                 // Optimize LOD0 index order before LODs are generated from it.
-                OptimizePrimitiveVertexCache(currIndices, primitive->numIndices, primitive->numVertices, primitiveVertexCursor);
+                u32 lod0Indices = authoredLods ? authored[0] : sourceIndices;
+                OptimizePrimitiveVertexCache(currIndices, (s32)lod0Indices, primitive->numVertices, primitiveVertexCursor);
             }
 
             primitive->indexOffset = primitiveIndexCursor;
@@ -713,6 +720,18 @@ s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, voi
                                                 &vertexCursor, vertexRangeEnd, &lodWrite, &lodIndexCursor,
                                                 indexRangeEnd, lodBudgetScale);
             }
+            else if (authoredLods)
+            {
+                u32 offset = primitiveIndexCursor;
+                for (u32 lod = 0; lod < MESH_LOD_COUNT; lod++)
+                {
+                    primitive->lodIndexOffset[lod] = (int)offset;
+                    primitive->lodNumIndices[lod]  = (int)authored[lod];
+                    offset += authored[lod];
+                }
+                primitive->numIndices = (int)authored[0];
+                vertexCursor += primitive->numVertices;
+            }
             else
             {
                 GenerateStaticLODsForPrimitive(primitive, currIndices, primitiveVertexCursor, &lodWrite, &lodIndexCursor,
@@ -722,8 +741,8 @@ s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, voi
                 vertexCursor += primitive->numVertices;
             }
 
-            currIndices  += primitive->numIndices;
-            indexCursor  += primitive->numIndices;
+            currIndices  += sourceIndices;
+            indexCursor  += sourceIndices;
         }
     }
 

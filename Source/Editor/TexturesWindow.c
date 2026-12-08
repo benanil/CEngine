@@ -6,6 +6,7 @@
 #include "Include/UIWindow.h"
 #include "Include/Algorithm.h"
 #include "Include/Graphics.h"
+#include "Include/Terrain.h"
 
 // texture page inspector, blits the selected 4k page layer into a small preview each frame
 #define TEX_PREVIEW_SIZE 1024
@@ -13,6 +14,7 @@
 static bool texInfoOpen = true;
 static u32 texInspectClass = TextureClass_Albedo;
 static u32 texInspectLayer;
+static bool texInspectFoliage; // trees, rocks and props live in their own scene
 static SDL_GPUTexture* texPagePreview;
 static UIImageData texPagePreviewImage;
 
@@ -63,10 +65,21 @@ void DrawTexturesWindow(bool* open)
     Clay_ElementId windowID = (Clay_ElementId) { .id = StringToHash("TexturesWindow", 5381u) };
     if (!UIBeginWindowId(windowID, "Textures", (float2) { 540.0f, 18.0f }, (float2) { 520.0f, 760.0f }, open, 0u)) return;
 
-    Scene* scene = GetActiveScene();
+    CLAY(CLAY_ID("TextureSceneButtons"), {
+        .layout = {
+            .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(30.0f) },
+            .childGap = 8,
+            .layoutDirection = CLAY_LEFT_TO_RIGHT
+        }
+    }) {
+        if (UIButton("Active scene" , (Clay_Dimensions){ 150.0f, 28.0f }, !texInspectFoliage)) texInspectFoliage = false;
+        if (UIButton("Foliage scene", (Clay_Dimensions){ 150.0f, 28.0f },  texInspectFoliage)) texInspectFoliage = true;
+    }
+
+    Scene* scene = texInspectFoliage ? Foliage_GetScene() : GetActiveScene();
     if (!scene)
     {
-        CLAY_TEXT(CLAY_STRING("No active scene."), CLAY_TEXT_CONFIG({
+        CLAY_TEXT(CLAY_STRING("No scene."), CLAY_TEXT_CONFIG({
             .fontSize = 14,
             .textColor = UIGetClayColor(UIColor_SubText)
         }));

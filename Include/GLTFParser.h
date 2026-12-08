@@ -20,6 +20,7 @@ enum AAttribType_
     AAttribType_WEIGHTS    = 1 << 6,
     AAttribType_COLOR_0    = 1 << 7,
     AAttribType_Count      = 8 ,
+    AAttribType_AUTHORED_LODS = 1 << 8, // indices hold lod 0,1,2 back to back, counts in lodNumIndices
     AAttribType_MAKE32BIT  = 1 << 31
 };
 typedef int AAttribType;
@@ -80,7 +81,8 @@ typedef int AComponentType;
 
 enum AMaterialAlphaMode_
 {
-    AMaterialAlphaMode_Opaque, AMaterialAlphaMode_Blend, AMaterialAlphaMode_Mask
+    AMaterialAlphaMode_Opaque, AMaterialAlphaMode_Blend, AMaterialAlphaMode_Mask,
+    AMaterialAlphaMode_MaskAllLods // leaf cards: alpha test also on coarse lods
 };
 typedef int AMaterialAlphaMode;
 

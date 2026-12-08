@@ -336,6 +336,8 @@ static u32 PackMaterialFlags(const AMaterial* material)
     u32 flags = (cutoff << MATERIAL_ALPHA_CUTOFF_SHIFT) & MATERIAL_ALPHA_CUTOFF_MASK;
     if (material->alphaMode == AMaterialAlphaMode_Mask)
         flags |= MATERIAL_FLAG_ALPHA_MASK;
+    if (material->alphaMode == AMaterialAlphaMode_MaskAllLods)
+        flags |= MATERIAL_FLAG_ALPHA_MASK | MATERIAL_FLAG_ALPHA_ALL_LODS;
     return flags;
 }
 

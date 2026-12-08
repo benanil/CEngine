@@ -29,6 +29,7 @@ static bool terrainOpen   = false;
 static bool importTestOpen = false;
 static bool audioOpen     = false;
 static bool particlesOpen = false;
+static bool treesOpen = false;
 static bool showFps = false;
 
 // scene view content rect from last frame's layout, the renderer sizes the scene to it
@@ -527,7 +528,7 @@ static u32 EditorOpenWindowMask(void)
 {
     return ((u32)editorOpen << 0) | ((u32)sceneOpen << 1) | ((u32)texturesOpen << 2) | ((u32)settingsOpen << 3) |
            ((u32)assetsOpen << 4) | ((u32)consoleOpen << 5) | ((u32)testOpen << 6) | ((u32)sceneViewOpen << 7) |
-           ((u32)terrainOpen << 8) | ((u32)importTestOpen << 9) | ((u32)audioOpen << 10) | ((u32)particlesOpen << 11);
+           ((u32)terrainOpen << 8) | ((u32)importTestOpen << 9) | ((u32)audioOpen << 10) | ((u32)particlesOpen << 11) | ((u32)treesOpen << 12);
 }
 
 bool EditorSceneViewActive(void)
@@ -790,8 +791,8 @@ void GraphicsEditorUI(void)
                 (bool*[]){ &sceneOpen, &texturesOpen, &terrainOpen }, 3u);
 
             EditorWindowMenu(CLAY_ID("Windows"), CLAY_STRING("Windows"),
-                (const char*[]){ "Graphics", "Settings", "Assets", "Console", "Test", "View", "Audio", "Particles" },
-                (bool*[]){ &editorOpen, &settingsOpen, &assetsOpen, &consoleOpen, &testOpen, &sceneViewOpen, &audioOpen, &particlesOpen }, 8u);
+                (const char*[]){ "Graphics", "Settings", "Assets", "Console", "Test", "View", "Audio", "Particles", "Trees" },
+                (bool*[]){ &editorOpen, &settingsOpen, &assetsOpen, &consoleOpen, &testOpen, &sceneViewOpen, &audioOpen, &particlesOpen, &treesOpen }, 9u);
 
             UIPopFloat(UIFloat_CornerRadius);
             UIPopFloat(UIFloat_TextScale);
@@ -856,6 +857,7 @@ void GraphicsEditorUI(void)
         DrawConsoleWindow(&consoleOpen);
         DrawAudioWindow(&audioOpen);
         DrawParticlesWindow(&particlesOpen);
+        DrawTreeEditorWindow(&treesOpen);
         DrawGraphicsWindow();
     }
 

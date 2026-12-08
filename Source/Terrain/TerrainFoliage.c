@@ -36,6 +36,8 @@
 #define T_FOLIAGE_GROUND_SNAP_OFFSET 0.1f
 #define T_ROCK_VARIANTS 4u
 #define T_ROCK_PIECES   8u
+#define T_TREE_SPECIES  3u
+#define T_TREE_VARIANTS 3u // seeds of one species, they share a foliage group
 #define T_BROKEN_CAPACITY 4096u // power of two, open addressing, 0 is empty
 #define T_ROCK_HULL_VERTS 48
 #define T_FOLIAGE_BATCH 32u // chunks per batch, bounds the main thread integration cost of a frame
@@ -101,6 +103,9 @@ typedef struct tFoliageState_
     u32   broken[T_BROKEN_CAPACITY]; // keys of harvested objects, session only
 
     FoliageType types[T_MAX_FOLIAGE_SCENE];
+    u32          firstTreeType; // 0 when trees are not registered
+    SceneBundle* treeBundles[T_TREE_SPECIES * T_TREE_VARIANTS];
+    SceneBundle* retiredTreeBundles[T_TREE_SPECIES * T_TREE_VARIANTS]; // freed on the next reload
     u32          numPending;         // jobs of the batch in flight, 0 when idle
     tFoliageJob  jobs[T_FOLIAGE_BATCH];
 } tFoliageState;
@@ -265,6 +270,93 @@ static void PrepareRocks()
 }
 
 
+// procedural trees (TreeGen.c): each species is a group of seed variants so placement mixes them
+static const TreePreset treeSpecies[T_TREE_SPECIES] = { TreePreset_Oak, TreePreset_Ash, TreePreset_Spruce };
+
+// generates the mesh of one variant and points the foliage type at it
+static bool BuildTreeType(u32 index, u32 tree)
+{
+    static const char* names[T_TREE_SPECIES * T_TREE_VARIANTS] = {
+        "TreeOak0", "TreeOak1", "TreeOak2", 
+        "TreeAsh0", "TreeAsh1", "TreeAsh2",
+        "TreeSpruce0", "TreeSpruce1", "TreeSpruce2"
+    };
+    TreeDesc desc = TreeDescLoad(treeSpecies[tree / T_TREE_VARIANTS]);
+    desc.seed += (tree % T_TREE_VARIANTS) * 7919u;
+
+    FoliageType* type = &gFoliage.types[index];
+    SceneBundle* bundle = GenerateTree(&desc, names[tree]);
+    type->bundleIdx = bundle ? Scene_AddRuntimeBundle(&gFoliage.scene, bundle, names[tree]) : INVALID_BUNDLE;
+    SDL_strlcpy(type->path, names[tree], sizeof(type->path));
+    SDL_strlcpy(type->name, names[tree], sizeof(type->name));
+    if (type->bundleIdx == INVALID_BUNDLE) {
+        AX_WARN("tree bundle add failed: %s", names[tree]);
+        return false;
+    }
+    gFoliage.treeBundles[tree] = bundle;
+    type->numEntities = CountNumEntities(&gFoliage.scene.surfaceSet, type->bundleIdx, 1, NULL, false);
+    type->params.colliderType   = desc.createTrunk ? b3_capsuleShape : b3_shapeTypeCount;
+    type->params.colliderRadius = desc.trunk.radiusBottom * desc.scale;
+    return true;
+}
+
+static void PrepareTrees()
+{
+    if (gFoliage.numTypes + T_TREE_SPECIES * T_TREE_VARIANTS >= T_MAX_FOLIAGE_SCENE) {
+        AX_WARN("no free foliage type for trees");
+        return;
+    }
+    gFoliage.firstTreeType = gFoliage.numTypes;
+    u32 groupIndex = 0u;
+    for (u32 tree = 0; tree < T_TREE_SPECIES * T_TREE_VARIANTS; tree++)
+    {
+        if (tree % T_TREE_VARIANTS == 0u) groupIndex = gFoliage.numTypes + 1u;
+        u32 index = gFoliage.numTypes++; // failed ones stay, so indices keep matching the variants
+        FoliageType* type = &gFoliage.types[index];
+        MemSet(type, 0, sizeof(*type));
+        type->debrisSet   = DEBRIS_INVALID_SET;
+        type->localBaseY  = 0.0f; // origin is the ground, sunk trunks, roots and hanging leaves go below
+        type->normalAlign = 0.05f;
+        type->params = (FoliageParams){
+            .density      = 15.0f,
+            .rarity       = 0.92f,
+            .size         = 1.0f,
+            .groupIndex   = (f32)groupIndex,
+            .frequency    = 0.2f,
+            .enabled      = true,
+            .sizeVariance = true
+        };
+        BuildTreeType(index, tree);
+    }
+}
+
+void Foliage_ReloadTrees(void)
+{
+    if (!gFoliage.firstTreeType) { AX_WARN("trees are not registered"); return; }
+
+    // drop every placement, resident chunks place again with the new meshes
+    Foliage_ClearEntities();
+    const u64* occupied = tGetOccupiedChunksBitset();
+    IterateSetBits(occupied, T_CHUNK_BITSET_WORDS * 64,
+    {
+        tChunk* chunk = tGetChunkByIndex(bitId);
+        if (chunk) { chunk->foliageCount = 0u; chunk->foliageBuilt = false; }
+    });
+
+    for (u32 tree = 0; tree < T_TREE_SPECIES * T_TREE_VARIANTS; tree++)
+    {
+        u32 index = gFoliage.firstTreeType + tree;
+        if (gFoliage.types[index].bundleIdx != INVALID_BUNDLE)
+            Scene_RemoveBundle(&gFoliage.scene, gFoliage.types[index].bundleIdx);
+        FreeTreeBundle(gFoliage.retiredTreeBundles[tree]);
+        gFoliage.retiredTreeBundles[tree] = gFoliage.treeBundles[tree];
+        gFoliage.treeBundles[tree] = NULL;
+        BuildTreeType(index, tree);
+    }
+    gFoliage.changedGroups = ~0ull;
+    gFoliage.scene.renderDataDirty = true;
+}
+
 void Foliage_Init()
 {
     MemSet(&gFoliage, 0, sizeof(gFoliage));
@@ -320,6 +412,7 @@ void Foliage_Init()
     gFoliage.changedGroups = ~0ull;
     DeAllocTLSF(stages);
     PrepareRocks();
+    PrepareTrees();
 }
 
 void Foliage_Destroy()

@@ -138,6 +138,105 @@ RockDesc RockDescDefault(void);
 
 RockMeshes GenerateRock(const RockDesc* desc);
 
+// TreeGen.c
+#define TREE_MAX_LEVELS       3u
+#define TREE_MAX_CURVE_POINTS 3u
+
+typedef struct TreeCurvePoint_ { f32 x, y, leftTangent, rightTangent; } TreeCurvePoint;
+
+// no points means 1 everywhere
+typedef struct TreeCurve_
+{
+    u32 numPoints;
+    TreeCurvePoint points[TREE_MAX_CURVE_POINTS];
+} TreeCurve;
+
+typedef struct TreeBranchLevel_
+{
+    u32  count;        // branches per parent
+    bool terminal;     // one more branch continuing the parent tip
+    f32  start, end;   // range along the parent, 0..1
+    f32  angle;        // degrees from the parent
+    f32  length;       // fraction of the parent length
+    f32  radius;       // fraction of the parent radius
+    u32  segments;
+    f32  gnarl;        // random bending
+    f32  upForce;      // negative bends down
+    f32  brokenChance;
+    TreeCurve lengthCurve; // length multiplier by position on the parent
+} TreeBranchLevel;
+
+typedef struct TreeTrunkDesc_
+{
+    u32 quality;  // 6 * quality sides, 3 * quality rings
+    u32 amount;
+    f32 spread;
+    f32 height;
+    f32 radiusBottom, radiusTop;
+    f32 lean, wobble;
+    f32 flare, flareHeight, flareLobes;
+    f32 sinkDepth;
+} TreeTrunkDesc;
+
+typedef struct TreeFoliageDesc_
+{
+    u32    texture;  // TreeLeafTexture_*, index of TreeLeafTextureNames
+    f32    width;    // card width multiplier on the texture aspect
+    u32    count;    // leaves per branch of the last level
+    bool   tipLeaf;
+    bool   crossed;  // second card at 90 degrees
+    f32    size, sizeVariance, lengthInfluence;
+    f32    start, angle, gravity;
+    f32    canopyNormals, innerAO;
+    float3 offset;
+    TreeCurve sizeCurve;
+} TreeFoliageDesc;
+
+typedef struct TreeDesc_
+{
+    u32  seed;
+    f32  scale;      // uniform size of the whole tree
+    f32  barkColor[3]; // linear tint of the bark texture, each seed varies it
+    u32  barkTexture;  // index of TreeBarkTextureNames
+    bool createTrunk;
+    bool hasRoots;
+    u32  numLevels;
+    TreeTrunkDesc   trunk;
+    TreeBranchLevel levels[TREE_MAX_LEVELS];
+    TreeBranchLevel roots;
+    TreeFoliageDesc foliage;
+} TreeDesc;
+
+typedef enum TreePreset_
+{
+    TreePreset_Oak,
+    TreePreset_Ash,
+    TreePreset_Pine,
+    TreePreset_Bush,
+    TreePreset_Spruce,
+    TreePreset_Willow,
+    TreePreset_Cherry,
+    TreePreset_Laurel,
+    TreePreset_Fern,
+    TreePreset_Count
+} TreePreset;
+
+#define TREE_NUM_BARK_TEXTURES 2u
+extern const char* TreeBarkTextureNames[TREE_NUM_BARK_TEXTURES];
+#define TREE_NUM_LEAF_TEXTURES 7u
+extern const char* TreeLeafTextureNames[TREE_NUM_LEAF_TEXTURES];
+
+TreeDesc TreeDescPreset(TreePreset preset);
+const char* TreePresetName(TreePreset preset);
+// saved description of the preset (Assets/Foliage/CosmoTree/<name>.tree), the built in one when not saved
+TreeDesc TreeDescLoad(TreePreset preset);
+bool TreeDescSave(TreePreset preset, const TreeDesc* desc);
+void TreeDescRemove(TreePreset preset);
+// frees a generated bundle, only after every scene released it
+void FreeTreeBundle(SceneBundle* bundle);
+// bark primitive (when createTrunk) and leaf card primitive with authored lods. NULL on empty tree
+SceneBundle* GenerateTree(const TreeDesc* desc, const char* name);
+
 
 #if defined(__cplusplus)
 }

@@ -42,6 +42,9 @@ void AudioSceneSounds_Set(const AudioSceneSound* sounds, u32 count, const float3
 // implemented in ParticleDemo.c, builds the compute particle showcase scene and feeds its emitters every frame
 void DrawParticlesWindow(bool* open);
 
+// implemented in TreeEditor.c, procedural tree parameters with a generated preview scene
+void DrawTreeEditorWindow(bool* open);
+
 // implemented in AudioTestScenes.c: builds procedural acoustic test scenes in memory, nothing is saved
 void AudioTestScenesUI(void);
 void EditorImportMeshToScene(const char* path);

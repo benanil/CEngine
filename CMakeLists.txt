@@ -201,6 +201,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Editor/AudioWindow.c
     Source/Editor/AudioTestScenes.c
     Source/Editor/ParticleDemo.c
+    Source/Editor/TreeEditor.c
     Source/Editor/PopupWindows.c
 
     Source/Rendering/Graphics.c
@@ -225,6 +226,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/AssetManagement/ImageBake.c
     Source/AssetManagement/MeshBuilder.c
     Source/AssetManagement/Rock.c
+    Source/AssetManagement/TreeGen.c
     Source/AssetManagement/AssetManager.c
     Source/AssetManagement/BasisBinding.cpp
     Source/AssetManagement/TextureSystem.c

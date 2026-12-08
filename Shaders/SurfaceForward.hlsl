@@ -132,7 +132,7 @@ float4 frag(VSOutput input) : SV_Target0
     f16_4 albedoSample = SampleTexturePageRGBA(AlbedoPages, Sampler, albedo, float2(input.texCoords), f16_4(1.0, 1.0, 1.0, 1.0));
     f16_4 baseFactor = UnpackColor4UintF16(material.baseColorFactor);
     f16_4 vertexColor = f16_4(input.vertexColor);
-    if ((input.materialIndexLod >> 30) < 1)
+    if (MaterialAlphaTestsLod((u16)(material.metallicRoughnessDescriptorAndFlags >> 16), input.materialIndexLod >> 30))
     {
         AlphaClipMaterial(material, float(albedoSample.a * vertexColor.a));
     }

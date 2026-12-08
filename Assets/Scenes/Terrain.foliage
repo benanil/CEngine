@@ -1,27 +1,41 @@
-1numFoliages:13
-Assets/Foliage/Trees/s3dtrees_treepineforest01.gltf
-density:6.781 rarity:0.554 size:1.000 groupIndex:0.000 frequency:0.250 enabled:1 collider:0 sizeVariance:1 colliderEntity:2 colliderRadius:1
-Assets/Foliage/Trees/s3dtrees_treepineforest02.gltf
-density:6.781 rarity:0.554 size:1.000 groupIndex:0.000 frequency:0.250 enabled:1 collider:0 sizeVariance:1 colliderEntity:2 colliderRadius:1
-Assets/Foliage/Trees/s3dtrees_treepineforest05.gltf
-density:6.781 rarity:0.554 size:1.000 groupIndex:0.000 frequency:0.250 enabled:1 collider:0 sizeVariance:1 colliderEntity:2 colliderRadius:1
-Assets/Foliage/Rocks/s3drockm01.gltf
-density:9.295 rarity:0.790 size:1.000 groupIndex:1.000 frequency:0.500 enabled:1 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:1
-Assets/Foliage/Rocks/s3drocks02.gltf
-density:9.352 rarity:0.727 size:1.000 groupIndex:2.000 frequency:1.500 enabled:1 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:1
+1numFoliages:20
 Assets/Foliage/Plants/columbinebush.gltf
-density:9.576 rarity:0.805 size:3.000 groupIndex:3.000 frequency:2.000 enabled:1 collider:1 sizeVariance:0 colliderEntity:0 colliderRadius:1
+density:9.576 rarity:0.805 size:3.000 groupIndex:3.000 frequency:2.000 enabled:1 collider:1 sizeVariance:0 colliderEntity:0 colliderRadius:1.000
 Assets/Foliage/Plants/s3dplants_mountainflower01red.gltf
-density:9.758 rarity:0.900 size:10.000 groupIndex:4.000 frequency:2.500 enabled:1 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:1
+density:9.758 rarity:0.900 size:10.000 groupIndex:4.000 frequency:2.500 enabled:1 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:1.000
 Assets/Foliage/Plants/s3dplants_pineshrub03.gltf
-density:5.309 rarity:0.849 size:1.000 groupIndex:5.000 frequency:1.500 enabled:1 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:1
+density:5.309 rarity:0.849 size:1.000 groupIndex:5.000 frequency:1.500 enabled:1 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:1.000
 Assets/Foliage/Plants/s3dplants_swordfern01.gltf
-density:2.799 rarity:0.664 size:2.000 groupIndex:6.000 frequency:0.500 enabled:1 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:1
+density:2.799 rarity:0.664 size:2.000 groupIndex:6.000 frequency:0.500 enabled:1 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:1.000
 Assets/Foliage/Plants/s3dplants_swordfern06.gltf
-density:2.799 rarity:0.764 size:1.500 groupIndex:6.000 frequency:0.500 enabled:1 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:1
+density:2.799 rarity:0.764 size:1.500 groupIndex:6.000 frequency:0.500 enabled:1 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:1.000
 Assets/Foliage/Bark/s3dtrees_coastdriftwood02.gltf
-density:7.781 rarity:0.764 size:1.000 groupIndex:11.000 frequency:0.500 enabled:0 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:0
+density:7.781 rarity:0.764 size:1.000 groupIndex:11.000 frequency:0.500 enabled:0 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:0.000
 Assets/Foliage/Bark/s3dtrees_treepineforestlog02blank.gltf
-density:6.781 rarity:0.714 size:0.500 groupIndex:0.000 frequency:0.250 enabled:1 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:1
-RockVisual
-density:6.000 rarity:0.899 size:1.000 groupIndex:14.000 frequency:0.500 enabled:1 collider:3 sizeVariance:1 colliderEntity:0 colliderRadius:1
+density:6.781 rarity:0.714 size:0.500 groupIndex:0.000 frequency:0.250 enabled:1 collider:1 sizeVariance:1 colliderEntity:0 colliderRadius:1.000
+ProcRock0
+density:6.000 rarity:0.900 size:1.000 groupIndex:8.000 frequency:0.500 enabled:1 collider:3 sizeVariance:1 colliderEntity:0 colliderRadius:1.000
+ProcRock1
+density:6.000 rarity:0.900 size:1.000 groupIndex:8.000 frequency:0.500 enabled:1 collider:3 sizeVariance:1 colliderEntity:0 colliderRadius:1.000
+ProcRock2
+density:6.000 rarity:0.900 size:1.000 groupIndex:8.000 frequency:0.500 enabled:1 collider:3 sizeVariance:1 colliderEntity:0 colliderRadius:1.000
+ProcRock3
+density:6.000 rarity:0.900 size:1.000 groupIndex:8.000 frequency:0.500 enabled:1 collider:3 sizeVariance:1 colliderEntity:0 colliderRadius:1.000
+TreeOak0
+density:12.000 rarity:0.770 size:0.900 groupIndex:12.000 frequency:0.189 enabled:1 collider:0 sizeVariance:1 colliderEntity:0 colliderRadius:1.800
+TreeOak1
+density:12.000 rarity:0.770 size:1.000 groupIndex:12.000 frequency:0.189 enabled:1 collider:0 sizeVariance:1 colliderEntity:0 colliderRadius:1.800
+TreeOak2
+density:12.000 rarity:0.770 size:1.000 groupIndex:12.000 frequency:0.189 enabled:1 collider:0 sizeVariance:1 colliderEntity:0 colliderRadius:1.800
+TreeAsh0
+density:12.000 rarity:0.920 size:1.000 groupIndex:15.000 frequency:0.200 enabled:1 collider:0 sizeVariance:1 colliderEntity:0 colliderRadius:1.119
+TreeAsh1
+density:12.000 rarity:0.920 size:1.000 groupIndex:15.000 frequency:0.200 enabled:0 collider:0 sizeVariance:1 colliderEntity:0 colliderRadius:1.119
+TreeAsh2
+density:12.000 rarity:0.920 size:1.000 groupIndex:15.000 frequency:0.200 enabled:0 collider:0 sizeVariance:1 colliderEntity:0 colliderRadius:1.119
+TreeSpruce0
+density:13.000 rarity:0.870 size:0.849 groupIndex:18.000 frequency:0.270 enabled:1 collider:0 sizeVariance:1 colliderEntity:0 colliderRadius:1.000
+TreeSpruce1
+density:13.000 rarity:0.870 size:0.900 groupIndex:18.000 frequency:0.270 enabled:1 collider:0 sizeVariance:1 colliderEntity:0 colliderRadius:1.000
+TreeSpruce2
+density:13.000 rarity:0.870 size:0.749 groupIndex:18.000 frequency:0.270 enabled:1 collider:0 sizeVariance:1 colliderEntity:0 colliderRadius:1.000

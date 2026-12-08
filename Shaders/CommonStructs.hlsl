@@ -78,12 +78,18 @@ typedef struct TextureDescriptor_
 } TextureDescriptor;
 
 #define MATERIAL_FLAG_ALPHA_MASK       (1u << 0)
+#define MATERIAL_FLAG_ALPHA_ALL_LODS   (1u << 1)
 #define MATERIAL_ALPHA_CUTOFF_SHIFT    8u
 #define MATERIAL_ALPHA_CUTOFF_MASK     (0xffu << MATERIAL_ALPHA_CUTOFF_SHIFT)
 
 bool MaterialIsAlphaMasked(u16 flags)
 {
     return (flags & MATERIAL_FLAG_ALPHA_MASK) != 0u;
+}
+
+bool MaterialAlphaTestsLod(u16 flags, uint lod)
+{
+    return lod < 1u || (flags & MATERIAL_FLAG_ALPHA_ALL_LODS) != 0u;
 }
 
 float MaterialAlphaCutoff(u16 flags)

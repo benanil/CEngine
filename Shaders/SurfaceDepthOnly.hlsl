@@ -61,7 +61,7 @@ float frag(VSOutput input) : SV_Target0
     if (EntityDitherDiscarded(UnpackMaterialFade(input.materialIndex), input.position.xy)) discard;
     MaterialGPU material = sMaterials[input.materialIndex & 0x03FFFFFFu];
 	u16 flags = (u16)(material.metallicRoughnessDescriptorAndFlags >> 16);
-	if ((input.materialIndex >> 30) < 1 && MaterialIsAlphaMasked(flags))
+	if (MaterialAlphaTestsLod(flags, input.materialIndex >> 30) && MaterialIsAlphaMasked(flags))
     {
         TextureDescriptor albedo = sTextureDescriptors[material.AlbedoNormalDescriptor & 0xFFFF];
         f16_4 albedoSample = SampleTexturePageRGBA(AlbedoPages, Sampler, albedo, float2(input.texCoords), f16_4(1.0, 1.0, 1.0, 1.0));
