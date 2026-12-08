@@ -159,6 +159,15 @@ float Vignette(float2 uv)
     return pow(vig, 0.2); // change pow for modifying the extend of the  vignette
 }
 
+// http://alex.vlachos.com/graphics/Alex_Vlachos_Advanced_VR_Rendering_GDC2015.pdf
+float3 DitherTriangular( float2 pixel )
+{
+    // Iestyn's RGB dither (7 asm instructions) from Portal 2 X360, slightly modified for VR
+    float3 vDither = dot( float2( 171.0, 231.0 ), pixel + time ).xxx;
+    vDither.rgb = frac( vDither.rgb / float3( 103.0, 71.0, 97.0 ) ) - float3( 0.5, 0.5, 0.5 );
+    return (vDither.rgb / 127.0); // * 0.375;
+}
+
 float3 ApplyTileHeatDebug(float3 color, uint2 pixel)
 {
 #if TILE_HEAT_DEBUG
@@ -210,5 +219,6 @@ void main(uint3 tid : SV_DispatchThreadID)
     color = LinearToSRGBFastF32(color); 
     color *= max(Vignette(uv), 0.05);
     color = ApplyTileHeatDebug(color, tid.xy);
+    color += DitherTriangular(float2(tid.xy)); // breaks up 8-bit banding in smooth gradients
     OutputTexture[tid.xy] = float4(color, 1.0f);
 }
