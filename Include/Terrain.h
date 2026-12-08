@@ -82,6 +82,7 @@ typedef struct FoliageInstance_
     u32    key;       // stable across chunk rebuilds, derived from the placement
     u32    target;    // HarvestTarget
     u32    debrisSet; // DEBRIS_INVALID_SET when the type cannot shatter
+    u32    bundleIdx; // foliage scene bundle of the object
     int3   chunkMin;  // owning chunk, its array index is not stable
     u32    sparseIdx;
 } FoliageInstance;

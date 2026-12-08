@@ -16,6 +16,15 @@
 #define DEBRIS_SPIN_SPEED     3.0f
 #define DEBRIS_DENSITY        400.0f
 
+#define FALL_START_ANGLE    0.03f // radians
+#define FALL_START_SPEED    0.12f // radians per second
+#define FALL_GROUND_ANGLE   0.35f // the ground is not tested before this, the base always touches it
+#define FALL_MAX_ANGLE      2.0f  // falling off a ledge stops here
+#define FALL_PROBE_RADIUS   0.5f
+#define FALL_BOUNCE         0.18f // speed kept by the one bounce
+#define FALL_REST_TIME      2.5f  // lies this long before dissolving
+#define FALL_GRAVITY        9.81f
+
 STATIC_ASSERT(sizeof(float3) == sizeof(b3Vec3), "hull points are read straight from mesh positions");
 
 typedef struct DebrisSet_
@@ -36,6 +45,21 @@ typedef struct DebrisBurst_
     bool     active;
 } DebrisBurst;
 
+typedef struct FallingTree_
+{
+    v128f        rest;   // rotation while standing
+    float3       base;
+    float3       dir;    // horizontal fall direction
+    Range        sparse;
+    DebrisLandFn onLand; // NULL once landed
+    f32          height;
+    f32          angle;
+    f32          speed;
+    f32          age;    // seconds since landing
+    bool         active;
+} FallingTree;
+
+static FallingTree gFalls[DEBRIS_MAX_FALLS];
 static DebrisSet   gSets[DEBRIS_MAX_SETS];
 static DebrisBurst gBursts[DEBRIS_MAX_BURSTS];
 static u32         gNumSets;
@@ -198,8 +222,140 @@ static void SyncBurst(const DebrisBurst* burst, RenderSet* renderSet)
     }
 }
 
+f32 Debris_ObjectHeight(const Entity* source)
+{
+    const RenderSet* set = &Foliage_GetScene()->surfaceSet;
+    const PrimitiveGroup* group = &set->primitiveGroups[EntityGetPrimitiveID(source)];
+    return VecGetY(group->aabbMax) * VecGetY(EntityGetScaleV(source));
+}
+
+static void RemoveFall(FallingTree* fall)
+{
+    Scene* scene = Foliage_GetScene();
+    RenderSet_RemoveEntityRangeStaged(&scene->surfaceSet, fall->sparse);
+    RenderSet_CompactEntities(&scene->surfaceSet);
+    scene->renderDataDirty = 1;
+    fall->active = false;
+}
+
+// free slot, otherwise the one that has been lying the longest gets recycled
+static FallingTree* AcquireFall(void)
+{
+    FallingTree* oldest = &gFalls[0];
+    for (u32 i = 0; i < DEBRIS_MAX_FALLS; i++)
+    {
+        if (!gFalls[i].active) return &gFalls[i];
+        if (gFalls[i].age > oldest->age) oldest = &gFalls[i];
+    }
+    RemoveFall(oldest);
+    return oldest;
+}
+
+void Debris_Fell(u32 bundleIdx, const Entity* source, float3 dir, DebrisLandFn onLand)
+{
+    Scene* scene = Foliage_GetScene();
+    FallingTree* fall = AcquireFall();
+    f32 height = Debris_ObjectHeight(source);
+
+    SpawnResult spawned = Scene_Spawn(scene, bundleIdx, source->position, EntityGetRotation(source),
+                                      EntityGetScaleV(source), EntityFlags_Transient);
+    if (!spawned.sparse) {
+        AX_WARN("falling tree spawn failed");
+        return;
+    }
+
+    *fall = (FallingTree){
+        .rest   = EntityGetRotation(source),
+        .base   = EntityGetPos(source),
+        .dir    = dir,
+        .sparse = { SparseIDFromSparseData(&scene->surfaceSet, spawned.sparse), spawned.numEntityAdded },
+        .onLand = onLand,
+        .height = height,
+        .angle  = FALL_START_ANGLE,
+        .speed  = FALL_START_SPEED,
+        .active = true
+    };
+}
+
+static float3 FallPoint(const FallingTree* fall, f32 t)
+{
+    float3 axis = F3MulF(fall->dir, Sin(fall->angle));
+    axis.y += Cos(fall->angle);
+    return F3Add(fall->base, F3MulF(axis, fall->height * t));
+}
+
+static bool FallTouchesGround(const FallingTree* fall)
+{
+    if (fall->angle < FALL_GROUND_ANGLE) return false;
+    static const f32 probes[3] = { 0.35f, 0.6f, 0.85f };
+    for (u32 i = 0; i < 3u; i++)
+    {
+        float3 point = FallPoint(fall, probes[i]);
+        PhysTouch touch;
+        Physics_OverlapCapsule(point, point, FALL_PROBE_RADIUS, PhysBit_Terrain, &touch);
+        if (touch.terrain) return true;
+    }
+    return false;
+}
+
+// a rod pivoting at its end. the first ground contact bounces it once
+static void SimulateFall(FallingTree* fall, f32 dt)
+{
+    // speed is zero only at rest on the ground
+    if (!fall->onLand && fall->speed == 0.0f) return;
+
+    f32 previous = fall->angle;
+    fall->speed += 1.5f * FALL_GRAVITY / Maxf32(fall->height, 1.0f) * Sin(fall->angle) * dt;
+    fall->angle += fall->speed * dt;
+
+    if (fall->angle < FALL_MAX_ANGLE && !(fall->speed > 0.0f && FallTouchesGround(fall))) return;
+
+    fall->angle = previous;
+    if (fall->onLand)
+    {
+        fall->onLand(fall->base, FallPoint(fall, 1.0f));
+        fall->onLand = NULL;
+        fall->speed *= -FALL_BOUNCE;
+    }
+    else fall->speed = 0.0f;
+}
+
+static void UpdateFalls(f32 dt)
+{
+    Scene* scene = Foliage_GetScene();
+    RenderSet* set = &scene->surfaceSet;
+    for (u32 f = 0; f < DEBRIS_MAX_FALLS; f++)
+    {
+        FallingTree* fall = &gFalls[f];
+        if (!fall->active) continue;
+
+        SimulateFall(fall, Minf32(dt, 1.0f / 30.0f));
+        if (!fall->onLand) fall->age += dt;
+        if (fall->age >= FALL_REST_TIME + DEBRIS_FADE_TIME)
+        {
+            RemoveFall(fall);
+            continue;
+        }
+
+        f32 fade = Saturatef32((fall->age - FALL_REST_TIME) / DEBRIS_FADE_TIME);
+        u32 level = fade > 0.0f ? Minu32(1u + (u32)(fade * ENTITY_FADE_MAX), ENTITY_FADE_MAX) : 0u;
+        float3 axis = F3NormSafe(F3Cross(F3Up(), fall->dir));
+        v128f rotation = QNormEst(QMul(fall->rest, QFromAxisAngle(axis, fall->angle)));
+
+        // every part of a tree has its origin at the base, so rotating them is enough
+        for (u32 i = 0; i < fall->sparse.count; i++)
+        {
+            Entity* entity = &set->entities[set->sparseData[fall->sparse.start + i].id];
+            EntitySetRotation(entity, rotation);
+            EntitySetFade(entity, level);
+        }
+        scene->renderDataDirty = 1;
+    }
+}
+
 void Debris_Update(f32 dt)
 {
+    UpdateFalls(dt);
     Scene* scene = Foliage_GetScene();
     for (u32 i = 0; i < DEBRIS_MAX_BURSTS; i++)
     {
@@ -237,6 +393,7 @@ void Debris_Reset(void)
 {
     for (u32 i = 0; i < DEBRIS_MAX_BURSTS; i++)
         if (gBursts[i].active) DestroyBodies(&gBursts[i]);
+    MemSet(gFalls, 0, sizeof(gFalls));
 }
 
 void Debris_Destroy(void)

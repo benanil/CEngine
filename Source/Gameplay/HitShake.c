@@ -8,6 +8,7 @@
 #define HIT_SHAKE_PUNCH      0.10f  // scale lost on impact
 #define HIT_SHAKE_FREQUENCY  55.0f  // radians per second
 #define HIT_SHAKE_SIDE_RATIO 1.37f  // keeps the two axes out of phase
+#define HIT_SHAKE_TREE       0.4f   // offset multiplier of trees, they are too tall to punch
 
 typedef struct Shake_
 {
@@ -68,12 +69,15 @@ void HitShake_Update(f32 dt)
         f32 envelope = remaining * remaining;
         f32 phase = shake->age * HIT_SHAKE_FREQUENCY;
         float3 side = { -shake->dir.z, 0.0f, shake->dir.x };
+        bool tree = shake->instance.target == HarvestTarget_Wood;
         float3 offset = F3Add(F3MulF(shake->dir, Cos(phase) * HIT_SHAKE_OFFSET * envelope),
                               F3MulF(side, Sin(phase * HIT_SHAKE_SIDE_RATIO) * HIT_SHAKE_SIDE * envelope));
+        if (tree) offset = F3MulF(offset, HIT_SHAKE_TREE);
+        f32 punch = tree ? 0.0f : HIT_SHAKE_PUNCH;
 
         const Entity* rest = &shake->instance.entity;
         v128f position = VecAdd(rest->position, VecSetR(offset.x, offset.y, offset.z, 0.0f));
-        v128f scale = VecMulf(EntityGetScaleV(rest), 1.0f - HIT_SHAKE_PUNCH * envelope);
+        v128f scale = VecMulf(EntityGetScaleV(rest), 1.0f - punch * envelope);
         // the object can vanish while shaking (chunk streamed out or rebuilt)
         shake->active = Foliage_SetInstanceTransform(&shake->instance, position, scale);
     }

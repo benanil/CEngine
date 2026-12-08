@@ -37,6 +37,14 @@ typedef struct TargetDef_
     bool   downSwing;       // only a descending tool hits
 } TargetDef;
 
+typedef struct HitFx_
+{
+    const char* sound;
+    f32  dust[3];
+    f32  chip[3];
+    bool sparks; // flash and hot sparks, stone only
+} HitFx;
+
 typedef struct Damage_
 {
     u32 key;
@@ -49,6 +57,12 @@ typedef struct PendingSound_
     float3 position;
     f32    delay; // seconds left
 } PendingSound;
+
+static const HitFx hitFx[HarvestTarget_Count] = {
+    [HarvestTarget_Rock]    = { "rock_hit", { 0.55f, 0.52f, 0.48f }, { 0.60f, 0.57f, 0.50f }, true  },
+    [HarvestTarget_Wood]    = { "wood_hit", { 0.50f, 0.40f, 0.28f }, { 0.72f, 0.52f, 0.28f }, false },
+    [HarvestTarget_Terrain] = { "dirt_hit", { 0.42f, 0.32f, 0.22f }, { 0.35f, 0.25f, 0.15f }, false }
+};
 
 static struct
 {
@@ -97,12 +111,38 @@ static void SetParticleColor(f32* out, f32 r, f32 g, f32 b, f32 a)
     out[0] = r; out[1] = g; out[2] = b; out[3] = a;
 }
 
+// leaves shaken out of a crown, square sprites that flutter down
+static void EmitLeaves(float3 center, f32 radius, u32 count)
+{
+    ParticleEmitter leaves = ParticleEmitterDefault();
+    leaves.position   = center;
+    leaves.direction  = (float3){ 0.0f, 1.0f, 0.0f };
+    leaves.count      = count;
+    leaves.coneAngle  = 1.5f;
+    leaves.speedMin   = 0.2f; leaves.speedMax = 1.6f;
+    leaves.lifeMin    = 1.8f; leaves.lifeMax  = 3.5f;
+    leaves.sizeStart  = 0.11f; leaves.sizeEnd = 0.09f;
+    leaves.sizeJitter = 0.5f;
+    leaves.radius     = radius;
+    SetParticleColor(leaves.colorStart, 0.22f, 0.36f, 0.09f, 1.0f);
+    SetParticleColor(leaves.colorEnd, 0.30f, 0.32f, 0.08f, 0.0f);
+    leaves.gravity    = 0.25f;
+    leaves.drag       = 1.6f;
+    leaves.spin       = 5.0f;
+    leaves.texture    = ParticleTex_FadeEdges;
+    leaves.flags      = PARTICLE_FLAG_COLLIDE;
+    leaves.friction   = 0.9f;
+    leaves.bounce     = 0.05f;
+    Particles_Emit(&leaves);
+}
+
 // impact: a flash and hot sparks (rock only), a puff of dust, stretched chips and a few chunky tumbling
 // pieces. everything leaves along the surface bounce direction, a break adds a shockwave and lingering smoke
-static void EmitHitParticles(float3 point, float3 dir, bool terrain, bool broke)
+static void EmitHitParticles(float3 point, float3 dir, u32 target, bool broke)
 {
     float3 up = F3Add(F3MulF(dir, 0.6f), (float3){ 0.0f, 0.8f, 0.0f });
-    f32 tint[3] = { terrain ? 0.42f : 0.55f, terrain ? 0.32f : 0.52f, terrain ? 0.22f : 0.48f };
+    const HitFx* fx = &hitFx[target];
+    const f32* tint = fx->dust;
 
     // dust puff, an eroding flipbook sprite
     ParticleEmitter dust = ParticleEmitterDefault();
@@ -135,8 +175,8 @@ static void EmitHitParticles(float3 point, float3 dir, bool terrain, bool broke)
     chips.sizeStart  = 0.06f; chips.sizeEnd = 0.03f;
     chips.sizeJitter = 0.5f;
     chips.radius     = 0.05f;
-    SetParticleColor(chips.colorStart, terrain ? 0.35f : 0.6f, terrain ? 0.25f : 0.57f, terrain ? 0.15f : 0.5f, 1.0f);
-    SetParticleColor(chips.colorEnd, terrain ? 0.35f : 0.6f, terrain ? 0.25f : 0.57f, terrain ? 0.15f : 0.5f, 0.0f);
+    SetParticleColor(chips.colorStart, fx->chip[0], fx->chip[1], fx->chip[2], 1.0f);
+    SetParticleColor(chips.colorEnd, fx->chip[0], fx->chip[1], fx->chip[2], 0.0f);
     chips.gravity    = 1.0f;
     chips.flags      = PARTICLE_FLAG_COLLIDE | PARTICLE_FLAG_STRETCH;
     chips.stretch    = 0.02f;
@@ -159,7 +199,7 @@ static void EmitHitParticles(float3 point, float3 dir, bool terrain, bool broke)
     chunks.bounce    = 0.3f;
     Particles_Emit(&chunks);
 
-    if (!terrain)
+    if (fx->sparks)
     {
         // hot sparks and a short flash where the pick struck the stone
         ParticleEmitter sparks = ParticleEmitterDefault();
@@ -233,7 +273,7 @@ static void EmitHitParticles(float3 point, float3 dir, bool terrain, bool broke)
 
 static void BreakRock(const HarvestHit* hit)
 {
-    EmitHitParticles(hit->point, hit->dir, false, true);
+    EmitHitParticles(hit->point, hit->dir, HarvestTarget_Rock, true);
     Foliage_RemoveInstance(&hit->instance);
     Debris_Spawn(hit->instance.debrisSet, &hit->instance.entity, hit->point, hit->dir);
     AudioPlay3D(AudioEvent("rock_break"), hit->point);
@@ -241,15 +281,35 @@ static void BreakRock(const HarvestHit* hit)
     QueueDebrisSounds(hit->point);
 }
 
+static void LandTree(float3 base, float3 tip)
+{
+    float3 trunk = F3Sub(tip, base);
+    float3 middle = F3Add(base, F3MulF(trunk, 0.5f));
+    float3 crown = F3Add(base, F3MulF(trunk, 0.75f));
+    EmitHitParticles(middle, (float3){ 0 }, HarvestTarget_Wood, true);
+    EmitHitParticles(crown, (float3){ 0 }, HarvestTarget_Terrain, true);
+    EmitLeaves(crown, 2.5f, 90u);
+    AudioPlay3D(AudioEvent("tree_fall"), middle);
+    AudioPlay3D(AudioEvent("wood_hit"), crown);
+}
+
+static void FellTree(const HarvestHit* hit)
+{
+    EmitHitParticles(hit->point, hit->dir, HarvestTarget_Wood, true);
+    Foliage_RemoveInstance(&hit->instance);
+    Debris_Fell(hit->instance.bundleIdx, &hit->instance.entity, hit->dir, LandTree);
+    AudioPlay3D(AudioEvent("tree_crack"), hit->point);
+}
+
 static void DigTerrain(const HarvestHit* hit)
 {
-    EmitHitParticles(hit->point, hit->dir, true, false);
+    EmitHitParticles(hit->point, hit->dir, HarvestTarget_Terrain, false);
     Terrain_SculptSphere(hit->point, HARVEST_DIG_RADIUS, -HARVEST_DIG_DEPTH, HARVEST_DIG_SOFTNESS);
 }
 
 static const TargetDef targetDefs[HarvestTarget_Count] = {
     [HarvestTarget_Rock]    = { .tool = ToolPickaxe, .health = 3, .onBreak = BreakRock, .downSwing = true },
-    [HarvestTarget_Wood]    = { .tool = ToolAxe,     .health = 3, .onBreak = NULL },
+    [HarvestTarget_Wood]    = { .tool = ToolAxe,     .health = 4, .onBreak = FellTree },
     [HarvestTarget_Terrain] = { .tool = ToolShovel,  .health = 1, .onBreak = DigTerrain, .downSwing = true }
 };
 
@@ -310,7 +370,7 @@ static const TargetDef* FindTarget(const PhysTouch* touch, ToolID tool, HarvestH
         if (def->onBreak && def->tool == tool) return def;
     }
     const TargetDef* terrain = &targetDefs[HarvestTarget_Terrain];
-    hit->instance = (FoliageInstance){ 0 };
+    hit->instance = (FoliageInstance){ .target = HarvestTarget_Terrain };
     return touch->terrain && terrain->onBreak && terrain->tool == tool ? terrain : NULL;
 }
 
@@ -326,14 +386,20 @@ static void ApplyHit(const Gameplay* gp, const TargetDef* def, HarvestHit* hit, 
 {
     hit->point = point;
     hit->dir   = PushDirection(gp, point);
-    bool terrain = def == &targetDefs[HarvestTarget_Terrain];
+    u32 target = hit->instance.target;
     if (ApplyDamage(hit->instance.key, def->health))
         def->onBreak(hit);
     else {
-        EmitHitParticles(point, hit->dir, terrain, false);
-        if (!terrain) HitShake_Start(&hit->instance, hit->dir);
+        EmitHitParticles(point, hit->dir, target, false);
+        if (target != HarvestTarget_Terrain) HitShake_Start(&hit->instance, hit->dir);
+        if (target == HarvestTarget_Wood)
+        {
+            float3 crown = EntityGetPos(&hit->instance.entity);
+            crown.y += Debris_ObjectHeight(&hit->instance.entity) * 0.7f;
+            EmitLeaves(crown, 2.0f, 18u);
+        }
     }
-    AudioPlay3D(AudioEvent(terrain ? "dirt_hit" : "rock_hit"), point);
+    AudioPlay3D(AudioEvent(hitFx[target].sound), point);
 }
 
 void Harvest_Update(Gameplay* gp, f32 dt)

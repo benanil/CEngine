@@ -298,6 +298,7 @@ static bool BuildTreeType(u32 index, u32 tree)
     type->numEntities = CountNumEntities(&gFoliage.scene.surfaceSet, type->bundleIdx, 1, NULL, false);
     type->params.colliderType   = desc.createTrunk ? b3_capsuleShape : b3_shapeTypeCount;
     type->params.colliderRadius = desc.trunk.radiusBottom * desc.scale;
+    type->harvestTarget         = desc.createTrunk ? HarvestTarget_Wood : HarvestTarget_None;
     return true;
 }
 
@@ -916,6 +917,7 @@ bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out)
     out->key       = foliage->key;
     out->target    = type->harvestTarget;
     out->debrisSet = type->debrisSet;
+    out->bundleIdx = type->bundleIdx;
     out->chunkMin  = chunk->min;
     out->sparseIdx = sparseIdx;
     return true;
@@ -928,9 +930,13 @@ bool Foliage_SetInstanceTransform(const FoliageInstance* instance, v128f positio
     if (!foliage || foliage->key != instance->key) return false;
 
     RenderSet* set = &gFoliage.scene.surfaceSet;
-    Entity* entity = &set->entities[set->sparseData[instance->sparseIdx].id];
-    EntitySetPositionV(entity, position);
-    EntitySetScaleV(entity, scale);
+    // harvestables are rocks (one entity) and trees (parts share one transform)
+    for (u32 i = 0; i < foliage->range.count; i++)
+    {
+        Entity* entity = &set->entities[set->sparseData[foliage->range.start + i].id];
+        EntitySetPositionV(entity, position);
+        EntitySetScaleV(entity, scale);
+    }
     gFoliage.scene.renderDataDirty = 1;
     return true;
 }

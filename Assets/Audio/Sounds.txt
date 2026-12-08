@@ -102,6 +102,29 @@ distance 2 60
 priority 160
 maxInstances 4
 
+# felling = a creak and a crack when the trunk gives, a heavy thud when it lands
+event tree_crack
+bus sfx
+clip Assets/Audio/Kenney/creak1.ogg
+volume 1
+pitch 0.55 0.7
+distance 3 80
+priority 190
+maxInstances 3
+
+event tree_fall
+bus sfx
+clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_001.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_002.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_003.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_004.ogg
+volume 1
+pitch 0.4 0.55
+distance 4 120
+priority 200
+maxInstances 3
+
 event dirt_hit
 bus sfx
 clip Assets/Audio/Kenney/footstep00.ogg
