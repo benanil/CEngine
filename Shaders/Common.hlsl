@@ -412,4 +412,33 @@ float3 F3Reflect(float3 i, float3 n) {
     return i - 2.0f * F3Proj(i, n);
 }
 
+f16_3 SRGBToLinear(f16_3 srgb)
+{
+    #ifdef IS_MOBILE
+    // cubic fit, no pow
+    return srgb * (srgb * (srgb * f16(0.305306011) + f16(0.682171111)) + f16(0.012522878));
+    #else
+    float3 s = float3(srgb);
+    float3 lo = s / 12.92f;
+    float3 hi = pow((s + 0.055f) / 1.055f, 2.4f);
+    return f16_3(select(s <= 0.04045f, lo, hi));
+    #endif
+}
+
+float3 LinearToSRGBF32(float3 linearRGB)
+{
+    float3 cutoff = linearRGB < 0.0031308;
+    float3 higher = 1.055 * pow(max(linearRGB, 0.0), 1.0 / 2.4) - 0.055;
+    float3 lower = linearRGB * 12.92;
+    return lerp(higher, lower, cutoff);
+}
+
+float3 LinearToSRGBFastF32(float3 linearRGB)
+{
+    float3 S1 = sqrt(linearRGB);
+    float3 S2 = sqrt(S1);
+    float3 S3 = sqrt(S2);
+    return 0.662002687 * S1 + 0.684122060 * S2 - 0.323583601 * S3 - 0.0225411470 * linearRGB;
+}
+
 #endif // HLSL_COMMON_HN_HON_H

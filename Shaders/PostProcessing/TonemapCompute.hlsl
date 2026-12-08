@@ -1,4 +1,5 @@
 #include "../../Include/RenderLimits.h"
+#include "Common.hlsl"
 
 #define TILE_HEAT_DEBUG 0
 #define TONEMAP_USE_ACES 1 // 0: AgX, 1: fitted ACES
@@ -158,18 +159,6 @@ float Vignette(float2 uv)
     return pow(vig, 0.2); // change pow for modifying the extend of the  vignette
 }
 
-float InterleavedGradientNoise(float2 p)
-{
-    return frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f))));
-}
-
-// triangular distributed noise in [-1, 1], animated per frame
-float DitherTriangular(uint2 pixel)
-{
-    float2 p = float2(pixel) + frac(time * 0.61803f) * 64.0f;
-    return InterleavedGradientNoise(p) + InterleavedGradientNoise(p + float2(47.0f, 17.0f)) - 1.0f;
-}
-
 float3 ApplyTileHeatDebug(float3 color, uint2 pixel)
 {
 #if TILE_HEAT_DEBUG
@@ -218,9 +207,8 @@ void main(uint3 tid : SV_DispatchThreadID)
     if (autoExposureEnabled != 0u)
         finalExposure *= sAutoExposure[0]; // manual exposure acts as compensation
     color = Tonemap(color * finalExposure);
-    color = pow(color, 1.0f / max(gamma, 0.001f));
+    color = LinearToSRGBFastF32(color); 
     color *= max(Vignette(uv), 0.05);
     color = ApplyTileHeatDebug(color, tid.xy);
-    color += DitherTriangular(tid.xy) / 255.0f; // breaks up 8-bit banding in smooth gradients
     OutputTexture[tid.xy] = float4(color, 1.0f);
 }

@@ -365,6 +365,34 @@ if(CENGINE_STEAM_AUDIO)
 endif()
 message(STATUS "CEngine audio: steam audio ${CENGINE_STEAM_AUDIO}, bake ${CENGINE_AUDIO_BAKE}")
 
+# CENGINE_MOBILE: define IS_MOBILE in C/C++ and compile the shaders with it before every build. they overwrite the same headers as the
+# desktop shaders. off: cmake leaves the shader headers as they are (Build/Compile.py compiles the desktop ones)
+if(ANDROID OR IOS)
+    set(CENGINE_MOBILE_DEFAULT ON)
+else()
+    set(CENGINE_MOBILE_DEFAULT OFF)
+endif()
+option(CENGINE_MOBILE "Compile the cheaper mobile shader variants" ${CENGINE_MOBILE_DEFAULT})
+
+if(CENGINE_MOBILE)
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE IS_MOBILE=1)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    if(APPLE)
+        set(CENGINE_SHADER_FORMAT msl)
+    else()
+        set(CENGINE_SHADER_FORMAT spv)
+    endif()
+    # byproducts so the sources including them recompile in the same build
+    file(GLOB_RECURSE CENGINE_SHADER_HEADERS "${CMAKE_SOURCE_DIR}/Shaders/${CENGINE_SHADER_FORMAT}/*.h")
+    add_custom_target(MobileShaders
+        COMMAND ${Python3_EXECUTABLE} Shaders/CompileShaders.py --mobile --format ${CENGINE_SHADER_FORMAT}
+        BYPRODUCTS ${CENGINE_SHADER_HEADERS}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        COMMENT "Compiling mobile shaders"
+        VERBATIM)
+    add_dependencies(${EXECUTABLE_NAME} MobileShaders)
+endif()
+
 set_property(TARGET ${EXECUTABLE_NAME} PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 # on Visual Studio, set our app as the default project
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT "${EXECUTABLE_NAME}")

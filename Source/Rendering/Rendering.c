@@ -115,7 +115,7 @@ RenderSettings RenderSettingsDefaults()
         .bloomClamp                  = 64.0f,
         .bloomIntensity              = 0.2f,
         .exposure                    = 1.0f,
-        .gamma                       = 2.2f,
+        .gamma                       = 2.333333f,
         .godRayIntensity             = 2.5f,
         .godRaySamples               = 64.0f,
         .enableHeightFog             = true,

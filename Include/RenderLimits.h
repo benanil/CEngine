@@ -8,7 +8,7 @@
 #define MAX_BUNDLES             (MAX_ENTITY >> 2)
 #define MESH_LOD_COUNT          3u
 
-#define SHADOW_MAP_SIZE            (1024u * 3u)
+#define SHADOW_MAP_SIZE            (1024u * 2u)
 #define SHADOW_CASCADE_COUNT       3u
 #define SHADOW_MAX_DISTANCE        90.0f
 #define SHADOW_CASCADE_BLEND       0.1f /* fraction of the split distance cross faded into the next cascade */

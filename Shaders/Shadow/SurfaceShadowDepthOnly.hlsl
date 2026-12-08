@@ -48,8 +48,8 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     float3 localPos = aabbMin + UnpackUnorm16x4(input.aPos).xyz * (aabbMax - aabbMin);
     f16_3 worldPos = QMulVec3(insRot, f16_3(localPos) * insScale);
     float3 finalWorldPos = float3(worldPos) + entity.position.xyz;
-#ifdef FOLIAGE_SHADING
-    finalWorldPos = ApplyLeafWind(finalWorldPos, float(input.aTexCoords.y), sVertexMaterials[PrimitiveGroup_MaterialIndex(group)]);
+#if defined(FOLIAGE_SHADING) && !defined(IS_MOBILE) // no wind on mobile, same as the forward pass
+    finalWorldPos = ApplyLeafWind(finalWorldPos, float(input.aTexCoords.y), (localPos.y - aabbMin.y) * float(insScale.y), sVertexMaterials[PrimitiveGroup_MaterialIndex(group)]);
 #endif
     VSOutput output;
     output.position = MulShadowCascade(sShadowCascades[0], uCascadeIndex, float4(finalWorldPos, 1.0));

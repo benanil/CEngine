@@ -469,7 +469,7 @@ def reset_failed_configure(build_dir: Path) -> None:
         shutil.rmtree(build_dir)
 
 
-def configure_and_build(config: str, env: Dict[str, str]) -> None:
+def configure_and_build(config: str, env: Dict[str, str], mobile: bool) -> None:
     build_dir = Path(config)
     generator = choose_generator()
 
@@ -487,6 +487,8 @@ def configure_and_build(config: str, env: Dict[str, str]) -> None:
             "-G", generator,
             "--log-level=WARNING",
             "-DCMAKE_BUILD_TYPE={}".format(config),
+            # always passed so a cached value does not stick. on: cmake also compiles the mobile shaders
+            "-DCENGINE_MOBILE={}".format("ON" if mobile else "OFF"),
         ],
         "[ERROR] CMake configure failed for {}".format(config),
         env=env,
@@ -520,10 +522,12 @@ def delete_old_exe(config: str) -> None:
 
 
 def get_config() -> str:
-    if len(sys.argv) <= 1:
+    args = [a for a in sys.argv[1:] if a.lower() != "--mobile"]
+
+    if not args:
         return "Debug"
 
-    arg = sys.argv[1].lower()
+    arg = args[0].lower()
 
     if arg == "debug":
         return "Debug"
@@ -531,8 +535,8 @@ def get_config() -> str:
     if arg == "release":
         return "Release"
 
-    print("[ERROR] Unknown build config: {}".format(sys.argv[1]))
-    print("Usage: python Compile.py [Debug|Release]")
+    print("[ERROR] Unknown build config: {}".format(args[0]))
+    print("Usage: python Compile.py [Debug|Release] [--mobile]")
     sys.exit(1)
 
 
@@ -553,8 +557,10 @@ def run_exe(config: str) -> None:
 
 def main() -> int:
     config = get_config()
+    mobile = "--mobile" in [a.lower() for a in sys.argv[1:]]
 
-    compile_shaders()
+    if not mobile:
+        compile_shaders()
     delete_old_exe(config)
 
     if platform.system() == "Windows":
@@ -562,7 +568,7 @@ def main() -> int:
     else:
         env = choose_unix_compiler_env()
 
-    configure_and_build(config, env)
+    configure_and_build(config, env, mobile)
     run_exe(config)
 
     return 0

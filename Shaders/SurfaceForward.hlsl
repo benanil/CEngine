@@ -116,8 +116,8 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     float3 localPos = aabbMin + UnpackUnorm16x4(input.aPos).xyz * (aabbMax - aabbMin);
     f16_3 worldPos = QMulVec3(insRot, f16_3(localPos) * insScale);
     float3 finalWorldPos = float3(worldPos) + entity.position.xyz;
-#ifdef FOLIAGE_SHADING
-    finalWorldPos = ApplyLeafWind(finalWorldPos, float(input.aTexCoords.y), sVertexMaterials[PrimitiveGroup_MaterialIndex(group)]);
+#if defined(FOLIAGE_SHADING) && !defined(IS_MOBILE) 
+    finalWorldPos = ApplyLeafWind(finalWorldPos, float(input.aTexCoords.y), (localPos.y - aabbMin.y) * float(insScale.y), sVertexMaterials[PrimitiveGroup_MaterialIndex(group)]);
 #endif
     VSOutput o;
     o.position  = mul(uViewProj, float4(finalWorldPos, 1.0));
@@ -182,7 +182,7 @@ float4 frag(VSOutput input) : SV_Target0
     float3 viewDir = uCameraPositionPS.xyz - worldPos;
 // FOLIAGE_SHADING (leaf wind and backlight) is set for the Foliage* variants in CompileShaders.py
 #ifdef FOLIAGE_SHADING
-    bool leaf = (((u16)(material.metallicRoughnessDescriptorAndFlags >> 16)) & MATERIAL_FLAG_ALPHA_ALL_LODS) != 0u;
+    bool leaf = MaterialIsAlphaMasked((u16)(material.metallicRoughnessDescriptorAndFlags >> 16)); // tree leaves and plants
     if (leaf)
     {
         // mirror normals facing away into the viewer side, flipping them would point canopy normals down
@@ -211,7 +211,7 @@ float4 frag(VSOutput input) : SV_Target0
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0f);
     float3 color = ApplyPBR(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
                             saturate(shadow), ao, uSunDirection.xyz, ambientBoost, uSunColor);
-#ifdef FOLIAGE_SHADING
+#if defined(FOLIAGE_SHADING) && !defined(IS_MOBILE) 
     if (leaf)
     {
         float3 radiance = float3(3.0f, 2.9f, 2.7f) * 4.0f * uSunColor.rgb * SunMoonGlow(uSunColor.w); // same sun as ApplyPBR
