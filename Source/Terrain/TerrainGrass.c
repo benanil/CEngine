@@ -2,6 +2,7 @@
 #include "Source/Terrain/TerrainInternal.h"
 #include "Source/Rendering/RenderingInternal.h"
 #include "Include/Graphics.h"
+#include "Include/BasisCompressWrapper.h"
 #include "Include/Random.h"
 #include "Math/Noise.h"
 #include "SDL3/SDL_timer.h"
@@ -286,7 +287,9 @@ bool TerrainGrass_Init(TerrainGrassState* tg)
         .size  = (u32)(GRASS_STAGE_BYTES + GRASS_DRAW_BYTES)
     });
     CHECK_CREATE(tg->transfer, "Terrain Grass Transfer");
-    tg->grassLayers = LoadTextureArray(grassPaths, 2u, TERRAIN_GRASS_SIZE, true, "TerrainGrass", "grass");
+    // grass art is grayscale, only red and alpha are stored
+    tg->grassLayers = basis_load_or_build_texture_array(grassPaths, 2u, TERRAIN_GRASS_SIZE, true,
+                                                        "Assets/Textures/Grass.basis", BASIS_FLAG_RED_ALPHA, "TerrainGrass");
     tg->initialized = true;
     tgActive = tg;
     return true;

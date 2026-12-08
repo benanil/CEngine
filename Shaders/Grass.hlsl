@@ -158,9 +158,9 @@ VSOutput vert(VSInput input)
 
 float4 frag(VSOutput i) : SV_Target0
 {
-    float4 tex = GrassTex.Sample(GrassSampler, float3(i.uv, float(i.layer)));
-    clip(tex.a - 0.5); // discard the transparent background pixels
-    float3 color = tex.rgb * i.tint;
+    float2 tex = GrassTex.Sample(GrassSampler, float3(i.uv, float(i.layer))).rg; // r: gray, g: alpha
+    clip(tex.g - 0.5); // discard the transparent background pixels
+    float3 color = tex.r * i.tint;
 
     float3 lit = color * i.light;
     lit *= max(EaseOutCubic(i.occlusion), 0.35); // gently darken toward the root

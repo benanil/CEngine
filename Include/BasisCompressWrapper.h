@@ -21,6 +21,7 @@ extern "C" {
 #define BASIS_FLAG_Y_FLIP         0x10   // Flip image vertically before compression
 #define BASIS_FLAG_METALLIC_ROUGHNESS 0x20
 #define BASIS_FLAG_LINEAR         0x40   // Use linear metrics without channel swizzling/BC5 preference
+#define BASIS_FLAG_RED_ALPHA      0x80   // texture arrays: two channel, sample .r = source red, .g = source alpha
 
 // Quality preset for fast/slow trade-off (used when quality level is not set)
 #define BASIS_QUALITY_FASTEST     0

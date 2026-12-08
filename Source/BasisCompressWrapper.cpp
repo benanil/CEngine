@@ -141,6 +141,42 @@ static void generate_texture_array_mips(unsigned char** layer_mips, int layer, i
     }
 }
 
+// BC5 transcodes R+A, ASTC and RGBA8 are sampled as .rg, so alpha has to be in both G and A
+static void pack_red_alpha(unsigned char* pixels, size_t num_pixels) {
+    for (size_t i = 0; i < num_pixels; i++) {
+        unsigned char* p = pixels + i * 4u;
+        p[1] = p[3];
+        p[2] = 0;
+    }
+}
+
+// fully transparent texels are usually black, they bleed into mips and show where alpha is not clipped.
+// give them the average visible color, alpha stays
+static void fill_transparent_color(image& img) {
+    uint64_t sum[3] = { 0, 0, 0 };
+    uint64_t weight = 0;
+    for (uint32_t y = 0; y < img.get_height(); y++) {
+        for (uint32_t x = 0; x < img.get_width(); x++) {
+            const color_rgba& p = img(x, y);
+            sum[0] += (uint64_t)p.r * p.a;
+            sum[1] += (uint64_t)p.g * p.a;
+            sum[2] += (uint64_t)p.b * p.a;
+            weight += p.a;
+        }
+    }
+    if (!weight) return;
+
+    for (uint32_t y = 0; y < img.get_height(); y++) {
+        for (uint32_t x = 0; x < img.get_width(); x++) {
+            color_rgba& p = img(x, y);
+            if (p.a != 0) continue;
+            p.r = (uint8_t)(sum[0] / weight);
+            p.g = (uint8_t)(sum[1] / weight);
+            p.b = (uint8_t)(sum[2] / weight);
+        }
+    }
+}
+
 static basist::transcoder_texture_format sdl_format_to_basis_format(SDL_GPUTextureFormat format) {
     switch (format) {
         case SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM:   return basist::transcoder_texture_format::cTFBC1_RGB;
@@ -173,7 +209,7 @@ static bool texture_array_format_supported(SDL_GPUTextureFormat format) {
 }
 
 static SDL_GPUTextureFormat choose_basis_array_format(basist::basis_tex_format basis_format, bool has_alpha, unsigned int flags) {
-    const bool two_channel = (flags & (BASIS_FLAG_NORMAL_MAP | BASIS_FLAG_METALLIC_ROUGHNESS)) != 0;
+    const bool two_channel = (flags & (BASIS_FLAG_NORMAL_MAP | BASIS_FLAG_METALLIC_ROUGHNESS | BASIS_FLAG_RED_ALPHA)) != 0;
     SDL_GPUTextureFormat preferred = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
     if (basis_format == basist::basis_tex_format::cETC1S) {
@@ -212,6 +248,8 @@ static bool upload_basis_array_layer(SDL_GPUTexture* texture, basist::basisu_tra
 
     for (uint32_t mip = 0; mip < mip_levels; mip++) {
         transcoder->get_image_level_desc(basis_data, basis_size, layer, mip, widths[mip], heights[mip], blocks[mip]);
+        if (!is_block_compressed_sdl_format(texture_format))
+            blocks[mip] = widths[mip] * heights[mip];
         offsets[mip] = total_size;
         sizes[mip] = blocks[mip] * bytes_per_block;
         total_size += sizes[mip];
@@ -330,6 +368,7 @@ static Texture create_rgba_texture_array_from_files(const char* const* paths,
                                                     unsigned int count,
                                                     int size,
                                                     bool srgb,
+                                                    unsigned int flags,
                                                     const char* label)
 {
     Texture texture = {};
@@ -374,8 +413,10 @@ static Texture create_rgba_texture_array_from_files(const char* const* paths,
 
     bool ok = true;
     for (u32 layer = 0; layer < count; layer++) {
-        if (!load_texture_array_layer_rgba(paths[layer], size, srgb, pixels) ||
-            !upload_rgba_array_layer(texture, layer, pixels)) {
+        bool loaded = load_texture_array_layer_rgba(paths[layer], size, srgb, pixels);
+        if (loaded && (flags & BASIS_FLAG_RED_ALPHA))
+            pack_red_alpha(pixels, (size_t)size * size);
+        if (!loaded || !upload_rgba_array_layer(texture, layer, pixels)) {
             ok = false;
             break;
         }
@@ -500,6 +541,8 @@ static bool setup_params(basis_compressor_params& params,
                 p.b = 0;
             }
         }
+    } else {
+        fill_transparent_color(img);
     }
     params.m_source_images.push_back(img);
 
@@ -631,7 +674,7 @@ int basis_compress_array_memory(const unsigned char* const* layer_mips,
     params.m_y_flip = false;
     params.m_renormalize = false;
 
-    bool linear = (flags & (BASIS_FLAG_NORMAL_MAP | BASIS_FLAG_METALLIC_ROUGHNESS | BASIS_FLAG_LINEAR)) != 0;
+    bool linear = (flags & (BASIS_FLAG_NORMAL_MAP | BASIS_FLAG_METALLIC_ROUGHNESS | BASIS_FLAG_LINEAR | BASIS_FLAG_RED_ALPHA)) != 0;
     params.m_perceptual = !linear;
     params.m_ktx2_and_basis_srgb_transfer_function = !linear;
     params.m_mip_srgb = !linear;
@@ -734,6 +777,14 @@ int basis_compress_texture_array_files(const char* const* paths,
         }
 
         generate_texture_array_mips(layer_mips, (int)layer, num_mips, size, srgb);
+
+        if (flags & BASIS_FLAG_RED_ALPHA) {
+            for (int mip = 0; mip < num_mips; mip++) {
+                int mip_size = size >> mip;
+                if (mip_size < 1) mip_size = 1;
+                pack_red_alpha(layer_mips[(size_t)layer * num_mips + mip], (size_t)mip_size * mip_size);
+            }
+        }
     }
 
     result = basis_compress_array_memory((const unsigned char* const*)layer_mips,
@@ -896,7 +947,7 @@ Texture basis_load_or_build_texture_array(const char* const* paths,
     }
 
     if (!texture.handle) {
-        texture = create_rgba_texture_array_from_files(paths, count, size, srgb, label);
+        texture = create_rgba_texture_array_from_files(paths, count, size, srgb, flags, label);
     }
 
     return texture;

@@ -419,8 +419,8 @@ static u32 PhysicsCountMeshes(Scene* scene)
 
 // coarsest render lod that is not denser than colliderMaxDensity, never one with fewer than colliderMinTriangles.
 // density is triangles per m^2 of the model space aabb surface: a 2 m rock at 16 keeps <= ~380 triangles,
-// a 10 m wall with 12 triangles stays at lod 0. foliage stops at lod 1: its last lod is a sparse sweep shell
-// (MeshBake GenerateSweepHullLODForPrimitive) with holes, fine for distant rendering, not for collision
+// a 10 m wall with 12 triangles stays at lod 0. foliage stops at lod 1: its last lod is a convex hull
+// (MeshBake GenerateConvexHullLODForPrimitive), fine for distant rendering, not for collision
 static u32 PhysicsColliderLOD(const PrimitiveGroup* group, bool foliage)
 {
     const PhysicsSettings* s = &g_PhysicsSettings;
