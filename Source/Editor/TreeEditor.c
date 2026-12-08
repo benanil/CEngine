@@ -7,6 +7,7 @@
 #include "Include/AssetManager.h"
 #include "Include/Camera.h"
 #include "Include/Terrain.h"
+#include "Include/Rendering.h"
 #include "Include/Platform.h"
 #include "Include/Algorithm.h"
 #include "Include/Random.h"
@@ -86,6 +87,7 @@ static void BuildScene(void)
     if (!scene) { AX_WARN("tree preview: no scene"); return; }
     gTrees.scene = scene;
     scene->ambientBoost = 16.0f; // lit like the terrain foliage scene
+    scene->leafShading = true;
     gTrees.cube = Scene_AddRuntimeBundle(scene, GetUnitCube(), GetPrimitiveName(MeshType_Cube));
 
     // 160 x 80 m floor in 10 m tiles, the engine caps object scale at 10 m
@@ -94,7 +96,7 @@ static void BuildScene(void)
             SpawnBox((float3){ (f32)x * 10.0f - 75.0f, -0.5f, (f32)z * 10.0f - 35.0f }, (float3){ 10.0f, 1.0f, 10.0f });
     SpawnBox((float3){ TREE_PREVIEW_SPACING * 0.5f, 0.9f, 8.0f }, (float3){ 0.5f, 1.8f, 0.5f });
 
-    g_Camera.position = (float3){ 0.0f, 15.0f, 110.0f };
+    g_Camera.position = (float3){ 0.0f, 12.0f, 62.0f }; // closer than the impostor distance
     g_Camera.yaw      = -90.0f;
     g_Camera.pitch    = 8.0f;
     Camera_CalculateLook(&g_Camera);
@@ -209,7 +211,8 @@ void DrawTreeEditorWindow(bool* open)
             LoadSelected();
             Foliage_ReloadTrees();
         }
-        UIText("Terrain places Oak, Ash and Spruce.");
+        UIText("Terrain places Oak, Ash, Spruce and Bush.");
+        UISliderFloatValue("Wind", &g_RenderSettings.windStrength, 0.0f, 1.0f, 2);
 
         TreeDesc* desc = &gTrees.desc;
         bool changed = false;

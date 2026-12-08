@@ -76,6 +76,7 @@ typedef struct RenderSettings_
     f32 maxVisibleSpotShadows;
     f32 grassDensity;       // 0..1 share of the placed blades that gets drawn
     f32 grassDistance;      // meters, up to TERRAIN_GRASS_MAX_DISTANCE
+    f32 windStrength;       // leaf sway in meters, 0 is still
 } RenderSettings;
 
 // one outlined render set entity of the active scene

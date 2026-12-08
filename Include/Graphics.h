@@ -296,6 +296,10 @@ typedef struct RenderState
     SDL_GPUGraphicsPipeline* uiShapePipeline;
     SDL_GPUGraphicsPipeline* uiImagePipeline;
     SDL_GPUGraphicsPipeline* transparentForwardPipeline;
+    // surface shaders built with FOLIAGE_SHADING, for scenes with leafShading
+    SDL_GPUGraphicsPipeline* leafForwardPipeline;
+    SDL_GPUGraphicsPipeline* leafDepthPipeline;
+    SDL_GPUGraphicsPipeline* leafShadowPipeline;
     SDL_GPUGraphicsPipeline* foliageDepthPipeline;    // msaa only: foliage depth inside the forward pass
     SDL_GPUGraphicsPipeline* foliageForwardPipeline;  // msaa only: shades where the depth is equal
     SDL_GPUSampler*          sampler;

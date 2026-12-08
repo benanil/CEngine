@@ -7,8 +7,10 @@
 
 #include "Common.hlsl"
 #include "Bitpack.hlsl"
+#include "NoiseHash.hlsl"
 #include "CommonStructs.hlsl"
 #include "Shadow/Shadow.hlsl"
+#include "SubsurfaceScattering.hlsl"
 
 #define GRASS_SHADOW_LIFT  0.3f    // meters above the root, keeps the base out of the terrain depth
 #define GRASS_MAX_PUSHERS  8            // TERRAIN_GRASS_MAX_PUSHERS
@@ -60,22 +62,7 @@ struct VSOutput
     nointerpolation uint layer : TEXCOORD4;
 };
 
-float Rand1(float p)  { return frac(sin(p * 12.9898) * 43758.5453); }
-float Rand2(float2 p) { return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }
 float EaseOutCubic(float x) { float f = 1.0 - x; return 1.0 - f * f * f; }
-
-// value noise, replaces the unity gnoise for the two-texture blend variation
-float GNoise(float2 p)
-{
-    float2 i = floor(p);
-    float2 f = frac(p);
-    float2 u = f * f * (3.0 - 2.0 * f);
-    float a = Rand2(i + float2(0.0, 0.0));
-    float b = Rand2(i + float2(1.0, 0.0));
-    float c = Rand2(i + float2(0.0, 1.0));
-    float d = Rand2(i + float2(1.0, 1.0));
-    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
-}
 
 // the six quad corners (two triangles), local x in [-0.5,0.5], y in [0,1]
 static const float2 kCorners[6] = {
@@ -109,24 +96,16 @@ VSOutput vert(VSInput input)
     uint chunkIndex = input.packed.y >> 16;
     float3 worldPos = Chunks[chunkIndex].origin.xyz + float3(xy.x, xy.y, z);
 
-    // cull distant grass: collapse the whole billboard off-screen
-    float dist = distance(worldPos, uCameraTime.xyz);
-    if (dist > uGrassParams.x)
-    {
-        o.position = float4(2.0, 2.0, 2.0, 1.0);
-        return o;
-    }
-
     float2 corner = kCorners[input.vertexID];
     // corner.y is 0 at the root, 1 at the tip. flip V for sampling so the blade art (tip
     // at the top of the image, v=0) draws upright, and keep geometry on corner.y.
     float2 uv = float2(corner.x + 0.5, 1.0 - corner.y);
     float time = uCameraTime.w;
-    float rnd = Rand1(worldPos.x + worldPos.z * 1.37);
+    float rnd = Hash11(worldPos.x + worldPos.z * 1.37);
 
     // local billboard geometry, adapted from the unity BillboardVertex
     float2 local = corner;
-    local.y += step(0.55, corner.y) * Rand1(worldPos.x) * 0.23;   // tip jitter
+    local.y += step(0.55, corner.y) * Hash11(worldPos.x) * 0.23;   // tip jitter
     float scaleMul = lerp(uGrassParams.y, uGrassParams.z, EaseOutCubic(rnd));
     local *= scaleMul;
     local.x += corner.y * sin(time + worldPos.x + worldPos.z * 0.6) * WIND_STRENGTH; // wind sway, tip bends most
@@ -135,6 +114,7 @@ VSOutput vert(VSInput input)
     float3 bent = worldPos + GrassPush(worldPos) * corner.y; // only the tip moves
     // blades stand along world up. seen from above that is edge on, so the up axis leans
     // toward the screen up as the view gets steeper
+    float dist = distance(worldPos, uCameraTime.xyz);
     float steepness = (uCameraTime.y - worldPos.y) / max(dist, 0.001);
     float3 worldUp = mul(uView, float4(0.0, 1.0, 0.0, 0.0)).xyz;
     float3 up = normalize(lerp(worldUp, float3(0.0, 1.0, 0.0), smoothstep(GRASS_LEAN_START, GRASS_LEAN_END, steepness)));
@@ -142,7 +122,7 @@ VSOutput vert(VSInput input)
     o.position    = mul(uProj, mul(uView, float4(bent, 1.0)) + float4(offset, 0.0));
     o.uv          = uv;
     o.occlusion   = corner.y; // 0 root -> darker, 1 tip -> lit
-    float texNoise = GNoise(worldPos.xz * 0.05);
+    float texNoise = Noise(worldPos.xz * 0.05);
     o.layer       = texNoise > 0.6 ? 1u : 0u;
     o.tint        = lerp(kTint, kTintVariant, smoothstep(0.6, 0.7, texNoise));
     // lit per vertex at an upright position instead of the billboard corner so the light does not swim with the camera
@@ -152,7 +132,10 @@ VSOutput vert(VSInput input)
     // ambient dims a little too, otherwise shadowed grass glows next to the shadowed terrain
     float3 ambient = float3(0.35, 0.42, 0.50) * uSunColor.w * lerp(0.6, 1.0, shadow);
     float3 diffuse = float3(1.0, 0.98, 0.90) * NdotL * uSunColor.rgb * shadow;
-    o.light       = ambient + diffuse + VertexLocalLights(lightSample);
+    // blades have no normal to bend the glow with, and it grows toward the tip
+    float glow = SubsurfaceScatter(uCameraTime.xyz - lightSample, normalize(uSunDirection.xyz), float3(0.0, 0.0, 0.0));
+    float3 scatter = SSS_COLOR * uSunColor.rgb * (glow * corner.y * shadow * SunMoonGlow(uSunColor.w));
+    o.light       = ambient + diffuse + scatter + VertexLocalLights(lightSample);
     return o;
 }
 

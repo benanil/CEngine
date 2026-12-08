@@ -36,7 +36,7 @@
 #define T_FOLIAGE_GROUND_SNAP_OFFSET 0.1f
 #define T_ROCK_VARIANTS 4u
 #define T_ROCK_PIECES   8u
-#define T_TREE_SPECIES  3u
+#define T_TREE_SPECIES  4u // procedural plants: three trees and a bush
 #define T_TREE_VARIANTS 3u // seeds of one species, they share a foliage group
 #define T_BROKEN_CAPACITY 4096u // power of two, open addressing, 0 is empty
 #define T_ROCK_HULL_VERTS 48
@@ -271,7 +271,7 @@ static void PrepareRocks()
 
 
 // procedural trees (TreeGen.c): each species is a group of seed variants so placement mixes them
-static const TreePreset treeSpecies[T_TREE_SPECIES] = { TreePreset_Oak, TreePreset_Ash, TreePreset_Spruce };
+static const TreePreset treeSpecies[T_TREE_SPECIES] = { TreePreset_Oak, TreePreset_Ash, TreePreset_Spruce, TreePreset_Bush };
 
 // generates the mesh of one variant and points the foliage type at it
 static bool BuildTreeType(u32 index, u32 tree)
@@ -279,7 +279,8 @@ static bool BuildTreeType(u32 index, u32 tree)
     static const char* names[T_TREE_SPECIES * T_TREE_VARIANTS] = {
         "TreeOak0", "TreeOak1", "TreeOak2", 
         "TreeAsh0", "TreeAsh1", "TreeAsh2",
-        "TreeSpruce0", "TreeSpruce1", "TreeSpruce2"
+        "TreeSpruce0", "TreeSpruce1", "TreeSpruce2",
+        "Bush0", "Bush1", "Bush2"
     };
     TreeDesc desc = TreeDescLoad(treeSpecies[tree / T_TREE_VARIANTS]);
     desc.seed += (tree % T_TREE_VARIANTS) * 7919u;
@@ -313,16 +314,17 @@ static void PrepareTrees()
         if (tree % T_TREE_VARIANTS == 0u) groupIndex = gFoliage.numTypes + 1u;
         u32 index = gFoliage.numTypes++; // failed ones stay, so indices keep matching the variants
         FoliageType* type = &gFoliage.types[index];
+        bool bush = treeSpecies[tree / T_TREE_VARIANTS] == TreePreset_Bush;
         MemSet(type, 0, sizeof(*type));
         type->debrisSet   = DEBRIS_INVALID_SET;
         type->localBaseY  = 0.0f; // origin is the ground, sunk trunks, roots and hanging leaves go below
         type->normalAlign = 0.05f;
         type->params = (FoliageParams){
-            .density      = 15.0f,
-            .rarity       = 0.92f,
+            .density      = bush ? 6.0f : 15.0f,
+            .rarity       = bush ? 0.85f : 0.92f,
             .size         = 1.0f,
             .groupIndex   = (f32)groupIndex,
-            .frequency    = 0.2f,
+            .frequency    = bush ? 0.5f : 0.2f,
             .enabled      = true,
             .sizeVariance = true
         };
@@ -363,6 +365,7 @@ void Foliage_Init()
     gFoliage.pcg = (PCG){ 0x853c49e6748fea9bULL, 0xda3e39cb94b95bdbULL };
     Scene_Init(&gFoliage.scene);
     gFoliage.scene.isFoliageScene = true;
+    gFoliage.scene.leafShading = true;
     // foliage objects needs more light for faking outdoor GI
     gFoliage.scene.ambientBoost = 16.0f;
 

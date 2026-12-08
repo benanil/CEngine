@@ -127,6 +127,7 @@ RenderSettings RenderSettingsDefaults()
         .fogSunScatter               = 0.6f,
         .hbaoDirections              = 8.0f,
         .lodDistanceModifier         = 1.0f,
+        .windStrength                = 0.2f,
         .renderScale                 = 1.0f,
         .enableTimeOfDay             = true,
         .timeOfDay                   = 10.0f,
@@ -169,7 +170,7 @@ void ApplyQualityPreset(u32 quality)
             settings->enableBloom           = false;
             settings->msaaSamples           = 1u;
             settings->enableLocalLights     = false;
-            settings->lodDistanceModifier   = 0.5f;
+            settings->lodDistanceModifier   = 3.0f;
             settings->godRaySamples         = 0.0f;
             settings->hbaoDirections        = 4.0f;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE * 0.35f;
@@ -185,7 +186,7 @@ void ApplyQualityPreset(u32 quality)
             settings->enableBloom           = true;
             settings->msaaSamples           = 2u;
             settings->enableLocalLights     = true;
-            settings->lodDistanceModifier   = 0.75f;
+            settings->lodDistanceModifier   = 2.0f;
             settings->godRaySamples         = 32.0f;
             settings->hbaoDirections        = 4.0f;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE * 0.6f;
@@ -217,7 +218,7 @@ void ApplyQualityPreset(u32 quality)
             settings->enableBloom           = true;
             settings->msaaSamples           = 4u;
             settings->enableLocalLights     = true;
-            settings->lodDistanceModifier   = 1.5f;
+            settings->lodDistanceModifier   = 0.5f;
             settings->godRaySamples         = 64.0f;
             settings->hbaoDirections        = 12.0f;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE;

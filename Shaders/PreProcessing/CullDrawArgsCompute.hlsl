@@ -368,6 +368,9 @@ void main(uint3 tid : SV_DispatchThreadID)
     uint lod = 0u;
     // objects that has more index will swap lod earlier
     float indexCountModifier = saturate(float(lodGroup.lodNumIndices[0]) / 100000.0);
+    // multi part meshes (trees) share a reference index count so their parts switch together
+    uint lodReference = (lodGroup.lodNumIndices.w & 0xFFFFu) * 16u;
+    if (lodReference != 0u) indexCountModifier = saturate(float(lodReference) / 100000.0);
 #if LOD_SELECT_MODE == LOD_MODE_DISTANCE
     lod = SelectLODFromDistance(worldCenter, cullSphere.xyz, indexCountModifier);
 #else
@@ -382,6 +385,9 @@ void main(uint3 tid : SV_DispatchThreadID)
         lod = SelectLOD(proj, indexCountModifier);
     }
 #endif
+
+    // their last lod is an alpha tested impostor, shadow passes would draw it as solid quads
+    if (isShadow != 0u && lodReference != 0u) lod = min(lod, MESH_LOD_COUNT - 2u);
 
     uint drawIdx = primitiveIdx * MESH_LOD_COUNT + lod;
     uint visibleInstanceCount = max(instanceMultiplier, 1u);

@@ -5,6 +5,14 @@
 #if defined(PLATFORM_MACOSX)
 #include "Shaders/msl/SurfaceForwardFrag.msl.h"
 #include "Shaders/msl/SurfaceForwardVert.msl.h"
+#include "Shaders/msl/FoliageForwardVert.msl.h"
+#include "Shaders/msl/FoliageForwardFrag.msl.h"
+#include "Shaders/msl/FoliageDepthOnlyVert.msl.h"
+#include "Shaders/msl/Shadow/FoliageShadowDepthOnlyVert.msl.h"
+#define Shaders_FoliageForwardVert_spv Shaders_FoliageForwardVert_msl
+#define Shaders_FoliageForwardFrag_spv Shaders_FoliageForwardFrag_msl
+#define Shaders_FoliageDepthOnlyVert_spv Shaders_FoliageDepthOnlyVert_msl
+#define Shaders_Shadow_FoliageShadowDepthOnlyVert_spv Shaders_Shadow_FoliageShadowDepthOnlyVert_msl
 #include "Shaders/msl/SkinnedForwardFrag.msl.h"
 #include "Shaders/msl/SkinnedForwardVert.msl.h"
 #include "Shaders/msl/ReconstructNormalCompute.msl.h"
@@ -106,6 +114,10 @@ extern const unsigned char Shaders_TerrainDepthOnlyFrag_msl[];
 #elif defined(PLATFORM_WINDOWS)
 #include "Shaders/spv/SurfaceForwardFrag.spv.h"
 #include "Shaders/spv/SurfaceForwardVert.spv.h"
+#include "Shaders/spv/FoliageForwardVert.spv.h"
+#include "Shaders/spv/FoliageForwardFrag.spv.h"
+#include "Shaders/spv/FoliageDepthOnlyVert.spv.h"
+#include "Shaders/spv/Shadow/FoliageShadowDepthOnlyVert.spv.h"
 #include "Shaders/spv/SkinnedForwardFrag.spv.h"
 #include "Shaders/spv/SkinnedForwardVert.spv.h"
 #include "Shaders/spv/ReconstructNormalCompute.spv.h"
@@ -846,6 +858,15 @@ static void InitForwardPipelines(void)
     g_RenderState.surface.forwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
     CHECK_CREATE(g_RenderState.surface.forwardPipeline, "Surface Forward Pipeline")
 
+    SDL_GPUShader* leaf_vert = PIPELINE_VERT_DEF(Shaders_FoliageForwardVert_spv), .num_uniform_buffers = 2, .num_storage_buffers = 4 }); CHECK_CREATE(leaf_vert, "Foliage Forward Vertex Shader")
+    SDL_GPUShader* leaf_frag = PIPELINE_FRAG_DEF(Shaders_FoliageForwardFrag_spv), .num_uniform_buffers = 1, .num_samplers = 8, .num_storage_buffers = 8 }); CHECK_CREATE(leaf_frag, "Foliage Forward Fragment Shader")
+    desc.vertex_shader   = leaf_vert;
+    desc.fragment_shader = leaf_frag;
+    g_RenderState.leafForwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
+    CHECK_CREATE(g_RenderState.leafForwardPipeline, "Leaf Forward Pipeline")
+    desc.vertex_shader   = sur_vert;
+    desc.fragment_shader = sur_frag;
+
     SDL_GPUColorTargetDescription transparentColorTarget = {
         .format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
         .blend_state = {
@@ -873,10 +894,12 @@ static void InitForwardPipelines(void)
         desc.target_info.color_target_descriptions = &(SDL_GPUColorTargetDescription){ .format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT };
         desc.depth_stencil_state.enable_depth_write = false;
         desc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_EQUAL;
+        desc.vertex_shader   = leaf_vert;
+        desc.fragment_shader = leaf_frag;
         g_RenderState.foliageForwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
         CHECK_CREATE(g_RenderState.foliageForwardPipeline, "Foliage Forward Pipeline")
 
-        SDL_GPUShader* depth_vert = PIPELINE_VERT_DEF(Shaders_SurfaceDepthOnlyVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 3 }); CHECK_CREATE(depth_vert, "Foliage Depth Vertex Shader")
+        SDL_GPUShader* depth_vert = PIPELINE_VERT_DEF(Shaders_FoliageDepthOnlyVert_spv), .num_uniform_buffers = 2, .num_storage_buffers = 4 }); CHECK_CREATE(depth_vert, "Foliage Depth Vertex Shader")
         SDL_GPUShader* depth_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceDepthOnlyFrag_spv), .num_samplers = 1, .num_storage_buffers = 2 }); CHECK_CREATE(depth_frag, "Foliage Depth Fragment Shader")
         desc.vertex_shader   = depth_vert;
         desc.fragment_shader = depth_frag;
@@ -905,6 +928,7 @@ static void InitForwardPipelines(void)
     g_RenderState.skinned.forwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
     CHECK_CREATE(g_RenderState.skinned.forwardPipeline, "Skinned Forward Pipeline")
 
+    SDL_ReleaseGPUShader(g_GPUDevice, leaf_vert); SDL_ReleaseGPUShader(g_GPUDevice, leaf_frag);
     SDL_ReleaseGPUShader(g_GPUDevice, sur_vert); SDL_ReleaseGPUShader(g_GPUDevice, sur_frag);
     SDL_ReleaseGPUShader(g_GPUDevice, ski_vert); SDL_ReleaseGPUShader(g_GPUDevice, ski_frag);
 }
@@ -998,6 +1022,21 @@ static void InitDepthOnlyPipelines(void)
         .num_vertex_attributes = ARRAY_SIZE(ski_attributes)
     };
 
+    SDL_GPUShader* leaf_ver        = PIPELINE_VERT_DEF(Shaders_FoliageDepthOnlyVert_spv), .num_uniform_buffers = 2, .num_storage_buffers = 4 });
+    SDL_GPUShader* leaf_shadow_ver = PIPELINE_VERT_DEF(Shaders_Shadow_FoliageShadowDepthOnlyVert_spv), .num_uniform_buffers = 2, .num_storage_buffers = 5 });
+    CHECK_CREATE(leaf_ver, "Foliage Depth Vertex Shader") CHECK_CREATE(leaf_shadow_ver, "Foliage Shadow Vertex Shader")
+    SDL_GPUGraphicsPipelineCreateInfo leaf_desc = sur_desc;
+    leaf_desc.vertex_shader   = leaf_ver;
+    leaf_desc.fragment_shader = sur_frag;
+    leaf_desc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL; // reversed-Z camera depth
+    g_RenderState.leafDepthPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &leaf_desc);
+    leaf_desc.vertex_shader   = leaf_shadow_ver;
+    leaf_desc.fragment_shader = sur_shadow_frag;
+    leaf_desc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+    g_RenderState.leafShadowPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &leaf_desc);
+    CHECK_CREATE(g_RenderState.leafDepthPipeline, "Leaf Depth Pipeline") CHECK_CREATE(g_RenderState.leafShadowPipeline, "Leaf Shadow Pipeline")
+    SDL_ReleaseGPUShader(g_GPUDevice, leaf_ver); SDL_ReleaseGPUShader(g_GPUDevice, leaf_shadow_ver);
+
     CreatePipelineWithDesc(&g_RenderState.surface, &sur_desc, sur_ver, sur_frag, sur_shadow_ver, sur_shadow_frag, sur_point_shadow_ver, sur_point_shadow_frag, sur_spot_shadow_ver, sur_spot_shadow_frag);
     CreatePipelineWithDesc(&g_RenderState.skinned, &ski_desc, ski_ver, ski_frag, ski_shadow_ver, ski_shadow_frag, ski_point_shadow_ver, ski_point_shadow_frag, ski_spot_shadow_ver, ski_spot_shadow_frag);
 }
@@ -1050,6 +1089,9 @@ void DestroyRenderPipelines(void)
     if (g_RenderState.uiShapePipeline)       SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.uiShapePipeline);
     if (g_RenderState.uiImagePipeline)       SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.uiImagePipeline);
     if (g_RenderState.transparentForwardPipeline) SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.transparentForwardPipeline);
+    if (g_RenderState.leafForwardPipeline)        SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.leafForwardPipeline);
+    if (g_RenderState.leafDepthPipeline)          SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.leafDepthPipeline);
+    if (g_RenderState.leafShadowPipeline)         SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.leafShadowPipeline);
     if (g_RenderState.foliageDepthPipeline)       SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.foliageDepthPipeline);
     if (g_RenderState.foliageForwardPipeline)     SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.foliageForwardPipeline);
     g_RenderState.foliageDepthPipeline = g_RenderState.foliageForwardPipeline = NULL; // only recreated with msaa

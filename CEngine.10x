@@ -736,6 +736,12 @@
 					<File>
 						<Path>Shaders/VertexLighting.hlsl</Path>
 					</File>
+					<File>
+						<Path>Shaders/Wind.hlsl</Path>
+					</File>
+					<File>
+						<Path>Shaders/SubsurfaceScattering.hlsl</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>

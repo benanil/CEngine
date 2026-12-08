@@ -55,6 +55,7 @@ typedef struct Scene_
     PhysicsSystem    physics;
 
     bool isFoliageScene;
+    bool leafShading;    // surface meshes draw with the leaf wind and backlight shaders
     f32  ambientBoost; // default 1.0f, max 4.0f
 
     SceneBundleRef*  bundleRefs;   // fixed MAX_SCENE_BUNDLES allocation. bundle indices are stable

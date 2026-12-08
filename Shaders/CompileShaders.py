@@ -43,6 +43,14 @@ EXTRA_GRAPHICS_SHADERS = [
     ("Shadow/SkinnedSpotShadowDepthOnly", "Shadow/SkinnedSpotShadowDepthOnlyVert", "vert", "vs_6_6"),
 ]
 
+# second build of a source with extra defines: (source, output, entry, target, define)
+VARIANT_SHADERS = [
+    ("SurfaceForward", "FoliageForwardVert", "vert", "vs_6_6", "FOLIAGE_SHADING"),
+    ("SurfaceForward", "FoliageForwardFrag", "frag", "ps_6_6", "FOLIAGE_SHADING"),
+    ("SurfaceDepthOnly", "FoliageDepthOnlyVert", "vert", "vs_6_6", "FOLIAGE_SHADING"),
+    ("Shadow/SurfaceShadowDepthOnly", "Shadow/FoliageShadowDepthOnlyVert", "vert", "vs_6_6", "FOLIAGE_SHADING"),
+]
+
 COMPUTE_SHADERS = [
     ("TexturePageCopyRGBA", "main"),
     ("TexturePageCopyRG", "main"),
@@ -333,6 +341,14 @@ def compile_all_shaders(fmt: str) -> None:
             graphics_compiled += 1
         else:
             graphics_skipped += 1
+
+    for name, out_name, entry, target, define in VARIANT_SHADERS:
+        DEFINES.append(define)
+        if compile_shader(name, out_name, entry, target, fmt, dxc, shadercross):
+            graphics_compiled += 1
+        else:
+            graphics_skipped += 1
+        DEFINES.remove(define)
 
     print_shader_summary("Graphics", graphics_compiled, graphics_skipped)
 

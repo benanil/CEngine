@@ -7,8 +7,16 @@
 #include "Math.hlsl"
 #include "Shadow/Shadow.hlsl"
 #include "Entity.hlsl"
+#ifdef FOLIAGE_SHADING
+#include "Wind.hlsl"
+#include "SubsurfaceScattering.hlsl"
+#endif
 
 #define LOD_VISUALIZE 0
+#define LEAF_TRANSMISSION  float3(0.45f, 0.5f, 0.25f) // sunlight coming through a leaf
+#define LEAF_IMPOSTOR_AO   0.5f  // impostor planes get no screen space ao, a real canopy darkens itself
+#define LEAF_MAX_LUMA      0.07f // brighter leaf textures are scaled down to this, so all trees glow alike
+#define LEAF_SSS_DISTORTION 0.2f // how much the leaf normal bends the glow
 #define FOLIAGE_SIMPLE_LOD 2u // foliage at this lod or coarser: no normal and metallic roughness maps, 1 tap shadow
 
 cbuffer vs_params : register(b0, space1)
@@ -28,13 +36,16 @@ cbuffer ps_params : register(b0, space3)
     uint   uLocalLightsEnabled;
     float  ambientBoost;
     uint   uSimplifyDistantLod; // set for foliage
-    uint   uPad0;
+    uint   padd;
     float4 uSunColor; // rgb direct light scale, w ambient scale
 };
 
 StructuredBuffer<Entity>         sEntities          : register(t0);
 StructuredBuffer<PrimitiveGroup> sPrimitiveGroups   : register(t1);
 StructuredBuffer<uint>           sDrawSparseIndices : register(t2);
+#ifdef FOLIAGE_SHADING
+StructuredBuffer<MaterialGPU>    sVertexMaterials   : register(t3);
+#endif
 
 // Fragment sampled textures (space2): material pages + shadow atlases + AO/contact.
 Texture2DArray<float4> AlbedoPages            : register(t0, space2);
@@ -105,6 +116,9 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     float3 localPos = aabbMin + UnpackUnorm16x4(input.aPos).xyz * (aabbMax - aabbMin);
     f16_3 worldPos = QMulVec3(insRot, f16_3(localPos) * insScale);
     float3 finalWorldPos = float3(worldPos) + entity.position.xyz;
+#ifdef FOLIAGE_SHADING
+    finalWorldPos = ApplyLeafWind(finalWorldPos, float(input.aTexCoords.y), sVertexMaterials[PrimitiveGroup_MaterialIndex(group)]);
+#endif
     VSOutput o;
     o.position  = mul(uViewProj, float4(finalWorldPos, 1.0));
     o.texCoords = input.aTexCoords;
@@ -166,14 +180,29 @@ float4 frag(VSOutput input) : SV_Target0
 
     float3 worldPos = input.worldPos;
     float3 viewDir = uCameraPositionPS.xyz - worldPos;
+// FOLIAGE_SHADING (leaf wind and backlight) is set for the Foliage* variants in CompileShaders.py
+#ifdef FOLIAGE_SHADING
+    bool leaf = (((u16)(material.metallicRoughnessDescriptorAndFlags >> 16)) & MATERIAL_FLAG_ALPHA_ALL_LODS) != 0u;
+    if (leaf)
+    {
+        // mirror normals facing away into the viewer side, flipping them would point canopy normals down
+        float3 V = normalize(viewDir);
+        N = normalize(N - 2.0f * min(dot(N, V), 0.0f) * V);
+    }
+#endif
     // ApplyPBR lights the side that faces the viewer. when that side faces away from the sun the
     // direct term is zero whatever the shadow is, so it does not have to be sampled
     float3 litNormal = dot(N, viewDir) < 0.0f ? -N : N;
     float shadow = 1.0f;
-    if (dot(litNormal, uSunDirection.xyz) > 0.0f)
+#ifdef FOLIAGE_SHADING
+    bool backLit = leaf && dot(litNormal, uSunDirection.xyz) <= 0.0f;
+#else
+    const bool backLit = false; // folds away
+#endif
+    if (dot(litNormal, uSunDirection.xyz) > 0.0f || backLit)
     {
         shadow = SampleCascadedShadowWorld(ShadowMap, ShadowSampler, sShadowCascades, worldPos, input.viewDepth,
-                                           N, uSunDirection.xyz, input.position.xy, !detailMaps);
+                                           backLit ? -N : N, uSunDirection.xyz, input.position.xy, !detailMaps);
     }
     roughness = SpecularAntiAliasing(roughness, ddx(N), ddy(N));
 
@@ -182,6 +211,19 @@ float4 frag(VSOutput input) : SV_Target0
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0f);
     float3 color = ApplyPBR(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
                             saturate(shadow), ao, uSunDirection.xyz, ambientBoost, uSunColor);
+#ifdef FOLIAGE_SHADING
+    if (leaf)
+    {
+        float3 radiance = float3(3.0f, 2.9f, 2.7f) * 4.0f * uSunColor.rgb * SunMoonGlow(uSunColor.w); // same sun as ApplyPBR
+        float3 L = normalize(uSunDirection.xyz);
+        float lit = lerp(0.3f, 1.0f, saturate((shadow - 0.2f) * 1.25f)); // shadowed canopies still glow a bit
+        float through = backLit ? saturate(dot(-litNormal, L)) : 0.0f;
+        float scatter = SubsurfaceScatter(viewDir, L, N * LEAF_SSS_DISTORTION);
+        float luma = dot(float3(baseColor), float3(0.2126f, 0.7152f, 0.0722f));
+        float3 leafColor = float3(baseColor) * min(1.0f, LEAF_MAX_LUMA / max(luma, 1.0e-4f));
+        color += leafColor * radiance * (LEAF_TRANSMISSION * through * lit + SSS_COLOR * scatter * max(lit, 0.6f)) * MATH_OneDivPI;
+    }
+#endif
     if (uLocalLightsEnabled != 0u)
         color += AccumulateTileLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
                                       worldPos, ao, uint2(input.position.xy), uTilesX, uTileSize);

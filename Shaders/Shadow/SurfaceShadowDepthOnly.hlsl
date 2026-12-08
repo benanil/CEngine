@@ -3,6 +3,9 @@
 #include "../Math.hlsl"
 #include "Shadow.hlsl"
 #include "Entity.hlsl"
+#ifdef FOLIAGE_SHADING
+#include "../Wind.hlsl"
+#endif
 
 cbuffer vs_params : register(b0, space1)
 {
@@ -13,6 +16,9 @@ StructuredBuffer<Entity>         sEntities         : register(t0);
 StructuredBuffer<PrimitiveGroup> sPrimitiveGroups  : register(t1);
 StructuredBuffer<uint>           sDrawSparseIndices : register(t2);
 StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t3);
+#ifdef FOLIAGE_SHADING
+StructuredBuffer<MaterialGPU>    sVertexMaterials  : register(t4);
+#endif
 
 struct VSInput
 {
@@ -42,6 +48,9 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     float3 localPos = aabbMin + UnpackUnorm16x4(input.aPos).xyz * (aabbMax - aabbMin);
     f16_3 worldPos = QMulVec3(insRot, f16_3(localPos) * insScale);
     float3 finalWorldPos = float3(worldPos) + entity.position.xyz;
+#ifdef FOLIAGE_SHADING
+    finalWorldPos = ApplyLeafWind(finalWorldPos, float(input.aTexCoords.y), sVertexMaterials[PrimitiveGroup_MaterialIndex(group)]);
+#endif
     VSOutput output;
     output.position = MulShadowCascade(sShadowCascades[0], uCascadeIndex, float4(finalWorldPos, 1.0));
     output.fade = EntityGetFade(entity);

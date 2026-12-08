@@ -179,6 +179,8 @@ u32 RenderSet_AddSceneBundle(RenderSet* set, const SceneBundle* sceneBundle, u32
             group->primitiveIndex = (u16)p;
             group->materialIndex  = (u16)(materialOffset + (u32)primitive->material);
             group->bundleIdx      = (u16)INVALID_BUNDLE; // owner-assigned bundle handle, stamped by the caller
+            // lod reference index count / 16, see CullDrawArgsCompute
+            group->padding        = (primitive->attributes & AAttribType_AUTHORED_LODS) ? (u16)primitive->lodPadding : 0u;
             group->entityOffset   = set->numEntities;
 
             v128f aabbMin = VecLoad(primitive->min);

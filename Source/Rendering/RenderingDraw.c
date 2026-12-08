@@ -79,7 +79,7 @@ void GetRenderSunLight(f32 outColor[4])
     f32 strength = height * GetWeatherTransmittance();
     static const f32 bodyColor[2][3] = {
         { 1.0f  , 1.0f  , 1.0f   }, // sun
-        { 0.018f, 0.028f, 0.052f }  // moon
+        { 0.18f, 0.28f, 0.52f }  // moon
     };
     for (u32 i = 0; i < 3u; i++)
         outColor[i] = bodyColor[moon][i] * strength;
@@ -145,8 +145,16 @@ void GetFogParams(f32 colorDensity[4], f32 params[4], f32 weather[4])
     weather[3] = 0.0f;
 }
 
+// xy direction, z strength, w time. filled once per frame, the depth and color passes must see the same values
+static f32 g_Wind[4] = { 0.958f, 0.287f, 0.0f, 0.0f };
+
 void UpdateWeather(f32 deltaTime)
 {
+    // every wave frequency is a whole number, so wrapping at a multiple of 2 pi is seamless
+    g_Wind[2] = g_RenderSettings.windStrength;
+    g_Wind[3] += Clampf32(deltaTime, 0.0f, 0.1f) * 1.5f;
+    if (g_Wind[3] > MATH_PI * 200.0f) g_Wind[3] -= MATH_PI * 200.0f;
+
     // x cloud coverage, y fogginess
     static const f32 states[][2] = {
         { 0.40f, 0.00f }, // fair
@@ -185,6 +193,11 @@ static void DrawRenderBufferDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* 
     const RenderSet*         renderSet = isSkinned ? &scene->skinnedSet     : &scene->surfaceSet;
     SDL_GPUGraphicsPipeline* pipeline  = isSkinned ? ctx->skinnedPipeline   : ctx->surfacePipeline;
     if (renderSet->numGroups <= 1) return;
+    if (!isSkinned && scene->leafShading) // point and spot shadows stay still
+    {
+        if (pipeline == g_RenderState.surface.depthPipeline)       pipeline = g_RenderState.leafDepthPipeline;
+        else if (pipeline == g_RenderState.surface.shadowPipeline) pipeline = g_RenderState.leafShadowPipeline;
+    }
 
     SDL_BindGPUGraphicsPipeline(pass, pipeline);
     SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
@@ -200,7 +213,9 @@ static void DrawRenderBufferDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* 
     if (isSkinned) storageBuffers[count++] = scene->animSystem.boneBuffer;
     if (useShadow) storageBuffers[count++] = ctx->shadowMatrixBuffer;
     if (isSkinned) storageBuffers[count++] = buffers->primitiveGroupLOD;
+    else           storageBuffers[count++] = fragmentBuffers[0]; // materials, for leaf wind
     SDL_BindGPUVertexStorageBuffers(pass, 0, storageBuffers, count);
+    SDL_PushGPUVertexUniformData(cmd, 1, g_Wind, sizeof(g_Wind));
 
     if (alphaClip) {
         SDL_BindGPUFragmentSamplers(pass, 0, &albedoSampler, 1);
@@ -280,6 +295,7 @@ static void DrawRenderBufferForward(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass
     const SDL_GPUBufferBinding index_binding = { g_RenderState.indexBuffer, 0 };
 
     if (renderSet->numGroups <= 1 || !pipeline) return;
+    if (scene->leafShading && pipeline == g_RenderState.surface.forwardPipeline) pipeline = g_RenderState.leafForwardPipeline;
     SDL_BindGPUGraphicsPipeline(pass, pipeline);
     SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
     SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
@@ -290,13 +306,18 @@ static void DrawRenderBufferForward(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass
     storageBuffers[count++] = buffers->primitiveGroup;
     storageBuffers[count++] = drawBuffers->sparseIndices;
     if (isSkinned) storageBuffers[count++] = scene->animSystem.boneBuffer;
-    storageBuffers[count++] = g_RenderState.shadowCascadeBuffer;
-    if (isSkinned) storageBuffers[count++] = buffers->primitiveGroupLOD;
+    if (isSkinned)
+    {
+        storageBuffers[count++] = g_RenderState.shadowCascadeBuffer;
+        storageBuffers[count++] = buffers->primitiveGroupLOD;
+    }
+    else storageBuffers[count++] = fragmentBuffers[0]; // materials, for leaf wind
     SDL_BindGPUVertexStorageBuffers(pass, 0, storageBuffers, count);
 
     SDL_BindGPUFragmentSamplers(pass, 0, fragmentSamplers, 8);
     SDL_BindGPUFragmentStorageBuffers(pass, 0, fragmentBuffers, 8); // skinned only reads the first 7
     SDL_PushGPUVertexUniformData(cmd, 0, vertexParams, vertexParamsSize);
+    SDL_PushGPUVertexUniformData(cmd, 1, g_Wind, sizeof(g_Wind));
     SDL_PushGPUFragmentUniformData(cmd, 0, fragmentParams, fragmentParamsSize);
     SDL_DrawGPUIndexedPrimitivesIndirect(pass, drawBuffers->args, 0, renderSet->numGroups * MESH_LOD_COUNT);
 }
@@ -348,7 +369,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
         u32 localLightsEnabled;
         f32 ambientBoost;
         u32 simplifyDistantLod; // surface shader only, see SurfaceForward.hlsl
-        u32 pad0;
+        u32 padd;
         f32 sunColor[4];
     } fragmentParams = {0};
     GetRenderSunLight(fragmentParams.sunColor);
