@@ -14,11 +14,14 @@
 
 #define LOD_VISUALIZE 0
 #define LEAF_TRANSMISSION  float3(0.45f, 0.5f, 0.25f) // sunlight coming through a leaf
-#define LEAF_IMPOSTOR_AO   0.5f  // impostor planes get no screen space ao, a real canopy darkens itself
-#define LEAF_MAX_LUMA      0.07f // brighter leaf textures are scaled down to this, so all trees glow alike
+#define LEAF_IMPOSTOR_AO    0.5f  // impostor planes get no screen space ao, a real canopy darkens itself
+#define LEAF_MAX_LUMA       0.07f // brighter leaf textures are scaled down to this, so all trees glow alike
 #define LEAF_SSS_DISTORTION 0.2f // how much the leaf normal bends the glow
-#define FOLIAGE_SIMPLE_LOD 2u // foliage at this lod or coarser: no normal and metallic roughness maps, 1 tap shadow
-
+#ifdef IS_MOBILE
+    #define FOLIAGE_SIMPLE_LOD  1u // foliage at this lod or coarser: no normal and metallic roughness maps, 1 tap shadow
+#else
+    #define FOLIAGE_SIMPLE_LOD  2u // foliage at this lod or coarser: no normal and metallic roughness maps, 1 tap shadow
+#endif
 cbuffer vs_params : register(b0, space1)
 {
     float4x4 uViewProj;
@@ -33,10 +36,6 @@ cbuffer ps_params : register(b0, space3)
     uint2  uOutputSize;
     uint   uTilesX;
     uint   uTileSize;
-    uint   uLocalLightsEnabled;
-    float  ambientBoost;
-    uint   uSimplifyDistantLod; // set for foliage
-    uint   padd;
     float4 uSunColor; // rgb direct light scale, w ambient scale
 };
 
@@ -113,11 +112,13 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     tbn[1] = normalize(Orthonormalize(tbn[1], tbn[2]));
     tbn[0] = normalize(cross(tbn[2], tbn[1])) * tangentHandedness;
 
-    float3 localPos = aabbMin + UnpackUnorm16x4(input.aPos).xyz * (aabbMax - aabbMin);
+    float3 posNorm = UnpackUnorm16x4(input.aPos).xyz;
+    float3 localPos = aabbMin + posNorm * (aabbMax - aabbMin);
     f16_3 worldPos = QMulVec3(insRot, f16_3(localPos) * insScale);
     float3 finalWorldPos = float3(worldPos) + entity.position.xyz;
 #if defined(FOLIAGE_SHADING) && !defined(IS_MOBILE) 
-    finalWorldPos = ApplyLeafWind(finalWorldPos, float(input.aTexCoords.y), (localPos.y - aabbMin.y) * float(insScale.y), sVertexMaterials[PrimitiveGroup_MaterialIndex(group)]);
+    float height = (localPos.y - aabbMin.y) * float(insScale.y);
+    finalWorldPos = ApplyFoliageMotion(finalWorldPos, float(input.aTexCoords.y), height, posNorm.y, sVertexMaterials[PrimitiveGroup_MaterialIndex(group)]);
 #endif
     VSOutput o;
     o.position  = mul(uViewProj, float4(finalWorldPos, 1.0));
@@ -160,7 +161,11 @@ float4 frag(VSOutput input) : SV_Target0
     f16_3 baseColor = SRGBToLinear(albedoSample.rgb) * f16_3(baseFactor.rgb) * f16_3(vertexColor.rgb);
     float alpha = float(albedoSample.a * baseFactor.a * vertexColor.a);
     // lod is constant over a primitive, so the implicit derivatives inside the branch stay valid
-    bool detailMaps = uSimplifyDistantLod == 0u || (input.materialIndexLod >> 30) < FOLIAGE_SIMPLE_LOD;
+#ifdef FOLIAGE_SHADING
+    bool detailMaps = (input.materialIndexLod >> 30) < FOLIAGE_SIMPLE_LOD;
+#else
+    bool detailMaps = true;
+#endif
     f16_2 mr = f16_2(0.0, 1.0); // without the map: not metal, roughness from the material factor
     float3 N = normalize(float3(input.normal));
     if (detailMaps)
@@ -210,9 +215,9 @@ float4 frag(VSOutput input) : SV_Target0
     float ao = AmbientOcclusion.SampleLevel(Sampler, uv, 0.0f);
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0f);
     float3 color = ApplyPBR(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
-                            saturate(shadow), ao, uSunDirection.xyz, ambientBoost, uSunColor);
+                            saturate(shadow), ao, uSunDirection.xyz, uSunColor);
 #if defined(FOLIAGE_SHADING) && !defined(IS_MOBILE) 
-    if (leaf)
+    if (leaf) 
     {
         float3 radiance = float3(3.0f, 2.9f, 2.7f) * 4.0f * uSunColor.rgb * SunMoonGlow(uSunColor.w); // same sun as ApplyPBR
         float3 L = normalize(uSunDirection.xyz);
@@ -221,12 +226,13 @@ float4 frag(VSOutput input) : SV_Target0
         float scatter = SubsurfaceScatter(viewDir, L, N * LEAF_SSS_DISTORTION);
         float luma = dot(float3(baseColor), float3(0.2126f, 0.7152f, 0.0722f));
         float3 leafColor = float3(baseColor) * min(1.0f, LEAF_MAX_LUMA / max(luma, 1.0e-4f));
-        color += leafColor * radiance * (LEAF_TRANSMISSION * through * lit + SSS_COLOR * scatter * max(lit, 0.6f)) * MATH_OneDivPI;
+        // reduce SS effect on distant lods
+        float lodReduce = 1.0 - (float(input.materialIndexLod >> 30) * 0.25f);
+        color += leafColor * radiance * (LEAF_TRANSMISSION * through * lit + SSS_COLOR * scatter * max(lit, 0.6f)) * lodReduce * MATH_OneDivPI;
     }
 #endif
-    if (uLocalLightsEnabled != 0u)
-        color += AccumulateTileLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
-                                      worldPos, ao, uint2(input.position.xy), uTilesX, uTileSize);
+    color += AccumulateTileLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
+                                  worldPos, ao, uint2(input.position.xy), uTilesX, uTileSize);
     #if LOD_VISUALIZE == 1
     color[min(input.lod, 3)] += .2;
     #endif

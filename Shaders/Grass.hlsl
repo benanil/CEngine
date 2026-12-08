@@ -11,14 +11,13 @@
 #include "CommonStructs.hlsl"
 #include "Shadow/Shadow.hlsl"
 #include "SubsurfaceScattering.hlsl"
+#include "MeshPush.hlsl"
 
 #define GRASS_SHADOW_LIFT  0.3f    // meters above the root, keeps the base out of the terrain depth
 #define GRASS_MAX_PUSHERS  8            // TERRAIN_GRASS_MAX_PUSHERS
 #define GRASS_LEAN_START   0.5          // view steepness (sin of the angle) where blades start to lean
 #define GRASS_LEAN_END     0.95         // from here up they fully face the camera
 #define WIND_STRENGTH      0.15         // tip sway in meters
-#define PUSH_STRENGTH      0.45
-#define PUSH_FLATTEN       0.55
 
 static const float3 kTint        = float3(0.286, 0.341, 0.153); // #495727
 static const float3 kTintVariant = float3(0.386, 0.460, 0.206);
@@ -76,14 +75,7 @@ float3 GrassPush(float3 root)
     float3 bend = float3(0.0, 0.0, 0.0);
     uint count = uint(uGrassParams.w);
     for (uint i = 0u; i < count; i++)
-    {
-        float3 away = root - uPushers[i].xyz;
-        float radius = max(uPushers[i].w, 0.01);
-        float len = length(away.xz);
-        float force = saturate(1.0 - len / radius) * saturate(1.0 - abs(away.y) / (radius * 2.0));
-        bend.xz += away.xz / max(len, 0.001) * (force * PUSH_STRENGTH);
-        bend.y -= force * PUSH_FLATTEN;
-    }
+        bend += ApplyMeshPush(root, uPushers[i]);
     return bend;
 }
 

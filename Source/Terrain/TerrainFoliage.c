@@ -368,7 +368,7 @@ void Foliage_Init()
     gFoliage.scene.isFoliageScene = true;
     gFoliage.scene.leafShading = true;
     // foliage objects needs more light for faking outdoor GI
-    gFoliage.scene.ambientBoost = 16.0f;
+    gFoliage.scene.ambientBoost = 8.0f;
 
     if (VisitFolder("Assets/Foliage", VisitFile, NULL, true) == 0) {
         AX_WARN("foliage file traverse failed!");

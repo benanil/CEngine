@@ -1006,8 +1006,12 @@ void Render(void)
         Particles_Update(passCmd, viewProj, true);
         DispatchHBAOCompute(passCmd, g_RenderSettings.enableHBAO, renderW, renderH);
         DispatchContactShadowsCompute(passCmd, g_RenderSettings.enableContactShadows, viewProj, renderW, renderH);
+        // lights off: build a single empty tile and give the forward shaders a tile size that maps every pixel to it
+        u32 lightTileSize = forwardLocalLights ? FORWARD_TILE_SIZE : 0xFFFFFFFFu;
         if (forwardLocalLights)
-            DispatchBuildLightGridCompute(passCmd, renderW, renderH, tilesX, tilesY);
+            DispatchBuildLightGridCompute(passCmd, renderW, renderH, tilesX, tilesY, g_RenderState.numLights);
+        else
+            DispatchBuildLightGridCompute(passCmd, renderW, renderH, 1u, 1u, 0u);
         SDL_PopGPUDebugGroup(passCmd);
         ProfilerGpuSplit(&passCmd, GpuZone_ScreenSpace);
         RenderSceneForward(&passCmd, &(ScenePassContext){
@@ -1016,7 +1020,7 @@ void Render(void)
             .depthTarget     = &forward_depth_target,
             .shadowCascades  = shadowCascades,
             .viewProj        = viewProj
-        }, renderW, renderH, tilesX, forwardLocalLights);
+        }, renderW, renderH, tilesX, lightTileSize);
         ProfilerGpuSplit(&passCmd, GpuZone_Particles);
         SDL_PushGPUDebugGroup(passCmd, "hiz");
         DispatchHiZBuildCompute(passCmd);

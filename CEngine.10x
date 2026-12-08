@@ -742,6 +742,9 @@
 					<File>
 						<Path>Shaders/SubsurfaceScattering.hlsl</Path>
 					</File>
+					<File>
+						<Path>Shaders/MeshPush.hlsl</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>

@@ -23,9 +23,6 @@ cbuffer ps_params : register(b0, space3)
     uint2  uOutputSize;
     uint   uTilesX;
     uint   uTileSize;
-    uint   uLocalLightsEnabled;
-    float  ambientBoost;
-    uint2  uPad0;
     float4 uSunColor; // rgb direct light scale, w ambient scale
 };
 
@@ -160,9 +157,8 @@ float4 frag(VSOutput input) : SV_Target0
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0f);
 
     float3 color = ApplyPBR(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
-                            saturate(shadow), ao, uSunDirection.xyz, (ambientBoost + 0.15f) * 1.2f, uSunColor);
-    if (uLocalLightsEnabled != 0u)
-        color += AccumulateTileLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
-                                      worldPos, ao, uint2(input.position.xy), uTilesX, uTileSize);
+                            saturate(shadow), ao, uSunDirection.xyz, uSunColor);
+    color += AccumulateTileLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
+                                  worldPos, ao, uint2(input.position.xy), uTilesX, uTileSize);
     return float4(color, 1.0f);
 }

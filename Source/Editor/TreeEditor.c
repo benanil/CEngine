@@ -86,7 +86,7 @@ static void BuildScene(void)
     Scene* scene = EditorNewScene();
     if (!scene) { AX_WARN("tree preview: no scene"); return; }
     gTrees.scene = scene;
-    scene->ambientBoost = 16.0f; // lit like the terrain foliage scene
+    scene->ambientBoost = 8.0f; // lit like the terrain foliage scene
     scene->leafShading = true;
     gTrees.cube = Scene_AddRuntimeBundle(scene, GetUnitCube(), GetPrimitiveName(MeshType_Cube));
 

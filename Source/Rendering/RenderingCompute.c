@@ -233,7 +233,7 @@ void DispatchReconstructNormalCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj
 // Forward+ tiled light culling. First a tiny reset dispatch zeroes the global index
 // allocator and per-light visibility, then one group per 16x16 screen tile bins the
 // visible local lights into a flat per-tile index list.
-void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, u32 tilesX, u32 tilesY)
+void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, u32 tilesX, u32 tilesY, u32 numLights)
 {
     WindowState* winstate = &g_WindowState;
     if (!winstate->tex_hiz_depth || !g_RenderState.lightBuffer || !g_RenderState.lightGridBuffer ||
@@ -259,7 +259,7 @@ void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 hei
     params.tileSize = FORWARD_TILE_SIZE;
     params.tilesX = tilesX;
     params.tilesY = tilesY;
-    params.numLights = g_RenderState.numLights;
+    params.numLights = numLights;
 
     SDL_GPUStorageBufferReadWriteBinding rw[4] = {
         { g_RenderState.lightGridBuffer },
@@ -277,7 +277,7 @@ void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 hei
     SDL_BindGPUComputeSamplers(pass, 0, &depthBinding, 1);
     SDL_BindGPUComputeStorageBuffers(pass, 0, roBuffers, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
-    SDL_DispatchGPUCompute(pass, Maxu32((g_RenderState.numLights + 255u) / 256u, 1u), 1, 1);
+    SDL_DispatchGPUCompute(pass, Maxu32((numLights + 255u) / 256u, 1u), 1, 1);
     SDL_EndGPUComputePass(pass);
 
     // main per-tile pass

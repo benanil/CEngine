@@ -17,7 +17,6 @@
 #include "Include/Editor.h"
 #include "Debris.h"
 
-#define GRASS_CHARACTER_RADIUS 1.6f
 #define GRASS_DEBRIS_RADIUS    1.0f
 #include "Include/Rendering.h" // light
 
@@ -445,8 +444,14 @@ static void UpdateGrassPushers(const Character* ch)
 {
     v128f pushers[TERRAIN_GRASS_MAX_PUSHERS];
     u32 count = 0u;
+    v128f character = Vec3Load(&g_Camera.position.x);
+    VecSetW(character, 2.5f);
     if (ch)
-        pushers[count++] = VecSetR(ch->position.x, ch->position.y, ch->position.z, GRASS_CHARACTER_RADIUS);
+    {
+        character = VecSetR(ch->position.x, ch->position.y, ch->position.z, VecGetY(ch->size));
+        pushers[count++] = character;
+    }
+    RendererSetFoliagePusher(character); // mesh foliage only bends around the character
     count += Debris_GetPushers(pushers + count, TERRAIN_GRASS_MAX_PUSHERS - count, GRASS_DEBRIS_RADIUS);
     tSetGrassPushers(pushers, count);
 }

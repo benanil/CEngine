@@ -145,12 +145,20 @@ void GetFogParams(f32 colorDensity[4], f32 params[4], f32 weather[4])
     weather[3] = 0.0f;
 }
 
-// xy direction, z strength, w time. filled once per frame, the depth and color passes must see the same values
-static f32 g_Wind[4] = { 0.958f, 0.287f, 0.0f, 0.0f };
+// xy direction, z strength, w time, then the pusher. filled once per frame, the depth and color passes must see the same values
+static f32 g_Wind[8] = { 0.958f, 0.287f, 0.0f, 0.0f }; // 4..7: foliage pusher, see Wind.hlsl
+
+void RendererSetFoliagePusher(v128f positionRadius)
+{
+    positionRadius = VecAdd(positionRadius, VecSetR(0.0f, VecGetW(positionRadius) * 0.5f, 0.0f, 0.0f));
+    VecStore(g_Wind + 4, positionRadius);
+}
 
 void UpdateWeather(f32 deltaTime)
 {
     // every wave frequency is a whole number, so wrapping at a multiple of 2 pi is seamless
+    g_Wind[0] = Sin(TimeSinceStartup() * 0.01f);
+    g_Wind[1] = Cos(TimeSinceStartup() * 0.01f);
     g_Wind[2] = g_RenderSettings.windStrength;
     g_Wind[3] += Clampf32(deltaTime, 0.0f, 0.1f) * 1.5f;
     if (g_Wind[3] > MATH_PI * 200.0f) g_Wind[3] -= MATH_PI * 200.0f;
@@ -336,7 +344,7 @@ static void SplitForwardPass(SDL_GPUCommandBuffer** cmd, SDL_GPURenderPass** pas
     *pass = SDL_BeginGPURenderPass(*cmd, color, 1u, depth);
 }
 
-void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext* ctx, u32 width, u32 height, u32 tilesX, bool localLightsEnabled)
+void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext* ctx, u32 width, u32 height, u32 tilesX, u32 tileSize)
 {   
     SDL_GPUCommandBuffer* cmd = *cmdInOut;
     Scene* scene = GetActiveScene();
@@ -366,13 +374,11 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
         u32 outputSize[2];
         u32 tilesX;
         u32 tileSize;
-        u32 localLightsEnabled;
-        f32 ambientBoost;
-        u32 simplifyDistantLod; // surface shader only, see SurfaceForward.hlsl
-        u32 padd;
         f32 sunColor[4];
     } fragmentParams = {0};
     GetRenderSunLight(fragmentParams.sunColor);
+    const f32 ambient = fragmentParams.sunColor[3];
+    fragmentParams.sunColor[3] = ambient * scene->ambientBoost;
     fragmentParams.sunDirection[0] = sunDirection.x;
     fragmentParams.sunDirection[1] = sunDirection.y;
     fragmentParams.sunDirection[2] = sunDirection.z;
@@ -382,9 +388,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     fragmentParams.outputSize[0] = width;
     fragmentParams.outputSize[1] = height;
     fragmentParams.tilesX = tilesX;
-    fragmentParams.tileSize = FORWARD_TILE_SIZE;
-    fragmentParams.ambientBoost = scene->ambientBoost;
-    fragmentParams.localLightsEnabled = localLightsEnabled ? 1u : 0u;
+    fragmentParams.tileSize = tileSize;
 
     SDL_GPUTextureSamplerBinding fragmentSamplers[8] = {
         { .texture = scene->textureSystem.classes[TextureClass_Albedo].pages.handle, .sampler = g_RenderState.sampler },
@@ -420,7 +424,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1u, &depth);
 
     SDL_PushGPUDebugGroup(cmd, "terrain");
-    RenderTerrain(cmd, pass, ctx->viewProj, width, height, tilesX, localLightsEnabled);
+    RenderTerrain(cmd, pass, ctx->viewProj, width, height, tilesX, tileSize);
     SDL_PopGPUDebugGroup(cmd);
     SplitForwardPass(&cmd, &pass, &color, &depth, GpuZone_Terrain);
     SDL_PushGPUDebugGroup(cmd, "grass");
@@ -462,8 +466,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
         MemCopy(foliageFragmentBuffers, fragmentBuffers, sizeof(fragmentBuffers));
         foliageFragmentBuffers[0] = foliageScene->textureSystem.materialBuffer;
         foliageFragmentBuffers[1] = foliageScene->textureSystem.descriptorBuffer;
-        fragmentParams.ambientBoost = foliageScene->ambientBoost;
-        fragmentParams.simplifyDistantLod = 1u;
+        fragmentParams.sunColor[3] = ambient * foliageScene->ambientBoost;
 
         SDL_GPUGraphicsPipeline* foliagePipeline = g_RenderState.surface.forwardPipeline;
         if (g_RenderState.foliageDepthPipeline) // msaa, see InitForwardPipelines
@@ -487,8 +490,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     SDL_PopGPUDebugGroup(cmd);
     SplitForwardPass(&cmd, &pass, &color, &depth, GpuZone_Foliage);
 
-    fragmentParams.ambientBoost = scene->ambientBoost;
-    fragmentParams.simplifyDistantLod = 0u;
+    fragmentParams.sunColor[3] = ambient * scene->ambientBoost;
     SDL_PushGPUDebugGroup(cmd, "transparent");
     DrawRenderBufferForward(cmd, pass, false, scene, &scene->surfaceSet, &scene->surfaceBuffers, &scene->transparentDrawBuffers,
                             g_RenderState.transparentForwardPipeline, surfaceVertex, fragmentSamplers, fragmentBuffers,
@@ -557,7 +559,7 @@ static void RenderTerrainChunkRanges(SDL_GPURenderPass* pass, SDL_GPUBuffer* dra
 }
 
 void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 viewProj,
-                   u32 width, u32 height, u32 tilesX, bool localLightsEnabled)
+                   u32 width, u32 height, u32 tilesX, u32 tileSize)
 {
     if (g_NumTerrainChunkDraws == 0 || !g_TerrainTrianglePipeline) return;
     SDL_GPUTexture* albedo = NULL;
@@ -609,8 +611,6 @@ void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 vi
         u32 outputSize[2];
         u32 tilesX;
         u32 tileSize;
-        u32 localLightsEnabled;
-        u32 pad0[3];
         f32 sunColor[4];
     } fragmentParams = {0};
     GetRenderSunLight(fragmentParams.sunColor);
@@ -627,8 +627,7 @@ void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 vi
     fragmentParams.outputSize[0] = width;
     fragmentParams.outputSize[1] = height;
     fragmentParams.tilesX = tilesX;
-    fragmentParams.tileSize = FORWARD_TILE_SIZE;
-    fragmentParams.localLightsEnabled = localLightsEnabled ? 1u : 0u;
+    fragmentParams.tileSize = tileSize;
     SDL_PushGPUFragmentUniformData(cmd, 0, &fragmentParams, sizeof(fragmentParams));
     RenderTerrainChunkRanges(pass, g_RenderState.terrainDrawArgsBuffer, 0, g_NumTerrainChunkDraws);
 }

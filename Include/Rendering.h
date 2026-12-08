@@ -146,6 +146,9 @@ void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 visibleCoun
 // radius <= 0 disables it
 void RendererSetTerrainBrush(float3 position, f32 radius);
 
+// xyz world position, w radius. mesh foliage bends away from it, zero radius turns it off
+void RendererSetFoliagePusher(v128f positionRadius);
+
 u32 RendererGetLightCount(void);
 
 RenderLightDebugInfo RendererGetLightDebugInfo(void);

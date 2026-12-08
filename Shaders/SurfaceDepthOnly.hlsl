@@ -50,11 +50,13 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
 
     f16_4  insRot   = EntityGetRotation(entity);
     f16_3  insScale = EntityGetScale(entity);
-    float3 localPos = aabbMin + UnpackUnorm16x4(input.aPos).xyz * (aabbMax - aabbMin);
+    float3 posNorm = UnpackUnorm16x4(input.aPos).xyz;
+    float3 localPos = aabbMin + posNorm * (aabbMax - aabbMin);
     f16_3  worldPos = QMulVec3(insRot, f16_3(localPos) * insScale);
     float3 finalWorldPos = float3(worldPos) + entity.position.xyz;
 #if defined(FOLIAGE_SHADING) && !defined(IS_MOBILE) // no wind on mobile, same as the forward pass
-    finalWorldPos = ApplyLeafWind(finalWorldPos, float(input.aTexCoords.y), (localPos.y - aabbMin.y) * float(insScale.y), sVertexMaterials[PrimitiveGroup_MaterialIndex(group)]);
+    float height = (localPos.y - aabbMin.y) * float(insScale.y);
+    finalWorldPos = ApplyFoliageMotion(finalWorldPos, float(input.aTexCoords.y), height, posNorm.y, sVertexMaterials[PrimitiveGroup_MaterialIndex(group)]);
 #endif
 
     VSOutput o;
