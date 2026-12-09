@@ -445,8 +445,8 @@ static void UpdateGrassPushers(const Character* ch)
     v128f pushers[TERRAIN_GRASS_MAX_PUSHERS];
     u32 count = 0u;
     v128f character = Vec3Load(&g_Camera.position.x);
-    VecSetW(character, 2.5f);
-    if (ch)
+    VecSetW(character, 4.5f); // if character inactive push by camera
+    if (ch && ch->active)
     {
         character = VecSetR(ch->position.x, ch->position.y, ch->position.z, VecGetY(ch->size));
         pushers[count++] = character;

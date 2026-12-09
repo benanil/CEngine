@@ -312,8 +312,8 @@ static void DrawGraphicsWindow()
                 UICheckbox("Anti-aliasing (MLAA)", &settings->enableMLAA);
                 UICheckbox("Bloom", &settings->enableBloom);
                 UICheckbox("Soft particles", &settings->enableSoftParticles);
-                static const char* msaaOptions[] = { "Off", "2x", "4x", "8x" };
-				u32 msaaIndex = TrailingZeroCount32(settings->msaaSamples);
+                static const char* msaaOptions[] = { "Off", "2x", "4x", "8x" }; 
+                u32 msaaIndex = TrailingZeroCount32(settings->msaaSamples);
                 if (UIDropdown("MSAA", msaaOptions, 4u, &msaaIndex))
                 {
                     settings->msaaSamples = 1 << msaaIndex;
@@ -321,12 +321,21 @@ static void DrawGraphicsWindow()
                 static const char* vsyncOptions[VSync_Count] = { "On", "Half rate", "Off" };
                 UIDropdown("VSync", vsyncOptions, VSync_Count, &settings->vsyncMode);
                 UICheckbox("Show MLAA edge mask", &settings->showMLAAEdges);
-                UICheckbox("Terrain wireframe", &settings->terrainWireframe);
                 UISliderFloatValue("LOD distance", &settings->lodDistanceModifier, 0.05f, 16.0f, 2);
                 // scene resolution multiplier, the ui stays at native resolution
                 UIEditFloat("Render scale", &settings->renderScale, 0.25f, 2.0f, 0.25, 3);
             }
-
+            CLAY(CLAY_ID("GraphicsEditorSunBox"), EditorPanelBoxDeclaration) {
+                UISectionHeader("Sun");
+                UISliderFloatValue("Yaw"  , &settings->sunYaw  , -180.0f, 180.0f, 1);
+                UISliderFloatValue("Pitch", &settings->sunPitch, -10.0f, 89.0f, 1);
+                UICheckbox("Time of day", &settings->enableTimeOfDay);
+                if (settings->enableTimeOfDay)
+                {
+                    UISliderFloatValue("Hour", &settings->timeOfDay, 0.0f, 24.0f, 2);
+                    UISliderFloatValue("Day length (s)", &settings->dayLengthSeconds, 0.0f, 1200.0f, 0);
+                }
+            }
             CLAY(CLAY_ID("GraphicsEditorLightBox"), EditorPanelBoxDeclaration) {
                 RenderLightDebugInfo lightInfo = RendererGetLightDebugInfo();
                 UISectionHeader("Lights");
@@ -339,17 +348,6 @@ static void DrawGraphicsWindow()
                 UITextU32("Max lights", lightInfo.maxLights);
                 UIEditInt("Point shadow maps", &settings->maxVisiblePointShadows, 0, POINT_SHADOW_MAX_LIGHTS);
                 UIEditInt("Spot shadow maps", &settings->maxVisibleSpotShadows, 0, SPOT_SHADOW_MAX_LIGHTS);
-            }
-            CLAY(CLAY_ID("GraphicsEditorSunBox"), EditorPanelBoxDeclaration) {
-                UISectionHeader("Sun");
-                UISliderFloatValue("Yaw"  , &settings->sunYaw  , -180.0f, 180.0f, 1);
-                UISliderFloatValue("Pitch", &settings->sunPitch, -10.0f, 89.0f, 1);
-                UICheckbox("Time of day", &settings->enableTimeOfDay);
-                if (settings->enableTimeOfDay)
-                {
-                    UISliderFloatValue("Hour", &settings->timeOfDay, 0.0f, 24.0f, 2);
-                    UISliderFloatValue("Day length (s)", &settings->dayLengthSeconds, 0.0f, 1200.0f, 0);
-                }
             }
             CLAY(CLAY_ID("GraphicsEditorWeatherBox"), EditorPanelBoxDeclaration) {
                 UISectionHeader("Weather");

@@ -15,7 +15,6 @@
 #define LOD_VISUALIZE 0
 #define LEAF_TRANSMISSION  float3(0.45f, 0.5f, 0.25f) // sunlight coming through a leaf
 #define LEAF_IMPOSTOR_AO    0.5f  // impostor planes get no screen space ao, a real canopy darkens itself
-#define LEAF_MAX_LUMA       0.07f // brighter leaf textures are scaled down to this, so all trees glow alike
 #define LEAF_SSS_DISTORTION 0.2f // how much the leaf normal bends the glow
 #ifdef IS_MOBILE
     #define FOLIAGE_SIMPLE_LOD  1u // foliage at this lod or coarser: no normal and metallic roughness maps, 1 tap shadow
@@ -168,6 +167,7 @@ float4 frag(VSOutput input) : SV_Target0
 #endif
     f16_2 mr = f16_2(0.0, 1.0); // without the map: not metal, roughness from the material factor
     float3 N = normalize(float3(input.normal));
+    float3 L = normalize(uSunDirection.xyz);
     if (detailMaps)
     {
         mr = SampleTexturePageRG(MetallicRoughnessPages, Sampler, mrDesc, float2(input.texCoords), f16_2(1.0, 1.0));
@@ -200,14 +200,14 @@ float4 frag(VSOutput input) : SV_Target0
     float3 litNormal = dot(N, viewDir) < 0.0f ? -N : N;
     float shadow = 1.0f;
 #ifdef FOLIAGE_SHADING
-    bool backLit = leaf && dot(litNormal, uSunDirection.xyz) <= 0.0f;
+    bool backLit = leaf && dot(litNormal, L) <= 0.0f;
 #else
     const bool backLit = false; // folds away
 #endif
-    if (dot(litNormal, uSunDirection.xyz) > 0.0f || backLit)
+    if (dot(litNormal, L) > 0.0f || backLit)
     {
         shadow = SampleCascadedShadowWorld(ShadowMap, ShadowSampler, sShadowCascades, worldPos, input.viewDepth,
-                                           backLit ? -N : N, uSunDirection.xyz, input.position.xy, !detailMaps);
+                                           backLit ? -N : N, L, input.position.xy, !detailMaps);
     }
     roughness = SpecularAntiAliasing(roughness, ddx(N), ddy(N));
 
@@ -215,20 +215,17 @@ float4 frag(VSOutput input) : SV_Target0
     float ao = AmbientOcclusion.SampleLevel(Sampler, uv, 0.0f);
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0f);
     float3 color = ApplyPBR(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
-                            saturate(shadow), ao, uSunDirection.xyz, uSunColor);
+                            saturate(shadow), ao, L, uSunColor);
 #if defined(FOLIAGE_SHADING) && !defined(IS_MOBILE) 
     if (leaf) 
     {
-        float3 radiance = float3(3.0f, 2.9f, 2.7f) * 4.0f * uSunColor.rgb * SunMoonGlow(uSunColor.w); // same sun as ApplyPBR
-        float3 L = normalize(uSunDirection.xyz);
+        float3 radiance = float3(3.0f, 2.9f, 2.7f) * 2.0f * uSunColor.rgb * SunMoonGlow(uSunColor.w); // same sun as ApplyPBR
         float lit = lerp(0.3f, 1.0f, saturate((shadow - 0.2f) * 1.25f)); // shadowed canopies still glow a bit
         float through = backLit ? saturate(dot(-litNormal, L)) : 0.0f;
         float scatter = SubsurfaceScatter(viewDir, L, N * LEAF_SSS_DISTORTION);
-        float luma = dot(float3(baseColor), float3(0.2126f, 0.7152f, 0.0722f));
-        float3 leafColor = float3(baseColor) * min(1.0f, LEAF_MAX_LUMA / max(luma, 1.0e-4f));
-        // reduce SS effect on distant lods
+        // reduce SSS effect on distant lods
         float lodReduce = 1.0 - (float(input.materialIndexLod >> 30) * 0.25f);
-        color += leafColor * radiance * (LEAF_TRANSMISSION * through * lit + SSS_COLOR * scatter * max(lit, 0.6f)) * lodReduce * MATH_OneDivPI;
+        color += float3(baseColor) * radiance * (LEAF_TRANSMISSION * through * lit + SSS_COLOR * scatter * max(lit, 0.6f)) * lodReduce * MATH_OneDivPI;
     }
 #endif
     color += AccumulateTileLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),

@@ -23,7 +23,6 @@ typedef struct RenderSettings_
     bool enableLightFrustumCulling;
     bool enableLightOcclusionCulling;
     bool showLightRects;
-    bool terrainWireframe;  // draws the terrain chunk triangles as a line overlay
     bool enableHeightFog;
     bool enableSoftParticles; // particles fade out near opaque geometry, needs the depth texture. off on low and mobile
     u32 msaaSamples;        // requested scene MSAA samples: 1, 2, 4, or 8. UI/post stay single-sample

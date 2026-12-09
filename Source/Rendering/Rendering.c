@@ -100,7 +100,6 @@ RenderSettings RenderSettingsDefaults()
         .enableLightFrustumCulling   = true,
         .enableLightOcclusionCulling = true,
         .showLightRects              = false,
-        .terrainWireframe            = false,
         .hbaoRadius                  = 4.0f,
         .hbaoBias                    = 0.333f,
         .hbaoIntensity               = 1.5f,
@@ -1038,7 +1037,6 @@ void Render(void)
             SDL_EndGPUCopyPass(copyPass);
             submitLightVisReadback = true;
         }
-        RenderTerrainWireframe(passCmd, &color_load_target, &main_depth_target, viewProj);
 
         winstate->hiz_view_proj = viewProj;
         winstate->hiz_valid = true;

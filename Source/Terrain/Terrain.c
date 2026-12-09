@@ -198,11 +198,6 @@ TerrainStats tGetStats(void) {
     return (TerrainStats){0};
 }
 
-void RenderTerrainWireframe(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, SDL_GPUDepthStencilTargetInfo* depthTarget, mat4x4 viewProj)
-{
-    (void)cmd; (void)colorTarget; (void)depthTarget; (void)viewProj;
-}
-
 bool tGetMaterialTextures(SDL_GPUTexture** albedo, SDL_GPUTexture** normal, SDL_GPUTexture** arm)
 {
     if (!tp.initialized) tInit();

@@ -217,10 +217,6 @@ void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
 // spheres that bend the grass away this frame: xyz world position, w radius
 void tSetGrassPushers(const v128f* pushers, u32 count);
 bool tGetMaterialTextures(SDL_GPUTexture** albedo, SDL_GPUTexture** normal, SDL_GPUTexture** arm);
-// line overlay over the lit scene, enabled by g_RenderSettings.terrainWireframe
-void RenderTerrainWireframe(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget,
-                             SDL_GPUDepthStencilTargetInfo* depthTarget, mat4x4 viewProj);
-
 
 #if defined(__cplusplus)
 }
