@@ -571,7 +571,7 @@ SpawnResult Scene_Spawn(Scene* scene, u32 bundleIdx, v128f position, v128f rotat
         instance.Idx8x4      = Scene_DefaultAnimation(scene, bundleIdx) * 0x01010101U; // set all anim indices to animIdx0
         instance.ratioUnorm16x4[0]  = 0;
         instance.weightsUnorm8x4   = 255;
-        instance.neckAngle = instance.spineAngle = 0;
+        instance.neckSpineSnorm8x4 = instance.shoulderSnorm8x4 = 0;
         MemSet(&instance.activeBoneBitset, 0xFF, sizeof(u32) * 9);
 
         for (u32 i = 0; i < range.count; i++)
@@ -597,11 +597,34 @@ void Scene_ClearEntities(Scene* scene)
     scene->renderDataDirty = 1;
 }
 
+static LightGPU sDynamicLights[SCENE_MAX_DYNAMIC_LIGHTS];
+static u32      sNumDynamicLights;
+static LightGPU sSubmitLights[MAX_SCENE_LIGHTS + SCENE_MAX_DYNAMIC_LIGHTS];
+
+void Scene_SetDynamicLights(const LightGPU* lights, u32 count)
+{
+    sNumDynamicLights = Minu32(count, SCENE_MAX_DYNAMIC_LIGHTS);
+    if (sNumDynamicLights) MemCopy(sDynamicLights, lights, sizeof(LightGPU) * sNumDynamicLights);
+}
+
 void Scene_SubmitLights(void)
 {
     Scene* scene = GetActiveScene();
-    if (scene && scene->numLights)
-        RendererSetLights(scene->lights, scene->numLights);
+    if (!scene) return;
+    static bool sSubmittedDynamic;
+    if (sNumDynamicLights == 0u)
+    {
+        if (scene->numLights) RendererSetLights(scene->lights, scene->numLights);
+        else if (sSubmittedDynamic) RendererSetLights(NULL, 0u); // the torch was the only light
+        sSubmittedDynamic = false;
+        return;
+    }
+    sSubmittedDynamic = true;
+
+    u32 numAuthored = Minu32(scene->numLights, MAX_SCENE_LIGHTS);
+    if (numAuthored) MemCopy(sSubmitLights, scene->lights, sizeof(LightGPU) * numAuthored);
+    MemCopy(sSubmitLights + numAuthored, sDynamicLights, sizeof(LightGPU) * sNumDynamicLights);
+    RendererSetLights(sSubmitLights, numAuthored + sNumDynamicLights);
 }
 
 s32 Scene_MakeActive(Scene* scene)

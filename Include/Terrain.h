@@ -83,9 +83,28 @@ typedef struct FoliageInstance_
     u32    target;    // HarvestTarget
     u32    debrisSet; // DEBRIS_INVALID_SET when the type cannot shatter
     u32    bundleIdx; // foliage scene bundle of the object
+    u32    typeIndex; // foliage type
     int3   chunkMin;  // owning chunk, its array index is not stable
     u32    sparseIdx;
 } FoliageInstance;
+
+// a tree variant split for the axe (TreeCutInfo has the details): the bundle of the stump, the wedge pieces around
+// the cut and the rest of the tree, and the log bundle. lengths are at scale 1
+typedef struct FoliageTreeCut_
+{
+    u32    treeBundle;
+    u32    logBundle;
+    f32    bandLow, bandHigh;
+    float3 axis;
+    float3 pivot;
+    f32    radius;
+    f32    topRadius;
+    f32    trunkLength;
+    f32    upperHeight;
+    u32    numStumpParts;
+    u32    numPieceParts;
+    u32    numUpperParts;
+} FoliageTreeCut;
 
 typedef struct TerrainLayerDesc_
 {
@@ -168,6 +187,11 @@ bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out);
 bool Foliage_SetInstanceTransform(const FoliageInstance* instance, v128f position, v128f scale);
 // removes the object and keeps it gone for the rest of the session
 void Foliage_RemoveInstance(const FoliageInstance* instance);
+// meshes for chopping a tree. the first request of a tree type starts building them on a worker thread and returns
+// false until they are in the scene. false for objects without a trunk
+bool Foliage_GetTreeCut(const FoliageInstance* instance, FoliageTreeCut* out);
+// puts finished tree cut meshes into the foliage scene, once per frame on the main thread
+void Foliage_UpdateTreeCuts(void);
      
 void Foliage_Save(const char* path);
 void Foliage_Load(const char* path);

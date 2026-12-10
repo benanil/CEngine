@@ -12,6 +12,7 @@
 #include "Include/Random.h"
 
 #define HARVEST_MAX_DAMAGED  64u
+#define HARVEST_PIECES_PER_HIT 2u // wedge pieces of a tree's cut band one axe hit knocks out
 #define HARVEST_MAX_PENDING  16u // delayed debris sounds
 #define HARVEST_MIN_DESCENT_SPEED 0.3f // m/s the contact point has to drop to count as a down swing
 
@@ -25,6 +26,7 @@ typedef struct HarvestHit_
     FoliageInstance instance; // zeroed for terrain hits
     float3 point;
     float3 dir;
+    float3 fallDir;  // direction of the first hit on the object, a tree falls this way
 } HarvestHit;
 
 typedef void (*HarvestBreakFn)(const HarvestHit* hit);
@@ -47,8 +49,9 @@ typedef struct HitFx_
 
 typedef struct Damage_
 {
-    u32 key;
-    u32 hits;
+    u32    key;
+    u32    hits;
+    float3 dir; // of the first hit
 } Damage;
 
 typedef struct PendingSound_
@@ -60,7 +63,7 @@ typedef struct PendingSound_
 
 static const HitFx hitFx[HarvestTarget_Count] = {
     [HarvestTarget_Rock]    = { "rock_hit", { 0.55f, 0.52f, 0.48f }, { 0.60f, 0.57f, 0.50f }, true  },
-    [HarvestTarget_Wood]    = { "wood_hit", { 0.50f, 0.40f, 0.28f }, { 0.72f, 0.52f, 0.28f }, false },
+    [HarvestTarget_Wood]    = { "axe_chop_tree", { 0.50f, 0.40f, 0.28f }, { 0.72f, 0.52f, 0.28f }, false },
     [HarvestTarget_Terrain] = { "dirt_hit", { 0.42f, 0.32f, 0.22f }, { 0.35f, 0.25f, 0.15f }, false }
 };
 
@@ -92,6 +95,12 @@ static void QueueDebrisSounds(float3 point)
             .delay    = time
         };
     }
+}
+
+static void QueueSound(AudioEventID event, float3 position, f32 delay)
+{
+    if (gDebrisSound.numPending >= HARVEST_MAX_PENDING) return;
+    gDebrisSound.pending[gDebrisSound.numPending++] = (PendingSound){ .event = event, .position = position, .delay = delay };
 }
 
 static void UpdateDebrisSounds(f32 dt)
@@ -289,16 +298,27 @@ static void LandTree(float3 base, float3 tip)
     EmitHitParticles(middle, (float3){ 0 }, HarvestTarget_Wood, true);
     EmitHitParticles(crown, (float3){ 0 }, HarvestTarget_Terrain, true);
     EmitLeaves(crown, 2.5f, 90u);
-    AudioPlay3D(AudioEvent("tree_fall"), middle);
-    AudioPlay3D(AudioEvent("wood_hit"), crown);
+    AudioPlay3D(AudioEvent("tree_thud"), middle);
+    AudioPlay3D(AudioEvent("leaves_rustle"), crown);
 }
 
+// the band of the cut gives way: the rest of the tree tips over, a stump stays
 static void FellTree(const HarvestHit* hit)
 {
+    float3 dir = F3Dot(hit->fallDir, hit->fallDir) > 0.0f ? hit->fallDir : hit->dir;
     EmitHitParticles(hit->point, hit->dir, HarvestTarget_Wood, true);
-    Foliage_RemoveInstance(&hit->instance);
-    Debris_Fell(hit->instance.bundleIdx, &hit->instance.entity, hit->dir, LandTree);
-    AudioPlay3D(AudioEvent("tree_crack"), hit->point);
+
+    // a standing tree felled in one go is split first, the tree being cut is already gone from the foliage
+    if (!Debris_IsCutTree(hit->instance.key))
+    {
+        FoliageTreeCut cut;
+        bool cuttable = Foliage_GetTreeCut(&hit->instance, &cut) && Debris_BeginCut(&hit->instance, &cut);
+        Foliage_RemoveInstance(&hit->instance);
+        if (!cuttable) Debris_Fell(hit->instance.bundleIdx, &hit->instance.entity, dir, LandTree);
+    }
+    Debris_FellCut(hit->instance.key, dir, LandTree);
+    AudioPlay3D(AudioEvent("tree_snap"), hit->point);
+    QueueSound(AudioEvent("tree_creak"), hit->point, DEBRIS_FELL_DELAY * 0.4f);
 }
 
 static void DigTerrain(const HarvestHit* hit)
@@ -337,10 +357,14 @@ void Harvest_Swing(Character* ch, ToolID tool, u16 anim)
     gHarvest.resolved = false;
 }
 
-// out: true when this hit used up the object's health
-static bool ApplyDamage(u32 key, u32 health)
+// out: true when this hit used up the object's health. state is the damage including this hit
+static bool ApplyDamage(u32 key, u32 health, float3 dir, Damage* state)
 {
-    if (health <= 1u) return true;
+    if (health <= 1u)
+    {
+        *state = (Damage){ key, 1u, dir };
+        return true;
+    }
 
     Damage* damage = NULL;
     for (u32 i = 0; i < HARVEST_MAX_DAMAGED && !damage; i++)
@@ -349,9 +373,11 @@ static bool ApplyDamage(u32 key, u32 health)
     if (!damage)
     {
         damage = &gHarvest.damaged[gHarvest.nextDamaged++ % HARVEST_MAX_DAMAGED];
-        *damage = (Damage){ key, 0u };
+        *damage = (Damage){ key, 0u, dir };
     }
-    if (++damage->hits < health) return false;
+    damage->hits++;
+    *state = *damage;
+    if (damage->hits < health) return false;
     *damage = (Damage){ 0 };
     return true;
 }
@@ -365,7 +391,7 @@ static const TargetDef* FindTarget(const PhysTouch* touch, ToolID tool, HarvestH
         u32 sparseIdx = EntityIDSparse(touch->foliage[i]);
         sparseIdx -= set->sparseData[sparseIdx].parent;
         HitShake_Stop(sparseIdx); // read and break the object at its rest transform
-        if (!Foliage_FindInstance(sparseIdx, &hit->instance)) continue;
+        if (!Foliage_FindInstance(sparseIdx, &hit->instance) && !Debris_FindCutTree(sparseIdx, &hit->instance)) continue;
         const TargetDef* def = &targetDefs[hit->instance.target];
         if (def->onBreak && def->tool == tool) return def;
     }
@@ -387,11 +413,27 @@ static void ApplyHit(const Gameplay* gp, const TargetDef* def, HarvestHit* hit, 
     hit->point = point;
     hit->dir   = PushDirection(gp, point);
     u32 target = hit->instance.target;
-    if (ApplyDamage(hit->instance.key, def->health))
+    Damage damage;
+    bool broke = ApplyDamage(hit->instance.key, def->health, hit->dir, &damage);
+    hit->fallDir = damage.dir;
+    if (broke)
         def->onBreak(hit);
     else {
         EmitHitParticles(point, hit->dir, target, false);
-        if (target != HarvestTarget_Terrain) HitShake_Start(&hit->instance, hit->dir);
+        bool cutting = false;
+        if (target == HarvestTarget_Wood)
+        {
+            // the first hit swaps the tree for its cut version, every hit knocks wedge pieces out where the axe lands
+            cutting = Debris_IsCutTree(hit->instance.key);
+            FoliageTreeCut cut;
+            if (!cutting && Foliage_GetTreeCut(&hit->instance, &cut) && Debris_BeginCut(&hit->instance, &cut))
+            {
+                Foliage_RemoveInstance(&hit->instance);
+                cutting = true;
+            }
+            if (cutting) Debris_CutHit(hit->instance.key, point, HARVEST_PIECES_PER_HIT);
+        }
+        if (target != HarvestTarget_Terrain && !cutting) HitShake_Start(&hit->instance, hit->dir);
         if (target == HarvestTarget_Wood)
         {
             float3 crown = EntityGetPos(&hit->instance.entity);

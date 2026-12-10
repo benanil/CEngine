@@ -135,6 +135,11 @@ u32 Scene_FindBundleForRenderGroup(const Scene* scene, RenderKind kind, u32 grou
 // pushes the active scene's authored lights to the renderer, call once per frame
 void Scene_SubmitLights(void);
 
+// lights that exist only at runtime (a held torch): they are not saved with the scene, and stay until replaced
+// by the next call. at most SCENE_MAX_DYNAMIC_LIGHTS, submitted after the authored ones
+#define SCENE_MAX_DYNAMIC_LIGHTS 8u
+void Scene_SetDynamicLights(const LightGPU* lights, u32 count);
+
 // removes the bundle's entities and primitive groups from the render set and clears its
 // material slots. page space leaks until Scene_RepackTextures. scene bundle indices after
 // bundleIdx shift down by one. out: number of entities removed

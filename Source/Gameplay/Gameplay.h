@@ -11,6 +11,7 @@ enum {
     ToolAxe,
     ToolPickaxe,
     ToolShovel,
+    ToolTorch,
     NumTools
 };
 typedef u32 ToolID;
@@ -60,6 +61,7 @@ typedef struct Gameplay_
             Tool axe;
             Tool pickAxe;
             Tool shovel;
+            Tool torch;
         };
         Tool tools[NumTools-1];
     };

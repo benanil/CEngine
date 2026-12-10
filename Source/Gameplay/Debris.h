@@ -3,6 +3,7 @@
 
 #include "Include/AssetManager.h"
 #include "Include/Scene.h"
+#include "Include/Terrain.h"
 
 // short lived physics pieces of broken objects, rendered by the foliage scene.
 // each burst simulates, dissolves and then removes its own entities and bodies
@@ -31,13 +32,30 @@ f32 Debris_ObjectHeight(const Entity* source);
 // replaces source with a copy that topples around its origin towards dir, lies and dissolves
 void Debris_Fell(u32 bundleIdx, const Entity* source, float3 dir, DebrisLandFn onLand);
 
+// axe cuts. key identifies the tree, cut comes from Foliage_GetTreeCut, awayDir is horizontal from the
+// character to the tree
+#define DEBRIS_FELL_DELAY 0.55f // seconds the cut tree stands and shakes before it tips
+
+// replaces a standing tree with its cut version: stump, a band of wedge pieces and the rest of the tree.
+// the caller removes the foliage object afterwards. false when it could not be spawned
+bool Debris_BeginCut(const FoliageInstance* instance, const FoliageTreeCut* cut);
+bool Debris_IsCutTree(u32 key);
+// the tree being cut that owns sparseIdx (any of its parts), out gets the object it replaced
+bool Debris_FindCutTree(u32 sparseIdx, FoliageInstance* out);
+// knocks out the count pieces closest to where the axe hit
+void Debris_CutHit(u32 key, float3 hitPoint, u32 count);
+// the band gives way: the stump stays, the rest tips away along awayDir and turns into logs when it lands.
+// onLand may be NULL. false when the tree is not being cut
+bool Debris_FellCut(u32 key, float3 awayDir, DebrisLandFn onLand);
+
 void Debris_Update(f32 dt);
 
 // drops all bursts without touching entities, call when the foliage entities are cleared
 void Debris_Reset(void);
 
-// writes the live pieces as xyz position + w radius, returns how many were written
-u32 Debris_GetPushers(v128f* out, u32 capacity, f32 radius);
+// writes the live pieces and logs as xyz position + w radius, returns how many were written.
+// when there are more than capacity the ones closest to from are kept
+u32 Debris_GetPushers(v128f* out, u32 capacity, f32 radius, float3 from);
 
 // reset and release the registered sets
 void Debris_Destroy(void);

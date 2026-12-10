@@ -233,9 +233,49 @@ TreeDesc TreeDescLoad(TreePreset preset);
 bool TreeDescSave(TreePreset preset, const TreeDesc* desc);
 void TreeDescRemove(TreePreset preset);
 // frees a generated bundle, only after every scene released it
-void FreeTreeBundle(SceneBundle* bundle);
+void FreeRuntimeBundle(SceneBundle* bundle);
 // bark primitive (when createTrunk) and leaf card primitive with authored lods. NULL on empty tree
 SceneBundle* GenerateTree(const TreeDesc* desc, const char* name);
+
+// a tree under the axe, world units at scale 1: a stump, a band of TREE_CUT_PIECES wedges around the cut that the
+// hits knock out, and the rest of the tree. one bundle holds all of them, in this order:
+// stump parts, piece parts (numPieceParts per piece), upper parts. every part keeps the origin of the tree
+#define TREE_CUT_HEIGHT   2.0f  // meters above the ground the middle of the band is at, shoulder height
+#define TREE_CUT_BAND     0.16f // meters, height of the band
+#define TREE_CUT_PIECES   8u
+
+typedef struct TreeCutInfo_
+{
+    f32    bandLow, bandHigh; // band edges at the axis, above the base
+    float3 axis;          // trunk axis in the middle of the band
+    float3 pivot;         // axis at the upper band edge, the rest of the tree tips over it
+    f32    radius;        // trunk radius at the band
+    f32    topRadius;
+    f32    trunkLength;   // trunk length above the band
+    f32    upperHeight;   // from the pivot to the top of the tree
+    u32    numStumpParts;
+    u32    numPieceParts; // per piece
+    u32    numUpperParts;
+} TreeCutInfo;
+
+typedef struct TreeCutBundles_
+{
+    SceneBundle* tree; // stump, pieces and the rest, see TreeCutInfo
+    SceneBundle* log;  // unit cylinder along y, scaled per log
+    TreeCutInfo  info;
+} TreeCutBundles;
+
+// PropGen.c: props built from textures the project already has, free with FreeRuntimeBundle
+SceneBundle* GenerateTorch(void);
+SceneBundle* GenerateCampfire(void);
+
+// false for trees without a trunk. the bundles still need to be added to a scene
+bool GenerateTreeCut(const TreeDesc* desc, const char* name, TreeCutBundles* out);
+void FreeTreeCut(TreeCutBundles* cut);
+
+// scratch arena of the tree generator on the calling thread, NULL is the global arena. a worker thread that
+// generates trees has to set its own, about 64 MB for a cut
+void TreeGen_SetThreadArena(Arena* arena);
 
 
 #if defined(__cplusplus)

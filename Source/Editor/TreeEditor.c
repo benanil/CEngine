@@ -51,7 +51,7 @@ static void RebuildTrees(void)
     {
         if (active && gTrees.bundles[v])
             Scene_RemoveBundle(gTrees.scene, gTrees.bundleIdx[v]);
-        FreeTreeBundle(gTrees.retired[v]);
+        FreeRuntimeBundle(gTrees.retired[v]);
         gTrees.retired[v] = gTrees.bundles[v]; // a replaced scene already released it
         gTrees.bundles[v] = NULL;
     }

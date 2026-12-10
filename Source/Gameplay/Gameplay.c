@@ -16,6 +16,7 @@
 #include "Include/AssetManager.h"
 #include "Include/Editor.h"
 #include "Debris.h"
+#include "Placeables.h"
 
 #define GRASS_DEBRIS_RADIUS    1.0f
 #include "Include/Rendering.h" // light
@@ -28,18 +29,39 @@ extern SDL_GPUDevice* g_GPUDevice;
 extern SDL_Window*     g_SDLWindow;
 Gameplay g_Gameplay;
 
-static const char* modelPaths[NumTools] = {
+// the tools, then models that are only placed in the world
+#define ModelCampfire NumTools
+#define NumModels     (NumTools + 1)
+
+static const char* modelPaths[NumModels] = {
     "Assets/Meshes/Biker/Biker.gltf",
     "Assets/Meshes/Axe/scene.gltf",
     "Assets/Meshes/Pickaxe/scene.gltf",
-    "Assets/Meshes/Shovel/scene.gltf"
+    "Assets/Meshes/Shovel/scene.gltf",
+    NULL, // torch, generated
+    NULL  // campfire, generated
 };
 
-static const char* toolNames[NumTools] = {
-    "Character", "Axe", "Pickaxe", "Shovel"
+// props built in the engine from existing textures (PropGen.c), NULL loads modelPaths
+typedef SceneBundle* (*ModelGenerator)(void);
+static const ModelGenerator modelGenerators[NumModels] = {
+    [ToolTorch]     = GenerateTorch,
+    [ModelCampfire] = GenerateCampfire
 };
 
-static SceneBundleStage* loadedModels[NumTools] = { 0, 0, 0, 0 };
+static const char* toolNames[NumModels] = {
+    "Character", "Axe", "Pickaxe", "Shovel", "Torch", "Campfire"
+};
+
+static SceneBundleStage* loadedModels[NumModels] = { 0 };
+// generated bundles, freed one scene later when no scene uses them anymore
+static SceneBundle* generatedModels[NumModels];
+static SceneBundle* retiredModels[NumModels];
+static FireState gHeldTorchFire;
+static f32 gFrameTime;  // seconds of the last Gameplay_Update, torch effects use it
+static f32 gFireTime;   // flicker phase of the fires
+
+static void UpdateFires(Gameplay* gp, f32 dt);
 
 static void OnObjectLoaded(ToolID modelId)
 {
@@ -49,15 +71,22 @@ static void OnObjectLoaded(ToolID modelId)
     Character* ch = &gp->character;
     Scene* scene = gp->scene;
     if (!stage) {
-        AX_WARN("import to scene failed: %s", modelPaths[modelId]);
+        AX_WARN("import to scene failed: %s", toolNames[modelId]);
         return;
     }
     u32 bundleIdx = Scene_PublishBundle(scene, stage);
     DeAllocTLSF(stage);
     if (bundleIdx == INVALID_BUNDLE) {
-        AX_WARN("import to scene failed: %s", modelPaths[modelId]);
+        AX_WARN("import to scene failed: %s", toolNames[modelId]);
         return;
     }
+
+    if (modelId == ModelCampfire)
+    {
+        Placeables_SetBundles(INVALID_BUNDLE, bundleIdx); // only spawned when the player sets one down
+        return;
+    }
+    if (modelId == ToolTorch) Placeables_SetBundles(bundleIdx, INVALID_BUNDLE);
 
     SpawnResult sparseResult = Scene_Spawn(scene, bundleIdx, VecZero(), QIdentity(), VecOne(), EntityFlags_Transient);
     EntityID id = EntityIDFromSparseData(scene, sparseResult.sparse);
@@ -108,7 +137,8 @@ static void OnBeforeDestroyScene(void* ctx, void* scene)
     Scene_RemoveEntity((Scene*)scene, gp->character.entity);
     for (s32 i = 1; i < NumTools; i++)
         Scene_RemoveEntity((Scene*)scene, gp->tools[i-1].id);
-    gp->character.entity = gp->axe.id = gp->pickAxe.id = INVALID_ENTITY;
+    gp->character.entity = gp->axe.id = gp->pickAxe.id = gp->shovel.id = gp->torch.id = INVALID_ENTITY;
+    Placeables_Reset();
     ResetBoneReadback(gp);
 }
 
@@ -116,6 +146,11 @@ static s32 LoadObjectAsync(void* userData)
 {
     u64 idx = (u64)userData;
     BundleDesc desc = { .path = modelPaths[idx], .transient = true };
+    if (modelGenerators[idx])
+    {
+        generatedModels[idx] = modelGenerators[idx]();
+        desc = (BundleDesc){ .path = toolNames[idx], .runtime = generatedModels[idx], .transient = true };
+    }
     loadedModels[idx] = Scene_StageBundle(&desc);
     return 1;
 }
@@ -124,8 +159,14 @@ static void OnOpenScene(void* g, void* sc)
 {
     Gameplay* gp = (Gameplay*)g;
     gp->scene = (Scene*)sc;
-    
-    for (u64 i = 0; i < NumTools; i++)
+
+    for (u32 i = 0; i < NumModels; i++)
+    {
+        FreeRuntimeBundle(retiredModels[i]);
+        retiredModels[i] = generatedModels[i];
+        generatedModels[i] = NULL;
+    }
+    for (u64 i = 0; i < NumModels; i++)
         AsyncRun(toolNames[i], LoadObjectAsync, NULL, (void*)i);
 }
 
@@ -145,11 +186,15 @@ static void HandleInputs(Character* ch, Gameplay* gp)
     f32 shift = GetKeyDown(SDLK_LSHIFT) ? -1.0f : 1.0f;
     bool playing = ch->active;
     bool mouseLocked = SDL_GetWindowRelativeMouseMode(g_SDLWindow);
+    bool rightShoulder = GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    bool leftShoulder = GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
 
     if (GetKeyPressed(SDLK_SPACE) || GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_SOUTH))
         ch->anim.jumpRequested = true;
 
-    if (playing && (GetMousePressed(MouseButton_Left) || GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)))
+    // the torch is carried, there is nothing to swing it at
+    if (playing && gp->currentTool != ToolTorch &&
+        (GetMousePressed(MouseButton_Left) || rightShoulder))
         Harvest_Swing(ch, gp->currentTool, GetToolAnim(gp->currentTool, &ch->anim));
 
     if (GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT))
@@ -182,6 +227,13 @@ static void HandleInputs(Character* ch, Gameplay* gp)
             CameraSwitchMode(&g_Camera, CameraMode_Fly);
         }
     }
+    
+    if (GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_GUIDE))
+    {
+        CameraMode camMode = g_Camera.mode;
+        if (camMode == CameraMode_FPS) CameraSwitchMode(&g_Camera, CameraMode_TPS);
+        if (camMode == CameraMode_TPS) CameraSwitchMode(&g_Camera, CameraMode_FPS);
+    }
 
     if (GetKeyPressed(SDLK_F) || GetKeyPressed(SDLK_T))
     {
@@ -202,6 +254,16 @@ static void HandleInputs(Character* ch, Gameplay* gp)
         if (GetKeyPressed(SDLK_1)) gp->currentTool = ToolAxe;
         if (GetKeyPressed(SDLK_2)) gp->currentTool = ToolPickaxe;
         if (GetKeyPressed(SDLK_3)) gp->currentTool = ToolShovel;
+        if (GetKeyPressed(SDLK_4)) gp->currentTool = ToolTorch;
+    }
+
+    // with the torch in hand: E sets a torch down where the camera looks or picks the one there up,
+    // C does the same with a campfire
+    if (playing && gp->currentTool == ToolTorch && mouseLocked)
+    {
+        float3 characterPos = B3VecToFloat3(ch->position);
+        if (GetKeyPressed(SDLK_E) || rightShoulder) Placeables_Toggle(Fire_Torch, gp->scene, characterPos, g_Camera.position, g_Camera.front);
+        if (GetKeyPressed(SDLK_C) || leftShoulder) Placeables_Toggle(Fire_Campfire, gp->scene, characterPos, g_Camera.position, g_Camera.front);
     }
     // const f32 delta = 0.01f;
     // if (GetKeyDown(SDLK_KP_1)) gp->cameraOffset.x  += delta * shift;
@@ -380,6 +442,8 @@ void Gameplay_UseBones(void)
         hand.r[2] = VecNorm(hand.r[2]);
         HoldTool(hand, gp, gp->tools + gp->currentTool - 1);
     }
+
+    UpdateFires(gp, gFrameTime);
 }
 
 static void OnAfterPhysicsUpdate(void* ctx, void* unused)
@@ -415,6 +479,8 @@ void Gameplay_Init()
     g_Gameplay.character.entity   = INVALID_ENTITY;
     g_Gameplay.axe.id             = INVALID_ENTITY;
     g_Gameplay.pickAxe.id         = INVALID_ENTITY;
+    g_Gameplay.shovel.id          = INVALID_ENTITY;
+    g_Gameplay.torch.id           = INVALID_ENTITY;
     g_Gameplay.currentTool  = ToolNone;
     
     g_Gameplay.axe.scale    = 0.0035f;
@@ -437,6 +503,34 @@ void Gameplay_Init()
     g_Gameplay.shovel.tip    = (float3){ 0.0f, -0.55f, 0.05f }; // blade
     g_Gameplay.shovel.tipRadius = 0.2f;
     g_Gameplay.shovel.hitDelay = 0.30f;
+
+    // held like the shovel: the mesh runs along y with the flame end on -y. the offset is along the mesh axes,
+    // the x and z part moves the stick into the palm like the shovel handle. tune it in the character window
+    g_Gameplay.torch.scale  = TORCH_SCALE;
+    g_Gameplay.torch.offset = VecSetR(0.1f, -0.4f, 0.1f, 0.0f);
+    g_Gameplay.torch.euler  = (float3){ 10.0f, 0.0f, 90.0f };
+    g_Gameplay.torch.tip    = (float3){ 0.0f, -TORCH_FLAME_Y, 0.0f }; // the burning end
+    g_Gameplay.torch.tipRadius = 0.08f;
+    g_Gameplay.torch.hitDelay  = 0.30f;
+}
+
+// the flame of the torch in the hand and the lights of the torch and the fires set down in the world.
+// the particles are emitted every frame so they trail behind a moving torch, the lights are not part of the scene
+static void UpdateFires(Gameplay* gp, f32 dt)
+{
+    LightGPU lights[SCENE_MAX_DYNAMIC_LIGHTS];
+    u32 count = 0u;
+    float3 viewer = g_Camera.position;
+    gFireTime += dt;
+
+    if (gp->currentTool == ToolTorch && gp->toolTipValid)
+    {
+        Fire_Emit(Fire_Torch, gp->toolTip, dt, &gHeldTorchFire);
+        Fire_MakeLight(Fire_Torch, gp->toolTip, gFireTime, &lights[count++]);
+    }
+    Placeables_Update(dt, viewer);
+    count += Placeables_Lights(lights + count, SCENE_MAX_DYNAMIC_LIGHTS - count, viewer, gFireTime);
+    Scene_SetDynamicLights(lights, count);
 }
 
 // the character first, loose debris takes the remaining slots
@@ -452,15 +546,18 @@ static void UpdateGrassPushers(const Character* ch)
         pushers[count++] = character;
     }
     RendererSetFoliagePusher(character); // mesh foliage only bends around the character
-    count += Debris_GetPushers(pushers + count, TERRAIN_GRASS_MAX_PUSHERS - count, GRASS_DEBRIS_RADIUS);
+    count += Debris_GetPushers(pushers + count, TERRAIN_GRASS_MAX_PUSHERS - count, GRASS_DEBRIS_RADIUS,
+                               Vec3Get(character));
     tSetGrassPushers(pushers, count);
 }
 
 void Gameplay_Update(f32 dt)
 {
+    gFrameTime = Minf32(dt, 0.1f);
+    Foliage_UpdateTreeCuts();
     Debris_Update(dt);
     HitShake_Update(dt);
-    for (s32 i = 0; i < NumTools; i++)
+    for (s32 i = 0; i < NumModels; i++)
         if (loadedModels[i]) OnObjectLoaded(i);
     
     Gameplay* gp = &g_Gameplay;

@@ -152,6 +152,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Gameplay/Harvest.c
     Source/Gameplay/HitShake.c
     Source/Gameplay/Debris.c
+    Source/Gameplay/Placeables.c
     Source/Gameplay/CharacterController.c
     Source/Gameplay/CharacterAnimation.c
     Source/Gameplay/DynamicMover.c
@@ -227,6 +228,9 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/AssetManagement/MeshBuilder.c
     Source/AssetManagement/Rock.c
     Source/AssetManagement/TreeGen.c
+    Source/AssetManagement/TreeImpostor.c
+    Source/AssetManagement/TreeCut.c
+    Source/AssetManagement/PropGen.c
     Source/AssetManagement/AssetManager.c
     Source/AssetManagement/BasisBinding.cpp
     Source/AssetManagement/TextureSystem.c

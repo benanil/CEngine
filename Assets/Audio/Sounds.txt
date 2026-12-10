@@ -125,6 +125,70 @@ distance 4 120
 priority 200
 maxInstances 3
 
+# tree cutting, placeholders made of the files above until real recordings replace the clips
+event axe_chop_tree
+bus sfx
+clip Assets/Audio/Kenney/impactWood_heavy_000.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_001.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_002.ogg
+clip Assets/Audio/Kenney/chop.ogg
+volume 0.9
+pitch 0.85 1.0
+distance 2 60
+priority 160
+maxInstances 4
+
+event tree_snap
+bus sfx
+clip Assets/Audio/Kenney/impactWood_heavy_004.ogg
+volume 1
+pitch 0.6 0.75
+distance 3 90
+priority 190
+maxInstances 3
+
+event tree_creak
+bus sfx
+clip Assets/Audio/Kenney/creak1.ogg
+volume 1
+pitch 0.55 0.7
+distance 3 80
+priority 185
+maxInstances 3
+
+event tree_thud
+bus sfx
+clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_001.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_002.ogg
+volume 1
+pitch 0.35 0.5
+distance 4 120
+priority 200
+maxInstances 3
+
+event leaves_rustle
+bus sfx
+clip Assets/Audio/Kenney/footstep_grass_000.ogg
+clip Assets/Audio/Kenney/footstep_grass_001.ogg
+clip Assets/Audio/Kenney/footstep_grass_002.ogg
+volume 0.8
+pitch 0.6 0.8
+distance 4 90
+priority 150
+maxInstances 4
+
+event log_hit
+bus sfx
+clip Assets/Audio/Kenney/impactWood_heavy_000.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_001.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_003.ogg
+volume 0.7
+pitch 0.6 0.8
+distance 3 70
+priority 140
+maxInstances 4
+
 event dirt_hit
 bus sfx
 clip Assets/Audio/Kenney/footstep00.ogg

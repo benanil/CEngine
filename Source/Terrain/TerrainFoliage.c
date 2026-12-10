@@ -24,6 +24,8 @@
 
 #include <box3d/box3d.h>
 #include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_atomic.h>
+#include <SDL3/SDL_timer.h>
 
 // discrete procedural foliage: one entity per placement, placed by worker jobs and
 // attached to the chunk that owns it. renders through gFoliage.scene's own render sets
@@ -92,6 +94,23 @@ typedef struct tFoliageBatchItem_
     u64     scale;
 } tFoliageBatchItem;
 
+#define T_TREE_CUT_BUNDLES  2u                  // the split tree and the log
+#define T_TREE_CUT_ARENA    (96ull * 1024 * 1024)  // generator scratch of one cut
+#define T_TREE_CUT_SCRATCH  (32ull * 1024 * 1024)  // mesh bake scratch
+
+enum TreeCutState_ { T_CUT_NONE, T_CUT_READY, T_CUT_FAILED, T_CUT_PENDING };
+
+typedef struct TreeCutJob_
+{
+    TreeDesc         desc;
+    TreeCutBundles   cut;
+    SceneBundleStage stages[T_TREE_CUT_BUNDLES];
+    bool             staged[T_TREE_CUT_BUNDLES];
+    SDL_AtomicInt    done;
+    bool             ok;
+    char             name[32];
+} TreeCutJob;
+
 typedef struct tFoliageState_
 {
     Scene scene;
@@ -106,11 +125,20 @@ typedef struct tFoliageState_
     u32          firstTreeType; // 0 when trees are not registered
     SceneBundle* treeBundles[T_TREE_SPECIES * T_TREE_VARIANTS];
     SceneBundle* retiredTreeBundles[T_TREE_SPECIES * T_TREE_VARIANTS]; // freed on the next reload
-    u32          numPending;         // jobs of the batch in flight, 0 when idle
+    TreeCutBundles cutBundles[T_TREE_SPECIES * T_TREE_VARIANTS];        // axe pieces, made on the first cut
+    TreeCutBundles retiredCuts[T_TREE_SPECIES * T_TREE_VARIANTS];
+    FoliageTreeCut cutInfo[T_TREE_SPECIES * T_TREE_VARIANTS];           // scene bundle ids of cutBundles
+    u8             cutState[T_TREE_SPECIES * T_TREE_VARIANTS];          // TreeCutState
+    TreeCutJob     cutJobs[T_TREE_SPECIES * T_TREE_VARIANTS];
+    u32          numPending;        // jobs of the batch in flight, 0 when idle
     tFoliageJob  jobs[T_FOLIAGE_BATCH];
 } tFoliageState;
 
 static tFoliageState gFoliage = {0};
+
+static void FinishTreeCutJob(u32 tree, bool discard);
+static void WaitTreeCutJob(u32 tree);
+static void PregenerateTreeCuts(void);
 static const f32 densityNoiseScale = 1.0f / T_CHUNK_CELLS; 
 static const f32 densityVary = 0.5f;
 static const f32 rarityNoiseScale = 1.0f / (T_CHUNK_CELLS * 4.0f);
@@ -273,17 +301,25 @@ static void PrepareRocks()
 // procedural trees (TreeGen.c): each species is a group of seed variants so placement mixes them
 static const TreePreset treeSpecies[T_TREE_SPECIES] = { TreePreset_Oak, TreePreset_Ash, TreePreset_Spruce, TreePreset_Bush };
 
+static const char* treeNames[T_TREE_SPECIES * T_TREE_VARIANTS] = {
+    "TreeOak0", "TreeOak1", "TreeOak2",
+    "TreeAsh0", "TreeAsh1", "TreeAsh2",
+    "TreeSpruce0", "TreeSpruce1", "TreeSpruce2",
+    "Bush0", "Bush1", "Bush2"
+};
+
+static TreeDesc TreeDescOfVariant(u32 tree)
+{
+    TreeDesc desc = TreeDescLoad(treeSpecies[tree / T_TREE_VARIANTS]);
+    desc.seed += (tree % T_TREE_VARIANTS) * 7919u;
+    return desc;
+}
+
 // generates the mesh of one variant and points the foliage type at it
 static bool BuildTreeType(u32 index, u32 tree)
 {
-    static const char* names[T_TREE_SPECIES * T_TREE_VARIANTS] = {
-        "TreeOak0", "TreeOak1", "TreeOak2", 
-        "TreeAsh0", "TreeAsh1", "TreeAsh2",
-        "TreeSpruce0", "TreeSpruce1", "TreeSpruce2",
-        "Bush0", "Bush1", "Bush2"
-    };
-    TreeDesc desc = TreeDescLoad(treeSpecies[tree / T_TREE_VARIANTS]);
-    desc.seed += (tree % T_TREE_VARIANTS) * 7919u;
+    const char** names = treeNames;
+    TreeDesc desc = TreeDescOfVariant(tree);
 
     FoliageType* type = &gFoliage.types[index];
     SceneBundle* bundle = GenerateTree(&desc, names[tree]);
@@ -351,11 +387,25 @@ void Foliage_ReloadTrees(void)
         u32 index = gFoliage.firstTreeType + tree;
         if (gFoliage.types[index].bundleIdx != INVALID_BUNDLE)
             Scene_RemoveBundle(&gFoliage.scene, gFoliage.types[index].bundleIdx);
-        FreeTreeBundle(gFoliage.retiredTreeBundles[tree]);
+        FreeRuntimeBundle(gFoliage.retiredTreeBundles[tree]);
         gFoliage.retiredTreeBundles[tree] = gFoliage.treeBundles[tree];
         gFoliage.treeBundles[tree] = NULL;
+
+        // axe pieces are made again on the next cut
+        WaitTreeCutJob(tree);
+        if (gFoliage.cutState[tree] == T_CUT_PENDING) FinishTreeCutJob(tree, true);
+        if (gFoliage.cutState[tree] == T_CUT_READY)
+        {
+            Scene_RemoveBundle(&gFoliage.scene, gFoliage.cutInfo[tree].treeBundle);
+            Scene_RemoveBundle(&gFoliage.scene, gFoliage.cutInfo[tree].logBundle);
+        }
+        FreeTreeCut(&gFoliage.retiredCuts[tree]);
+        gFoliage.retiredCuts[tree] = gFoliage.cutBundles[tree];
+        gFoliage.cutBundles[tree] = (TreeCutBundles){ 0 };
+        gFoliage.cutState[tree] = T_CUT_NONE;
         BuildTreeType(index, tree);
     }
+    PregenerateTreeCuts();
     gFoliage.changedGroups = ~0ull;
     gFoliage.scene.renderDataDirty = true;
 }
@@ -417,10 +467,17 @@ void Foliage_Init()
     DeAllocTLSF(stages);
     PrepareRocks();
     PrepareTrees();
+    PregenerateTreeCuts();
 }
 
 void Foliage_Destroy()
 {
+    // the cut worker may still be baking, it must not outlive the scene
+    for (u32 tree = 0; tree < T_TREE_SPECIES * T_TREE_VARIANTS; tree++)
+    {
+        WaitTreeCutJob(tree);
+        if (gFoliage.cutState[tree] == T_CUT_PENDING) FinishTreeCutJob(tree, true);
+    }
     for (u32 i = 0; i < gFoliage.numTypes; i++)
         if (gFoliage.types[i].hull) b3DestroyHull(gFoliage.types[i].hull);
     Debris_Destroy();
@@ -918,8 +975,162 @@ bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out)
     out->target    = type->harvestTarget;
     out->debrisSet = type->debrisSet;
     out->bundleIdx = type->bundleIdx;
+    out->typeIndex = foliage->typeIndex;
     out->chunkMin  = chunk->min;
     out->sparseIdx = sparseIdx;
+    return true;
+}
+
+// the axe pieces of a tree variant are generated and baked on a worker thread, the first hit on a variant starts it.
+// the main thread publishes them into the foliage scene once they are ready (Foliage_UpdateTreeCuts)
+static s32 BuildTreeCutJob(void* userData)
+{
+    TreeCutJob* job = (TreeCutJob*)userData;
+    Arena arena;
+    ArenaInit(&arena, T_TREE_CUT_ARENA);
+    TreeGen_SetThreadArena(&arena);
+    ArenaScratch scratch;
+    bool scratchOk = ArenaBeginScratch(&scratch, T_TREE_CUT_SCRATCH, "TreeCut");
+
+    bool ok = GenerateTreeCut(&job->desc, job->name, &job->cut);
+    TreeGen_SetThreadArena(NULL);
+    ArenaFree(&arena);
+
+    SceneBundle* bundles[T_TREE_CUT_BUNDLES] = { job->cut.tree, job->cut.log };
+    static const char* suffix[T_TREE_CUT_BUNDLES] = { "Cut", "Log" };
+    for (u32 i = 0; i < T_TREE_CUT_BUNDLES; i++)
+    {
+        job->staged[i] = false;
+        if (!ok || !bundles[i]) { ok = false; continue; }
+        char name[64];
+        SDL_snprintf(name, sizeof(name), "%s%s", job->name, suffix[i]);
+        BundleDesc desc = { .path = name, .runtime = bundles[i] };
+        SceneBundleStage_Init(&job->stages[i], &desc);
+        job->staged[i] = SceneBundleStage_Prepare(&job->stages[i]) != 0; // releases itself on failure
+        ok = ok && job->staged[i];
+    }
+
+    if (scratchOk) ArenaEndScratch(&scratch);
+    job->ok = ok;
+    SDL_SetAtomicInt(&job->done, 1);
+    return ok ? 1 : 0;
+}
+
+static void QueueTreeCutJob(u32 tree)
+{
+    TreeCutJob* job = &gFoliage.cutJobs[tree];
+    job->desc = TreeDescOfVariant(tree);
+    job->cut  = (TreeCutBundles){ 0 };
+    job->ok   = false;
+    SDL_strlcpy(job->name, treeNames[tree], sizeof(job->name));
+    SDL_SetAtomicInt(&job->done, 0);
+    gFoliage.cutState[tree] = T_CUT_PENDING;
+}
+
+// one worker builds the queued variants one after another, so only one generator arena is alive at a time.
+// userData is the bit mask of the variants, a copy so later queues can't change what this worker does
+static s32 BuildTreeCutBatch(void* userData)
+{
+    u32 mask = (u32)(uintptr_t)userData;
+    for (u32 tree = 0; tree < T_TREE_SPECIES * T_TREE_VARIANTS; tree++)
+        if (mask & (1u << tree)) BuildTreeCutJob(&gFoliage.cutJobs[tree]);
+    return 1;
+}
+
+static void StartTreeCutJob(u32 tree)
+{
+    QueueTreeCutJob(tree);
+    AsyncRun("TreeCut", BuildTreeCutBatch, NULL, (void*)(uintptr_t)(1u << tree));
+}
+
+// builds the axe pieces of every tree with a trunk in the background after loading, so the first hit already has them
+static void PregenerateTreeCuts(void)
+{
+    STATIC_ASSERT(T_TREE_SPECIES * T_TREE_VARIANTS <= 32u, "variant mask is a u32");
+    if (!gFoliage.firstTreeType) return;
+    u32 mask = 0u;
+    for (u32 tree = 0; tree < T_TREE_SPECIES * T_TREE_VARIANTS; tree++)
+    {
+        if (gFoliage.cutState[tree] != T_CUT_NONE) continue;
+        if (gFoliage.types[gFoliage.firstTreeType + tree].harvestTarget != HarvestTarget_Wood) continue; // no trunk
+        QueueTreeCutJob(tree);
+        mask |= 1u << tree;
+    }
+    if (mask) AsyncRun("TreeCuts", BuildTreeCutBatch, NULL, (void*)(uintptr_t)mask);
+}
+
+// takes the finished pieces of a variant into the scene, or drops them when discard
+static void FinishTreeCutJob(u32 tree, bool discard)
+{
+    TreeCutJob* job = &gFoliage.cutJobs[tree];
+    Scene* scene = &gFoliage.scene;
+    u32 bundleIdx[T_TREE_CUT_BUNDLES];
+    bool ok = job->ok && !discard;
+    for (u32 i = 0; i < T_TREE_CUT_BUNDLES; i++)
+    {
+        bundleIdx[i] = INVALID_BUNDLE;
+        if (!job->staged[i]) continue;
+        if (ok) bundleIdx[i] = Scene_PublishBundle(scene, &job->stages[i]);
+        else Scene_AbortBundle(&job->stages[i]);
+        ok = ok && bundleIdx[i] != INVALID_BUNDLE;
+        job->staged[i] = false;
+    }
+
+    if (!ok)
+    {
+        for (u32 i = 0; i < T_TREE_CUT_BUNDLES; i++)
+            if (bundleIdx[i] != INVALID_BUNDLE) Scene_RemoveBundle(scene, bundleIdx[i]);
+        FreeTreeCut(&job->cut);
+        gFoliage.cutState[tree] = discard ? T_CUT_NONE : T_CUT_FAILED;
+        if (!discard) AX_WARN("tree cut meshes failed: %s", treeNames[tree]);
+        return;
+    }
+
+    gFoliage.cutBundles[tree] = job->cut;
+    const TreeCutInfo* cut = &job->cut.info;
+    gFoliage.cutInfo[tree] = (FoliageTreeCut){
+        .treeBundle    = bundleIdx[0],
+        .logBundle     = bundleIdx[1],
+        .bandLow       = cut->bandLow,
+        .bandHigh      = cut->bandHigh,
+        .axis          = cut->axis,
+        .pivot         = cut->pivot,
+        .radius        = cut->radius,
+        .topRadius     = cut->topRadius,
+        .trunkLength   = cut->trunkLength,
+        .upperHeight   = cut->upperHeight,
+        .numStumpParts = cut->numStumpParts,
+        .numPieceParts = cut->numPieceParts,
+        .numUpperParts = cut->numUpperParts
+    };
+    scene->renderDataDirty = true;
+    gFoliage.cutState[tree] = T_CUT_READY;
+}
+
+// blocks until the worker of the variant is done, only for reloads
+static void WaitTreeCutJob(u32 tree)
+{
+    if (gFoliage.cutState[tree] != T_CUT_PENDING) return;
+    while (!SDL_GetAtomicInt(&gFoliage.cutJobs[tree].done)) SDL_Delay(1);
+}
+
+void Foliage_UpdateTreeCuts(void)
+{
+    for (u32 tree = 0; tree < T_TREE_SPECIES * T_TREE_VARIANTS; tree++)
+        if (gFoliage.cutState[tree] == T_CUT_PENDING && SDL_GetAtomicInt(&gFoliage.cutJobs[tree].done))
+            FinishTreeCutJob(tree, false);
+}
+
+bool Foliage_GetTreeCut(const FoliageInstance* instance, FoliageTreeCut* out)
+{
+    u32 tree = instance->typeIndex - gFoliage.firstTreeType;
+    if (!gFoliage.firstTreeType || instance->typeIndex < gFoliage.firstTreeType ||
+        tree >= T_TREE_SPECIES * T_TREE_VARIANTS)
+        return false;
+
+    if (gFoliage.cutState[tree] == T_CUT_NONE) StartTreeCutJob(tree);
+    if (gFoliage.cutState[tree] != T_CUT_READY) return false;
+    *out = gFoliage.cutInfo[tree];
     return true;
 }
 

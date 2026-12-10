@@ -1,67 +1,13 @@
 // Procedural trees: trunk and branch tubes plus leaf cards.
 // Ported from cosmo_tree_gen, Copyright (c) 2026 CosmonautFrog, MIT License
 // (Assets/Foliage/CosmoTree/LICENSE.md). https://github.com/FrogCosmonaut/cosmo_tree_gen
-#include "Include/AssetManager.h"
-#include "Include/SceneBundleAuthoring.h"
-#include "Include/Memory.h"
-#include "Include/Platform.h"
+#include "TreeGenInternal.h"
 #include "Include/Random.h"
 #include "Include/FileSystem.h"
 #include "Include/Algorithm.h"
 #include "Math/Perlin.h"
-#include "Extern/stb/stb_image.h"
 
-#define TREE_MAX_BRANCHES      1024u
-#define TREE_MAX_POINTS        24u     // trunk: 3 * quality + 1, branch: segments + 1
-#define TREE_MAX_TUBE_POINTS   96u     // branch plus its chain of terminal branches
-#define TREE_MAX_PART_VERTICES (1u << 17)
-#define TREE_MAX_PART_INDICES  (TREE_MAX_PART_VERTICES * 3u)
-#define TREE_FLARE_RINGS       4u
-#define TREE_MAX_PARTS         3u      // bark, leaves, impostor
-// lods switch like a mesh of this many indices: lod 1 around 45 m, the impostor around 90 m
-#define TREE_LOD_REFERENCE     12000u
-#define TREE_LEAF_KEEP         0.4f    // leaves kept on lod 1
-#define TREE_IMPOSTOR_VIEWS    3u      // crossed planes, 60 degrees apart
-#define TREE_IMPOSTOR_SIZE     256u    // texels of one view
-#define TREE_IMPOSTOR_SUPER    2u      // supersampling, gives the alpha its coverage
-#define TREE_GOLDEN_ANGLE      2.39996323f
-#define TREE_GOLDEN_CONJUGATE  0.61803399f
-#define TREE_ASSET_DIR         "Assets/Foliage/CosmoTree/"
-#define TREE_DEFAULT_SCALE     4.0f
-#define TREE_FILE_VERSION      3u
-
-typedef struct TreeBranch_
-{
-    float3 points[TREE_MAX_POINTS];
-    f32    radii[TREE_MAX_POINTS];
-    u32    numPoints;
-    u32    seed;
-    u32    level;
-    s32    terminal; // branch continuing this one from its tip, -1 none
-    bool   isTerminal;
-    bool   isBroken;
-} TreeBranch;
-
-typedef struct TreeSkeleton_
-{
-    TreeBranch* branches; // trunks first, then branch levels, then roots
-    u32 numBranches;
-    u32 numTrunks;
-    u32 numCrown;         // trunks + branches, roots excluded
-} TreeSkeleton;
-
-typedef struct TreePart_
-{
-    float3* positions;
-    float3* normals;
-    float3* tangents; // NULL for leaf cards, they have no normal map
-    float2* texCoords;
-    u32*    colors; // rgba8, NULL for bark
-    u32*    indices;
-    u32     numVertices;
-    u32     numIndices;
-    u32     lodIndices[MESH_LOD_COUNT];
-} TreePart;
+#define TREE_MAX_RADIAL 36u // sides of the thickest tube, see BuildBark
 
 const char* TreeBarkTextureNames[TREE_NUM_BARK_TEXTURES] = { "Pine", "Brown ridges" };
 
@@ -88,8 +34,21 @@ static const char* treeLeafPaths[TREE_NUM_LEAF_TEXTURES] = {
 static const f32 treeLeafAspect[TREE_NUM_LEAF_TEXTURES] = { 0.642f, 0.693f, 0.38f, 0.669f, 0.683f, 1.135f, 0.754f };
 
 
+// scratch memory of the generator: the global arena on the main thread, a private one on a worker
+static AX_THREAD_LOCAL Arena* tTreeArena;
+
+Arena* TreeArena(void)
+{
+    return tTreeArena ? tTreeArena : &GlobalArena;
+}
+
+void TreeGen_SetThreadArena(Arena* arena)
+{
+    tTreeArena = arena;
+}
+
 // stands in for an empty lod, zero index counts upset the bvh and the validation
-static void AppendDegenerate(TreePart* part)
+void AppendDegenerate(TreePart* part)
 {
     for (u32 i = 0; i < 3u && part->numIndices < TREE_MAX_PART_INDICES; i++)
         part->indices[part->numIndices++] = 0u;
@@ -287,7 +246,7 @@ static void GrowChildren(TreeSkeleton* skeleton, u32 parentIdx, const TreeBranch
                BranchRadius(parent, 1.0f), step * TreeCurveSample(&level->lengthCurve, 1.0f));
 }
 
-static void GrowSkeleton(TreeSkeleton* skeleton, const TreeDesc* desc)
+void GrowSkeleton(TreeSkeleton* skeleton, const TreeDesc* desc)
 {
     GrowTrunks(skeleton, desc);
 
@@ -315,19 +274,37 @@ static void GrowSkeleton(TreeSkeleton* skeleton, const TreeDesc* desc)
 static void FlareBase(float3* vertices, u32 count, float3 center, u32 seed, const TreeTrunkDesc* trunk)
 {
     f32 reach = trunk->height * trunk->flareHeight;
-    for (u32 i = 0; i < count; i++)
+    // four vertices at a time, the lanes past the end repeat the last one and are not written back
+    for (u32 i = 0; i < count; i += 4u)
     {
-        f32 s = Minf32(1.0f - vertices[i].y / reach, 1.0f);
-        if (s <= 0.0f) continue;
+        u32 index[4];
+        for (u32 k = 0; k < 4u; k++) index[k] = Minu32(i + k, count - 1u);
+        v128f x = VecSetR(vertices[index[0]].x, vertices[index[1]].x, vertices[index[2]].x, vertices[index[3]].x);
+        v128f y = VecSetR(vertices[index[0]].y, vertices[index[1]].y, vertices[index[2]].y, vertices[index[3]].y);
+        v128f z = VecSetR(vertices[index[0]].z, vertices[index[1]].z, vertices[index[2]].z, vertices[index[3]].z);
+        v128f s = VecMin(VecSub(VecOne(), VecMulf(y, 1.0f / reach)), VecOne());
+        u32 flared = (u32)VecMovemask(VecCmpGt(s, VecZero()));
+        if (!flared) continue;
 
-        f32 ox = vertices[i].x - center.x, oz = vertices[i].z - center.z;
-        f32 invLen = 1.0f / Maxf32(Sqrtf(ox * ox + oz * oz), 1.0e-5f);
+        v128f ox = VecSubf(x, center.x), oz = VecSubf(z, center.z);
+        v128f invLen = VecDiv(VecOne(), VecMax(VecSqrt(VecFmadd(ox, ox, VecMul(oz, oz))), VecSet1(1.0e-5f)));
         // sampled on a unit circle so it wraps around the trunk without a seam
-        Vec2W p = Vec2WFromV(VecSet1(ox * invLen * 1.3f + 7.3f), VecSet1(oz * invLen * 1.3f + 3.1f));
-        f32 lobe = VecGetX(Perlin2FBM(p, 1, 0.5f, 2.0f, seed));
-        f32 grow = 1.0f + trunk->flare * s * s * s * (1.0f + 2.0f * trunk->flareLobes * lobe);
-        vertices[i].x = center.x + ox * grow;
-        vertices[i].z = center.z + oz * grow;
+        Vec2W p = Vec2WFromV(VecFmadd(VecMul(ox, invLen), VecSet1(1.3f), VecSet1(7.3f)),
+                             VecFmadd(VecMul(oz, invLen), VecSet1(1.3f), VecSet1(3.1f)));
+        v128f lobe = Perlin2FBM(p, 1, 0.5f, 2.0f, seed);
+        v128f s3 = VecMul(VecMul(s, s), s);
+        v128f grow = VecFmadd(VecMul(VecMulf(s3, trunk->flare), VecFmadd(lobe, VecSet1(2.0f * trunk->flareLobes), VecOne())),
+                              VecOne(), VecOne());
+
+        ALIGNSIMD f32 newX[4], newZ[4];
+        VecStore(newX, VecFmadd(ox, grow, VecSet1(center.x)));
+        VecStore(newZ, VecFmadd(oz, grow, VecSet1(center.z)));
+        for (u32 k = 0; k < 4u && i + k < count; k++)
+        {
+            if (!(flared & (1u << k))) continue; // above the flare nothing moves
+            vertices[i + k].x = newX[k];
+            vertices[i + k].z = newZ[k];
+        }
     }
 }
 
@@ -385,18 +362,26 @@ static void AppendTube(TreePart* part, const TreeSkeleton* skeleton, const TreeD
                                              : F3Sub(F3MulF(tangent, tangent.y), F3Up());
     normal = F3NormSafe(normal);
 
+    // every ring has the same shape, its angles are worked out once
+    f32 ringCos[TREE_MAX_RADIAL], ringSin[TREE_MAX_RADIAL];
+    radial = Minu32(radial, TREE_MAX_RADIAL);
+    for (u32 j = 0; j < radial; j++)
+    {
+        f32 angle = MATH_PI * 2.0f * (f32)j / (f32)radial;
+        ringCos[j] = Cos(angle);
+        ringSin[j] = Sin(angle);
+    }
+
     for (u32 i = 0; i < count; i++)
     {
         tangent = F3NormSafe(F3Sub(points[Minu32(i + 1u, count - 1u)], points[i > 0u ? i - 1u : 0u]));
         normal = F3NormSafe(F3Sub(normal, F3MulF(tangent, F3Dot(normal, tangent))));
-        float3 binormal = F3Cross(normal, tangent);
+        v128f n = Vec3Load(&normal.x);
+        v128f b = Vec3Cross(n, Vec3Load(&tangent.x));
+        v128f c = Vec3Load(&points[i].x);
         float3* row = vertices + i * ring;
         for (u32 j = 0; j < radial; j++)
-        {
-            f32 angle = MATH_PI * 2.0f * (f32)j / (f32)radial;
-            float3 offset = F3Add(F3MulF(normal, Cos(angle)), F3MulF(binormal, Sin(angle)));
-            row[j] = F3Add(points[i], F3MulF(offset, radii[i]));
-        }
+            row[j] = Vec3Get(VecFmadd(n, VecSet1(ringCos[j] * radii[i]), VecFmadd(b, VecSet1(ringSin[j] * radii[i]), c)));
         row[radial] = row[0];
     }
     u32 apex = count * ring;
@@ -438,7 +423,7 @@ static void AppendTube(TreePart* part, const TreeSkeleton* skeleton, const TreeD
         float3 welded = F3Add(normals[i * ring], normals[i * ring + radial]);
         normals[i * ring] = normals[i * ring + radial] = welded;
     }
-    for (u32 v = 0; v < numVertex; v++) normals[v] = F3NormSafe(normals[v]);
+    for (u32 v = 0; v < numVertex; v++) normals[v] = Vec3Get(Vec3NormVSafe(Vec3Load(&normals[v].x)));
     for (u32 i = 0; i < ni; i++) indices[i] += base;
 
     // whole number of repeats around the tube so there is no seam. v keeps the texels square at the
@@ -458,7 +443,7 @@ static void AppendTube(TreePart* part, const TreeSkeleton* skeleton, const TreeD
         const float3* row = vertices + i * ring;
         f32 step = 0.0f;
         for (u32 j = 0; i > 0u && j < radial; j++)
-            step += F3Len(F3Sub(row[j], vertices[(i - 1u) * ring + j]));
+            step += VecGetX(Vec3LenV(VecSub(Vec3Load(&row[j].x), Vec3Load(&vertices[(i - 1u) * ring + j].x))));
         length += step / (f32)radial;
 
         for (u32 j = 0; j < ring; j++)
@@ -466,9 +451,10 @@ static void AppendTube(TreePart* part, const TreeSkeleton* skeleton, const TreeD
             // u and v decrease so the texture is upright and not mirrored seen from outside
             u32 v = i * ring + j;
             uvs[v] = (float2){ (1.0f - (f32)j / (f32)radial) * repeats + offsetU, -length * density + offsetV };
-            float3 along = F3Sub(row[(j + radial - 1u) % radial], row[(j + 1u) % radial]);
-            along = F3Sub(along, F3MulF(normals[v], F3Dot(along, normals[v])));
-            tangents[v] = F3NormSafe(along);
+            v128f along = VecSub(Vec3Load(&row[(j + radial - 1u) % radial].x), Vec3Load(&row[(j + 1u) % radial].x));
+            v128f n = Vec3Load(&normals[v].x);
+            along = VecSub(along, VecMul(n, Vec3DotV(along, n)));
+            tangents[v] = Vec3Get(Vec3NormVSafe(along));
         }
     }
     uvs[apex] = (float2){ repeats * 0.5f + offsetU, -(length + radii[count - 1u]) * density + offsetV };
@@ -479,7 +465,7 @@ static void AppendTube(TreePart* part, const TreeSkeleton* skeleton, const TreeD
 }
 
 // lod 0 is the full skeleton, lod 1 drops sides, the last lod is the impostor
-static void BuildBark(TreePart* part, const TreeSkeleton* skeleton, const TreeDesc* desc)
+void BuildBark(TreePart* part, const TreeSkeleton* skeleton, const TreeDesc* desc)
 {
     u32 trunkRadial = Clampu32(6u * Maxu32(desc->trunk.quality, 1u), 3u, 36u);
     const u32 trunkSides[2] = { trunkRadial, Maxu32(trunkRadial / 2u, 5u) };
@@ -503,7 +489,7 @@ static void BuildBark(TreePart* part, const TreeSkeleton* skeleton, const TreeDe
     part->lodIndices[2] = 3u;
 }
 
-static void AppendQuadIndices(TreePart* part, u32 first)
+void AppendQuadIndices(TreePart* part, u32 first)
 {
     static const u32 quad[6] = { 0u, 2u, 3u, 0u, 1u, 2u };
     for (u32 i = 0; i < 6u; i++)
@@ -590,11 +576,12 @@ static void AppendBranchLeaves(TreePart* part, const TreeBranch* branch, const T
         AppendLeaf(part, foliage, origin, BranchTangent(branch, 1.0f), azimuth, size, 0.0f);
 }
 
-static float3 CanopyDirection(float3 p, float3 radii)
+// p is relative to the canopy center and scaled by the inverse radii, a unit sphere around the canopy
+static v128f CanopyDirection(v128f p)
 {
-    float3 outward = F3NormSafe((float3){ p.x / radii.x, p.y / radii.y, p.z / radii.z });
-    f32 t = Saturatef32(F3Len(p) * 2.0f);
-    return F3NormSafe(F3Lerp(F3Up(), outward, t * t * (3.0f - 2.0f * t)));
+    v128f outward = Vec3NormVSafe(p);
+    f32 t = Saturatef32(VecGetX(Vec3LenV(p)) * 2.0f);
+    return Vec3NormVSafe(VecLerp(VecSetR(0.0f, 1.0f, 0.0f, 0.0f), outward, t * t * (3.0f - 2.0f * t)));
 }
 
 // card normals blend towards an ellipsoid around all leaves so the canopy is lit as one volume,
@@ -602,38 +589,31 @@ static float3 CanopyDirection(float3 p, float3 radii)
 static void CanopyShading(TreePart* part, const TreeFoliageDesc* foliage)
 {
     if (part->numVertices == 0u) return;
-    float3 mn = part->positions[0], mx = part->positions[0];
-    for (u32 v = 1; v < part->numVertices; v++)
-    {
-        float3 p = part->positions[v];
-        mn = (float3){ Minf32(mn.x, p.x), Minf32(mn.y, p.y), Minf32(mn.z, p.z) };
-        mx = (float3){ Maxf32(mx.x, p.x), Maxf32(mx.y, p.y), Maxf32(mx.z, p.z) };
-    }
-    float3 center = F3MulF(F3Add(mn, mx), 0.5f);
-    float3 radii = F3MulF(F3Sub(mx, mn), 0.5f);
-    radii = (float3){ Maxf32(radii.x, 0.01f), Maxf32(radii.y, 0.01f), Maxf32(radii.z, 0.01f) };
+    v128f mn, mx;
+    PartBoundsV(part, 1u, &mn, &mx);
+    v128f center = VecMulf(VecAdd(mn, mx), 0.5f);
+    v128f invRadii = VecDiv(VecOne(), VecMax(VecMulf(VecSub(mx, mn), 0.5f), VecSet1(0.01f)));
 
     for (u32 q = 0; q < part->numVertices; q += 4u)
     {
-        const float3* p = part->positions + q;
-        float3 card = F3NormSafe(F3Cross(F3Sub(p[1], p[0]), F3Sub(p[3], p[0])));
-        float3 mid = F3Sub(F3MulF(F3Add(p[0], p[2]), 0.5f), center);
-        mid = (float3){ mid.x / radii.x, mid.y / radii.y, mid.z / radii.z };
-        if (F3Dot(card, CanopyDirection(mid, radii)) < 0.0f)
-            card = F3MulF(card, -1.0f);
+        v128f p[4];
+        for (u32 k = 0; k < 4u; k++) p[k] = Vec3Load(&part->positions[q + k].x);
+        v128f card = Vec3NormVSafe(Vec3Cross(VecSub(p[1], p[0]), VecSub(p[3], p[0])));
+        v128f mid = VecMul(VecSub(VecMulf(VecAdd(p[0], p[2]), 0.5f), center), invRadii);
+        if (Vec3DotfV(card, CanopyDirection(mid)) < 0.0f) card = VecNeg(card);
 
         for (u32 k = 0; k < 4u; k++)
         {
-            float3 local = F3Sub(p[k], center);
-            local = (float3){ local.x / radii.x, local.y / radii.y, local.z / radii.z };
-            part->normals[q + k] = F3NormSafe(F3Lerp(card, CanopyDirection(local, radii), foliage->canopyNormals));
-            u32 ao = (u32)(Lerpf32(foliage->innerAO, 1.0f, Minf32(F3Len(local), 1.0f)) * 255.0f + 0.5f);
-            part->colors[q + k] = ao | (ao << 8u) | (ao << 16u) | 0xFF000000u;
+            v128f local = VecMul(VecSub(p[k], center), invRadii);
+            v128f normal = VecLerp(card, CanopyDirection(local), foliage->canopyNormals);
+            part->normals[q + k] = Vec3Get(Vec3NormVSafe(normal));
+            f32 depth = Minf32(VecGetX(Vec3LenV(local)), 1.0f);
+            part->colors[q + k] = MakeRGBGrayScale((u8)(Lerpf32(foliage->innerAO, 1.0f, depth) * 255.0f + 0.5f));
         }
     }
 }
 
-static void BuildLeaves(TreePart* part, const TreeSkeleton* skeleton, const TreeDesc* desc)
+void BuildLeaves(TreePart* part, const TreeSkeleton* skeleton, const TreeDesc* desc)
 {
     const TreeFoliageDesc* foliage = &desc->foliage;
     u32 lastLevel = 0u;
@@ -690,223 +670,34 @@ static void BuildLeaves(TreePart* part, const TreeSkeleton* skeleton, const Tree
     part->lodIndices[2] = 3u;
 }
 
-static void AllocPart(TreePart* part, bool colored)
+void AllocPartSized(TreePart* part, bool colored, u32 maxVertices, u32 maxIndices)
 {
     MemSet(part, 0, sizeof(*part));
-    part->positions = (float3*)ArenaAllocGlobal(sizeof(float3) * TREE_MAX_PART_VERTICES);
-    part->normals   = (float3*)ArenaAllocGlobal(sizeof(float3) * TREE_MAX_PART_VERTICES);
-    part->texCoords = (float2*)ArenaAllocGlobal(sizeof(float2) * TREE_MAX_PART_VERTICES);
-    part->indices   = (u32*)ArenaAllocGlobal(sizeof(u32) * TREE_MAX_PART_INDICES);
+    part->maxVertices = maxVertices;
+    part->maxIndices  = maxIndices;
+    part->positions = (float3*)TreeAlloc(sizeof(float3) * maxVertices);
+    part->normals   = (float3*)TreeAlloc(sizeof(float3) * maxVertices);
+    part->texCoords = (float2*)TreeAlloc(sizeof(float2) * maxVertices);
+    part->indices   = (u32*)TreeAlloc(sizeof(u32) * maxIndices);
     if (colored)
-        part->colors = (u32*)ArenaAllocGlobal(sizeof(u32) * TREE_MAX_PART_VERTICES);
+        part->colors = (u32*)TreeAlloc(sizeof(u32) * maxVertices);
     else
-        part->tangents = (float3*)ArenaAllocGlobal(sizeof(float3) * TREE_MAX_PART_VERTICES);
+        part->tangents = (float3*)TreeAlloc(sizeof(float3) * maxVertices);
 }
 
-//------------------------------------------------------------------------
-// impostor: the lod 0 tree rendered on the cpu from three sides into an atlas, drawn as crossed planes
-
-typedef struct TreeCapture_
+void AllocPart(TreePart* part, bool colored)
 {
-    u32* color;  // rgb of covered samples, alpha 255
-    f32* depth;
-    u32  size;
-} TreeCapture;
-
-// textures are sampled nearest, the supersampling hides it. tint and shade are linear
-static void RasterTriangle(TreeCapture* capture, const float3 p[3], const float2 uv[3], f32 shade,
-                           const u8* texture, s32 width, s32 height, const f32 tint[3])
-{
-    f32 area = (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x);
-    if (Absf32(area) < 1.0e-6f) return;
-    f32 invArea = 1.0f / area;
-    s32 size = (s32)capture->size;
-    s32 x0 = Clamps32((s32)Minf32(p[0].x, Minf32(p[1].x, p[2].x)), 0, size - 1);
-    s32 x1 = Clamps32((s32)Maxf32(p[0].x, Maxf32(p[1].x, p[2].x)) + 1, 0, size - 1);
-    s32 y0 = Clamps32((s32)Minf32(p[0].y, Minf32(p[1].y, p[2].y)), 0, size - 1);
-    s32 y1 = Clamps32((s32)Maxf32(p[0].y, Maxf32(p[1].y, p[2].y)) + 1, 0, size - 1);
-
-    for (s32 y = y0; y <= y1; y++)
-    {
-        for (s32 x = x0; x <= x1; x++)
-        {
-            f32 px = (f32)x + 0.5f, py = (f32)y + 0.5f;
-            f32 w0 = ((p[1].x - px) * (p[2].y - py) - (p[1].y - py) * (p[2].x - px)) * invArea;
-            f32 w1 = ((p[2].x - px) * (p[0].y - py) - (p[2].y - py) * (p[0].x - px)) * invArea;
-            f32 w2 = 1.0f - w0 - w1;
-            if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) continue;
-            s32 i = y * size + x;
-            f32 depth = p[0].z * w0 + p[1].z * w1 + p[2].z * w2;
-            if (depth <= capture->depth[i]) continue;
-
-            f32 u = uv[0].x * w0 + uv[1].x * w1 + uv[2].x * w2;
-            f32 v = uv[0].y * w0 + uv[1].y * w1 + uv[2].y * w2;
-            u -= Floorf32(u);
-            v -= Floorf32(v);
-            s32 tx = Clamps32((s32)(u * (f32)width), 0, width - 1);
-            s32 ty = Clamps32((s32)(v * (f32)height), 0, height - 1);
-            const u8* texel = texture + (size_t)(ty * width + tx) * 4u;
-            if (texel[3] < 128u) continue;
-
-            u32 packed = 0xFF000000u;
-            for (u32 c = 0; c < 3u; c++)
-            {
-                // gamma 2 is close enough to srgb for a distant impostor
-                f32 value = (f32)texel[c] * (1.0f / 255.0f);
-                value = Sqrtf(Saturatef32(value * value * tint[c] * shade));
-                packed |= (u32)(value * 255.0f + 0.5f) << (c * 8u);
-            }
-            capture->color[i] = packed;
-            capture->depth[i] = depth;
-        }
-    }
-}
-
-static void RasterPart(TreeCapture* capture, const TreePart* part, const char* path, const f32 tint[3],
-                       float3 right, float3 forward, f32 radius, f32 bottom, f32 top)
-{
-    s32 width = 0, height = 0, channels = 0;
-    u8* texture = stbi_load(path, &width, &height, &channels, 4);
-    if (!texture) { AX_WARN("impostor texture load failed: %s", path); return; }
-
-    f32 size = (f32)capture->size;
-    for (u32 i = 0; i + 2u < part->lodIndices[0]; i += 3u)
-    {
-        float3 p[3];
-        float2 uv[3];
-        f32 shade = 0.0f;
-        for (u32 k = 0; k < 3u; k++)
-        {
-            u32 v = part->indices[i + k];
-            float3 pos = part->positions[v];
-            p[k].x = (F3Dot(pos, right) / (2.0f * radius) + 0.5f) * size;
-            p[k].y = (top - pos.y) / (top - bottom) * size;
-            p[k].z = F3Dot(pos, forward);
-            uv[k] = part->texCoords[v];
-            shade += part->colors ? (f32)(part->colors[v] & 0xFFu) * (1.0f / (255.0f * 3.0f)) : 1.0f / 3.0f;
-        }
-        RasterTriangle(capture, p, uv, shade, texture, width, height, tint);
-    }
-    stbi_image_free(texture);
-}
-
-// box filters one supersampled view into its column of the atlas. alpha is the coverage, empty texels take
-// the average color so mips do not bleed dark edges
-static void ResolveView(const TreeCapture* capture, u32* atlas, u32 view)
-{
-    u64 sum[3] = { 0u, 0u, 0u };
-    u32 covered = 0u;
-    for (u32 i = 0; i < capture->size * capture->size; i++)
-    {
-        u32 c = capture->color[i];
-        if (!(c >> 24u)) continue;
-        sum[0] += c & 0xFFu;
-        sum[1] += (c >> 8u) & 0xFFu;
-        sum[2] += (c >> 16u) & 0xFFu;
-        covered++;
-    }
-    covered = Maxu32(covered, 1u);
-    u32 average = (u32)(sum[0] / covered) | ((u32)(sum[1] / covered) << 8u) | ((u32)(sum[2] / covered) << 16u);
-
-    for (u32 y = 0; y < TREE_IMPOSTOR_SIZE; y++)
-    {
-        for (u32 x = 0; x < TREE_IMPOSTOR_SIZE; x++)
-        {
-            u32 r = 0u, g = 0u, b = 0u, hits = 0u;
-            for (u32 k = 0; k < TREE_IMPOSTOR_SUPER * TREE_IMPOSTOR_SUPER; k++)
-            {
-                u32 sx = x * TREE_IMPOSTOR_SUPER + k % TREE_IMPOSTOR_SUPER;
-                u32 sy = y * TREE_IMPOSTOR_SUPER + k / TREE_IMPOSTOR_SUPER;
-                u32 c = capture->color[sy * capture->size + sx];
-                if (!(c >> 24u)) continue;
-                r += c & 0xFFu;
-                g += (c >> 8u) & 0xFFu;
-                b += (c >> 16u) & 0xFFu;
-                hits++;
-            }
-            u32 texel = average;
-            if (hits)
-            {
-                u32 alpha = hits * 255u / (TREE_IMPOSTOR_SUPER * TREE_IMPOSTOR_SUPER);
-                texel = (r / hits) | ((g / hits) << 8u) | ((b / hits) << 16u) | (alpha << 24u);
-            }
-            atlas[y * TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS + view * TREE_IMPOSTOR_SIZE + x] = texel;
-        }
-    }
-}
-
-// fills the impostor part and renders its atlas. bark may be NULL
-static void BuildImpostor(TreePart* impostor, u32* atlas, const TreePart* bark, const char* barkPath, const f32 barkTint[3],
-                          const TreePart* leaves, const char* leafPath, float3 mn, float3 mx)
-{
-    static const f32 white[3] = { 1.0f, 1.0f, 1.0f };
-    // furthest leaf from the trunk axis, every view direction has to fit it
-    f32 radiusSqr = 1.0e-4f;
-    for (u32 v = 0; v < leaves->numVertices; v++)
-    {
-        float3 p = leaves->positions[v];
-        radiusSqr = Maxf32(radiusSqr, p.x * p.x + p.z * p.z);
-    }
-    f32 radius = Sqrtf(radiusSqr);
-    f32 top = Maxf32(mx.y, mn.y + 0.01f);
-
-    TreeCapture capture;
-    capture.size  = TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_SUPER;
-    capture.color = (u32*)ArenaAllocGlobal(sizeof(u32) * capture.size * capture.size);
-    capture.depth = (f32*)ArenaAllocGlobal(sizeof(f32) * capture.size * capture.size);
-
-    // lod 0 and 1 draw nothing
-    AppendDegenerate(impostor);
-    AppendDegenerate(impostor);
-    impostor->lodIndices[0] = impostor->lodIndices[1] = 3u;
-
-    for (u32 view = 0; view < TREE_IMPOSTOR_VIEWS; view++)
-    {
-        f32 angle = MATH_PI * (f32)view / (f32)TREE_IMPOSTOR_VIEWS;
-        float3 right = { Cos(angle), 0.0f, Sin(angle) };
-        float3 forward = { -Sin(angle), 0.0f, Cos(angle) };
-        for (u32 i = 0; i < capture.size * capture.size; i++)
-        {
-            capture.color[i] = 0u;
-            capture.depth[i] = -1.0e9f;
-        }
-        if (bark) RasterPart(&capture, bark, barkPath, barkTint, right, forward, radius, mn.y, top);
-        RasterPart(&capture, leaves, leafPath, white, right, forward, radius, mn.y, top);
-        ResolveView(&capture, atlas, view);
-
-        u32 first = impostor->numVertices;
-        for (u32 k = 0; k < 4u; k++)
-        {
-            // 0 bottom left, 1 bottom right, 2 top right, 3 top left
-            f32 side = (k == 1u || k == 2u) ? 1.0f : -1.0f;
-            bool upper = k >= 2u;
-            float3 p = F3MulF(right, side * radius);
-            p.y = upper ? top : mn.y;
-            impostor->positions[first + k] = p;
-            // rounded like the canopy so the planes are not lit flat
-            float3 rounded = F3MulF(right, side * 0.6f);
-            rounded.y = upper ? 1.0f : 0.3f;
-            impostor->normals[first + k] = F3NormSafe(rounded);
-            // half a texel inside the view, so the neighbours do not bleed in
-            f32 inset = 0.5f / (f32)(TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS);
-            f32 u = ((f32)view + (side > 0.0f ? 1.0f : 0.0f)) / (f32)TREE_IMPOSTOR_VIEWS - side * inset;
-            impostor->texCoords[first + k] = (float2){ u, upper ? 0.0f : 1.0f };
-            impostor->colors[first + k] = 0xFFFFFFFFu;
-        }
-        impostor->numVertices += 4u;
-        AppendQuadIndices(impostor, first);
-    }
-    impostor->lodIndices[2] = 6u * TREE_IMPOSTOR_VIEWS;
+    AllocPartSized(part, colored, TREE_MAX_PART_VERTICES, TREE_MAX_PART_INDICES);
 }
 
 // every part gets the same bounds from two unused vertices: the lod is picked from the center of the bounds,
 // so the parts switch at the same distance
-static void ShareBounds(TreePart* parts, u32 numParts, float3 mn, float3 mx)
+void ShareBounds(TreePart* parts, u32 numParts, float3 mn, float3 mx)
 {
     for (u32 i = 0; i < numParts; i++)
     {
         TreePart* part = &parts[i];
-        if (part->numVertices + 2u > TREE_MAX_PART_VERTICES) continue;
+        if (part->numVertices + 2u > part->maxVertices) continue;
         for (u32 k = 0; k < 2u; k++)
         {
             u32 v = part->numVertices++;
@@ -920,19 +711,20 @@ static void ShareBounds(TreePart* parts, u32 numParts, float3 mn, float3 mx)
 }
 
 // indices hold all lods back to back, MeshBake slices them (AAttribType_AUTHORED_LODS)
-static void CopyPart(MeshBuilder* out, const TreePart* part, f32 scale)
+void CopyPart(MeshBuilder* out, const TreePart* part, f32 scale)
 {
     for (u32 v = 0; v < part->numVertices; v++)
-        out->positions[v] = F3MulF(part->positions[v], scale);
+        out->positions[v] = Vec3Get(VecMulf(Vec3Load(&part->positions[v].x), scale));
     MemCopy(out->normals, part->normals, sizeof(float3) * part->numVertices);
     MemCopy(out->texCoords, part->texCoords, sizeof(float2) * part->numVertices);
     MemCopy(out->indices, part->indices, sizeof(u32) * part->numIndices);
 
     for (u32 v = 0; v < part->numVertices; v++)
     {
-        float3 n = out->normals[v];
-        float3 t = part->tangents ? part->tangents[v] : TreeSide(n, 0.0f);
-        out->tangents[v] = VecSetR(t.x, t.y, t.z, 1.0f);
+        float3 t = part->tangents ? part->tangents[v] : TreeSide(out->normals[v], 0.0f);
+        v128f tangent = Vec3Load(&t.x);
+        VecSetW(tangent, 1.0f);
+        out->tangents[v] = tangent;
     }
 
     APrimitive* primitive = out->primitive;
@@ -957,17 +749,73 @@ static u32 BarkColor(const TreeDesc* desc)
     u32 rng = WangHash(desc->seed ^ 0xBA2CC010u);
     f32 brightness = TreeRandRange(&rng, 0.75f, 1.2f);
     f32 warmth = TreeRandRange(&rng, -0.1f, 0.1f);
-    u32 r = (u32)(Saturatef32(desc->barkColor[0] * brightness * (1.0f + warmth)) * 255.0f + 0.5f);
-    u32 g = (u32)(Saturatef32(desc->barkColor[1] * brightness) * 255.0f + 0.5f);
-    u32 b = (u32)(Saturatef32(desc->barkColor[2] * brightness * (1.0f - warmth)) * 255.0f + 0.5f);
-    return r | (g << 8u) | (b << 16u) | 0xFF000000u;
+    v128f shift = VecMulf(VecSetR(1.0f + warmth, 1.0f, 1.0f - warmth, 0.0f), brightness);
+    v128f color = VecMul(VecSetR(desc->barkColor[0], desc->barkColor[1], desc->barkColor[2], 0.0f), shift);
+    return PackColor4PtrToUintV(color) | 0xFF000000u; // the packer clamps
+}
+
+void PartBoundsV(const TreePart* parts, u32 numParts, v128f* outMin, v128f* outMax)
+{
+    v128f mn = VecSet1(1.0e30f), mx = VecSet1(-1.0e30f);
+    for (u32 i = 0; i < numParts; i++)
+    {
+        for (u32 v = 0; v < parts[i].numVertices; v++)
+        {
+            v128f p = Vec3Load(&parts[i].positions[v].x);
+            mn = VecMin(mn, p);
+            mx = VecMax(mx, p);
+        }
+    }
+    bool empty = VecGetX(mn) > VecGetX(mx);
+    *outMin = empty ? VecZero() : mn;
+    *outMax = empty ? VecZero() : mx;
+}
+
+void PartBounds(const TreePart* parts, u32 numParts, float3* outMin, float3* outMax)
+{
+    v128f mn, mx;
+    PartBoundsV(parts, numParts, &mn, &mx);
+    *outMin = Vec3Get(mn);
+    *outMax = Vec3Get(mx);
+}
+
+u32 AddBarkMaterial(SceneBundle* bundle, const TreeDesc* desc)
+{
+    const char** bark = treeBarkPaths[Minu32(desc->barkTexture, TREE_NUM_BARK_TEXTURES - 1u)];
+    MaterialDesc material = MaterialDesc_Default();
+    material.baseColorTexture         = SceneBundle_AddImageFile(bundle, bark[0]);
+    material.normalTexture            = SceneBundle_AddImageFile(bundle, bark[1]);
+    material.metallicRoughnessTexture = SceneBundle_AddImageFile(bundle, bark[2]);
+    material.metallic  = 0.0f;
+    material.roughness = 1.0f; // scales the roughness texture
+    material.baseColor = BarkColor(desc);
+    return SceneBundle_AddMaterial(bundle, &material);
+}
+
+static void SetBarkMaterial(SceneBundle* bundle, const TreeDesc* desc, u32 part)
+{
+    SceneBundle_SetPrimitiveMaterial(bundle, 0u, part, AddBarkMaterial(bundle, desc));
+}
+
+u32 AddLeafMaterial(SceneBundle* bundle, const TreeDesc* desc)
+{
+    MaterialDesc material = MaterialDesc_Default();
+    material.baseColorTexture = SceneBundle_AddImageFile(bundle, treeLeafPaths[Minu32(desc->foliage.texture, TREE_NUM_LEAF_TEXTURES - 1u)]);
+    material.alphaMode   = AMaterialAlphaMode_MaskAllLods;
+    material.doubleSided = true;
+    return SceneBundle_AddMaterial(bundle, &material);
+}
+
+static void SetLeafMaterial(SceneBundle* bundle, const TreeDesc* desc, u32 part)
+{
+    SceneBundle_SetPrimitiveMaterial(bundle, 0u, part, AddLeafMaterial(bundle, desc));
 }
 
 SceneBundle* GenerateTree(const TreeDesc* desc, const char* name)
 {
-    ArenaMark arenaMark = ArenaSave(&GlobalArena);
+    ArenaMark arenaMark = ArenaSave(TreeArena());
     TreeSkeleton skeleton = { 0 };
-    skeleton.branches = (TreeBranch*)ArenaAllocGlobal(sizeof(TreeBranch) * TREE_MAX_BRANCHES);
+    skeleton.branches = (TreeBranch*)TreeAlloc(sizeof(TreeBranch) * TREE_MAX_BRANCHES);
     GrowSkeleton(&skeleton, desc);
 
     const char** bark = treeBarkPaths[Minu32(desc->barkTexture, TREE_NUM_BARK_TEXTURES - 1u)];
@@ -994,20 +842,12 @@ SceneBundle* GenerateTree(const TreeDesc* desc, const char* name)
     if (numParts == 0u)
     {
         AX_WARN("tree has no geometry: %s", name);
-        ArenaRestore(&GlobalArena, arenaMark);
+        ArenaRestore(TreeArena(), arenaMark);
         return NULL;
     }
 
-    float3 mn = parts[0].positions[0], mx = mn;
-    for (u32 i = 0; i < numParts; i++)
-    {
-        for (u32 v = 0; v < parts[i].numVertices; v++)
-        {
-            float3 p = parts[i].positions[v];
-            mn = (float3){ Minf32(mn.x, p.x), Minf32(mn.y, p.y), Minf32(mn.z, p.z) };
-            mx = (float3){ Maxf32(mx.x, p.x), Maxf32(mx.y, p.y), Maxf32(mx.z, p.z) };
-        }
-    }
+    float3 mn, mx;
+    PartBounds(parts, numParts, &mn, &mx);
 
     // a bare tree gets no impostor, it disappears on the last lod
     u32 impostorPart = TREE_MAX_PARTS;
@@ -1016,10 +856,9 @@ SceneBundle* GenerateTree(const TreeDesc* desc, const char* name)
     {
         impostorPart = numParts++;
         AllocPart(&parts[impostorPart], true);
-        atlas = (u32*)ArenaAllocGlobal(sizeof(u32) * TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS);
-        f32 barkTint[3];
-        u32 packed = BarkColor(desc);
-        for (u32 c = 0; c < 3u; c++) barkTint[c] = (f32)((packed >> (c * 8u)) & 0xFFu) * (1.0f / 255.0f);
+        atlas = (u32*)TreeAlloc(sizeof(u32) * TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS);
+        ALIGNSIMD f32 barkTint[4];
+        VecStore(barkTint, UnpackColor4Uint(BarkColor(desc)));
         BuildImpostor(&parts[impostorPart], atlas, desc->createTrunk ? &parts[0] : NULL, bark[0], barkTint,
                       &parts[leafPart], leafPath, mn, mx);
     }
@@ -1037,32 +876,17 @@ SceneBundle* GenerateTree(const TreeDesc* desc, const char* name)
     for (u32 i = 0; i < numParts; i++)
     {
         CopyPart(&builders[i], &parts[i], desc->scale);
+        if (i == leafPart) { SetLeafMaterial(bundle, desc, i); continue; }
+        if (i != impostorPart) { SetBarkMaterial(bundle, desc, i); continue; }
+
         MaterialDesc material = MaterialDesc_Default();
-        if (i == impostorPart)
-        {
-            material.baseColorTexture = SceneBundle_AddImageMemory(bundle, atlas, TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS, TREE_IMPOSTOR_SIZE);
-            material.alphaMode   = AMaterialAlphaMode_MaskAllLods;
-            material.alphaCutoff = 0.35f; // mips thin the coverage out
-            material.doubleSided = true;
-        }
-        else if (i == leafPart)
-        {
-            material.baseColorTexture = SceneBundle_AddImageFile(bundle, leafPath);
-            material.alphaMode   = AMaterialAlphaMode_MaskAllLods;
-            material.doubleSided = true;
-        }
-        else
-        {
-            material.baseColorTexture         = SceneBundle_AddImageFile(bundle, bark[0]);
-            material.normalTexture            = SceneBundle_AddImageFile(bundle, bark[1]);
-            material.metallicRoughnessTexture = SceneBundle_AddImageFile(bundle, bark[2]);
-            material.metallic  = 0.0f;
-            material.roughness = 1.0f; // scales the roughness texture
-            material.baseColor = BarkColor(desc);
-        }
+        material.baseColorTexture = SceneBundle_AddImageMemory(bundle, atlas, TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS, TREE_IMPOSTOR_SIZE);
+        material.alphaMode   = AMaterialAlphaMode_MaskAllLods;
+        material.alphaCutoff = 0.35f; // mips thin the coverage out
+        material.doubleSided = true;
         SceneBundle_SetPrimitiveMaterial(bundle, 0u, i, SceneBundle_AddMaterial(bundle, &material));
     }
-    ArenaRestore(&GlobalArena, arenaMark);
+    ArenaRestore(TreeArena(), arenaMark);
     return bundle;
 }
 
@@ -1300,7 +1124,7 @@ void TreeDescRemove(TreePreset preset)
     if (FileExist(path)) RemoveFile(path);
 }
 
-void FreeTreeBundle(SceneBundle* bundle)
+void FreeRuntimeBundle(SceneBundle* bundle)
 {
     if (!bundle) return;
     FreeSceneBundle(bundle);
