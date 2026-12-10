@@ -150,6 +150,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Animation.c
     Source/Gameplay/Gameplay.c
     Source/Gameplay/Harvest.c
+    Source/Gameplay/Tools.c
     Source/Gameplay/HitShake.c
     Source/Gameplay/Debris.c
     Source/Gameplay/Placeables.c
