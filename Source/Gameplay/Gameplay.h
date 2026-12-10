@@ -46,10 +46,15 @@ typedef struct Tool_
 {
     // held in the right hand through the character's Socket_<Tool> node (child of the RightHand joint,
     // authored in Biker.blend): tool mesh space -> hand joint space
-    v128f socketPos; // meters, hand joint space
-    v128f socketRot; // quaternion
+    v128f socketPos;   // meters, hand joint space
+    v128f socketRot;   // quaternion
+    // used when the character has no socket for the tool: offset along the tool axes, degrees
+    v128f offset;
+    float3 euler;
     EntityID id;
-    f32 scale;       // socket scale, mesh units -> meters
+    f32 scale;         // mesh units -> meters, the socket's when there is one
+    f32 manualScale;
+    bool hasSocket;
     u32 numEntity;
     float3 tip;    // contact point on the working part, in mesh units
     f32 tipRadius; // meters
