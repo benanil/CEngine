@@ -121,11 +121,14 @@ bool Tools_Hold(const Tool* tool, RenderSet* surfaceSet, mat4x4 hand, v128f char
     float3 tip = F3Add(Vec3Get(position), QMulVec3(F3MulF(tool->tip, tool->scale), rotation));
     *outTip = tip;
 
-    GizmoSetLineWidth(0.006f);
-    u32 tipColor = touching ? 0xFF00FF00u : 0xFF0000FFu; // green touching, red not
-    v128f tipV = VecSetR(tip.x, tip.y, tip.z, 0.0f);
-    for (u32 axis = 0; axis < 3; axis++)
-        GizmoRing(tipV, toolAxes.r[axis], tool->tipRadius, tipColor);
+    if (false)
+    {
+        GizmoSetLineWidth(0.006f);
+        u32 tipColor = touching ? 0xFF00FF00u : 0xFF0000FFu; // green touching, red not
+        v128f tipV = VecSetR(tip.x, tip.y, tip.z, 0.0f);
+        for (u32 axis = 0; axis < 3; axis++)
+            GizmoRing(tipV, toolAxes.r[axis], tool->tipRadius, tipColor);
+    }
 
     for (u32 i = 0; i < tool->numEntity; i++)
     {

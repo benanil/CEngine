@@ -78,6 +78,9 @@ struct VSOutput
     float4   shadowPos2 : TEXCOORD5;
     float    viewDepth  : TEXCOORD6;
     float3   worldPos   : TEXCOORD11;
+#ifdef CAMERA_DITHER_SKINNED
+    float3   toCamera   : TEXCOORD12; // same math as SkinnedDepthOnly, so near camera dissolve holes match
+#endif
     nointerpolation float3 cascadeSplits : TEXCOORD7;
     nointerpolation uint   materialIndex : TEXCOORD8;
 };
@@ -112,6 +115,9 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     o.tangent   = tbn[1];
     o.bitangent = cross(tbn[2], tbn[1]) * tangentHandedness;
     o.worldPos  = finalWorldPos;
+#ifdef CAMERA_DITHER_SKINNED
+    o.toCamera  = uCameraPosition.xyz - finalWorldPos;
+#endif
     ShadowCascadeBuffer cascades = sShadowCascades[0];
     o.shadowPos0 = MulShadowCascade(cascades, 0u, float4(finalWorldPos, 1.0));
     o.shadowPos1 = MulShadowCascade(cascades, 1u, float4(finalWorldPos, 1.0));
@@ -124,6 +130,9 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
 
 float4 frag(VSOutput input) : SV_Target0
 {
+#ifdef CAMERA_DITHER_SKINNED
+    if (CameraDitherDiscarded(input.toCamera, input.position.xy)) discard;
+#endif
     MaterialGPU material = sMaterials[input.materialIndex];
     TextureDescriptor albedo = sTextureDescriptors[material.AlbedoNormalDescriptor & 0xFFFF];
     TextureDescriptor normalDesc = sTextureDescriptors[(material.AlbedoNormalDescriptor >> 16)];

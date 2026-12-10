@@ -87,6 +87,9 @@ struct VSOutput
     f16_3_io bitangent   : TEXCOORD1;
     float    viewDepth   : TEXCOORD6;
     float3   worldPos    : TEXCOORD11;
+#ifdef CAMERA_DITHER_SURFACE
+    float3   toCamera    : TEXCOORD12; // same math as the depth prepass, so near camera dissolve holes match
+#endif
     nointerpolation f16_4_io vertexColor : COLOR0;
     nointerpolation uint     materialIndexLod : TEXCOORD8;
 };
@@ -127,6 +130,9 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     o.bitangent = tbn[0];
     o.vertexColor = f16_4_io(UnpackAVertexColor(input.aPos));
     o.worldPos  = finalWorldPos;
+#ifdef CAMERA_DITHER_SURFACE
+    o.toCamera  = uCameraPosition.xyz - finalWorldPos;
+#endif
     o.viewDepth = dot(finalWorldPos - uCameraPosition.xyz, uCameraForward.xyz);
     o.materialIndexLod = PrimitiveGroup_MaterialIndex(group) | (EntityGetFade(entity) << MATERIAL_FADE_SHIFT) | (lod << 30);
     return o;
@@ -134,7 +140,11 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
 
 float4 frag(VSOutput input) : SV_Target0
 {
+#ifdef CAMERA_DITHER_SURFACE
+    if (SurfaceDitherDiscarded(UnpackMaterialFade(input.materialIndexLod), input.toCamera, input.position.xy)) discard;
+#else
     if (EntityDitherDiscarded(UnpackMaterialFade(input.materialIndexLod), input.position.xy)) discard;
+#endif
     MaterialGPU material = sMaterials[input.materialIndexLod & 0x03FFFFFFu];
     TextureDescriptor albedo = sTextureDescriptors[material.AlbedoNormalDescriptor & 0xFFFF];
     TextureDescriptor normalDesc = sTextureDescriptors[(material.AlbedoNormalDescriptor >> 16)];

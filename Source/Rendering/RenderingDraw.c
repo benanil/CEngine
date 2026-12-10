@@ -230,7 +230,17 @@ static void DrawRenderBufferDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* 
         SDL_BindGPUFragmentStorageBuffers(pass, 0, fragmentBuffers, 2);
     }
     if (useShadow) SDL_PushGPUVertexUniformData(cmd, 0, &ctx->cascadeIndex, sizeof(u32));
-    else SDL_PushGPUVertexUniformData(cmd, 0, &ctx->viewProj, sizeof(mat4x4));
+    else
+    {
+        // camera position drives the near camera dissolve in SurfaceDepthOnly, must match the forward pass
+        struct { mat4x4 viewProj; f32 cameraPosition[4]; } depthParams;
+        depthParams.viewProj = ctx->viewProj;
+        depthParams.cameraPosition[0] = g_Camera.position.x;
+        depthParams.cameraPosition[1] = g_Camera.position.y;
+        depthParams.cameraPosition[2] = g_Camera.position.z;
+        depthParams.cameraPosition[3] = 0.0f;
+        SDL_PushGPUVertexUniformData(cmd, 0, &depthParams, sizeof(depthParams));
+    }
     SDL_DrawGPUIndexedPrimitivesIndirect(pass, buffers->draw.args, 0, renderSet->numGroups * MESH_LOD_COUNT);
 }
 

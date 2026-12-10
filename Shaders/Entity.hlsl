@@ -15,6 +15,13 @@ typedef u32 EntityFlags;
 // surface passes carry material index (bits 0-25), dissolve level (26-28) and lod (30-31) in one uint
 #define MATERIAL_FADE_SHIFT 26u
 
+// near camera screen door dissolve, comment a toggle out to turn it off for that mesh type
+#define CAMERA_DITHER_SURFACE // static meshes and foliage
+#define CAMERA_DITHER_SKINNED // animated characters
+// closer than this to the camera a surface is fully dissolved, solid again from CAMERA_DITHER_END
+#define CAMERA_DITHER_START 0.2f
+#define CAMERA_DITHER_END   0.4f
+
 typedef struct Entity_
 {
     float4 position;
@@ -36,10 +43,28 @@ u32 UnpackMaterialFade(u32 materialFadeLod) {
     return (materialFadeLod >> MATERIAL_FADE_SHIFT) & 7u;
 }
 
+float DitherNoise(float2 pixel) {
+    return frac(52.9829189f * frac(dot(floor(pixel), float2(0.06711056f, 0.00583715f))));
+}
+
 // screen door dissolve, every surface pass must use this so depth and color holes match
 bool EntityDitherDiscarded(u32 fade, float2 pixel) {
-    float noise = frac(52.9829189f * frac(dot(floor(pixel), float2(0.06711056f, 0.00583715f))));
-    return noise < float(fade) * (1.0f / 8.0f);
+    return DitherNoise(pixel) < float(fade) * (1.0f / 8.0f);
+}
+
+// 0 far from the camera, 1 inside CAMERA_DITHER_START
+float CameraDitherAmount(float3 toCamera) {
+    return saturate((CAMERA_DITHER_END - length(toCamera)) * (1.0f / (CAMERA_DITHER_END - CAMERA_DITHER_START)));
+}
+
+// entity dissolve plus a fade for surfaces near the camera, so the camera sees through walls and props it touches.
+// depth prepass and forward pass must feed the same distance or depth holes and color holes drift apart
+bool SurfaceDitherDiscarded(u32 fade, float3 toCamera, float2 pixel) {
+    return DitherNoise(pixel) < max(float(fade) * (1.0f / 8.0f), CameraDitherAmount(toCamera));
+}
+
+bool CameraDitherDiscarded(float3 toCamera, float2 pixel) {
+    return DitherNoise(pixel) < CameraDitherAmount(toCamera);
 }
 
 u32 EntityGetPrimitiveID(in Entity e) {

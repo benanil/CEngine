@@ -8,6 +8,7 @@
 cbuffer vs_params : register(b0, space1)
 {
     float4x4 uViewProj;
+    float4   uCameraPosition; // main camera, for the near camera dissolve
 };
 
 StructuredBuffer<Entity>            sEntities           : register(t0);
@@ -33,6 +34,9 @@ struct VSInput {
 struct VSOutput {
     float4 position : SV_Position;
     f16_2_io texCoords : TEXCOORD0;
+#ifdef CAMERA_DITHER_SKINNED
+    float3 toCamera : TEXCOORD2;
+#endif
     nointerpolation uint materialIndex : TEXCOORD1;
 };
 
@@ -56,12 +60,18 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID,
     VSOutput o;
     o.position = mul(uViewProj, float4(finalWorldPos, 1.0));
     o.texCoords = input.aTexCoords;
+#ifdef CAMERA_DITHER_SKINNED
+    o.toCamera = uCameraPosition.xyz - finalWorldPos;
+#endif
     o.materialIndex = PrimitiveGroup_MaterialIndex(group);
     return o;
 }
 
 float frag(VSOutput input) : SV_Target0
 {
+#ifdef CAMERA_DITHER_SKINNED
+    if (CameraDitherDiscarded(input.toCamera, input.position.xy)) discard;
+#endif
     MaterialGPU material = sMaterials[input.materialIndex];
 	u16 flags = (u16)(material.metallicRoughnessDescriptorAndFlags >> 16);
 	if (MaterialIsAlphaMasked(flags))

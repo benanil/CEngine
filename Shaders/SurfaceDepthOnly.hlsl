@@ -9,6 +9,7 @@
 cbuffer vs_params : register(b0, space1)
 {
     float4x4 uViewProj;
+    float4   uCameraPosition; // main camera, for the near camera dissolve
 };
 
 StructuredBuffer<Entity>         sEntities          : register(t0);
@@ -35,6 +36,9 @@ struct VSOutput
     float4 position : SV_Position;
     f16_2_io texCoords : TEXCOORD0;
     f16_4_io vertexColor : COLOR0;
+#ifdef CAMERA_DITHER_SURFACE
+    float3 toCamera : TEXCOORD2;
+#endif
     nointerpolation uint materialIndex : TEXCOORD1;
 };
 
@@ -63,13 +67,20 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("Dra
     o.position = mul(uViewProj, float4(finalWorldPos, 1.0));
     o.texCoords = input.aTexCoords;
     o.vertexColor = f16_4_io(UnpackAVertexColor(input.aPos));
+#ifdef CAMERA_DITHER_SURFACE
+    o.toCamera = uCameraPosition.xyz - finalWorldPos;
+#endif
     o.materialIndex = PrimitiveGroup_MaterialIndex(group) | (EntityGetFade(entity) << MATERIAL_FADE_SHIFT) | (lod << 30);
     return o;
 }
 
 float frag(VSOutput input) : SV_Target0
 {
+#ifdef CAMERA_DITHER_SURFACE
+    if (SurfaceDitherDiscarded(UnpackMaterialFade(input.materialIndex), input.toCamera, input.position.xy)) discard;
+#else
     if (EntityDitherDiscarded(UnpackMaterialFade(input.materialIndex), input.position.xy)) discard;
+#endif
     MaterialGPU material = sMaterials[input.materialIndex & 0x03FFFFFFu];
 	u16 flags = (u16)(material.metallicRoughnessDescriptorAndFlags >> 16);
 	if (MaterialAlphaTestsLod(flags, input.materialIndex >> 30) && MaterialIsAlphaMasked(flags))
