@@ -138,7 +138,16 @@ static s32 LoadObjectAsync(void* userData)
     BundleDesc desc = { .path = modelPaths[idx], .transient = true };
     if (modelGenerators[idx])
     {
+        // runs on a worker thread: generator scratch must not bump the main thread's GlobalArena
+        ArenaScratch genArena;
+        if (!ArenaBeginScratch(&genArena, ARENA_SCRATCH_SIZE, toolNames[idx]))
+        {
+            AX_WARN("model generation failed: scratch arena allocation failed: %s", toolNames[idx]);
+            loadedModels[idx] = NULL;
+            return 0;
+        }
         generatedModels[idx] = modelGenerators[idx]();
+        ArenaEndScratch(&genArena);
         desc = (BundleDesc){ .path = toolNames[idx], .runtime = generatedModels[idx], .transient = true };
     }
     loadedModels[idx] = Scene_StageBundle(&desc);

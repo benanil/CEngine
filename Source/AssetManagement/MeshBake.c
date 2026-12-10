@@ -683,6 +683,21 @@ s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, voi
                 AX_WARN("mesh %d primitive %d has invalid index type: %d", m, p, primitive->indexType);
                 continue;
             }
+            // a skinned bundle can carry meshes without a skin (props parented to a bone), they have no
+            // joint or weight streams to read, drop them instead of baking garbage
+            const u32 skinAttribs = AAttribType_JOINTS | AAttribType_WEIGHTS;
+            if (isSkinned && (primitive->attributes & skinAttribs) != skinAttribs)
+            {
+                AX_WARN("mesh %d (%s) primitive %d has no joints or weights in a skinned bundle, skipped",
+                        m, mesh.name ? mesh.name : "", p);
+                primitive->numVertices = 0;
+                primitive->numIndices  = 0;
+                MemsetZero(primitive->lodIndexOffset, sizeof(primitive->lodIndexOffset));
+                MemsetZero(primitive->lodNumIndices, sizeof(primitive->lodNumIndices));
+                MemsetZero(primitive->lodVertexOffset, sizeof(primitive->lodVertexOffset));
+                MemsetZero(primitive->lodNumVertices, sizeof(primitive->lodNumVertices));
+                continue;
+            }
 
             u32 primitiveVertexCursor = vertexCursor;
             u32 primitiveIndexCursor = indexCursor;

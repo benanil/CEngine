@@ -294,11 +294,23 @@ static bool BundleCacheAcquireBundle(SceneBundleStage* stage)
         return false;
     }
 
-    if (isRuntime) ResetRuntimeGeometryTotals(bundle);
-    if (isRuntime && !BakeSceneMeshesAndAnimations(bundle, &vertexHeapPtr, &indexHeapPtr))
+    if (isRuntime)
     {
-        AX_WARN("asset import failed during mesh bake: %s vertices=%d indices=%d", stage->path, bundle->totalVertices, bundle->totalIndices);
-        return false;
+        ResetRuntimeGeometryTotals(bundle);
+        // stages are prepared on async workers: bake scratch must not bump the main thread's GlobalArena
+        ArenaScratch bakeArena;
+        if (!ArenaBeginScratch(&bakeArena, ARENA_SCRATCH_SIZE, "RuntimeBundleBake"))
+        {
+            AX_WARN("asset import failed: scratch arena allocation failed: %s", stage->path);
+            return false;
+        }
+        bool bakeOk = BakeSceneMeshesAndAnimations(bundle, &vertexHeapPtr, &indexHeapPtr) != 0;
+        ArenaEndScratch(&bakeArena);
+        if (!bakeOk)
+        {
+            AX_WARN("asset import failed during mesh bake: %s vertices=%d indices=%d", stage->path, bundle->totalVertices, bundle->totalIndices);
+            return false;
+        }
     }
     stage->bundle = bundle;
     AddBundleCacheEntry(bundle, vertexHeapPtr, indexHeapPtr, baked, stage->cacheKey);
