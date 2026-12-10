@@ -1,6 +1,7 @@
 
 #include <SDL3/SDL_cpuinfo.h>
 #include <SDL3/SDL_mutex.h>
+#include <SDL3/SDL_filesystem.h>
 
 #include "Include/GLTFParser.h"
 #include "Include/FileSystem.h"
@@ -11,6 +12,7 @@
 #include "Include/ParallelFor.h"
 #include "Include/BasisBinding.h"
 #include "Include/BasisCompressWrapper.h"
+#include "Include/Random.h"
 
 // one image's basis-compress job: resolved path/type up front (pass 1), compressed in
 // parallel (pass 2), metadata written back out in original order (pass 3)
@@ -59,6 +61,31 @@ static void SceneImageCompressRange(u32 begin, u32 end, void* userData)
     SceneImageCompressJob* jobs = (SceneImageCompressJob*)userData;
     for (u32 i = begin; i < end; i++)
         SceneImageCompressRun(&jobs[i]);
+}
+
+// basis texture type of a scene image from the materials using it: 1 normal, 2 metallic
+// roughness, 0 albedo. base color wins, any albedo use makes it neither normal nor MR
+static s32 SceneImageType(const SceneBundle* scene, s32 image)
+{
+    bool isNormal = false;
+    bool isMR     = false;
+    for (s32 j = 0; j < scene->numMaterials; j++)
+    {
+        const AMaterial* m = &scene->materials[j];
+        if (m->baseColorTexture.index < scene->numTextures &&
+            scene->textures[m->baseColorTexture.index].source == image)
+            return 0;
+
+        if (m->textures[0].index < scene->numTextures)
+            isNormal |= (scene->textures[m->textures[0].index].source == image);
+
+        if (m->metallicRoughnessTexture.index < scene->numTextures)
+            isMR |= (scene->textures[m->metallicRoughnessTexture.index].source == image);
+
+        if (m->specularTexture.index < scene->numTextures)
+            isMR |= (scene->textures[m->specularTexture.index].source == image);
+    }
+    return (isNormal ? 1 : 0) | (isMR ? 2 : 0);
 }
 
 void SaveSceneImages(SceneBundle* scene, const char* savePath, bool deleteRemaining)
@@ -111,38 +138,7 @@ void SaveSceneImages(SceneBundle* scene, const char* savePath, bool deleteRemain
         SmallMemCpy(job->outPath + baseLen, name, nameLen);
         SmallMemCpy(job->outPath + baseLen + nameLen, ".basis", 7);
 
-        bool isNormal = false;
-        bool isMR     = false; // metallic roughness
-
-        for (s32 j = 0; j < scene->numMaterials; j++)
-        {
-            AMaterial m = scene->materials[j];
-
-            if (m.textures[0].index < scene->numTextures)
-                isNormal |= (scene->textures[m.textures[0].index].source == i);
-
-            if (m.metallicRoughnessTexture.index < scene->numTextures)
-                isMR |= (scene->textures[m.metallicRoughnessTexture.index].source == i);
-
-            if (m.specularTexture.index < scene->numTextures)
-                isMR |= (scene->textures[m.specularTexture.index].source == i);
-        }
-
-        // baseColor wins -> it's neither normal nor MR
-        for (s32 j = 0; j < scene->numMaterials; j++)
-        {
-            AMaterial m = scene->materials[j];
-
-            if (m.baseColorTexture.index < scene->numTextures &&
-                scene->textures[m.baseColorTexture.index].source == i)
-            {
-                isNormal = false;
-                isMR     = false;
-                break;
-            }
-        }
-
-        job->type = (isNormal ? 1 : 0) | (isMR ? 2 : 0);
+        job->type = SceneImageType(scene, i);
         AX_LOG("output path: %s", job->outPath);
     }
 
@@ -387,4 +383,130 @@ s32 LoadBundleImagesFromCache(const char* gltfPath, SceneBundle* bundle, Texture
     if (!FileExist(path)) SaveSceneImages(bundle, path, false);
     if (!FileExist(path)) return 1; // not saved
     return LoadSceneImages(path, staging, bundle->numImages);
+}
+/*//////////////////////////////////////////////////////////////////////////*/
+/*                         Shared Per Image Basis Cache                     */
+/*//////////////////////////////////////////////////////////////////////////*/
+
+// cacheDir/<key>.basis, key = normalized source path (case and slash insensitive), file
+// size, write time and texture type. same source used by many bundles compresses once.
+// out: false for path-less images
+static bool BuildSharedBasisPath(const char* src, s32 type, const char* cacheDir, char out[2048])
+{
+    if (!src || src[0] == '\0') return false;
+
+    u64 hash = 14695981039346656037ull;
+    for (const char* p = src; *p; p++)
+    {
+        char c = *p == '\\' ? '/' : ToLower(*p);
+        hash = (hash ^ (u64)(unsigned char)c) * 1099511628211ull;
+    }
+    SDL_PathInfo info;
+    if (SDL_GetPathInfo(src, &info))
+    {
+        hash = MurmurHash(hash ^ info.size);
+        hash = MurmurHash(hash ^ (u64)info.modify_time);
+    }
+    hash = MurmurHash(hash ^ (u64)type);
+
+    s32 dirLen = StringLengthSafe(cacheDir, 1900);
+    SmallMemCpy(out, cacheDir, dirLen);
+    char* p = out + dirLen;
+    *p++ = '/';
+    p += IntToString(p, (s64)(hash >> 1), 0);
+    SmallMemCpy(p, ".basis", 7);
+    return true;
+}
+
+// compresses into outPath.tmp and renames, so a reader never sees a half written file
+static void SharedBasisCompressRange(u32 begin, u32 end, void* userData)
+{
+    SceneImageCompressJob* jobs = (SceneImageCompressJob*)userData;
+    for (u32 i = begin; i < end; i++)
+    {
+        SceneImageCompressJob* job = &jobs[i];
+        char tmpPath[2048 + 8];
+        s32 outLen = StringLengthSafe(job->outPath, sizeof(job->outPath));
+        SmallMemCpy(tmpPath, job->outPath, outLen);
+        SmallMemCpy(tmpPath + outLen, ".tmp", 5);
+
+        SDL_Semaphore* slots = GetImageCompressSlots();
+        SDL_WaitSemaphore(slots);
+        job->result = basis_compress_file(job->srcPath, tmpPath, job->type, 16, 0, -1, false);
+        SDL_SignalSemaphore(slots);
+
+        if (job->result || RenameFile(tmpPath, job->outPath))
+        {
+            AX_WARN("shared basis compress failed: %s (%d)", job->srcPath, job->result);
+            RemoveFile(tmpPath);
+        }
+    }
+}
+
+void BakeSharedBasisImages(SceneBundle* bundle, const char* cacheDir)
+{
+    u32 numImages = bundle->numImages > 0 ? (u32)bundle->numImages : 0u;
+    if (numImages == 0u) return;
+
+    // SDL_calloc, not arena: this can run on a worker thread
+    SceneImageCompressJob* jobs = (SceneImageCompressJob*)SDL_calloc(numImages, sizeof(SceneImageCompressJob));
+    u32 numJobs = 0u;
+    for (u32 i = 0; i < numImages; i++)
+    {
+        SceneImageCompressJob* job = &jobs[numJobs];
+        const char* src = bundle->images[i].path;
+        job->type = SceneImageType(bundle, (s32)i);
+        if (!BuildSharedBasisPath(src, job->type, cacheDir, job->outPath) || FileExist(job->outPath))
+            continue;
+
+        s32 srcLen = StringLengthSafe(src, sizeof(job->srcPath) - 1);
+        SmallMemCpy(job->srcPath, src, srcLen);
+        job->srcPath[srcLen] = '\0';
+        numJobs++;
+    }
+
+    if (numJobs > 0u)
+    {
+        EnsurePath(jobs[0].outPath);
+        basis_encoder_init();
+        ParallelFor(numJobs, 1u, SharedBasisCompressRange, jobs);
+        AX_LOG("shared basis cache compressed %d/%d images", numJobs, numImages);
+    }
+    SDL_free(jobs);
+}
+
+s32 LoadSharedBasisImages(SceneBundle* bundle, const char* cacheDir, Texture* textures)
+{
+    u32 numImages = bundle->numImages > 0 ? (u32)bundle->numImages : 0u;
+    if (numImages == 0u) return 1;
+
+    SceneImageLoadJob* jobs = (SceneImageLoadJob*)SDL_malloc(numImages * sizeof(SceneImageLoadJob));
+    u32 numJobs = 0u;
+    s32 result = 1;
+    for (u32 i = 0; i < numImages; i++)
+    {
+        s32 type = SceneImageType(bundle, (s32)i);
+        textures[i].type     = (u32)type;
+        textures[i].channels = (type & 3) ? 2u : 4u;
+
+        SceneImageLoadJob* job = &jobs[numJobs];
+        if (!BuildSharedBasisPath(bundle->images[i].path, type, cacheDir, job->basisPath))
+        {
+            AX_WARN("shared basis image has no source path index:%d", i);
+            textures[i] = rCreateTexture(32, 32, NULL, TEX_FMT_8UNORM1, 0, TEX_SAMPLER, "BasisNoMetadata");
+            result = 2;
+            continue;
+        }
+        job->dst         = &textures[i];
+        job->textureType = type;
+        job->failed      = 0;
+        numJobs++;
+    }
+
+    ParallelFor(numJobs, 1u, SceneImageLoadRange, jobs);
+    for (u32 j = 0; j < numJobs; j++)
+        if (jobs[j].failed) result = 2;
+
+    SDL_free(jobs);
+    return result;
 }

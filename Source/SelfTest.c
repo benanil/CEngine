@@ -295,7 +295,10 @@ static void TestFoliageParams(void)
     Foliage_GetParams(0, &base);
     CHECK(base.density == 7.0f);
 
-    u32 rock = Foliage_NumTypes() - 1u;
+    // rock variants register as ProcRock0..3, before the procedural trees
+    u32 rock = 0u;
+    while (rock < Foliage_NumTypes() && !StringEqual(Foliage_TypeName(rock), "ProcRock", 8)) rock++;
+    if (!CHECK(rock < Foliage_NumTypes())) return;
     FoliageParams params;
     Foliage_GetParams(rock, &params);
     params.colliderRadius = 0.5f;
@@ -337,11 +340,14 @@ static u32 CountRocks(u32 key, u32* numWithKey)
     return count;
 }
 
-// full terrain generation is slow, these tests only need enough chunks to hold some foliage
+// full terrain generation is slow, these tests only need enough chunks to hold some foliage.
+// numEntities counts render nodes and multi node foliage reaches the minimum from a few
+// chunks, so also pump until a rock is placed (rocks are rare, the rock tests need one)
 static void PumpTerrain(void)
 {
     const RenderSet* set = &Foliage_GetScene()->surfaceSet;
-    for (u32 i = 0; i < 400 && set->numEntities < SELF_TEST_MIN_FOLIAGE; i++)
+    FoliageInstance rock;
+    for (u32 i = 0; i < 400 && (set->numEntities < SELF_TEST_MIN_FOLIAGE || !FindRock(&rock)); i++)
     {
         tUpdate();
         SDL_Delay(2);

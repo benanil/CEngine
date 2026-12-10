@@ -13,4 +13,11 @@ int LoadSceneImages(const char* texturePath, struct Texture_* textures, int numI
 // loads the cached basis images of a gltf into a bundle local staging array
 int LoadBundleImagesFromCache(const char* gltfPath, struct SceneBundle_* bundle, struct Texture_* staging);
 
+// shared per image basis cache (cacheDir/<key>.basis), key = normalized source path, size,
+// write time and texture type, so a source used by many bundles compresses once.
+// bake compresses the missing entries, callers serialize bakes. load is safe concurrently.
+// load result: 1 fine, 2 some image failed (placeholder texture written)
+void BakeSharedBasisImages(struct SceneBundle_* bundle, const char* cacheDir);
+int  LoadSharedBasisImages(struct SceneBundle_* bundle, const char* cacheDir, struct Texture_* textures);
+
 #endif

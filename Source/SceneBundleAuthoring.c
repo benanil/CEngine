@@ -23,6 +23,7 @@
 #include <SDL3/SDL_mutex.h>
 
 #define RUNTIME_IMAGE_DIR "Cache/RuntimeImages"
+#define RUNTIME_BASIS_DIR RUNTIME_IMAGE_DIR "/Basis"
 
 static SDL_SpinLock gBakeMutexLock;
 static SDL_Mutex*   gBakeMutex;
@@ -33,11 +34,6 @@ static SDL_Mutex* BakeMutex(void)
     if (!gBakeMutex) gBakeMutex = SDL_CreateMutex();
     SDL_UnlockSpinlock(&gBakeMutexLock);
     return gBakeMutex;
-}
-
-static u64 HashCombine64(u64 hash, u64 value)
-{
-    return MurmurHash(hash ^ value);
 }
 
 static char* WriteU63(char* p, u64 value)
@@ -185,47 +181,15 @@ void SceneBundle_SetMaterial(SceneBundle* bundle, u32 material)
             bundle->meshes[m].primitives[p].material = (u16)material;
 }
 
-static void BuildRuntimeImageCachePath(const SceneBundle* bundle, char* out)
-{
-    u64 hash = 0u;
-    for (s32 i = 0; i < bundle->numImages; i++)
-    {
-        const char* path = bundle->images[i].path;
-        if (!path) continue;
-        hash = XXH3_64bits_withSeed(path, (size_t)StringLength(path), hash);
-        SDL_PathInfo info;
-        if (SDL_GetPathInfo(path, &info))
-        {
-            hash = HashCombine64(hash, info.size);
-            hash = HashCombine64(hash, (u64)info.modify_time);
-        }
-    }
-    for (s32 m = 0; m < bundle->numMaterials; m++)
-    {
-        const AMaterial* material = &bundle->materials[m];
-        hash = HashCombine64(hash, material->baseColorTexture.index);
-        hash = HashCombine64(hash, material->textures[0].index);
-        hash = HashCombine64(hash, material->metallicRoughnessTexture.index);
-    }
-    char* p = WStr(out, RUNTIME_IMAGE_DIR "/");
-    p = WriteU63(p, hash);
-    p = WStr(p, "/images.bdc");
-    *p = '\0';
-}
-
 s32 RuntimeBundleImages_Load(SceneBundle* bundle, Texture* staging)
 {
     if (bundle->numImages <= 0) return 1;
 
-    char cachePath[512];
-    BuildRuntimeImageCachePath(bundle, cachePath);
+    // per image cache shared by every runtime bundle, one bake at a time so two bundles
+    // never compress the same source concurrently. entries land via rename, loads need no lock
     SDL_Mutex* mutex = BakeMutex();
     SDL_LockMutex(mutex);
-    if (!FileExist(cachePath))
-    {
-        EnsurePath(cachePath);
-        SaveSceneImages(bundle, cachePath, false);
-    }
+    BakeSharedBasisImages(bundle, RUNTIME_BASIS_DIR);
     SDL_UnlockMutex(mutex);
-    return LoadSceneImages(cachePath, staging, bundle->numImages) == 1;
+    return LoadSharedBasisImages(bundle, RUNTIME_BASIS_DIR, staging) == 1;
 }

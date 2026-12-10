@@ -5,6 +5,8 @@
 #include "Include/FileSystem.h"
 #include "Include/Async.h"
 #include "Include/Bitset.h"
+#include "Include/Algorithm.h"
+#include "Include/Random.h"
 #include "Math/Half.h"
 #include "Math/Vector.h"
 
@@ -296,6 +298,56 @@ static void FreeDescriptor(TextureSystem* ts, u32 descriptorIdx)
 
     BitsetReset(ts->descriptorSlots, (s32)descriptorIdx);
     ts->descriptors[descriptorIdx] = (TextureDescriptor){0};
+    ts->descriptorKeys[descriptorIdx] = 0u;
+    ts->descriptorRefs[descriptorIdx] = 0u;
+}
+
+// one material reference to a descriptor, defaults are permanent and never counted
+static void RetainDescriptor(TextureSystem* ts, u32 descriptorIdx)
+{
+    if (descriptorIdx < TextureDesc_DefaultCount || descriptorIdx >= MAX_TEXTURE_DESCRIPTORS) return;
+    ts->descriptorRefs[descriptorIdx]++;
+}
+
+// drops one material reference, the descriptor and its atlas item are freed with the last one
+static void ReleaseDescriptor(TextureSystem* ts, u32 descriptorIdx)
+{
+    if (descriptorIdx < TextureDesc_DefaultCount || descriptorIdx >= MAX_TEXTURE_DESCRIPTORS) return;
+    u16* refs = &ts->descriptorRefs[descriptorIdx];
+    if (*refs > 1u)
+    {
+        (*refs)--;
+        return;
+    }
+    FreeDescriptor(ts, descriptorIdx);
+}
+
+// shareable identity of a bundle image packed as textureClass: normalized path hash
+// (case and slash insensitive) mixed with the class, since one source packs differently
+// per class. out: 0 for path-less (embedded) images, those are never shared
+static u64 BundleImageKey(const SceneBundle* bundle, u32 image, u32 textureClass)
+{
+    const char* path = bundle->images[image].path;
+    if (!path || path[0] == '\0') return 0u;
+
+    u64 hash = 14695981039346656037ull;
+    for (; *path; path++)
+    {
+        char c = *path == '\\' ? '/' : ToLower(*path);
+        hash = (hash ^ (u64)(unsigned char)c) * 1099511628211ull;
+    }
+    hash = MurmurHash(hash ^ ((u64)(textureClass + 1u) << 56));
+    return hash | 1u; // never 0
+}
+
+// out: live descriptor packed from the same image and class, TextureDesc_Invalid when none
+static u32 FindSharedDescriptor(const TextureSystem* ts, u64 key)
+{
+    if (key == 0u) return TextureDesc_Invalid;
+    for (u32 i = TextureDesc_DefaultCount; i < ts->numDescriptors; i++)
+        if (ts->descriptorKeys[i] == key)
+            return i;
+    return TextureDesc_Invalid;
 }
 
 static void MarkDescriptorOccupied(TextureSystem* ts, u32 descriptorIdx)
@@ -304,9 +356,13 @@ static void MarkDescriptorOccupied(TextureSystem* ts, u32 descriptorIdx)
     BitsetSet(ts->descriptorSlots, (s32)descriptorIdx);
 }
 
+// baked restore: slots and ref counts come back from the material table. keys are not
+// saved, restored descriptors are not shareable until the next repack
 static void RebuildDescriptorSlotsFromMaterials(TextureSystem* ts, const MaterialGPU* materials, u32 materialCount)
 {
     MemsetZero(ts->descriptorSlots, ((MAX_TEXTURE_DESCRIPTORS + 63u) >> 6) * sizeof(u64));
+    MemsetZero(ts->descriptorKeys, MAX_TEXTURE_DESCRIPTORS * sizeof(u64));
+    MemsetZero(ts->descriptorRefs, MAX_TEXTURE_DESCRIPTORS * sizeof(u16));
     for (u32 i = 0; i < TextureDesc_DefaultCount; i++)
         MarkDescriptorOccupied(ts, i);
 
@@ -315,6 +371,9 @@ static void RebuildDescriptorSlotsFromMaterials(TextureSystem* ts, const Materia
         MarkDescriptorOccupied(ts, materials[i].albedoDescriptor);
         MarkDescriptorOccupied(ts, materials[i].normalDescriptor);
         MarkDescriptorOccupied(ts, materials[i].metallicRoughnessDescriptor);
+        RetainDescriptor(ts, materials[i].albedoDescriptor);
+        RetainDescriptor(ts, materials[i].normalDescriptor);
+        RetainDescriptor(ts, materials[i].metallicRoughnessDescriptor);
     }
 }
 
@@ -322,6 +381,8 @@ static void AddDefaultDescriptors(TextureSystem* ts)
 {
     MemsetZero(ts->descriptorSlots, ((MAX_TEXTURE_DESCRIPTORS + 63u) >> 6) * sizeof(u64));
     MemsetZero(ts->descriptorPacking, sizeof(TextureDescriptorPacking) * MAX_TEXTURE_DESCRIPTORS);
+    MemsetZero(ts->descriptorKeys, MAX_TEXTURE_DESCRIPTORS * sizeof(u64));
+    MemsetZero(ts->descriptorRefs, MAX_TEXTURE_DESCRIPTORS * sizeof(u16));
     ts->numDescriptors = 0;
     // defaults sit on the permanently reserved page-0 origin block, no atlas item to track
     AddDescriptorFlags(ts, 0, NULL, 0, 0, 0, TextureDefaultSize, TextureDefaultSize, TextureDesc_DefaultAlbedo); // invalid also samples harmless default
@@ -969,6 +1030,8 @@ void TextureSystem_Init(TextureSystem* ts)
     MemsetZero(ts, sizeof(*ts));
     ts->descriptors = (TextureDescriptor*)AllocZeroTLSF(MAX_TEXTURE_DESCRIPTORS, sizeof(TextureDescriptor));
     ts->descriptorPacking = (TextureDescriptorPacking*)AllocZeroTLSF(MAX_TEXTURE_DESCRIPTORS, sizeof(TextureDescriptorPacking));
+    ts->descriptorKeys  = (u64*)AllocZeroTLSF(MAX_TEXTURE_DESCRIPTORS, sizeof(u64));
+    ts->descriptorRefs  = (u16*)AllocZeroTLSF(MAX_TEXTURE_DESCRIPTORS, sizeof(u16));
     ts->materials   = (MaterialGPU*)AllocZeroTLSF(MAX_GPU_MATERIALS, sizeof(MaterialGPU));
     ts->descriptorSlots = (u64*)AllocZeroTLSF((MAX_TEXTURE_DESCRIPTORS + 63u) >> 6, sizeof(u64));
     ts->descriptorBuffer = CreateBuffer(NULL, sizeof(TextureDescriptor) * MAX_TEXTURE_DESCRIPTORS, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, "TextureDescriptors");
@@ -988,6 +1051,8 @@ void TextureSystem_Destroy(TextureSystem* ts)
     if (ts->materialBuffer)   SDL_ReleaseGPUBuffer(g_GPUDevice, ts->materialBuffer);
     if (ts->descriptors)      DeAllocTLSF(ts->descriptors);
     if (ts->descriptorPacking) DeAllocTLSF(ts->descriptorPacking);
+    if (ts->descriptorKeys)   DeAllocTLSF(ts->descriptorKeys);
+    if (ts->descriptorRefs)   DeAllocTLSF(ts->descriptorRefs);
     if (ts->materials)        DeAllocTLSF(ts->materials);
     if (ts->descriptorSlots)  DeAllocTLSF(ts->descriptorSlots);
     MemsetZero(ts, sizeof(*ts));
@@ -1069,6 +1134,21 @@ s32 TextureSystem_AppendBundle(TextureSystem* ts, const SceneBundle* bundle, con
             MarkWantedTexture(wanted, numImages, TextureClass_Albedo, image);
     }
 
+    // images another bundle already packed in the same class reuse its descriptor
+    u32 numShared = 0;
+    for (u32 c = 0; c < TextureClass_Count; c++)
+    {
+        for (u32 i = 0; i < numImages; i++)
+        {
+            if (!wanted[c][i]) continue;
+            u32 shared = FindSharedDescriptor(ts, BundleImageKey(bundle, i, c));
+            if (shared == TextureDesc_Invalid) continue;
+            descMap[c][i] = shared;
+            wanted[c][i]  = 0;
+            numShared++;
+        }
+    }
+
     gNumCopyRequests = 0;
 
     for (u32 c = 0; c < TextureClass_Count; c++)
@@ -1094,7 +1174,10 @@ s32 TextureSystem_AppendBundle(TextureSystem* ts, const SceneBundle* bundle, con
         {
             if (!placementOk[i]) continue;
             TexturePlacement* p = &placements[i];
-            descMap[c][p->imageIndex] = AddDescriptor(ts, c, p->item, p->page, (float)p->x, (float)p->y, (float)p->width, (float)p->height);
+            u32 descriptor = AddDescriptor(ts, c, p->item, p->page, (float)p->x, (float)p->y, (float)p->width, (float)p->height);
+            descMap[c][p->imageIndex] = descriptor;
+            if (descriptor >= TextureDesc_DefaultCount)
+                ts->descriptorKeys[descriptor] = BundleImageKey(bundle, p->imageIndex, c);
         }
         AX_LOG("texture class %d packed %d images", c, placedCount);
 
@@ -1128,6 +1211,10 @@ s32 TextureSystem_AppendBundle(TextureSystem* ts, const SceneBundle* bundle, con
             dst->normalDescriptor = descMap[TextureClass_Normal][image];
         if (ResolveBundleImage(bundle, src->metallicRoughnessTexture.index, &image))
             dst->metallicRoughnessDescriptor = descMap[TextureClass_MetallicRoughness][image];
+
+        RetainDescriptor(ts, dst->albedoDescriptor);
+        RetainDescriptor(ts, dst->normalDescriptor);
+        RetainDescriptor(ts, dst->metallicRoughnessDescriptor);
     }
     if (materialOffset + numMaterials > ts->materialWatermark)
         ts->materialWatermark = materialOffset + numMaterials;
@@ -1140,8 +1227,8 @@ s32 TextureSystem_AppendBundle(TextureSystem* ts, const SceneBundle* bundle, con
                         numMaterials * sizeof(MaterialGPU), materialOffset * sizeof(MaterialGPU));
 
     ArenaRestore(&GlobalArena, mark);
-    AX_LOG("texture bundle appended images=%d materials=%d descriptors=%d watermark=%d %.2fs",
-           numImages, numMaterials, ts->numDescriptors, ts->materialWatermark, TimeSinceStartup() - startTime);
+    AX_LOG("texture bundle appended images=%d shared=%d materials=%d descriptors=%d watermark=%d %.2fs",
+           numImages, numShared, numMaterials, ts->numDescriptors, ts->materialWatermark, TimeSinceStartup() - startTime);
     return 1;
 }
 
@@ -1150,14 +1237,14 @@ void TextureSystem_RemoveBundle(TextureSystem* ts, const SceneBundle* bundle, u3
     u32 numMaterials = bundle->numMaterials > 0 ? (u32)bundle->numMaterials : 0u;
     if (numMaterials == 0 || materialOffset + numMaterials > MAX_GPU_MATERIALS) return;
 
-    // page atlas space still leaks until TextureSystem_ResetPacking, but descriptor
-    // slots are only referenced through these material slots and can be reused now.
+    // descriptors are shared across bundles and materials, the last reference frees
+    // the descriptor slot and its atlas item
     for (u32 m = 0; m < numMaterials; m++)
     {
         MaterialGPU* material = &ts->materials[materialOffset + m];
-        FreeDescriptor(ts, material->albedoDescriptor);
-        FreeDescriptor(ts, material->normalDescriptor);
-        FreeDescriptor(ts, material->metallicRoughnessDescriptor);
+        ReleaseDescriptor(ts, material->albedoDescriptor);
+        ReleaseDescriptor(ts, material->normalDescriptor);
+        ReleaseDescriptor(ts, material->metallicRoughnessDescriptor);
     }
     UpdateDescriptorWatermark(ts);
 

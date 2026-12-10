@@ -42,6 +42,8 @@ typedef struct TextureSystem_
 {
     TextureDescriptor*        descriptors;       // MAX_TEXTURE_DESCRIPTORS
     TextureDescriptorPacking* descriptorPacking;  // MAX_TEXTURE_DESCRIPTORS
+    u64*                      descriptorKeys;    // MAX_TEXTURE_DESCRIPTORS, image path + class hash, 0 means not shareable
+    u16*                      descriptorRefs;    // MAX_TEXTURE_DESCRIPTORS, material references, freed at 0
     MaterialGPU*              materials;         // MAX_GPU_MATERIALS
     u64*                      descriptorSlots;   // MAX_TEXTURE_DESCRIPTORS bits, 1 means occupied
     u32                numDescriptors;
@@ -63,6 +65,8 @@ u32 TextureSystem_DeviceCompressed(void);
 void TextureSystem_Init(TextureSystem* ts);
 void TextureSystem_Destroy(TextureSystem* ts);
 
+// images already packed by another bundle (same normalized path and class) reuse that
+// descriptor instead of packing again, descriptors are ref counted by material references.
 // packs the bundle's images into the pages, appends descriptors and writes the bundle's
 // materials at [materialOffset, +numMaterials). stagingTextures is bundle local:
 // stagingTextures[i] holds image i (basis buffer for compressed pages, gpu handle otherwise).

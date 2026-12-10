@@ -521,6 +521,9 @@ static s32 ParseSceneFile(const char* path, SceneFileData* data)
         return 0;
     }
 
+    // older atlas dumps pack shared images once per bundle, repack them so the next save is compact
+    data->staleAtlas = version < 11;
+
     if (!(p = ReadRecord(file, line, lineSize, "sun"))) goto fail;
     p = RFlt(p, &data->sunYaw);
     RFlt(p, &data->sunPitch);
@@ -773,7 +776,7 @@ SceneFileData* SceneSerializer_LoadStage(const char* path)
         return NULL;
     }
 
-    bool restore = !data->staleMaterials && TextureSystem_DeviceCompressed() && data->numDescriptors >= SceneSer_DefaultDescriptors;
+    bool restore = !data->staleMaterials && !data->staleAtlas && TextureSystem_DeviceCompressed() && data->numDescriptors >= SceneSer_DefaultDescriptors;
     for (u32 c = 0; c < TextureClass_Count && restore; c++)
         if (data->atlasLayers[c] > 0u && (data->atlasPath[c][0] == '\0' || !FileExist(data->atlasPath[c])))
             restore = false;
