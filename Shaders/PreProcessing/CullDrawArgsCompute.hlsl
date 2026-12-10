@@ -317,7 +317,7 @@ void main(uint3 tid : SV_DispatchThreadID)
     
     uint primitiveIdx = EntityGetPrimitiveID(entity);
     if (!(onlyTransparent == entityTransparent) || 
-         (entityFlags & EntityFlags_NoMesh) != 0u || 
+         (entityFlags & (EntityFlags_NoMesh | EntityFlags_Hidden)) != 0u || 
         primitiveIdx == 0x0000ffffu || primitiveIdx == 0)
         return;
 

@@ -382,9 +382,11 @@ static bool ApplyDamage(u32 key, u32 health, float3 dir, Damage* state)
     return true;
 }
 
-// out: the first touched target this tool works on, with the instance filled for foliage
-static const TargetDef* FindTarget(const PhysTouch* touch, ToolID tool, HarvestHit* hit)
+// out: the first touched target this tool works on, with the instance filled for foliage.
+// fxTarget: the first touched surface with hit effects whatever the tool, HarvestTarget_None if nothing
+static const TargetDef* FindTarget(const PhysTouch* touch, ToolID tool, HarvestHit* hit, u32* fxTarget)
 {
+    *fxTarget = HarvestTarget_None;
     const RenderSet* set = &Foliage_GetScene()->surfaceSet;
     for (u32 i = 0; i < touch->numFoliage; i++)
     {
@@ -392,13 +394,17 @@ static const TargetDef* FindTarget(const PhysTouch* touch, ToolID tool, HarvestH
         sparseIdx -= set->sparseData[sparseIdx].parent;
         HitShake_Stop(sparseIdx); // read and break the object at its rest transform
         if (!Foliage_FindInstance(sparseIdx, &hit->instance) && !Debris_FindCutTree(sparseIdx, &hit->instance)) continue;
-        const TargetDef* def = &targetDefs[hit->instance.target];
+        u32 target = hit->instance.target;
+        if (*fxTarget == HarvestTarget_None && hitFx[target].sound) *fxTarget = target;
+        const TargetDef* def = &targetDefs[target];
         if (def->onBreak && def->tool == tool) return def;
     }
+    if (touch->terrain && *fxTarget == HarvestTarget_None) *fxTarget = HarvestTarget_Terrain;
     const TargetDef* terrain = &targetDefs[HarvestTarget_Terrain];
     hit->instance = (FoliageInstance){ .target = HarvestTarget_Terrain };
     return touch->terrain && terrain->onBreak && terrain->tool == tool ? terrain : NULL;
 }
+
 
 // objects get pushed away from the character, steadier than the tool's own velocity
 static float3 PushDirection(const Gameplay* gp, float3 point)
@@ -406,6 +412,13 @@ static float3 PushDirection(const Gameplay* gp, float3 point)
     float3 dir = F3Sub(point, B3VecToFloat3(gp->character.position));
     dir.y = 0.0f;
     return F3NormSafe(dir);
+}
+
+// the wrong tool bounces off: a metal clank and the surface's particles, no damage
+static void GlanceHit(const Gameplay* gp, u32 target, float3 point)
+{
+    EmitHitParticles(point, PushDirection(gp, point), target, false);
+    AudioPlay3D(AudioEvent("tool_clank"), point);
 }
 
 static void ApplyHit(const Gameplay* gp, const TargetDef* def, HarvestHit* hit, float3 point)
@@ -479,8 +492,16 @@ void Harvest_Update(Gameplay* gp, f32 dt)
     if (touch.numFoliage == 0u && !touch.terrain) return;
 
     HarvestHit hit = {0};
-    const TargetDef* def = FindTarget(&touch, gHarvest.tool, &hit);
-    if (!def || (def->downSwing && !descending)) return;
+    u32 fxTarget;
+    const TargetDef* def = FindTarget(&touch, gHarvest.tool, &hit, &fxTarget);
+    if (!def)
+    {
+        if (fxTarget == HarvestTarget_None) return;
+        gHarvest.resolved = true;
+        GlanceHit(gp, fxTarget, tip);
+        return;
+    }
+    if (def->downSwing && !descending) return;
 
     gHarvest.resolved = true;
     ApplyHit(gp, def, &hit, tip);

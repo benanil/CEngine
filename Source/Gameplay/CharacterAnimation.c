@@ -119,7 +119,7 @@ void cAnimInit(cAnim* an, const Scene* scene, u32 characterId)
     if (an->headJoint == UINT16_MAX) an->headJoint = 0; 
     if (an->headTopJoint == UINT16_MAX) an->headTopJoint = an->headJoint; 
     if (an->rightHandJoint == UINT16_MAX) an->rightHandJoint = 0;
-    an->fpsArmRaise = 15.0f;
+    an->fpsArmRaise = 35.0f;
     an->armRaise = 0.0f;
 
     const char* upperBones[] = { "Head", "Arm", "Shoulder", "Hand", "Neck", "Spine" };

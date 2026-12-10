@@ -49,6 +49,9 @@ u16 Tools_GetAnim(ToolID tool, const cAnim* anim);
 // out: world position of the contact point. false when the tool is not spawned
 bool Tools_Hold(const Tool* tool, RenderSet* surfaceSet, mat4x4 hand, v128f characterPos, bool touching, float3* outTip);
 
+// hides or shows every entity of a tool, tools not in hand are hidden
+void Tools_SetHidden(const Tool* tool, RenderSet* surfaceSet, bool hidden);
+
 // rows of the character window for the held tool
 void Tools_EditUI(Tool* tool);
 

@@ -22,9 +22,6 @@
 event tool_swing
 bus sfx
 clip Assets/Audio/SwordSlash.wav
-clip Assets/Audio/Kenney/cloth1.ogg
-clip Assets/Audio/Kenney/cloth2.ogg
-clip Assets/Audio/Kenney/cloth3.ogg
 volume 0.5
 pitch 0.9 1.15
 distance 1 25
@@ -190,6 +187,18 @@ pitch 0.6 0.8
 distance 3 70
 priority 140
 maxInstances 4
+
+# wrong tool on a surface: the blade bounces off with a dull metal clank, no damage.
+# placeholder until a real impactMetal / impactPlate recording replaces the clip
+event tool_clank
+bus sfx
+clip impactSoft_heavy_000.ogg
+volume 0.75
+pitch 0.55 0.8
+distance 1 40
+priority 150
+maxInstances 3
+cooldown 0.05
 
 event dirt_hit
 bus sfx

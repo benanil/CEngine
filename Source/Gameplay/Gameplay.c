@@ -186,14 +186,16 @@ static void HandleInputs(Character* ch, Gameplay* gp)
     bool playing = ch->active;
     bool mouseLocked = SDL_GetWindowRelativeMouseMode(g_SDLWindow);
     bool rightShoulder = GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    bool rightShoulderHeld = GetGamepadButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     bool leftShoulder = GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
 
     if (GetKeyPressed(SDLK_SPACE) || GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_SOUTH))
         ch->anim.jumpRequested = true;
 
-    // the torch is carried, there is nothing to swing it at
+    // the torch is carried, there is nothing to swing it at. holding the button keeps swinging,
+    // a swing still running ignores the request so the next one starts when it ends
     if (playing && gp->currentTool != ToolTorch &&
-        (GetMousePressed(MouseButton_Left) || rightShoulder))
+        (GetMouseDown(MouseButton_Left) || rightShoulderHeld))
         Harvest_Swing(ch, gp->currentTool, Tools_GetAnim(gp->currentTool, &ch->anim));
 
     if (GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT))
@@ -388,6 +390,10 @@ void Gameplay_UseBones(void)
         g_Camera.position = F3Add(base, Vec3Get(eyePos));
         g_Camera.target = g_Camera.position;
     }
+
+    // only the tool in hand is drawn, the others would stay where they were last held
+    for (u32 t = ToolAxe; t < NumTools; t++)
+        Tools_SetHidden(gp->tools + t - 1, &gp->scene->surfaceSet, t != gp->currentTool || !gp->bonesValid);
 
     gp->toolTipValid = false;
     if (gp->currentTool != ToolNone && gp->bonesValid)

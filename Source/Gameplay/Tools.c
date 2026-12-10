@@ -140,6 +140,21 @@ bool Tools_Hold(const Tool* tool, RenderSet* surfaceSet, mat4x4 hand, v128f char
     return true;
 }
 
+void Tools_SetHidden(const Tool* tool, RenderSet* surfaceSet, bool hidden)
+{
+    Entity* entity = RenderSet_GetEntity(surfaceSet, tool->id);
+    if (!entity) return;
+
+    SparseData* sparse = surfaceSet->sparseData + EntityGetSparseID(entity);
+    for (u32 i = 0; i < tool->numEntity; i++)
+    {
+        Entity* obj = &surfaceSet->entities[sparse[i].id];
+        u32 flags = EntityGetFlags(obj);
+        flags = hidden ? (flags | EntityFlags_Hidden) : (flags & ~(u32)EntityFlags_Hidden);
+        EntitySetFlags(obj, (EntityFlags)flags);
+    }
+}
+
 void Tools_EditUI(Tool* tool)
 {
     if (tool->hasSocket) // authored as Socket_<Tool> in Biker.blend, this only nudges it at runtime
