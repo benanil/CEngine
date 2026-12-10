@@ -122,6 +122,27 @@ void FlattenBoneMatrices(uint numNodes, uint hierarchyOffset, inout Pose poses[M
     }
 }
 
+// +-1 maps to +-45 degree
+static const f32 MaxBoneAngle = 0.78539816f;
+
+// four snorm8 angles (radians), low byte first
+float4 UnpackSnorm8x4Angles(uint packedValue)
+{
+    int4 v = int4(int(packedValue << 24u), int(packedValue << 16u),
+                  int(packedValue << 8u),  int(packedValue)) >> 24;
+    return max(float4(v) * (1.0f / 127.0f), -1.0f) * MaxBoneAngle;
+}
+
+// rotates a node by pitch (angles.x, around pitchAxis) then yaw (angles.y) in its local space,
+// skips missing nodes and tiny angles
+void ApplyBoneAngles(inout Pose poses[MAX_BONES], uint numNodes, uint node, float2 angles)
+{
+    if (node >= numNodes || all(abs(angles) <= 0.005f)) return;
+    f16_4 pitch = QFromXAngle(angles.x);
+    f16_4 q = QMul(QFromYAngle(angles.y), pitch);
+    poses[node].rotation = QMul(q, poses[node].rotation);
+}
+
 [numthreads(32, 1, 1)]
 void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
 { 
@@ -166,16 +187,12 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
     for (int i = 0; i < data.numNodes; i++) // normalize only once
         poses[i].rotation = normalize(poses[i].rotation);
     
-    u32 neckNode   =  data.neckSpineNodes & 0xFFFFu;
-    u32 spineNode  = (data.neckSpineNodes >> 16u) & 0xFFFFu;
-    f16 neckAngle  = Unpack16Snorm(anim.neckSpineAngle & 0xFFFFu);
-    f16 spineAngle = Unpack16Snorm(anim.neckSpineAngle >> 16u);
-    
-    if (abs(neckAngle) > 0.05f)
-        poses[neckNode].rotation = QMul(QFromYAngle(neckAngle), poses[neckNode].rotation);
-    
-    if (abs(spineAngle) > 0.05f)
-        poses[spineNode].rotation = QMul(QFromXAngle(spineAngle), poses[spineNode].rotation);
+    // procedural offsets, each packed value holds two bones: x = pitch, y = yaw
+    u32 neckNode  =  data.neckSpineNodes & 0xFFFFu;
+    u32 spineNode = (data.neckSpineNodes >> 16u) & 0xFFFFu;
+    float4 neckSpine = UnpackSnorm8x4Angles(anim.neckSpineAngle);
+    ApplyBoneAngles(poses, data.numNodes, neckNode,  neckSpine.xy);
+    ApplyBoneAngles(poses, data.numNodes, spineNode, neckSpine.zw);
 
     FlattenBoneMatrices(data.numNodes, data.hierarchyOffset, poses);
 

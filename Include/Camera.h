@@ -11,6 +11,9 @@
 extern "C" {
 #endif
 
+#define TPS_MAX_UP_PITCH        60.0f // degrees the third person camera may swing below the horizon, looking up
+#define TPS_UP_DISTANCE_CUT     0.7f  // fraction of orbit distance removed at max up pitch
+
 enum CameraMode_
 {
     CameraMode_Fly, // flying camera
@@ -246,9 +249,13 @@ static inline void CameraUpdateTPS(Camera* camera, f32 dt, float2 mousePos)
     camera->mouseDiff = GetLookAxis();
     CameraHandleYawPitch(camera);
     camera->distance = Clampf32(camera->distance - GetMouseWheelDelta(), 1.5f, 50.0f);
-    camera->position = F3Sub(camera->target, F3MulF(camera->front, camera->distance));
+    camera->pitch = MCLAMP(camera->pitch, -89.0f, TPS_MAX_UP_PITCH);
+
+    // below the horizon the camera swings under the target and slides in toward the feet
+    f32 pitchUp = MMAX(camera->pitch, 0.0f) / TPS_MAX_UP_PITCH;
+    f32 distance = camera->distance * (1.0f - TPS_UP_DISTANCE_CUT * pitchUp);
+    camera->position = F3Sub(camera->target, F3MulF(camera->front, distance));
     camera->mouseOld = mousePos; // Tof2(MoveMouseToCenter(camera->monitorSize));
-    camera->pitch = MCLAMP(camera->pitch, -89.0f, 0.0f);
 }
 
 static inline void CameraSwitchMode(Camera* camera, CameraMode mode)

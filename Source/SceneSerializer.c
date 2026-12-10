@@ -15,7 +15,7 @@
 #include "Include/ParallelFor.h"
 #include "Math/Bitpack.h"
 
-#define SCENE_FILE_VERSION 10
+#define SCENE_FILE_VERSION 11 // 11: atlases hold each image once per class (cross bundle dedup)
 
 // first descriptors of a texture system are the built in defaults (TextureSystem.c)
 enum { SceneSer_DefaultDescriptors = 4 };
@@ -935,7 +935,7 @@ s32 SceneSerializer_Load(Scene* scene, const char* path, SceneFileData* data)
                     instance.Idx8x4     = Scene_DefaultAnimation(scene, bundleIdx);
                     instance.ratioUnorm16x4[0] = 0;
                     instance.weightsUnorm8x4  = 255;
-                    instance.neckAngle = instance.spineAngle = 0;
+                    instance.neckSpineSnorm8x4 = 0;
                     MemSet(instance.activeBoneBitset, 0, sizeof(u32) * 9);
                     AnimationSystem_SetInstance(&scene->animSystem, record->sparseIdx, instance);
                 }

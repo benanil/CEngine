@@ -142,6 +142,11 @@ f16_4 QFromYAngle(f32 angle)
     return f16_4(0.0f, sin(0.5f * angle), 0.0f, cos(0.5f * angle));
 }
 
+f16_4 QFromZAngle(f32 angle)
+{
+    return f16_4(0.0f, 0.0f, sin(0.5f * angle), cos(0.5f * angle));
+}
+
 #define M44Multiply(a, b) mul(a, b)
 
 #endif // MATH_HLSL

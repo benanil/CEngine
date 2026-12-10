@@ -29,7 +29,7 @@ static void RandomizeAnimInstances(void)
         instances[i].Idx8x4     = animIdx * 0x01010101U;
         instances[i].ratioUnorm16x4[0] = PackUnorm16(hash & 0xFFFF);
         instances[i].weightsUnorm8x4  = 255;
-        instances[i].neckAngle    = instances[i].spineAngle = 0;
+        instances[i].neckSpineSnorm8x4 = 0;
     }
     AnimationSystem_UpdateInstances(anims, instances, MAX_ANIM_INSTANCES);
 }

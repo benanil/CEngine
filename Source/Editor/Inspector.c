@@ -373,7 +373,7 @@ void SceneInspectorUI(Scene* scene)
         GPUAnimationInstance instance;
         instance.Idx8x4     = ref->animAlloc.animOffset + animLocal; 
         instance.ratioUnorm16x4[0] = PackUnorm16(sceneObjectSelection.animTime);
-        instance.neckAngle    = instance.spineAngle = 0;
+        instance.neckSpineSnorm8x4 = 0;
 
         instance.weightsUnorm8x4   = 255;
         instance.Idx8x4     *= 0x01010101U; // set all anim indices to animIdx0

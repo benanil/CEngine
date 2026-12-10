@@ -516,6 +516,65 @@ static GPUAnimationInstance ComposeInstance(const cAnim* an, const BlendSet* set
     return instance;
 }
 
+static u32 PackSnorm8(f32 x)
+{
+    return (u32)(u8)(s8)Clampf32(x * 127.0f + (x < 0.0f ? -0.5f : 0.5f), -127.0f, 127.0f);
+}
+
+// angles in degrees, limited to +-BONE_ANGLE_MAX_DEG. packs the pitch and yaw of two bones
+static u32 PackBoneAngles(f32 pitchA, f32 yawA, f32 pitchB, f32 yawB)
+{
+    const f32 inv = 1.0f / BONE_ANGLE_MAX_DEG;
+    return PackSnorm8(pitchA * inv) | (PackSnorm8(yawA * inv) << 8)
+         | (PackSnorm8(pitchB * inv) << 16) | (PackSnorm8(yawB * inv) << 24);
+}
+
+// smoothed camera pitch in degrees, positive looks up. flip LOOK_PITCH_SIGN if the model bends the wrong way
+static f32 UpdateLookPitch(cAnim* an, f32 dt)
+{
+    const f32 LOOK_PITCH_SIGN = -1.0f;
+    const f32 SMOOTH_RATE = 12.0f;
+
+    f32 target = Clampf32(g_Camera.pitch, -BONE_ANGLE_MAX_DEG, BONE_ANGLE_MAX_DEG);
+    an->lookPitch += (target - an->lookPitch) * (1.0f - Expf(-SMOOTH_RATE * dt));
+    return an->lookPitch * LOOK_PITCH_SIGN;
+}
+
+// smoothed angle in degrees between the body facing and the camera, positive turns the head left.
+// body follows the camera in first person so there is nothing to turn toward
+static f32 UpdateLookYaw(cAnim* an, const Character* ch, f32 dt)
+{
+    const f32 LOOK_YAW_SIGN = 1.0f;
+    const f32 SMOOTH_RATE = 12.0f;
+
+    f32 target = 0.0f;
+    if (g_Camera.mode == CameraMode_TPS)
+    {
+        f32 cameraFacing = g_Camera.yaw * -MATH_DegToRad + MATH_PI; // same facing the body turns toward
+        target = WrapAngle(cameraFacing - ch->yRotation) * (1.0f / MATH_DegToRad);
+        target = Clampf32(target, -BONE_ANGLE_MAX_DEG, BONE_ANGLE_MAX_DEG);
+    }
+    an->lookYaw += (target - an->lookYaw) * (1.0f - Expf(-SMOOTH_RATE * dt));
+    return an->lookYaw * LOOK_YAW_SIGN;
+}
+
+static u32 ComposeNeckSpine(f32 pitch, f32 yaw)
+{
+    const f32 NECK_PITCH_SHARE = 0.0f; // head tilt off, raise to share pitch with the neck
+    const f32 SPINE_PITCH_SHARE = 1.0f;
+    const f32 NECK_YAW_SHARE = -0.25f;
+    const f32 SPINE_YAW_SHARE = 0.0f;
+    return PackBoneAngles(pitch * NECK_PITCH_SHARE,  yaw * NECK_YAW_SHARE,
+                          pitch * SPINE_PITCH_SHARE, yaw * SPINE_YAW_SHARE);
+}
+
+static void ApplyLook(cAnim* an, const Character* ch, GPUAnimationInstance* instance, f32 dt)
+{
+    f32 pitch = UpdateLookPitch(an, dt);
+    f32 yaw = UpdateLookYaw(an, ch, dt);
+    instance->neckSpineSnorm8x4 = ComposeNeckSpine(pitch, yaw);
+}
+
 void cAnimate(Scene* scene, Character* ch, f32 dt)
 {
     cAnim* an = &ch->anim;
@@ -534,6 +593,7 @@ void cAnimate(Scene* scene, Character* ch, f32 dt)
     UpdateAction(an, dt, CountSignificant(&set));
 
     GPUAnimationInstance instance = ComposeInstance(an, &set);
+    ApplyLook(an, ch, &instance, dt);
     u32 charSparse = SparseIDFromSparseData(&scene->skinnedSet, ch->sparse);
     for (u32 i = 0; i < ch->numEntities; i++)
     {

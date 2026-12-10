@@ -36,11 +36,13 @@ typedef struct GPUAnimationInstance_
     u32 ratioUnorm16x4[2];  // unorm16x4
     u32 weightsUnorm8x4;   // unorm8x4
     u32 Idx8x4;           // u8x4
-    s16 neckAngle;
-    s16 spineAngle;
+    // snorm8x4: neck pitch, neck yaw, spine pitch, spine yaw. +-1 maps to +-BONE_ANGLE_MAX_DEG
+    u32 neckSpineSnorm8x4;
 } GPUAnimationInstance;
 
-STATIC_ASSERT(sizeof(GPUAnimationInstance) == (sizeof(u32) * 14), "gpu animation instance should be 16 byte");
+#define BONE_ANGLE_MAX_DEG 45.0f
+
+STATIC_ASSERT(sizeof(GPUAnimationInstance) == (sizeof(u32) * 14), "gpu animation instance should be 15 u32");
 
 typedef struct GPUAnimationData_
 {

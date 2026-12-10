@@ -271,8 +271,9 @@ s32 AnimationSystem_AppendBundle(AnimationSystem* anims, const SceneBundle* bund
         numFrames = AnimationGetGPUData(anims, bundle, poses, (int)animIdx,
                                         (u32)animOffset + animIdx, frameCursor,
                                         jointOffset, invBindOffset, hierarchyOffset);
-        anims->animData[animIdx].neckNode  = (u16)neckNode;
-        anims->animData[animIdx].spineNode = (u16)spineNode;
+        GPUAnimClip* clip = &anims->animData[(u32)animOffset + animIdx];
+        clip->neckNode      = (u16)neckNode;
+        clip->spineNode     = (u16)spineNode;
 
         if (numFrames == 0)
         {

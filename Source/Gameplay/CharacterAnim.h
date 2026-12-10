@@ -70,6 +70,8 @@ typedef struct ChrAnim_
     u16  headTopJoint;
     u16  jointOffset;
     u16  rightHandJoint;
+    f32  lookYaw;   // smoothed head turn toward the camera in degrees, tps only
+    f32  lookPitch; // smoothed camera pitch in degrees, drives spine and neck
     bool jumpRequested;
 } cAnim;
 
