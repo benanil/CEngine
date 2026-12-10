@@ -67,9 +67,11 @@ void Tools_Init(Tool tools[NumTools - 1])
         tools[i].scale = tools[i].manualScale;
 }
 
-void Tools_LoadSockets(Tool tools[NumTools - 1], const SceneBundle* character)
+void Tools_LoadSockets(Tool tools[NumTools - 1], const SceneBundle* character, f32 characterScale)
 {
     f32 importScale = character->scale > 0.0f ? character->scale : 1.0f;
+    // the hand joint matrix carries the character's spawn scale, the socket has to grow with it
+    f32 socketScale = characterScale > 0.0f ? characterScale : 1.0f;
     for (u32 t = ToolAxe; t < NumTools; t++)
     {
         Tool* tool = tools + t - 1;
@@ -82,9 +84,9 @@ void Tools_LoadSockets(Tool tools[NumTools - 1], const SceneBundle* character)
             continue;
         }
         const ANode* node = &character->nodes[nodeIdx];
-        tool->socketPos = VecSetR(node->translation[0], node->translation[1], node->translation[2], 0.0f);
+        tool->socketPos = VecMulf(VecSetR(node->translation[0], node->translation[1], node->translation[2], 0.0f), socketScale);
         tool->socketRot = QNorm(VecLoad(node->rotation));
-        tool->scale     = node->scale[0] / importScale;
+        tool->scale     = node->scale[0] / importScale * socketScale;
     }
 }
 

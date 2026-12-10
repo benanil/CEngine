@@ -38,8 +38,9 @@ typedef struct Tool_
 // manual attach, contact points and swing timing of every tool, indexed by ToolID - 1
 void Tools_Init(Tool tools[NumTools - 1]);
 
-// reads Socket_<Tool> nodes of the character, a tool without one keeps its manual attach
-void Tools_LoadSockets(Tool tools[NumTools - 1], const SceneBundle* character);
+// reads Socket_<Tool> nodes of the character, a tool without one keeps its manual attach.
+// sockets are authored at the character's own size, characterScale is the scale it spawns with
+void Tools_LoadSockets(Tool tools[NumTools - 1], const SceneBundle* character, f32 characterScale);
 
 // swing animation of a tool, the fall clip for tools without a swing
 u16 Tools_GetAnim(ToolID tool, const cAnim* anim);

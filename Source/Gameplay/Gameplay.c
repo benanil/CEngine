@@ -99,7 +99,7 @@ static void OnObjectLoaded(ToolID modelId)
         ch->numEntities = sparseResult.numEntityAdded;
         ch->entity = id;
         SpawnCharacter(ch, scene, entity, bundleIdx);
-        Tools_LoadSockets(gp->tools, ch->bundle);
+        Tools_LoadSockets(gp->tools, ch->bundle, ch->scale);
     }
     else
     {
