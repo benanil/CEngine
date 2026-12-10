@@ -572,6 +572,7 @@ SpawnResult Scene_Spawn(Scene* scene, u32 bundleIdx, v128f position, v128f rotat
         instance.ratioUnorm16x4[0]  = 0;
         instance.weightsUnorm8x4   = 255;
         instance.neckSpineSnorm8x4 = 0;
+        instance.armSnorm8x4 = 0;
         MemSet(&instance.activeBoneBitset, 0xFF, sizeof(u32) * 9);
 
         for (u32 i = 0; i < range.count; i++)

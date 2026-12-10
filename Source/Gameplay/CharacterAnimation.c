@@ -119,6 +119,8 @@ void cAnimInit(cAnim* an, const Scene* scene, u32 characterId)
     if (an->headJoint == UINT16_MAX) an->headJoint = 0; 
     if (an->headTopJoint == UINT16_MAX) an->headTopJoint = an->headJoint; 
     if (an->rightHandJoint == UINT16_MAX) an->rightHandJoint = 0;
+    an->fpsArmRaise = 15.0f;
+    an->armRaise = 0.0f;
 
     const char* upperBones[] = { "Head", "Arm", "Shoulder", "Hand", "Neck", "Spine" };
     FilterJoints(an->upperJoints, bundle, upperBones, ARRAY_SIZE(upperBones));
@@ -568,11 +570,25 @@ static u32 ComposeNeckSpine(f32 pitch, f32 yaw)
                           pitch * SPINE_PITCH_SHARE, yaw * SPINE_YAW_SHARE);
 }
 
+// smoothed shoulder lift in degrees. only the shoulders turn, so arms and tools rise
+// while the head and the camera on it stay put. flip ARM_RAISE_SIGN if arms go down
+static f32 UpdateArmRaise(cAnim* an, f32 dt)
+{
+    const f32 ARM_RAISE_SIGN = -1.0f; // same convention as LOOK_PITCH_SIGN, negative lifts
+    const f32 SMOOTH_RATE = 8.0f;
+
+    f32 target = g_Camera.mode == CameraMode_FPS ? an->fpsArmRaise : 0.0f;
+    target = Clampf32(target, -BONE_ANGLE_MAX_DEG, BONE_ANGLE_MAX_DEG);
+    an->armRaise += (target - an->armRaise) * (1.0f - Expf(-SMOOTH_RATE * dt));
+    return an->armRaise * ARM_RAISE_SIGN;
+}
+
 static void ApplyLook(cAnim* an, const Character* ch, GPUAnimationInstance* instance, f32 dt)
 {
     f32 pitch = UpdateLookPitch(an, dt);
     f32 yaw = UpdateLookYaw(an, ch, dt);
     instance->neckSpineSnorm8x4 = ComposeNeckSpine(pitch, yaw);
+    instance->armSnorm8x4 = PackBoneAngles(UpdateArmRaise(an, dt), 0.0f, 0.0f, 0.0f);
 }
 
 void cAnimate(Scene* scene, Character* ch, f32 dt)

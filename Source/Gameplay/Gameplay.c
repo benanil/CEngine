@@ -281,6 +281,7 @@ static void CharacterUI(Character* ch, Gameplay* gp)
         UIText("Character Settings");
         UIEditFloatN("cameraOffset", &gp->cameraOffset.x, 3, -4.0f, 4.0f, 3);
         UIEditFloat("cameraXRot", &gp->cameraXRotation, 0.0f, 100.0f, 0.1f, 3);
+        UISliderFloatValue("fpsArmRaise", &ch->anim.fpsArmRaise, -45.0f, 45.0f, 1);
         UIReadonlyRow(CLAY_ID("CharVelocityR"), "velocity", UIFmtV3(&ch->velocity.x, 3));
         f32 sqr = b3LengthSquared(ch->velocity);
         UIReadonlyRow(CLAY_ID("CharSpeedR"), "speed", UIFmtF(Sqrtf(sqr + 0.001f), 3));

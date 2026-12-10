@@ -16,7 +16,7 @@ typedef u32 EntityFlags;
 #define MATERIAL_FADE_SHIFT 26u
 
 // near camera screen door dissolve, comment a toggle out to turn it off for that mesh type
-#define CAMERA_DITHER_SURFACE // static meshes and foliage
+// #define CAMERA_DITHER_SURFACE // static meshes and foliage
 #define CAMERA_DITHER_SKINNED // animated characters
 // closer than this to the camera a surface is fully dissolved, solid again from CAMERA_DITHER_END
 #define CAMERA_DITHER_START 0.2f

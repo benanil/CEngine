@@ -38,11 +38,14 @@ typedef struct GPUAnimationInstance_
     u32 Idx8x4;           // u8x4
     // snorm8x4: neck pitch, neck yaw, spine pitch, spine yaw. +-1 maps to +-BONE_ANGLE_MAX_DEG
     u32 neckSpineSnorm8x4;
+    // snorm8x4: shoulder pitch, shoulder yaw, unused, unused. rotates both shoulders in their
+    // shared parent (Spine2) space, so arms move while neck and head stay put
+    u32 armSnorm8x4;
 } GPUAnimationInstance;
 
 #define BONE_ANGLE_MAX_DEG 45.0f
 
-STATIC_ASSERT(sizeof(GPUAnimationInstance) == (sizeof(u32) * 14), "gpu animation instance should be 15 u32");
+STATIC_ASSERT(sizeof(GPUAnimationInstance) == (sizeof(u32) * 15), "gpu animation instance should be 15 u32");
 
 typedef struct GPUAnimationData_
 {
@@ -57,6 +60,8 @@ typedef struct GPUAnimationData_
     u32 hierarchyOffset;
     u16 neckNode;
     u16 spineNode;
+    u16 leftShoulderNode;
+    u16 rightShoulderNode;
 } GPUAnimClip;
 
 typedef struct AnimationBundleAlloc_

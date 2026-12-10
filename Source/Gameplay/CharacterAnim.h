@@ -72,6 +72,8 @@ typedef struct ChrAnim_
     u16  rightHandJoint;
     f32  lookYaw;   // smoothed head turn toward the camera in degrees, tps only
     f32  lookPitch; // smoothed camera pitch in degrees, drives spine and neck
+    f32  fpsArmRaise; // degrees both shoulders lift in first person so held tools reach the view
+    f32  armRaise;    // smoothed shoulder lift in degrees, eases in and out on camera mode change
     bool jumpRequested;
 } cAnim;
 

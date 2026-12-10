@@ -23,6 +23,7 @@ struct AnimationInstance {
     uint animWeights;   // unorm8x4
     uint animIdx4;      // u8x4
     uint neckSpineAngle;
+    uint armAngle;      // snorm8x4: shoulder pitch, shoulder yaw, unused, unused
 };
 
 struct AnimationClip {
@@ -36,6 +37,7 @@ struct AnimationClip {
     uint  invBindOffset;
     uint  hierarchyOffset;
     uint  neckSpineNodes;
+    uint  shoulderNodes; // left | right << 16
 };
 
 StructuredBuffer<uint>               animPoses             : register(t0); // per bone * frame
@@ -143,6 +145,16 @@ void ApplyBoneAngles(inout Pose poses[MAX_BONES], uint numNodes, uint node, floa
     poses[node].rotation = QMul(q, poses[node].rotation);
 }
 
+// same as ApplyBoneAngles but the rotation is in the parent's space, so mirrored siblings
+// (left and right shoulder) turn the same direction
+void ApplyParentBoneAngles(inout Pose poses[MAX_BONES], uint numNodes, uint node, float2 angles)
+{
+    if (node >= numNodes || all(abs(angles) <= 0.005f)) return;
+    f16_4 pitch = QFromXAngle(angles.x);
+    f16_4 q = QMul(QFromYAngle(angles.y), pitch);
+    poses[node].rotation = QMul(poses[node].rotation, q);
+}
+
 [numthreads(32, 1, 1)]
 void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
 { 
@@ -193,6 +205,11 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
     float4 neckSpine = UnpackSnorm8x4Angles(anim.neckSpineAngle);
     ApplyBoneAngles(poses, data.numNodes, neckNode,  neckSpine.xy);
     ApplyBoneAngles(poses, data.numNodes, spineNode, neckSpine.zw);
+
+    // arm raise: rotate both shoulders around their parent's axes so the two sides move the same way
+    float2 arm = UnpackSnorm8x4Angles(anim.armAngle).xy;
+    ApplyParentBoneAngles(poses, data.numNodes,  data.shoulderNodes & 0xFFFFu, arm);
+    ApplyParentBoneAngles(poses, data.numNodes, (data.shoulderNodes >> 16u) & 0xFFFFu, arm);
 
     FlattenBoneMatrices(data.numNodes, data.hierarchyOffset, poses);
 
