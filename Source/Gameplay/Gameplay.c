@@ -62,6 +62,7 @@ static f32 gFrameTime;  // seconds of the last Gameplay_Update, torch effects us
 static f32 gFireTime;   // flicker phase of the fires
 
 static void UpdateFires(Gameplay* gp, f32 dt);
+static void LoadToolSockets(Gameplay* gp, const SceneBundle* bundle);
 
 static void OnObjectLoaded(ToolID modelId)
 {
@@ -99,12 +100,34 @@ static void OnObjectLoaded(ToolID modelId)
         ch->numEntities = sparseResult.numEntityAdded;
         ch->entity = id;
         SpawnCharacter(ch, scene, entity, bundleIdx);
+        LoadToolSockets(gp, ch->bundle);
     }
     else
     {
         Tool* tool = gp->tools + modelId - 1;
         tool->numEntity = sparseResult.numEntityAdded;
         tool->id = id;
+    }
+}
+
+// the character holds each tool through a Socket_<Tool> node parented to its RightHand joint
+static void LoadToolSockets(Gameplay* gp, const SceneBundle* bundle)
+{
+    static const char* socketNames[NumTools] = { NULL, "Socket_Axe", "Socket_Pickaxe", "Socket_Shovel", "Socket_Torch" };
+    f32 importScale = bundle->scale > 0.0f ? bundle->scale : 1.0f;
+    for (u32 t = ToolAxe; t < NumTools; t++)
+    {
+        Tool* tool = gp->tools + t - 1;
+        s32 nodeIdx = FindANodeFromName(bundle, socketNames[t]);
+        if (nodeIdx < 0)
+        {
+            AX_WARN("character has no %s node, the tool sits at the hand joint", socketNames[t]);
+            continue;
+        }
+        const ANode* node = &bundle->nodes[nodeIdx];
+        tool->socketPos = VecSetR(node->translation[0], node->translation[1], node->translation[2], 0.0f);
+        tool->socketRot = QNorm(VecLoad(node->rotation));
+        tool->scale     = node->scale[0] / importScale;
     }
 }
 
@@ -289,8 +312,8 @@ static void CharacterUI(Character* ch, Gameplay* gp)
         if (toolIdx != ToolNone && gp->tools[toolIdx-1].id != INVALID_ENTITY) 
         {
             const Tool* tool = &gp->tools[toolIdx - 1];
-            UIEditFloatN("tool offset", (f32*)&tool->offset, 3, -1.5f, 1.5f, 3);
-            UIEditFloatN("tool euler", (f32*)&tool->euler, 3, -180.0f, 180.0f, 3);
+            // the grip is authored as Socket_<Tool> in Biker.blend, this only nudges it at runtime
+            UIEditFloatN("socket pos", (f32*)&tool->socketPos, 3, -1.5f, 1.5f, 3);
             UIEditFloat("tool scale", (f32*)&tool->scale, -1.0f, 10.0f, 0.01f, 3);
             f32 tipRange = 3.0f / Maxf32(tool->scale, 0.001f); // 3 meters in mesh units
             UIEditFloatN("tool tip", (f32*)&tool->tip, 3, -tipRange, tipRange, 3);
@@ -344,16 +367,16 @@ void HoldTool(mat4x4 hand, Gameplay* gp, const Tool* tool)
     
     RenderSet* surfaceSet = &gp->scene->surfaceSet;
     SparseData* axeSparse = surfaceSet->sparseData + EntityGetSparseID(entity);
-    v128f position = Vec3Load(&gp->character.position.x); 
+    v128f position = Vec3Load(&gp->character.position.x);
     position = VecAdd(M44ExtractPositionV(hand), position);
-    v128f rotation = QMul(QFromEulerVec3(F3MulF(tool->euler, MATH_DegToRad)), M44ExtractRotation(hand));
+    // socket node: translation along the hand joint axes, rotation applied in hand joint space
+    position = VecAdd(position, VecMulf(hand.r[0], VecGetX(tool->socketPos)));
+    position = VecAdd(position, VecMulf(hand.r[1], VecGetY(tool->socketPos)));
+    position = VecAdd(position, VecMulf(hand.r[2], VecGetZ(tool->socketPos)));
+    v128f rotation = QMul(tool->socketRot, M44ExtractRotation(hand));
     GizmoSetLineWidth(0.006f);
     hand = M44FromQuaternionV(rotation);
-    // GizmoRing(position, hand.r[1], 0.05f, 314159265u | 0xFF000000u);
-    position = VecAdd(position, VecMulf(hand.r[0], VecGetX(tool->offset)));
-    position = VecAdd(position, VecMulf(hand.r[1], VecGetY(tool->offset)));
-    position = VecAdd(position, VecMulf(hand.r[2], VecGetZ(tool->offset)));
-    
+
     float3 tip = Vec3Get(position);
     tip = F3Add(tip, QMulVec3(F3MulF(tool->tip, tool->scale), rotation));
     gp->toolTip = tip;
@@ -483,32 +506,27 @@ void Gameplay_Init()
     g_Gameplay.torch.id           = INVALID_ENTITY;
     g_Gameplay.currentTool  = ToolNone;
     
-    g_Gameplay.axe.scale    = 0.0035f;
-    g_Gameplay.axe.offset   = VecSetR(-0.05, 0.4f, -0.176f, 0.0f);
-    g_Gameplay.axe.euler    = (float3){-142.0f , 91.0f , 140.0f };
-    g_Gameplay.axe.tip      = (float3){ 0.0f, 207.0f, -95.0f }; // blade edge
+    // where a tool sits in the hand comes from the character's Socket_<Tool> nodes, see LoadToolSockets
+    for (u32 i = 0; i < NumTools - 1; i++)
+    {
+        g_Gameplay.tools[i].socketPos = VecZero();
+        g_Gameplay.tools[i].socketRot = QIdentity();
+        g_Gameplay.tools[i].scale     = 1.0f;
+    }
+
+    g_Gameplay.axe.tip     = (float3){ 0.0f, 207.0f, -95.0f }; // blade edge
     g_Gameplay.axe.tipRadius = 0.15f;
     g_Gameplay.axe.hitDelay = 0.30f;
     
-    g_Gameplay.pickAxe.scale  = 0.6f;
-    g_Gameplay.pickAxe.offset = VecSetR(-0.15f, 0.4f, 0.05f, 0.0f);
-    g_Gameplay.pickAxe.euler  = (float3){ 0.0f, 0.0f, -90.0f };
     g_Gameplay.pickAxe.tip    = (float3){ -0.82f, 0.73f, 0.0f }; // one point of the head
     g_Gameplay.pickAxe.tipRadius = 0.15f;
     g_Gameplay.pickAxe.hitDelay = 0.30f;
 
-    g_Gameplay.shovel.scale  = 1.5f;
-    g_Gameplay.shovel.offset = VecSetR(0.1f, -1.0f, -0.1f, 0.0f);
-    g_Gameplay.shovel.euler  = (float3){ 10.0f, -0.0f, 90.0f };
     g_Gameplay.shovel.tip    = (float3){ 0.0f, -0.55f, 0.05f }; // blade
     g_Gameplay.shovel.tipRadius = 0.2f;
     g_Gameplay.shovel.hitDelay = 0.30f;
 
-    // held like the shovel: the mesh runs along y with the flame end on -y. the offset is along the mesh axes,
-    // the x and z part moves the stick into the palm like the shovel handle. tune it in the character window
-    g_Gameplay.torch.scale  = TORCH_SCALE;
-    g_Gameplay.torch.offset = VecSetR(0.1f, -0.4f, 0.1f, 0.0f);
-    g_Gameplay.torch.euler  = (float3){ 10.0f, 0.0f, 90.0f };
+    // the mesh runs along y with the flame end on -y
     g_Gameplay.torch.tip    = (float3){ 0.0f, -TORCH_FLAME_Y, 0.0f }; // the burning end
     g_Gameplay.torch.tipRadius = 0.08f;
     g_Gameplay.torch.hitDelay  = 0.30f;

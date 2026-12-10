@@ -44,10 +44,12 @@ typedef struct Character_
 
 typedef struct Tool_
 {
-    v128f offset; // VecSetR(-0.05, 0.4f, -0.176f, 0.0f)
-    float3 euler; // -142.0f, 91, 140
+    // held in the right hand through the character's Socket_<Tool> node (child of the RightHand joint,
+    // authored in Biker.blend): tool mesh space -> hand joint space
+    v128f socketPos; // meters, hand joint space
+    v128f socketRot; // quaternion
     EntityID id;
-    f32 scale;
+    f32 scale;       // socket scale, mesh units -> meters
     u32 numEntity;
     float3 tip;    // contact point on the working part, in mesh units
     f32 tipRadius; // meters
