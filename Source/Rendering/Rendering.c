@@ -132,12 +132,15 @@ RenderSettings RenderSettingsDefaults()
         .enableSoftParticles         = !IsMobilePlatform(),
         .fogColor                    = { 0.62f, 0.70f, 0.80f },
         .fogDensity                  = 0.05f,
-        .fogHeight                   = -20.0f,
-        .fogFalloff                  = 0.10f,
+        .fogHeight                   = -15.0f,
+        .fogFalloff                  = 0.20f,
         .fogSunScatter               = 0.6f,
         .volumetricAnisotropy        = 0.6f,
-        .volumetricSunScale          = 1.0f,
+        .volumetricSunScale          = 3.5f,
         .volumetricLightScale        = 1.0f,
+        .volumetricNoiseAmount       = 0.5f,
+        .volumetricNoiseSize         = 8.0f,
+        .volumetricNoiseSpeed        = 0.8f,
         .hbaoDirections              = 8.0f,
         .lodDistanceModifier         = 1.0f,
         .windStrength                = 0.2f,
@@ -147,10 +150,10 @@ RenderSettings RenderSettingsDefaults()
         .dayLengthSeconds            = 940.0f,
         .sunYaw                      = 116.565f,
         .sunPitch                    = 43.435f,
-        .enableWeather               = true,
+        .enableWeather               = false,
         .weatherSeconds              = 120.0f,
         .cloudCoverage               = 0.4f,
-        .fogginess                   = 0.0f,
+        .fogginess                   = 0.5f,
         .shadowMaxDistance           = SHADOW_MAX_DISTANCE,
         .shadowCameraDistance        = SHADOW_CAMERA_DISTANCE,
         .shadowCasterDepthMargin     = SHADOW_CASTER_DEPTH_MARGIN,
@@ -1090,7 +1093,8 @@ void Render(void)
     DispatchDOFCompute(passCmd);
     SDL_PopGPUDebugGroup(passCmd);
     SDL_PushGPUDebugGroup(passCmd, "godrays_tonemap");
-    bool godRays = DispatchGodRaysCompute(passCmd, viewProj);
+    // the froxel fog already has shadowed sun shafts, the screen space god rays are its fallback
+    bool godRays = !volumetricFog && DispatchGodRaysCompute(passCmd, viewProj);
     DispatchTonemapCompute(passCmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat, godRays, volumetricFog);
     SDL_PopGPUDebugGroup(passCmd);
 

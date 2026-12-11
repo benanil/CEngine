@@ -844,7 +844,7 @@ bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
     }
     if (!winstate->tex_froxel_scatter[0] || !winstate->tex_froxel_scatter[1] || !winstate->tex_froxel_integrated ||
         !winstate->tex_shadow_color || !g_RenderState.shadowCascadeBuffer || !g_RenderState.lightBuffer ||
-        !g_RenderState.pointShadowMatrixBuffer || !g_RenderState.spotShadowMatrixBuffer) {
+        !g_RenderState.pointShadowMatrixBuffer || !g_RenderState.spotShadowMatrixBuffer || !g_RenderState.skyNoise3D) {
         AX_WARN("Volumetric fog resources are not ready");
         winstate->froxel_history_valid = false;
         return false;
@@ -872,6 +872,8 @@ bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
         f32 fogColorDensity[4];
         f32 fogParams[4];
         f32 weather[4];
+        f32 noiseParams[4];
+        f32 noiseAmount[4];
         u32 numLights;
         u32 frame;
         f32 padding0[2];
@@ -903,16 +905,30 @@ bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
     injectParams.sunDirection[1] = skySunDir.y;
     injectParams.sunDirection[2] = skySunDir.z;
     GetFogParams(injectParams.fogColorDensity, injectParams.fogParams, injectParams.weather);
+    // the noise drifts with a fixed breeze, accumulated so changing the speed does not jump
+    static f32 s_noiseTime = -1.0f;
+    static f32 s_noiseDrift = 0.0f;
+    f32 now = TimeSinceStartup();
+    if (s_noiseTime >= 0.0f)
+        s_noiseDrift += Clampf32(now - s_noiseTime, 0.0f, 0.1f) * g_RenderSettings.volumetricNoiseSpeed;
+    s_noiseTime = now;
+    f32 invNoiseSize = 1.0f / Maxf32(g_RenderSettings.volumetricNoiseSize, 0.5f);
+    injectParams.noiseParams[0] = -s_noiseDrift * 0.92f * invNoiseSize;
+    injectParams.noiseParams[1] = -s_noiseDrift * 0.08f * invNoiseSize;
+    injectParams.noiseParams[2] = -s_noiseDrift * 0.38f * invNoiseSize;
+    injectParams.noiseParams[3] = invNoiseSize;
+    injectParams.noiseAmount[0] = Saturatef32(g_RenderSettings.volumetricNoiseAmount);
     injectParams.numLights = g_RenderSettings.enableLocalLights ? g_RenderState.numLights : 0u;
     injectParams.frame = winstate->froxel_frame;
 
     // the ping-pong volumes keep their contents, cycling would throw the history away
     SDL_GPUStorageTextureReadWriteBinding scatterOutput = { .texture = scatter, .cycle = false };
-    SDL_GPUTextureSamplerBinding injectInputs[4] = {
+    SDL_GPUTextureSamplerBinding injectInputs[5] = {
         { .texture = winstate->tex_shadow_color,       .sampler = g_RenderState.shadowSampler },
         { .texture = winstate->tex_point_shadow_color, .sampler = g_RenderState.shadowSampler },
         { .texture = winstate->tex_spot_shadow_color,  .sampler = g_RenderState.shadowSampler },
-        { .texture = history,                          .sampler = g_RenderState.linearClampSampler }
+        { .texture = history,                          .sampler = g_RenderState.linearClampSampler },
+        { .texture = g_RenderState.skyNoise3D,         .sampler = g_RenderState.sampler }
     };
     SDL_GPUBuffer* injectBuffers[4] = {
         g_RenderState.lightBuffer,
@@ -920,6 +936,7 @@ bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
         g_RenderState.spotShadowMatrixBuffer,
         g_RenderState.shadowCascadeBuffer
     };
+    SDL_PushGPUDebugGroup(cmd, "froxel_inject");
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &scatterOutput, 1, NULL, 0);
     SDL_BindGPUComputePipeline(pass, g_FroxelInjectComputePipeline);
     SDL_BindGPUComputeSamplers(pass, 0, injectInputs, SDL_arraysize(injectInputs));
@@ -929,6 +946,7 @@ bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
                                  (FROXEL_Y + FROXEL_GROUP_SIZE - 1u) / FROXEL_GROUP_SIZE,
                                  (FROXEL_Z + FROXEL_GROUP_SIZE - 1u) / FROXEL_GROUP_SIZE);
     SDL_EndGPUComputePass(pass);
+    SDL_PopGPUDebugGroup(cmd);
 
     struct {
         mat4x4 invViewProj;
@@ -941,12 +959,14 @@ bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
 
     SDL_GPUStorageTextureReadWriteBinding integratedOutput = { .texture = winstate->tex_froxel_integrated, .cycle = true };
     SDL_GPUTextureSamplerBinding scatterInput = { .texture = scatter, .sampler = g_RenderState.linearClampSampler };
+    SDL_PushGPUDebugGroup(cmd, "froxel_integrate");
     pass = SDL_BeginGPUComputePass(cmd, &integratedOutput, 1, NULL, 0);
     SDL_BindGPUComputePipeline(pass, g_FroxelIntegrateComputePipeline);
     SDL_BindGPUComputeSamplers(pass, 0, &scatterInput, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &integrateParams, sizeof(integrateParams));
     SDL_DispatchGPUCompute(pass, (FROXEL_X + 7u) / 8u, (FROXEL_Y + 7u) / 8u, 1);
     SDL_EndGPUComputePass(pass);
+    SDL_PopGPUDebugGroup(cmd);
 
     winstate->froxel_prev_view_proj  = viewProj;
     winstate->froxel_prev_camera[0]  = g_Camera.position.x;

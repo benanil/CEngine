@@ -358,9 +358,9 @@ static void InitComputePipelines(void)
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_GodRayComputePipeline, "God Ray Compute Pipeline");
 
-    // froxel fog: cascade, point, spot shadow maps + history volume in, lights / shadow matrices / cascades as buffers
+    // froxel fog: cascade, point, spot shadow maps, history volume, density noise in, lights / shadow matrices / cascades as buffers
     g_FroxelInjectComputePipeline = COMPUTE_DEF(Shaders_FroxelInjectCompute_spv),
-        .num_samplers = 4, .num_readonly_storage_buffers = 4, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+        .num_samplers = 5, .num_readonly_storage_buffers = 4, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
         THREAD_COUNT_XYZ(FROXEL_GROUP_SIZE, FROXEL_GROUP_SIZE, FROXEL_GROUP_SIZE)
     }); CHECK_CREATE(g_FroxelInjectComputePipeline, "Froxel Inject Compute Pipeline");
 

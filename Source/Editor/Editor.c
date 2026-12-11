@@ -429,6 +429,9 @@ static void DrawGraphicsWindow()
                     UISliderFloatValue("Anisotropy"    , &settings->volumetricAnisotropy, 0.00f, 0.95f, 2);
                     UISliderFloatValue("Sun shafts"    , &settings->volumetricSunScale  , 0.00f, 4.00f, 2);
                     UISliderFloatValue("Light scatter" , &settings->volumetricLightScale, 0.00f, 4.00f, 2);
+                    UISliderFloatValue("Noise amount"  , &settings->volumetricNoiseAmount, 0.00f, 1.00f, 2);
+                    UISliderFloatValue("Noise size"    , &settings->volumetricNoiseSize  , 0.50f, 50.0f, 1);
+                    UISliderFloatValue("Noise speed"   , &settings->volumetricNoiseSpeed , 0.00f, 10.0f, 1);
                 }
             }
         }

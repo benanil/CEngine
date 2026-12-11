@@ -30,6 +30,7 @@
 #define SPOT_SHADOW_NEAR_PLANE     0.05f
 
 // froxel volumetric fog: fixed camera aligned grid, slices spread exponentially between near and far (view depth, meters)
+// alternative value 240x136x64
 #define FROXEL_X                   160u
 #define FROXEL_Y                   90u
 #define FROXEL_Z                   64u

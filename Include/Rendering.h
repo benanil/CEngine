@@ -65,6 +65,9 @@ typedef struct RenderSettings_
     f32 volumetricAnisotropy; // Henyey-Greenstein g, 0 isotropic, toward 1 forward scattering
     f32 volumetricSunScale;   // sun in-scattering multiplier
     f32 volumetricLightScale; // local light in-scattering multiplier
+    f32 volumetricNoiseAmount; // 0 uniform fog, 1 fully broken up wisps
+    f32 volumetricNoiseSize;   // meters per noise cell
+    f32 volumetricNoiseSpeed;  // drift speed, meters per second
     f32 hbaoDirections;   // horizon sample directions
     f32 lodDistanceModifier;
     f32 renderScale;      // scene resolution multiplier, ui stays native. < 1 cuts gpu memory and shading cost

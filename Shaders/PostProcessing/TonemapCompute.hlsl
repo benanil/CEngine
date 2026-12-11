@@ -157,26 +157,28 @@ float3 ApplyHeightFog(float3 color, float originY, float3 rayDir, float rayLen)
     return lerp(color, fogCol, fogAmt);
 }
 
-// froxel fog up to FROXEL_FAR, the analytic height fog covers the rest of the ray.
-// the sky reads the whole volume, so the light shafts continue over it
+// froxel fog up to FROXEL_FAR, the analytic height fog covers the rest of the ray
 float3 ApplyVolumetricFog(float3 color, float2 uv, float depth)
 {
     float3 rayDir = FroxelViewRay(invViewProj, cameraPosition.xyz, uv);
     float cosForward = max(dot(rayDir, cameraForward.xyz), 1e-3f);
-    float viewDepth = FROXEL_FAR;
-    if (depth > 0.0001f)
+    if (depth <= 0.0001f)
     {
-        float3 worldPos = ReconstructWorldPosition(uv, depth);
-        float rayLen = length(worldPos - cameraPosition.xyz);
-        viewDepth = rayLen * cosForward;
-        float froxelLen = FROXEL_FAR / cosForward;
-        if (rayLen > froxelLen)
-        {
-            float originY = cameraPosition.y + rayDir.y * froxelLen;
-            color = ApplyHeightFog(color, originY, rayDir, rayLen - froxelLen);
-        }
+        // the sky composite already fogged the sky along the whole ray. the ambient part of the volume is
+        // exactly fogColor * (1 - transmittance) (constant along the ray), only the light shafts on top of it are added
+        float4 skyFog = FroxelTexture.SampleLevel(FroxelSampler, float3(uv, 1.0f), 0.0f);
+        float3 ambient = FogSunTint(fogColorDensity.rgb, rayDir) * (1.0f - skyFog.a);
+        return color + max(skyFog.rgb - ambient, 0.0f);
     }
-    float4 fog = FroxelTexture.SampleLevel(FroxelSampler, float3(uv, FroxelIntegratedCoord(viewDepth)), 0.0f);
+    float3 worldPos = ReconstructWorldPosition(uv, depth);
+    float rayLen = length(worldPos - cameraPosition.xyz);
+    float froxelLen = FROXEL_FAR / cosForward;
+    if (rayLen > froxelLen)
+    {
+        float originY = cameraPosition.y + rayDir.y * froxelLen;
+        color = ApplyHeightFog(color, originY, rayDir, rayLen - froxelLen);
+    }
+    float4 fog = FroxelTexture.SampleLevel(FroxelSampler, float3(uv, FroxelIntegratedCoord(rayLen * cosForward)), 0.0f);
     return color * fog.a + fog.rgb;
 }
 

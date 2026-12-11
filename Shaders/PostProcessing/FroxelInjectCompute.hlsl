@@ -19,6 +19,8 @@ cbuffer FroxelInjectParams : register(b0, space2)
     float4 fogColorDensity;     // rgb = fog color, w = overall density scale
     float4 fogParams;           // x = base height, y = height falloff, z = sun scatter amt, w = enable (0/1)
     float4 weather;             // x = cloud coverage, y = fogginess
+    float4 noiseParams;         // xyz = drift offset in noise cells, w = 1 / noise cell size (meters)
+    float4 noiseAmount;         // x = 0 uniform fog, 1 fully broken up
     uint   numLights;
     uint   frame;
     float2 padding0;
@@ -28,14 +30,16 @@ Texture2D<float>      ShadowMap          : register(t0, space0);
 Texture2DArray<float> PointShadowTexture : register(t1, space0);
 Texture2DArray<float> SpotShadowTexture  : register(t2, space0);
 Texture3D<float4>     HistoryTexture     : register(t3, space0);
-StructuredBuffer<LightGPU>            sLights             : register(t4, space0);
-StructuredBuffer<PointShadowMatrix>   PointShadowMatrices : register(t5, space0);
-StructuredBuffer<PointShadowMatrix>   SpotShadowMatrices  : register(t6, space0);
-StructuredBuffer<ShadowCascadeBuffer> sShadowCascades     : register(t7, space0);
+Texture2DArray<float> NoiseTexture       : register(t4, space0); // 64^3 random bytes, g_RenderState.skyNoise3D
+StructuredBuffer<LightGPU>            sLights             : register(t5, space0);
+StructuredBuffer<PointShadowMatrix>   PointShadowMatrices : register(t6, space0);
+StructuredBuffer<PointShadowMatrix>   SpotShadowMatrices  : register(t7, space0);
+StructuredBuffer<ShadowCascadeBuffer> sShadowCascades     : register(t8, space0);
 SamplerState ShadowSampler      : register(s0, space0);
 SamplerState PointShadowSampler : register(s1, space0);
 SamplerState SpotShadowSampler  : register(s2, space0);
 SamplerState HistorySampler     : register(s3, space0);
+SamplerState NoiseSampler       : register(s4, space0); // bilinear, repeat
 [[vk::image_format("rgba16f")]] RWTexture3D<float4> OutputScatter : register(u0, space1);
 
 #define LOCAL_SHADOW_TAPS 1
@@ -57,11 +61,37 @@ float3 FroxelWorldPosition(float3 rayDir, float viewDepth)
     return cameraPosition.xyz + rayDir * (viewDepth / max(dot(rayDir, cameraForward.xyz), 1e-3f));
 }
 
+// smooth value noise, p in noise cells. the smoothed fraction drives the bilinear filter in xy,
+// z blends two layers of the array by hand
+float FogValueNoise(float3 p)
+{
+    float3 i = floor(p);
+    float3 f = frac(p);
+    f = f * f * (3.0f - 2.0f * f);
+    float2 uv = (i.xy + f.xy + 0.5f) / 64.0f;
+    float z0 = i.z - 64.0f * floor(i.z / 64.0f);
+    float z1 = z0 + 1.0f;
+    if (z1 >= 64.0f) z1 = 0.0f;
+    float a = NoiseTexture.SampleLevel(NoiseSampler, float3(uv, z0), 0.0f);
+    float b = NoiseTexture.SampleLevel(NoiseSampler, float3(uv, z1), 0.0f);
+    return lerp(a, b, f.z);
+}
+
+// drifting density variation, averages to 1 so the overall fog amount stays the same
+float FogDensityNoise(float3 worldPos)
+{
+    if (noiseAmount.x <= 0.0f)
+        return 1.0f;
+    float3 p = worldPos * noiseParams.w + noiseParams.xyz;
+    float n = FogValueNoise(p) * 0.65f + FogValueNoise(p * 2.03f + 17.3f) * 0.35f;
+    return max(lerp(1.0f, n * 2.0f, noiseAmount.x), 0.0f);
+}
+
 // same density as the analytic height fog in TonemapCompute.hlsl, so both modes match
 float FroxelExtinction(float3 worldPos)
 {
     float heightExp = min(-max(fogParams.y, 1e-4f) * (worldPos.y - fogParams.x), 30.0f);
-    return fogColorDensity.w * 0.01f * exp(heightExp) + weather.y * 0.004f;
+    return (fogColorDensity.w * 0.01f * exp(heightExp) + weather.y * 0.004f) * FogDensityNoise(worldPos);
 }
 
 float3 FroxelLocalLight(LightGPU light, float3 worldPos, float3 rayDir, float g)
@@ -102,8 +132,11 @@ float3 FroxelLocalLight(LightGPU light, float3 worldPos, float3 rayDir, float g)
 void CullClusterLights(uint3 groupId, uint groupIndex)
 {
     if (groupIndex == 0u)
+        gLightCount = 0u;
+    // cluster bounds: lanes 0..7 each build one corner, widened by half a slice on both depth sides for the jitter.
+    // the 8 lanes always share the first wave, so a wave min / max reduces them without groupshared atomics
+    if (groupIndex < 8u)
     {
-        // cluster bounds, widened by half a slice on both depth sides for the jitter
         float2 uv0 = float2(groupId.xy * FROXEL_GROUP_SIZE) / float2(FROXEL_X, FROXEL_Y);
         float2 uv1 = min(float2((groupId.xy + 1u) * FROXEL_GROUP_SIZE) / float2(FROXEL_X, FROXEL_Y), 1.0f);
         float depth0 = FroxelSliceToDepth(saturate((float(groupId.z * FROXEL_GROUP_SIZE) - 0.5f) / float(FROXEL_Z)));
@@ -111,38 +144,38 @@ void CullClusterLights(uint3 groupId, uint groupIndex)
         if (groupId.z == 0u)
             depth0 = 0.0f;
 
-        float3 minP = float3( 1e30f,  1e30f,  1e30f);
-        float3 maxP = float3(-1e30f, -1e30f, -1e30f);
-        [unroll]
-        for (uint c = 0u; c < 4u; c++)
+        float2 uv = float2((groupIndex & 1u) != 0u ? uv1.x : uv0.x, (groupIndex & 2u) != 0u ? uv1.y : uv0.y);
+        float depth = (groupIndex & 4u) != 0u ? depth1 : depth0;
+        float3 corner = FroxelWorldPosition(FroxelViewRay(invViewProj, cameraPosition.xyz, uv), depth);
+        float3 minP = WaveActiveMin(corner);
+        float3 maxP = WaveActiveMax(corner);
+        if (groupIndex == 0u)
         {
-            float2 uv = float2((c & 1u) != 0u ? uv1.x : uv0.x, (c & 2u) != 0u ? uv1.y : uv0.y);
-            float3 rayDir = FroxelViewRay(invViewProj, cameraPosition.xyz, uv);
-            float3 nearP = FroxelWorldPosition(rayDir, depth0);
-            float3 farP  = FroxelWorldPosition(rayDir, depth1);
-            minP = min(minP, min(nearP, farP));
-            maxP = max(maxP, max(nearP, farP));
+            gClusterMin = minP;
+            gClusterMax = maxP;
         }
-        gClusterMin = minP;
-        gClusterMax = maxP;
-        gLightCount = 0u;
     }
     GroupMemoryBarrierWithGroupSync();
 
     const uint groupThreads = FROXEL_GROUP_SIZE * FROXEL_GROUP_SIZE * FROXEL_GROUP_SIZE;
+    float3 clusterMin = gClusterMin;
+    float3 clusterMax = gClusterMax;
     for (uint i = groupIndex; i < numLights; i += groupThreads)
     {
         LightGPU light = sLights[i];
         float radius = max(light.positionRadius.w, 0.001f);
-        float3 closest = clamp(light.positionRadius.xyz, gClusterMin, gClusterMax);
+        float3 closest = clamp(light.positionRadius.xyz, clusterMin, clusterMax);
         float3 delta = closest - light.positionRadius.xyz;
-        if (dot(delta, delta) < radius * radius)
-        {
-            uint slot;
-            InterlockedAdd(gLightCount, 1u, slot);
-            if (slot < FROXEL_MAX_CLUSTER_LIGHTS)
-                gLightList[slot] = i;
-        }
+        bool hit = dot(delta, delta) < radius * radius;
+        // one groupshared atomic per wave, lanes take consecutive slots by prefix count
+        uint hits = WaveActiveCountBits(hit);
+        uint base = 0u;
+        if (hits != 0u && WaveIsFirstLane())
+            InterlockedAdd(gLightCount, hits, base);
+        base = WaveReadLaneFirst(base);
+        uint slot = base + WavePrefixCountBits(hit);
+        if (hit && slot < FROXEL_MAX_CLUSTER_LIGHTS)
+            gLightList[slot] = i;
     }
     GroupMemoryBarrierWithGroupSync();
 }
