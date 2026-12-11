@@ -26,6 +26,7 @@ typedef struct RenderSettings_
     bool enableLightOcclusionCulling;
     bool showLightRects;
     bool enableHeightFog;
+    bool enableVolumetricFog; // froxel fog with shadowed sun and local light scattering, replaces the analytic height fog on geometry
     bool enableSoftParticles; // particles fade out near opaque geometry, needs the depth texture. off on low and mobile
     u32 msaaSamples;        // requested scene MSAA samples: 1, 2, 4, or 8. UI/post stay single-sample
     u32 vsyncMode;          // VSync_On, VSync_Half or VSync_Off
@@ -61,6 +62,9 @@ typedef struct RenderSettings_
     f32 fogHeight;        // world-Y base height of the fog layer
     f32 fogFalloff;       // height falloff rate, larger = thins faster with altitude
     f32 fogSunScatter;    // 0..1 sun-direction tint strength
+    f32 volumetricAnisotropy; // Henyey-Greenstein g, 0 isotropic, toward 1 forward scattering
+    f32 volumetricSunScale;   // sun in-scattering multiplier
+    f32 volumetricLightScale; // local light in-scattering multiplier
     f32 hbaoDirections;   // horizon sample directions
     f32 lodDistanceModifier;
     f32 renderScale;      // scene resolution multiplier, ui stays native. < 1 cuts gpu memory and shading cost

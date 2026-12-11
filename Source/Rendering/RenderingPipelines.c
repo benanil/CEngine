@@ -36,6 +36,8 @@
 #include "Shaders/msl/PostProcessing/DOFGatherCompute.msl.h"
 #include "Shaders/msl/PostProcessing/SkyCompositeCompute.msl.h"
 #include "Shaders/msl/PostProcessing/GodRayCompute.msl.h"
+#include "Shaders/msl/PostProcessing/FroxelInjectCompute.msl.h"
+#include "Shaders/msl/PostProcessing/FroxelIntegrateCompute.msl.h"
 #include "Shaders/msl/PostProcessing/AutoExposureAdaptCompute.msl.h"
 #include "Shaders/msl/PreProcessing/HiZBuildCompute.msl.h"
 #include "Shaders/msl/PreProcessing/HiZDownscaleSPDCompute.msl.h"
@@ -71,6 +73,8 @@
 #define Shaders_DOFGatherCompute_spv Shaders_PostProcessing_DOFGatherCompute_msl
 #define Shaders_SkyCompositeCompute_spv Shaders_PostProcessing_SkyCompositeCompute_msl
 #define Shaders_GodRayCompute_spv Shaders_PostProcessing_GodRayCompute_msl
+#define Shaders_FroxelInjectCompute_spv Shaders_PostProcessing_FroxelInjectCompute_msl
+#define Shaders_FroxelIntegrateCompute_spv Shaders_PostProcessing_FroxelIntegrateCompute_msl
 #define Shaders_AutoExposureAdaptCompute_spv Shaders_PostProcessing_AutoExposureAdaptCompute_msl
 #define Shaders_HiZBuildCompute_spv Shaders_PreProcessing_HiZBuildCompute_msl
 #define Shaders_HiZDownscaleSPDCompute_spv Shaders_PreProcessing_HiZDownscaleSPDCompute_msl
@@ -143,6 +147,8 @@ extern const unsigned char Shaders_TerrainDepthOnlyFrag_msl[];
 #include "Shaders/spv/PostProcessing/DOFGatherCompute.spv.h"
 #include "Shaders/spv/PostProcessing/SkyCompositeCompute.spv.h"
 #include "Shaders/spv/PostProcessing/GodRayCompute.spv.h"
+#include "Shaders/spv/PostProcessing/FroxelInjectCompute.spv.h"
+#include "Shaders/spv/PostProcessing/FroxelIntegrateCompute.spv.h"
 #include "Shaders/spv/PostProcessing/AutoExposureAdaptCompute.spv.h"
 #include "Shaders/spv/PreProcessing/HiZBuildCompute.spv.h"
 #include "Shaders/spv/PreProcessing/HiZDownscaleSPDCompute.spv.h"
@@ -184,6 +190,10 @@ extern const unsigned char Shaders_TerrainDepthOnlyFrag_msl[];
 #define Shaders_SkyCompositeCompute_spv_size Shaders_PostProcessing_SkyCompositeCompute_spv_size
 #define Shaders_GodRayCompute_spv Shaders_PostProcessing_GodRayCompute_spv
 #define Shaders_GodRayCompute_spv_size Shaders_PostProcessing_GodRayCompute_spv_size
+#define Shaders_FroxelInjectCompute_spv Shaders_PostProcessing_FroxelInjectCompute_spv
+#define Shaders_FroxelInjectCompute_spv_size Shaders_PostProcessing_FroxelInjectCompute_spv_size
+#define Shaders_FroxelIntegrateCompute_spv Shaders_PostProcessing_FroxelIntegrateCompute_spv
+#define Shaders_FroxelIntegrateCompute_spv_size Shaders_PostProcessing_FroxelIntegrateCompute_spv_size
 #define Shaders_DOFGatherCompute_spv Shaders_PostProcessing_DOFGatherCompute_spv
 #define Shaders_DOFGatherCompute_spv_size Shaders_PostProcessing_DOFGatherCompute_spv_size
 #define Shaders_AutoExposureAdaptCompute_spv Shaders_PostProcessing_AutoExposureAdaptCompute_spv
@@ -268,6 +278,8 @@ SDL_GPUComputePipeline* g_BloomUpsampleComputePipeline   = NULL;
 SDL_GPUComputePipeline* g_DOFGatherComputePipeline        = NULL;
 SDL_GPUComputePipeline* g_SkyCompositeComputePipeline = NULL;
 SDL_GPUComputePipeline* g_GodRayComputePipeline       = NULL;
+SDL_GPUComputePipeline* g_FroxelInjectComputePipeline    = NULL;
+SDL_GPUComputePipeline* g_FroxelIntegrateComputePipeline = NULL;
 SDL_GPUComputePipeline* g_AutoExposureAdaptComputePipeline   = NULL;
 SDL_GPUComputePipeline* g_HiZBuildComputePipeline        = NULL;
 SDL_GPUComputePipeline* g_HiZDownscaleSPDComputePipeline = NULL;
@@ -315,7 +327,7 @@ static void InitComputePipelines(void)
     }); CHECK_CREATE(g_HiZDownscaleSPDComputePipeline, "Hi-Z Downscale SPD Compute Pipeline");
 
     g_TonemapComputePipeline = COMPUTE_DEF(Shaders_TonemapCompute_spv),
-        .num_samplers = 6, .num_readonly_storage_buffers = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+        .num_samplers = 7, .num_readonly_storage_buffers = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_TonemapComputePipeline, "Tonemap Compute Pipeline");
 
@@ -345,6 +357,17 @@ static void InitComputePipelines(void)
         .num_samplers = 1, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_GodRayComputePipeline, "God Ray Compute Pipeline");
+
+    // froxel fog: cascade, point, spot shadow maps + history volume in, lights / shadow matrices / cascades as buffers
+    g_FroxelInjectComputePipeline = COMPUTE_DEF(Shaders_FroxelInjectCompute_spv),
+        .num_samplers = 4, .num_readonly_storage_buffers = 4, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+        THREAD_COUNT_XYZ(FROXEL_GROUP_SIZE, FROXEL_GROUP_SIZE, FROXEL_GROUP_SIZE)
+    }); CHECK_CREATE(g_FroxelInjectComputePipeline, "Froxel Inject Compute Pipeline");
+
+    g_FroxelIntegrateComputePipeline = COMPUTE_DEF(Shaders_FroxelIntegrateCompute_spv),
+        .num_samplers = 1, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+        THREAD_COUNT_XYZ(8, 8, 1)
+    }); CHECK_CREATE(g_FroxelIntegrateComputePipeline, "Froxel Integrate Compute Pipeline");
 
     // Auto exposure adaptation from PostSPD's luminance sums + DOF focus, owns the persistent exposure buffer.
     g_AutoExposureAdaptComputePipeline = COMPUTE_DEF(Shaders_AutoExposureAdaptCompute_spv),
@@ -1117,6 +1140,8 @@ void DestroyRenderPipelines(void)
     if (g_AutoExposureAdaptComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_AutoExposureAdaptComputePipeline);
     if (g_SkyCompositeComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyCompositeComputePipeline);
     if (g_GodRayComputePipeline)              SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_GodRayComputePipeline);
+    if (g_FroxelInjectComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_FroxelInjectComputePipeline);
+    if (g_FroxelIntegrateComputePipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_FroxelIntegrateComputePipeline);
     if (g_HiZBuildComputePipeline)         SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_HiZBuildComputePipeline);
     if (g_HiZDownscaleSPDComputePipeline)  SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_HiZDownscaleSPDComputePipeline);
     if (g_HBAOComputePipeline)             SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_HBAOComputePipeline);

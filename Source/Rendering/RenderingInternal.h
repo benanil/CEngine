@@ -98,6 +98,8 @@ extern SDL_GPUComputePipeline* g_DOFGatherComputePipeline;
 extern SDL_GPUComputePipeline* g_AutoExposureAdaptComputePipeline;
 extern SDL_GPUComputePipeline* g_SkyCompositeComputePipeline;
 extern SDL_GPUComputePipeline* g_GodRayComputePipeline;
+extern SDL_GPUComputePipeline* g_FroxelInjectComputePipeline;
+extern SDL_GPUComputePipeline* g_FroxelIntegrateComputePipeline;
 extern SDL_GPUComputePipeline* g_HiZBuildComputePipeline;
 extern SDL_GPUComputePipeline* g_HiZDownscaleSPDComputePipeline;
 extern SDL_GPUComputePipeline* g_HBAOComputePipeline;
@@ -181,7 +183,10 @@ void DispatchDOFCompute(SDL_GPUCommandBuffer* cmd);
 void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj);
 // half res god ray march into tex_godray, false when skipped (the tonemap then adds nothing)
 bool DispatchGodRaysCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj);
-void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj, u32 tilesX, bool tileHeatEnabled, bool godRaysReady);
+// froxel volumetric fog: inject (density, shadowed sun and local light scattering, temporal blend) then integrate.
+// run after the shadows and the light buffer are up to date. false when skipped, the tonemap then uses the analytic fog
+bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj);
+void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj, u32 tilesX, bool tileHeatEnabled, bool godRaysReady, bool volumetricReady);
 void DispatchMLAACompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, f32 threshold, bool showEdges);
 void DispatchAnimationCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet, RenderSetBuffers* buffers, AnimationSystem* anims);
 

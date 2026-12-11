@@ -29,6 +29,23 @@
 #define SPOT_SHADOW_MAX_LIGHTS     16u
 #define SPOT_SHADOW_NEAR_PLANE     0.05f
 
+// froxel volumetric fog: fixed camera aligned grid, slices spread exponentially between near and far (view depth, meters)
+#define FROXEL_X                   160u
+#define FROXEL_Y                   90u
+#define FROXEL_Z                   64u
+#define FROXEL_NEAR                0.5f
+#define FROXEL_FAR                 100.0f
+#define FROXEL_GROUP_SIZE          4u /* inject pass: one 4x4x4 cluster per workgroup, lights are culled per cluster */
+#define FROXEL_MAX_CLUSTER_LIGHTS  32u
+
+// TonemapParams.enableFlags bits
+#define TONEMAP_FLAG_BLOOM         (1u << 0)
+#define TONEMAP_FLAG_GOD_RAYS      (1u << 1)
+#define TONEMAP_FLAG_TILE_HEAT     (1u << 2)
+#define TONEMAP_FLAG_AUTO_EXPOSURE (1u << 3)
+#define TONEMAP_FLAG_DOF           (1u << 4)
+#define TONEMAP_FLAG_VOLUMETRIC    (1u << 5) /* fog from the froxel volume instead of the analytic height fog */
+
 #define AnimMtxNumF32           8 /* fp16_3x3 rotation:5 + fp32 pos: 3 = 8 */
 #define MAX_BONES               96u
 #define MaxBoneDepth            32

@@ -564,10 +564,16 @@
 								<Path>Shaders/PostProcessing/DOFCommon.hlsl</Path>
 							</File>
 							<File>
-								<Path>Shaders/PostProcessing/DOFTileCompute.hlsl</Path>
+								<Path>Shaders/PostProcessing/DOFGatherCompute.hlsl</Path>
 							</File>
 							<File>
-								<Path>Shaders/PostProcessing/DOFGatherCompute.hlsl</Path>
+								<Path>Shaders/PostProcessing/FroxelCommon.hlsl</Path>
+							</File>
+							<File>
+								<Path>Shaders/PostProcessing/FroxelInjectCompute.hlsl</Path>
+							</File>
+							<File>
+								<Path>Shaders/PostProcessing/FroxelIntegrateCompute.hlsl</Path>
 							</File>
 						</Children>
 					</Folder>

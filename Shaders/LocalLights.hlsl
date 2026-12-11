@@ -21,10 +21,12 @@
 #include "CommonStructs.hlsl"
 #include "Shadow/Shadow.hlsl"
 
+#ifndef LOCAL_SHADOW_TAPS // the froxel fog defines its own, one tap per froxel
 #ifdef IS_MOBILE
     #define LOCAL_SHADOW_TAPS 4
 #else
     #define LOCAL_SHADOW_TAPS 8
+#endif
 #endif
 
 uint LocalLights_PointShadowFace(float3 lightToWorld)
@@ -164,6 +166,7 @@ float3 ApplyLocalLightForward(float3 albedo, float3 normal, float3 viewDir, floa
     return ApplyPBRLight(albedo, normal, viewDir, metallic, perceptualRoughness, radiance, lightDir) * saturate(ao);
 }
 
+#ifndef LOCAL_LIGHTS_NO_TILE_GRID // shaders without sLightGrid / sLightIndex (froxel fog culls its own lights)
 // Accumulate every light binned into this pixel's screen tile.
 float3 AccumulateTileLights(float3 albedo, float3 normal, float3 viewDir, float metallic,
                             float perceptualRoughness, float3 worldPos, float ao,
@@ -181,5 +184,6 @@ float3 AccumulateTileLights(float3 albedo, float3 normal, float3 viewDir, float 
     }
     return sum;
 }
+#endif
 
 #endif

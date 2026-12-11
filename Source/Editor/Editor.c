@@ -423,6 +423,13 @@ static void DrawGraphicsWindow()
                 UISliderFloatValue("Falloff"    , &settings->fogFalloff   , 0.001f, 0.50f, 3);
                 UISliderFloatValue("Sun scatter", &settings->fogSunScatter, 0.00f,  1.00f, 2);
                 UIColorEdit3("Color", settings->fogColor);
+                UICheckbox("Volumetric (froxel)", &settings->enableVolumetricFog);
+                if (settings->enableVolumetricFog)
+                {
+                    UISliderFloatValue("Anisotropy"    , &settings->volumetricAnisotropy, 0.00f, 0.95f, 2);
+                    UISliderFloatValue("Sun shafts"    , &settings->volumetricSunScale  , 0.00f, 4.00f, 2);
+                    UISliderFloatValue("Light scatter" , &settings->volumetricLightScale, 0.00f, 4.00f, 2);
+                }
             }
         }
         CLAY(CLAY_ID("GraphicsEditorButtons"), {

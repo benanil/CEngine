@@ -11,12 +11,8 @@ cbuffer TonemapParams : register(b0, space2)
     float gamma;
     float time;              // seconds, only varies the dither pattern per frame
     float bloomIntensity;
-    uint bloomEnabled;
-    uint godRayEnabled;
     uint tilesX;
-    uint tileHeatEnabled;
-    uint autoExposureEnabled;
-    uint dofEnabled;
+    uint enableFlags;         // TONEMAP_FLAG_* bits, see RenderLimits.h
     float4x4 invViewProj;
     float4 cameraPosition;
     float4 sunDirection;
@@ -24,6 +20,7 @@ cbuffer TonemapParams : register(b0, space2)
     float4 fogParams;         // x = base height, y = height falloff, z = sun scatter amt, w = enable (0/1)
     float4 weather;           // x = cloud coverage, y = fogginess
     float4 dofParams;         // x = max CoC radius (half res pixels)
+    float4 cameraForward;
 };
 
 Texture2D<float4> SourceTexture : register(t0, space0);
@@ -32,18 +29,21 @@ Texture2D<float4> BloomTexture : register(t2, space0);
 Texture2D<float> GodRayTexture : register(t3, space0);
 Texture2D<float4> DofFarTexture  : register(t4, space0);
 Texture2D<float4> DofNearTexture : register(t5, space0);
-StructuredBuffer<uint2> sLightGrid : register(t6, space0);
-StructuredBuffer<float> sAutoExposure : register(t7, space0); // [0] exposure, [2..3] dof coc scale/bias, see DOFCommon.hlsl
+Texture3D<float4> FroxelTexture  : register(t6, space0); // FroxelIntegrateCompute: rgb in-scatter, a transmittance
+StructuredBuffer<uint2> sLightGrid : register(t7, space0);
+StructuredBuffer<float> sAutoExposure : register(t8, space0); // [0] exposure, [2..3] dof coc scale/bias, see DOFCommon.hlsl
 SamplerState SourceSampler      : register(s0, space0);
 SamplerState DepthSampler       : register(s1, space0);
 SamplerState BloomSampler       : register(s2, space0);
 SamplerState GodRaySampler      : register(s3, space0);
 SamplerState DofFarSampler      : register(s4, space0);
 SamplerState DofNearSampler     : register(s5, space0);
+SamplerState FroxelSampler      : register(s6, space0);
 [[vk::image_format("rgba8")]] RWTexture2D<float4> OutputTexture : register(u0, space1);
 
 #include "FogCommon.hlsl" // FogSunTint
 #include "DOFCommon.hlsl"
+#include "FroxelCommon.hlsl"
 
 float3 MulMat3(float3 row0, float3 row1, float3 row2, float3 v)
 {
@@ -51,7 +51,6 @@ float3 MulMat3(float3 row0, float3 row1, float3 row2, float3 v)
 }
 
 #if TONEMAP_USE_ACES
-
 float3 TonemapACES(float3 color)
 {
     float3 v = MulMat3(
@@ -131,8 +130,8 @@ float3 ReconstructWorldPosition(float2 uv, float depth)
     return world.xyz / max(abs(world.w), 0.00001f);
 }
 
-// analytic exponential height fog integrated along the view ray
-float3 ApplyHeightFog(float3 color, float3 rayDir, float rayLen)
+// analytic exponential height fog integrated along the view ray, starting at height originY
+float3 ApplyHeightFog(float3 color, float originY, float3 rayDir, float rayLen)
 {
     // slider density (0..1) is a coarse knob; the geometry extinction coefficient
     // it maps to must be tiny because the integral divides by falloff and accumulates
@@ -140,7 +139,7 @@ float3 ApplyHeightFog(float3 color, float3 rayDir, float rayLen)
     float density = fogColorDensity.w * 0.01f;
     float baseH   = fogParams.x;
     float falloff = max(fogParams.y, 1e-4f);
-    float camRel  = cameraPosition.y - baseH;
+    float camRel  = originY - baseH;
     float fogInt;
     if (abs(rayDir.y) < 1e-4f)
     {
@@ -156,6 +155,29 @@ float3 ApplyHeightFog(float3 color, float3 rayDir, float rayLen)
     float fogAmt = 1.0f - exp(-(max(fogInt, 0.0f) + rayLen * weather.y * 0.004f));
     float3 fogCol = FogSunTint(fogColorDensity.rgb, rayDir);
     return lerp(color, fogCol, fogAmt);
+}
+
+// froxel fog up to FROXEL_FAR, the analytic height fog covers the rest of the ray.
+// the sky reads the whole volume, so the light shafts continue over it
+float3 ApplyVolumetricFog(float3 color, float2 uv, float depth)
+{
+    float3 rayDir = FroxelViewRay(invViewProj, cameraPosition.xyz, uv);
+    float cosForward = max(dot(rayDir, cameraForward.xyz), 1e-3f);
+    float viewDepth = FROXEL_FAR;
+    if (depth > 0.0001f)
+    {
+        float3 worldPos = ReconstructWorldPosition(uv, depth);
+        float rayLen = length(worldPos - cameraPosition.xyz);
+        viewDepth = rayLen * cosForward;
+        float froxelLen = FROXEL_FAR / cosForward;
+        if (rayLen > froxelLen)
+        {
+            float originY = cameraPosition.y + rayDir.y * froxelLen;
+            color = ApplyHeightFog(color, originY, rayDir, rayLen - froxelLen);
+        }
+    }
+    float4 fog = FroxelTexture.SampleLevel(FroxelSampler, float3(uv, FroxelIntegratedCoord(viewDepth)), 0.0f);
+    return color * fog.a + fog.rgb;
 }
 
 float Vignette(float2 uv)
@@ -177,7 +199,7 @@ float3 DitherTriangular( float2 pixel )
 float3 ApplyTileHeatDebug(float3 color, uint2 pixel)
 {
 #if TILE_HEAT_DEBUG
-    if (tileHeatEnabled == 0u || tilesX == 0u)
+    if ((enableFlags & TONEMAP_FLAG_TILE_HEAT) == 0u || tilesX == 0u)
         return color;
 
     uint2 tile = pixel / FORWARD_TILE_SIZE;
@@ -200,7 +222,7 @@ void main(uint3 tid : SV_DispatchThreadID)
     float4 source = SourceTexture.SampleLevel(SourceSampler, uv, 0.0f);
     float3 color = source.rgb;
     float depth = DepthTexture.SampleLevel(DepthSampler, uv, 0.0f);
-    if (dofEnabled != 0u)
+    if ((enableFlags & TONEMAP_FLAG_DOF) != 0u)
     {
         // half res far/near layers from DOFGatherCompute, blended by this pixel's own full res CoC
         float coc = DofCoC(depth, sAutoExposure[2], sAutoExposure[3], dofParams.x);
@@ -209,26 +231,30 @@ void main(uint3 tid : SV_DispatchThreadID)
         float4 nearLayer = DofNearTexture.SampleLevel(DofNearSampler, uv, 0.0f);
         color = lerp(color, nearLayer.rgb, max(nearLayer.a, smoothstep(0.5f, 1.5f, coc)));
     }
-    if (bloomEnabled != 0u)
+    if ((enableFlags & TONEMAP_FLAG_BLOOM) != 0u)
         color += BloomTexture.SampleLevel(BloomSampler, uv, 0.0f).rgb * bloomIntensity;
 
     // the sky (and its horizon fog) is already part of SourceTexture, see SkyCompositeCompute.hlsl
-    if (depth > 0.0001f && fogParams.w > 0.5f)
+    if ((enableFlags & TONEMAP_FLAG_VOLUMETRIC) != 0u)
+    {
+        color = ApplyVolumetricFog(color, uv, depth);
+    }
+    else if (depth > 0.0001f && fogParams.w > 0.5f)
     {
         float3 worldPos = ReconstructWorldPosition(uv, depth);
         float3 rayDir = worldPos - cameraPosition.xyz;
         float rayLen = length(rayDir);
         rayDir /= max(rayLen, 1e-5f);
-        color = ApplyHeightFog(color, rayDir, rayLen);
+        color = ApplyHeightFog(color, cameraPosition.y, rayDir, rayLen);
     }
-    if (godRayEnabled != 0u)
+    if ((enableFlags & TONEMAP_FLAG_GOD_RAYS) != 0u)
     {
         // the shafts come from the moon while the sun is below the horizon
         float3 rayTint = sunDirection.y < 0.0f ? float3(0.05f, 0.08f, 0.14f) : float3(1.35f, 1.08f, 0.72f);
         color += GodRayTexture.SampleLevel(GodRaySampler, uv, 0.0f) * rayTint;
     }
     float finalExposure = exposure;
-    if (autoExposureEnabled != 0u)
+    if ((enableFlags & TONEMAP_FLAG_AUTO_EXPOSURE) != 0u)
         finalExposure *= sAutoExposure[0]; // manual exposure acts as compensation
     color = Tonemap(color * finalExposure);
     color = LinearToSRGBFastF32(color); 

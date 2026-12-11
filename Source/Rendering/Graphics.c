@@ -348,6 +348,11 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
     GraphicsApplyVSync();
 
     g_RenderState.skyNoise3D = CreateNoise3DTexture(64u);
+    // fixed size froxel grid, independent of the render resolution so it survives resizes
+    winstate->tex_froxel_scatter[0] = CreateTexture3D(FROXEL_X, FROXEL_Y, FROXEL_Z, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, "Froxel Scatter Texture 0");
+    winstate->tex_froxel_scatter[1] = CreateTexture3D(FROXEL_X, FROXEL_Y, FROXEL_Z, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, "Froxel Scatter Texture 1");
+    winstate->tex_froxel_integrated = CreateTexture3D(FROXEL_X, FROXEL_Y, FROXEL_Z, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, "Froxel Integrated Texture");
+    winstate->froxel_history_valid  = false;
     // 64-byte base alignment keeps every power-of-two element stride aligned in the
     // heaps above, so heap pointers are directly usable for SIMD-typed elements
     gGFX.SkinnedVertexBuffer = OSAllocAligned(sizeof(ASkinedVertex) * MAX_SKINNED_SOURCE_VERTEX, 64);
@@ -626,6 +631,23 @@ SDL_GPUTexture* CreateTexture2DArray(u32 width, u32 height, u32 layers, SDL_GPUT
         .type = SDL_GPU_TEXTURETYPE_2D_ARRAY,
         .format = format, .usage = usage, .width = width, .height = height,
         .layer_count_or_depth = layers,
+        .num_levels = 1,
+        .sample_count = TEX_SMP_CNT1,
+        .props = 0
+    };
+
+    SDL_GPUTexture* result = SDL_CreateGPUTexture(g_GPUDevice, &createinfo);
+    CHECK_CREATE(result, label)
+    return result;
+}
+
+SDL_GPUTexture* CreateTexture3D(u32 width, u32 height, u32 depth, SDL_GPUTextureFormat format,
+                                SDL_GPUTextureUsageFlags usage, const char* label)
+{
+    SDL_GPUTextureCreateInfo createinfo = {
+        .type = SDL_GPU_TEXTURETYPE_3D,
+        .format = format, .usage = usage, .width = width, .height = height,
+        .layer_count_or_depth = depth,
         .num_levels = 1,
         .sample_count = TEX_SMP_CNT1,
         .props = 0
@@ -1047,6 +1069,9 @@ void GraphicsDestroy()
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_spot_shadow_depth);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_spot_shadow_color);
     SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.skyNoise3D);
+    SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_froxel_scatter[0]);
+    SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_froxel_scatter[1]);
+    SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_froxel_integrated);
     SDL_ReleaseWindowFromGPUDevice(g_GPUDevice, g_SDLWindow);
 
     SDL_DestroyGPUDevice(g_GPUDevice);

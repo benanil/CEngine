@@ -246,6 +246,8 @@ typedef struct WindowState
     SDL_GPUTexture* tex_dof_half;          // half res rgb + signed CoC, written by PostSPDCompute
     SDL_GPUBuffer*  buf_dof_tile;          // DOF_MAX_TILES floats, max |CoC| per 8x8 half res tile, written by PostSPDCompute
     SDL_GPUTexture* tex_dof_far, *tex_dof_near; // half res gathered layers, composited in the tonemap
+    SDL_GPUTexture* tex_froxel_scatter[2]; // 3D, rgb in-scattered light * scattering, a extinction. ping-pong, the other one is the history
+    SDL_GPUTexture* tex_froxel_integrated; // 3D, rgb in-scatter from the camera to the slice, a transmittance. read by the tonemap
     SDL_GPUTexture* tex_hiz_spd_dummy[8]; // distinct 1x1 r32f padding targets for SPD UAV slots with no real tex_hiz mip level (tiny-resolution edge case)
     SDL_GPUTexture* tex_mlaa_edge_mask, *tex_mlaa_edge_count, *tex_mlaa_output;
     SDL_GPUTexture* tex_shadow_depth, *tex_shadow_color;
@@ -259,6 +261,11 @@ typedef struct WindowState
     u32 hiz_width, hiz_height, hiz_mip_count;
     mat4x4 hiz_view_proj;
     bool hiz_valid;
+    mat4x4 froxel_prev_view_proj;     // unjittered view proj the history volume was built with
+    f32 froxel_prev_camera[4];        // xyz position of that frame
+    f32 froxel_prev_forward[4];       // xyz camera forward of that frame
+    u32 froxel_frame;                 // selects the ping-pong volume and the jitter
+    bool froxel_history_valid;
 } WindowState;
 
 typedef struct DrawBuffers_
@@ -426,6 +433,11 @@ SDL_GPUTexture* CreateTexture2DArray(u32 width, u32 height, u32 layers,
                                      SDL_GPUTextureFormat format,
                                      SDL_GPUTextureUsageFlags usage,
                                      const char* label);
+
+SDL_GPUTexture* CreateTexture3D(u32 width, u32 height, u32 depth,
+                                SDL_GPUTextureFormat format,
+                                SDL_GPUTextureUsageFlags usage,
+                                const char* label);
 
 Texture LoadTextureArray(const char* const* paths, u32 count, s32 size, bool srgb,
                          const char* label, const char* errorLabel);

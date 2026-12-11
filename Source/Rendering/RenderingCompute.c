@@ -825,7 +825,142 @@ bool DispatchGodRaysCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
     return true;
 }
 
-void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj, u32 tilesX, bool tileHeatEnabled, bool godRaysReady)
+// radical inverse base 2, the per frame slice jitter of the froxel samples
+static f32 FroxelHalton2(u32 index)
+{
+    f32 result = 0.0f;
+    f32 fraction = 0.5f;
+    for (; index > 0u; index >>= 1u, fraction *= 0.5f)
+        result += fraction * (f32)(index & 1u);
+    return result;
+}
+
+bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
+{
+    WindowState* winstate = &g_WindowState;
+    if (!g_RenderSettings.enableVolumetricFog || !g_RenderSettings.enableHeightFog) {
+        winstate->froxel_history_valid = false;
+        return false;
+    }
+    if (!winstate->tex_froxel_scatter[0] || !winstate->tex_froxel_scatter[1] || !winstate->tex_froxel_integrated ||
+        !winstate->tex_shadow_color || !g_RenderState.shadowCascadeBuffer || !g_RenderState.lightBuffer ||
+        !g_RenderState.pointShadowMatrixBuffer || !g_RenderState.spotShadowMatrixBuffer) {
+        AX_WARN("Volumetric fog resources are not ready");
+        winstate->froxel_history_valid = false;
+        return false;
+    }
+    CHECK_CREATE(g_FroxelInjectComputePipeline, "Froxel Inject Compute Pipeline");
+    CHECK_CREATE(g_FroxelIntegrateComputePipeline, "Froxel Integrate Compute Pipeline");
+
+    u32 current = winstate->froxel_frame & 1u;
+    SDL_GPUTexture* scatter = winstate->tex_froxel_scatter[current];
+    SDL_GPUTexture* history = winstate->tex_froxel_scatter[current ^ 1u];
+    mat4x4 invViewProj = M44Inverse(viewProj);
+    float3 lightDir = GetRenderSunDirection();
+    float3 skySunDir = GetSkySunDirection();
+
+    struct {
+        mat4x4 invViewProj;
+        mat4x4 prevViewProj;
+        f32 cameraPosition[4];
+        f32 cameraForward[4];
+        f32 prevCameraPosition[4];
+        f32 prevCameraForward[4];
+        f32 lightDirection[4];
+        f32 sunColor[4];
+        f32 sunDirection[4];
+        f32 fogColorDensity[4];
+        f32 fogParams[4];
+        f32 weather[4];
+        u32 numLights;
+        u32 frame;
+        f32 padding0[2];
+    } injectParams = {0};
+    injectParams.invViewProj = invViewProj;
+    injectParams.prevViewProj = winstate->froxel_prev_view_proj;
+    injectParams.cameraPosition[0] = g_Camera.position.x;
+    injectParams.cameraPosition[1] = g_Camera.position.y;
+    injectParams.cameraPosition[2] = g_Camera.position.z;
+    injectParams.cameraPosition[3] = FroxelHalton2((winstate->froxel_frame & 7u) + 1u) - 0.5f;
+    injectParams.cameraForward[0] = g_Camera.front.x;
+    injectParams.cameraForward[1] = g_Camera.front.y;
+    injectParams.cameraForward[2] = g_Camera.front.z;
+    injectParams.cameraForward[3] = winstate->froxel_history_valid ? 1.0f : 0.0f;
+    for (u32 i = 0; i < 4u; i++)
+    {
+        injectParams.prevCameraPosition[i] = winstate->froxel_prev_camera[i];
+        injectParams.prevCameraForward[i]  = winstate->froxel_prev_forward[i];
+    }
+    injectParams.lightDirection[0] = lightDir.x;
+    injectParams.lightDirection[1] = lightDir.y;
+    injectParams.lightDirection[2] = lightDir.z;
+    injectParams.lightDirection[3] = Clampf32(g_RenderSettings.volumetricAnisotropy, 0.0f, 0.95f);
+    GetRenderSunLight(injectParams.sunColor);
+    for (u32 i = 0; i < 3u; i++)
+        injectParams.sunColor[i] *= Maxf32(g_RenderSettings.volumetricSunScale, 0.0f);
+    injectParams.sunColor[3] = Maxf32(g_RenderSettings.volumetricLightScale, 0.0f);
+    injectParams.sunDirection[0] = skySunDir.x;
+    injectParams.sunDirection[1] = skySunDir.y;
+    injectParams.sunDirection[2] = skySunDir.z;
+    GetFogParams(injectParams.fogColorDensity, injectParams.fogParams, injectParams.weather);
+    injectParams.numLights = g_RenderSettings.enableLocalLights ? g_RenderState.numLights : 0u;
+    injectParams.frame = winstate->froxel_frame;
+
+    // the ping-pong volumes keep their contents, cycling would throw the history away
+    SDL_GPUStorageTextureReadWriteBinding scatterOutput = { .texture = scatter, .cycle = false };
+    SDL_GPUTextureSamplerBinding injectInputs[4] = {
+        { .texture = winstate->tex_shadow_color,       .sampler = g_RenderState.shadowSampler },
+        { .texture = winstate->tex_point_shadow_color, .sampler = g_RenderState.shadowSampler },
+        { .texture = winstate->tex_spot_shadow_color,  .sampler = g_RenderState.shadowSampler },
+        { .texture = history,                          .sampler = g_RenderState.linearClampSampler }
+    };
+    SDL_GPUBuffer* injectBuffers[4] = {
+        g_RenderState.lightBuffer,
+        g_RenderState.pointShadowMatrixBuffer,
+        g_RenderState.spotShadowMatrixBuffer,
+        g_RenderState.shadowCascadeBuffer
+    };
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &scatterOutput, 1, NULL, 0);
+    SDL_BindGPUComputePipeline(pass, g_FroxelInjectComputePipeline);
+    SDL_BindGPUComputeSamplers(pass, 0, injectInputs, SDL_arraysize(injectInputs));
+    SDL_BindGPUComputeStorageBuffers(pass, 0, injectBuffers, SDL_arraysize(injectBuffers));
+    SDL_PushGPUComputeUniformData(cmd, 0, &injectParams, sizeof(injectParams));
+    SDL_DispatchGPUCompute(pass, (FROXEL_X + FROXEL_GROUP_SIZE - 1u) / FROXEL_GROUP_SIZE,
+                                 (FROXEL_Y + FROXEL_GROUP_SIZE - 1u) / FROXEL_GROUP_SIZE,
+                                 (FROXEL_Z + FROXEL_GROUP_SIZE - 1u) / FROXEL_GROUP_SIZE);
+    SDL_EndGPUComputePass(pass);
+
+    struct {
+        mat4x4 invViewProj;
+        f32 cameraPosition[4];
+        f32 cameraForward[4];
+    } integrateParams = {0};
+    integrateParams.invViewProj = invViewProj;
+    MemCopy(integrateParams.cameraPosition, injectParams.cameraPosition, sizeof(integrateParams.cameraPosition));
+    MemCopy(integrateParams.cameraForward, injectParams.cameraForward, sizeof(integrateParams.cameraForward));
+
+    SDL_GPUStorageTextureReadWriteBinding integratedOutput = { .texture = winstate->tex_froxel_integrated, .cycle = true };
+    SDL_GPUTextureSamplerBinding scatterInput = { .texture = scatter, .sampler = g_RenderState.linearClampSampler };
+    pass = SDL_BeginGPUComputePass(cmd, &integratedOutput, 1, NULL, 0);
+    SDL_BindGPUComputePipeline(pass, g_FroxelIntegrateComputePipeline);
+    SDL_BindGPUComputeSamplers(pass, 0, &scatterInput, 1);
+    SDL_PushGPUComputeUniformData(cmd, 0, &integrateParams, sizeof(integrateParams));
+    SDL_DispatchGPUCompute(pass, (FROXEL_X + 7u) / 8u, (FROXEL_Y + 7u) / 8u, 1);
+    SDL_EndGPUComputePass(pass);
+
+    winstate->froxel_prev_view_proj  = viewProj;
+    winstate->froxel_prev_camera[0]  = g_Camera.position.x;
+    winstate->froxel_prev_camera[1]  = g_Camera.position.y;
+    winstate->froxel_prev_camera[2]  = g_Camera.position.z;
+    winstate->froxel_prev_forward[0] = g_Camera.front.x;
+    winstate->froxel_prev_forward[1] = g_Camera.front.y;
+    winstate->froxel_prev_forward[2] = g_Camera.front.z;
+    winstate->froxel_history_valid   = true;
+    winstate->froxel_frame++;
+    return true;
+}
+
+void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj, u32 tilesX, bool tileHeatEnabled, bool godRaysReady, bool volumetricReady)
 {
     WindowState* winstate       = &g_WindowState;
     SDL_GPUTexture* source      = winstate->tex_scene; 
@@ -844,13 +979,14 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rwTexture, 1, NULL, 0);
     SDL_BindGPUComputePipeline(pass, g_TonemapComputePipeline);
     bool dofReady = g_RenderSettings.enableDOF && winstate->tex_dof_far && winstate->tex_dof_near && g_RenderState.exposureBuffer;
-    SDL_GPUTextureSamplerBinding inputs[6] = {
+    SDL_GPUTextureSamplerBinding inputs[7] = {
         { .texture = source, .sampler = g_RenderState.sampler },
         { .texture = depth, .sampler = g_RenderState.hiZSampler },
         { .texture = bloom, .sampler = g_RenderState.sampler },
         { .texture = winstate->tex_godray ? winstate->tex_godray : source, .sampler = g_RenderState.sampler },
         { .texture = dofReady ? winstate->tex_dof_far  : source, .sampler = g_RenderState.linearClampSampler },
-        { .texture = dofReady ? winstate->tex_dof_near : source, .sampler = g_RenderState.linearClampSampler }
+        { .texture = dofReady ? winstate->tex_dof_near : source, .sampler = g_RenderState.linearClampSampler },
+        { .texture = winstate->tex_froxel_integrated, .sampler = g_RenderState.linearClampSampler } // 3D slot, always the froxel volume
     };
     SDL_BindGPUComputeSamplers(pass, 0, inputs, SDL_arraysize(inputs));
     SDL_GPUBuffer* storageBuffers[2] = { g_RenderState.lightGridBuffer, g_RenderState.exposureBuffer };
@@ -862,12 +998,8 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
         f32 gamma;
         f32 time;
         f32 bloomIntensity;
-        u32 bloomEnabled;
-        u32 godRayEnabled;
         u32 tilesX;
-        u32 tileHeatEnabled;
-        u32 autoExposureEnabled;
-        u32 dofEnabled;
+        u32 enableFlags; // TONEMAP_FLAG_*
         mat4x4 invViewProj;
         f32 cameraPosition[4];
         f32 sunDirection[4];
@@ -875,6 +1007,7 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
         f32 fogParams[4];
         f32 weather[4];
         f32 dofParams[4];
+        f32 cameraForward[4];
     } params = {0};
     float3 sunDir = GetSkySunDirection();
     params.outputSize[0] = width;
@@ -883,13 +1016,19 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
     params.gamma = g_RenderSettings.gamma;
     params.time = TimeSinceStartup();
     params.bloomIntensity = g_RenderSettings.bloomIntensity;
-    params.bloomEnabled = (g_RenderSettings.enableBloom && bloomReady) ? 1u : 0u;
-    params.godRayEnabled = (godRaysReady && winstate->tex_godray) ? 1u : 0u;
-    params.autoExposureEnabled = (g_RenderSettings.enableAutoExposure && g_RenderState.exposureBuffer) ? 1u : 0u;
-    params.dofEnabled = dofReady ? 1u : 0u;
+    u32 flags = 0u;
+    if (g_RenderSettings.enableBloom && bloomReady)                         flags |= TONEMAP_FLAG_BLOOM;
+    if (godRaysReady && winstate->tex_godray)                               flags |= TONEMAP_FLAG_GOD_RAYS;
+    if (tileHeatEnabled)                                                    flags |= TONEMAP_FLAG_TILE_HEAT;
+    if (g_RenderSettings.enableAutoExposure && g_RenderState.exposureBuffer) flags |= TONEMAP_FLAG_AUTO_EXPOSURE;
+    if (dofReady)                                                           flags |= TONEMAP_FLAG_DOF;
+    if (volumetricReady)                                                    flags |= TONEMAP_FLAG_VOLUMETRIC;
+    params.enableFlags = flags;
     params.dofParams[0] = DOFMaxRadius();
+    params.cameraForward[0] = g_Camera.front.x;
+    params.cameraForward[1] = g_Camera.front.y;
+    params.cameraForward[2] = g_Camera.front.z;
     params.tilesX = tilesX;
-    params.tileHeatEnabled = tileHeatEnabled ? 1u : 0u;
     params.invViewProj = M44Inverse(viewProj);
     params.cameraPosition[0] = g_Camera.position.x;
     params.cameraPosition[1] = g_Camera.position.y;

@@ -91,13 +91,13 @@ RenderSettings RenderSettingsDefaults()
         .enableMLAA                  = true,
         .enableBloom                 = true,
         .enableAutoExposure          = true,
-        .enableDOF                   = false,
+        .enableDOF                   = true,
         .dofAutoFocus                = true,
         .autoExposureKey             = 0.18f,
         .autoExposureSpeed           = 1.5f,
         .autoExposureMin             = 0.1f,
         .autoExposureMax             = 8.0f,
-        .vsyncMode                   = VSync_On,
+        .vsyncMode                   = VSync_Half,
         .msaaSamples                 = 1u, // msaa shades hidden foliage, MLAA smooths the edges instead
         .showMLAAEdges               = false,
         .enableLocalLights           = true,
@@ -119,7 +119,7 @@ RenderSettings RenderSettingsDefaults()
         .bloomIntensity              = 0.2f,
         .dofFocusDistance            = 10.0f,
         .dofFocalLength              = 50.0f,
-        .dofFStop                    = 2.4f,
+        .dofFStop                    = 6.4f,
         .dofMaxRadius                = 2.0f,
         .dofFocusSpeed               = 4.0f,
         .dofQuality                  = 1u,
@@ -128,12 +128,16 @@ RenderSettings RenderSettingsDefaults()
         .godRayIntensity             = 2.5f,
         .godRaySamples               = 64.0f,
         .enableHeightFog             = true,
+        .enableVolumetricFog         = !IsMobilePlatform(),
         .enableSoftParticles         = !IsMobilePlatform(),
         .fogColor                    = { 0.62f, 0.70f, 0.80f },
         .fogDensity                  = 0.05f,
         .fogHeight                   = -20.0f,
         .fogFalloff                  = 0.10f,
         .fogSunScatter               = 0.6f,
+        .volumetricAnisotropy        = 0.6f,
+        .volumetricSunScale          = 1.0f,
+        .volumetricLightScale        = 1.0f,
         .hbaoDirections              = 8.0f,
         .lodDistanceModifier         = 1.0f,
         .windStrength                = 0.2f,
@@ -170,6 +174,7 @@ void ApplyQualityPreset(u32 quality)
     settings->enableLightOcclusionCulling = true;
     settings->renderScale = quality == 0 ? 0.75f : 1.0f;
     settings->enableSoftParticles = quality != 0 && !IsMobilePlatform();
+    settings->enableVolumetricFog = quality != 0 && !IsMobilePlatform();
     switch (quality)
     {
         case 0: // Low
@@ -1066,6 +1071,11 @@ void Render(void)
     SDL_PushGPUDebugGroup(passCmd, "postfx");
     RenderLines(passCmd, &color_load_target, &main_depth_target, viewProj);
     // nested debug groups so GPU traces split postfx per pass
+    // froxel fog needs this frame's shadow maps and light buffer, both only exist with a scene
+    SDL_PushGPUDebugGroup(passCmd, "volumetric_fog");
+    bool volumetricFog = scene && DispatchVolumetricFogCompute(passCmd, viewProj);
+    if (!scene) g_WindowState.froxel_history_valid = false;
+    SDL_PopGPUDebugGroup(passCmd);
     SDL_PushGPUDebugGroup(passCmd, "sky_composite");
     DispatchSkyCompositeCompute(passCmd, renderW, renderH, viewProj); // before bloom and auto exposure so both see the sky
     SDL_PopGPUDebugGroup(passCmd);
@@ -1081,7 +1091,7 @@ void Render(void)
     SDL_PopGPUDebugGroup(passCmd);
     SDL_PushGPUDebugGroup(passCmd, "godrays_tonemap");
     bool godRays = DispatchGodRaysCompute(passCmd, viewProj);
-    DispatchTonemapCompute(passCmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat, godRays);
+    DispatchTonemapCompute(passCmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat, godRays, volumetricFog);
     SDL_PopGPUDebugGroup(passCmd);
 
     SDL_PopGPUDebugGroup(passCmd);
