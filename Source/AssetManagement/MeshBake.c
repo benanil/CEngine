@@ -11,6 +11,15 @@
 #include <box3d/box3d.h>
 
 #define HULL_LOD_MAX_VERTICES 32
+// below this many triangles a lod saves nothing, keep lod 0
+#define LOD_MIN_TRIANGLES 64
+// triangles * extent^2 / surface area: cube ~2, 150 tri sphere ~48, scanned meshes in the thousands.
+// below this the mesh is already optimized, every collapse removes real shape
+#define LOD_LOW_DENSITY 64.0f
+// low density meshes only collapse (near) flat regions
+#define LOD_LOW_DENSITY_ERROR_SCALE 0.01f
+// a lod that keeps more than this fraction of the previous lod's indices isn't worth its memory
+#define LOD_MIN_REDUCTION 0.85f
 
 extern Graphics gGFX;
 
@@ -396,6 +405,43 @@ static void BuildSkinSimplifyAttributes(const ASkinedVertex* vertices, f32* attr
     }
 }
 
+// Scales the simplification error limit by how dense the mesh is. 0 means no lods at all.
+// Already optimized (low poly) meshes have no redundant triangles, meshopt then hits the target
+// count by collapsing real features, so they only get lossless flat-area collapses.
+static f32 LODErrorScaleForPrimitive(const float3* positions, size_t numVertices, const u32* localIndices, size_t numIndices)
+{
+    size_t numTriangles = numIndices / 3u;
+    if (numTriangles < LOD_MIN_TRIANGLES)
+    {
+        AX_LOG("lod generation skipped: too few triangles=%d", (u32)numTriangles);
+        return 0.0f;
+    }
+
+    f32 area = 0.0f;
+    for (size_t i = 0; i + 2u < numIndices; i += 3u)
+    {
+        float3 a = positions[localIndices[i + 0u]];
+        float3 e0 = F3Sub(positions[localIndices[i + 1u]], a);
+        float3 e1 = F3Sub(positions[localIndices[i + 2u]], a);
+        area += F3Len(F3Cross(e0, e1)) * 0.5f;
+    }
+
+    f32 extent = meshopt_simplifyScale(&positions[0].x, numVertices, sizeof(float3));
+    if (area <= MATH_Epsilon || extent <= MATH_Epsilon)
+    {
+        AX_WARN("lod generation skipped: degenerate primitive area=%f extent=%f", area, extent);
+        return 0.0f;
+    }
+
+    f32 density = (f32)numTriangles * extent * extent / area;
+    if (density < LOD_LOW_DENSITY)
+    {
+        AX_LOG("lod generation: low density mesh, lossless only triangles=%d density=%f", (u32)numTriangles, density);
+        return LOD_LOW_DENSITY_ERROR_SCALE;
+    }
+    return 1.0f;
+}
+
 static void GenerateStaticLODsForPrimitive(APrimitive* primitive, const u32* globalIndices, u32 vertexBase,
                                            u32** lodWrite, u32* lodIndexCursor, u32 indexRangeEnd, f32 lodBudgetScale, bool hullLastLod)
 {
@@ -414,17 +460,28 @@ static void GenerateStaticLODsForPrimitive(APrimitive* primitive, const u32* glo
 
     const float baseTargets[MESH_LOD_COUNT] = { 1.0f, 0.50f, 0.25f };
     const float errors[MESH_LOD_COUNT]  = { 0.0f, 0.20f, 0.50f };
-    for (u32 lod = 1; lod < MESH_LOD_COUNT - (u32)hullLastLod; lod++)
+    f32 errorScale = LODErrorScaleForPrimitive(positions, (size_t)primitive->numVertices, localIndices, numIndices);
+    u32 lodCount = errorScale > 0.0f ? MESH_LOD_COUNT - (u32)hullLastLod : 1u;
+    for (u32 lod = 1; lod < lodCount; lod++)
     {
         f32 target = Maxf32(baseTargets[lod] * lodBudgetScale, 0.04f);
         u32 targetIndexCount = RoundTriangleIndexCount((size_t)((f32)numIndices * target));
         f32 resultError = 0.0f;
         size_t simplifiedCount = meshopt_simplify(simplified, localIndices, numIndices,
                                                   &positions[0].x, (size_t)primitive->numVertices, sizeof(float3),
-                                                  targetIndexCount, errors[lod], 0, &resultError);
+                                                  targetIndexCount, errors[lod] * errorScale, 0, &resultError);
         if (simplifiedCount < 3u)
         {
             AX_WARN("static lod generation failed: lod=%d vertices=%d indices=%d", lod, primitive->numVertices, primitive->numIndices);
+            continue;
+        }
+
+        // barely simplified (error limit hit), reuse the previous lod instead of storing a near copy
+        if ((f32)simplifiedCount > (f32)primitive->lodNumIndices[lod - 1u] * LOD_MIN_REDUCTION)
+        {
+            AX_LOG("static lod skipped: lod=%d indices=%d/%d, reusing previous lod", lod, (u32)simplifiedCount, primitive->lodNumIndices[lod - 1u]);
+            primitive->lodIndexOffset[lod] = primitive->lodIndexOffset[lod - 1u];
+            primitive->lodNumIndices[lod]  = primitive->lodNumIndices[lod - 1u];
             continue;
         }
 
@@ -476,7 +533,9 @@ static void GenerateSkinnedLODsForPrimitive(APrimitive* primitive, const u32* gl
     const float baseTargets[MESH_LOD_COUNT] = { 1.0f, 0.50f, 0.25f };
     const float errors[MESH_LOD_COUNT]  = { 0.0f, 0.20f, 0.50f };
     const float attributeWeights[7] = { 1.0f, 1.0f, 1.0f, 1.0f, 0.25f, 0.25f, 0.25f };
-    for (u32 lod = 1; lod < MESH_LOD_COUNT; lod++)
+    f32 errorScale = LODErrorScaleForPrimitive(positions, numVertices, localIndices, numIndices);
+    u32 lodCount = errorScale > 0.0f ? MESH_LOD_COUNT : 1u;
+    for (u32 lod = 1; lod < lodCount; lod++)
     {
         f32 target = Maxf32(baseTargets[lod] * lodBudgetScale, 0.04f);
         u32 targetIndexCount = RoundTriangleIndexCount((size_t)((f32)numIndices * target));
@@ -484,10 +543,21 @@ static void GenerateSkinnedLODsForPrimitive(APrimitive* primitive, const u32* gl
         size_t simplifiedCount = meshopt_simplifyWithAttributes(simplified, localIndices, numIndices,
                                                                 &positions[0].x, numVertices, sizeof(float3),
                                                                 skinAttributes, 7u * sizeof(f32), attributeWeights, 7u,
-                                                                NULL, targetIndexCount, errors[lod], 0, &resultError);
+                                                                NULL, targetIndexCount, errors[lod] * errorScale, 0, &resultError);
         if (simplifiedCount < 3u)
         {
             AX_WARN("skinned lod generation failed: lod=%d vertices=%d indices=%d", lod, primitive->numVertices, primitive->numIndices);
+            continue;
+        }
+
+        // barely simplified (error limit hit), reuse the previous lod instead of storing a near copy
+        if ((f32)simplifiedCount > (f32)primitive->lodNumIndices[lod - 1u] * LOD_MIN_REDUCTION)
+        {
+            AX_LOG("skinned lod skipped: lod=%d indices=%d/%d, reusing previous lod", lod, (u32)simplifiedCount, primitive->lodNumIndices[lod - 1u]);
+            primitive->lodIndexOffset[lod]  = primitive->lodIndexOffset[lod - 1u];
+            primitive->lodNumIndices[lod]   = primitive->lodNumIndices[lod - 1u];
+            primitive->lodVertexOffset[lod] = primitive->lodVertexOffset[lod - 1u];
+            primitive->lodNumVertices[lod]  = primitive->lodNumVertices[lod - 1u];
             continue;
         }
 
