@@ -1,6 +1,8 @@
 # files and folders packed into the web build (CEngine.data), mounted at the same path in MEMFS
 # keep this small: everything here is downloaded before the engine starts.
 # Web/BuildWeb.py packs a staged copy: textures at half size, a png/jpg next to a same named .basis dropped
+# "stream <path>": not in the startup download, packed into CEngine.stream.data and fetched while the game runs
+#   (folders only; the engine side waits for <folder>/web_stream.ready, today only Assets/Foliage does)
 Assets/Scenes/Terrain.scene
 Assets/Scenes/Terrain.terrain
 Assets/Scenes/Terrain.foliage
@@ -9,7 +11,7 @@ Assets/Meshes/Biker
 Assets/Meshes/Axe
 Assets/Meshes/Pickaxe
 Assets/Meshes/Shovel
-Assets/Foliage
+stream Assets/Foliage
 Assets/Textures/Terrain/TerrainAlbedo.basis
 Assets/Textures/Terrain/TerrainNormal.basis
 Assets/Textures/Terrain/TerrainARM.basis

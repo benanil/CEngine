@@ -120,6 +120,18 @@ set(BASIS_ENCODER_SOURCES
     # Extern/basis_universal/encoder/3rdparty/tinyexr.h
 )
 
+# CENGINE_IMPORTERS OFF: runtime build without the FBX/OBJ importer (ufbx). meshes come from .abm caches and glTF.
+# the basis encoder stays, procedural trees and props compress their textures at runtime
+if(EMSCRIPTEN)
+    set(CENGINE_IMPORTERS_DEFAULT OFF)
+else()
+    set(CENGINE_IMPORTERS_DEFAULT ON)
+endif()
+option(CENGINE_IMPORTERS "Include the FBX/OBJ importer (ufbx)" ${CENGINE_IMPORTERS_DEFAULT})
+if(NOT CENGINE_IMPORTERS)
+    list(REMOVE_ITEM BASIS_ENCODER_SOURCES Extern/ufbx.c)
+endif()
+
 foreach(src ${BASIS_ENCODER_SOURCES})
     set_source_files_properties(${src} PROPERTIES
         COMPILE_DEFINITIONS "NOMINMAX;BASISU_SUPPORT_ZSTD=0;BASISD_SUPPORT_KTX2_ZSTD=0"
@@ -216,6 +228,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Rendering/RenderingDraw.c
     Source/Rendering/Particles.c
     Source/Rendering/Shadow.c
+    Source/Rendering/GPUStructChecks.c
 
     Source/UI/KBTextShape.c
     Source/UI/Slug.c
@@ -278,8 +291,8 @@ if(EMSCRIPTEN)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Web/assets.txt") # re-read on edit
     foreach(asset ${CENGINE_WEB_ASSETS})
         string(STRIP "${asset}" asset)
-        if(asset STREQUAL "" OR asset MATCHES "^#")
-            continue()
+        if(asset STREQUAL "" OR asset MATCHES "^#" OR asset MATCHES "^stream ")
+            continue() # "stream" entries are packed after the build (Web/BuildWeb.py) and fetched after startup
         endif()
         # SHELL: keeps each flag with its path, cmake de-duplicates repeated bare "--preload-file" options
         list(APPEND CENGINE_WEB_PRELOAD "SHELL:--preload-file \"${CENGINE_WEB_ASSET_ROOT}/${asset}@/${asset}\"")
@@ -299,6 +312,8 @@ if(EMSCRIPTEN)
         -sEXIT_RUNTIME=0
         --use-port=emdawnwebgpu
         --profiling-funcs # function names in browser stack traces
+        -sFORCE_FILESYSTEM=1 # the streamed data package (CEngine.stream.js) adds files after startup
+        -sEXPORTED_RUNTIME_METHODS=FS_createPath,FS_createDataFile,FS_createPreloadedFile,addRunDependency,removeRunDependency
         --shell-file "${CMAKE_SOURCE_DIR}/Web/shell.html"
         ${CENGINE_WEB_PRELOAD})
     set_property(TARGET ${EXECUTABLE_NAME} APPEND PROPERTY LINK_DEPENDS
@@ -338,6 +353,9 @@ endif()
 target_compile_definitions(${EXECUTABLE_NAME} PRIVATE
     BASISU_NO_ITERATOR_DEBUG_LEVEL
 )
+if(NOT CENGINE_IMPORTERS)
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE AX_NO_IMPORTERS=1)
+endif()
 
 if(MSVC)
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -nostdlib")

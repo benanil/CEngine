@@ -160,9 +160,15 @@ void DispatchCullDrawArgsLate(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet,
     SDL_DispatchGPUCompute(pass, (renderSet->numGroups * MESH_LOD_COUNT + 63) / 64, 1, 1);
     SDL_EndGPUComputePass(pass);
 
+    // the late pass still reads occludedArgs (list length) as storage, so it dispatches from a copy
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_CopyGPUBufferToBuffer(copy, &(SDL_GPUBufferLocation){ earlyDraw->occludedArgs, 0 },
+                              &(SDL_GPUBufferLocation){ earlyDraw->occludedDispatch, 0 }, sizeof(u32) * 3u, false);
+    SDL_EndGPUCopyPass(copy);
+
     params.modeAndFlags |= CULL_MODE_LATE;
     pass = BeginCullPass(cmd, buffers, rwBindings, &params);
-    SDL_DispatchGPUComputeIndirect(pass, earlyDraw->occludedArgs, 0);
+    SDL_DispatchGPUComputeIndirect(pass, earlyDraw->occludedDispatch, 0);
     SDL_EndGPUComputePass(pass);
 }
 

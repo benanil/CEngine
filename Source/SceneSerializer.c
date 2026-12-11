@@ -550,10 +550,10 @@ static s32 ParseSceneFile(const char* path, SceneFileData* data)
     if (!(p = ReadRecord(file, line, lineSize, "bundles"))) goto fail;
     RU32(p, &data->numBundles);
     if (data->numBundles > MAX_SCENE_BUNDLES) goto fail;
-    data->bundlePaths       = (char*)CDAllocTLSF((u64)Maxu32(data->numBundles, 1u) * 1024u);
-    data->bundleSkinned     = (u32*)CDAllocTLSF(Maxu32(data->numBundles, 1u) * sizeof(u32));
-    data->bundleMaterialOff = (u32*)CDAllocTLSF(Maxu32(data->numBundles, 1u) * sizeof(u32));
-    data->runtimeBundles    = (SceneBundle**)CDAllocTLSF(Maxu32(data->numBundles, 1u) * sizeof(SceneBundle*));
+    data->bundlePaths       = (char*)CAllocTLSF((u64)Maxu32(data->numBundles, 1u) * 1024u);
+    data->bundleSkinned     = (u32*)CAllocTLSF(Maxu32(data->numBundles, 1u) * sizeof(u32));
+    data->bundleMaterialOff = (u32*)CAllocTLSF(Maxu32(data->numBundles, 1u) * sizeof(u32));
+    data->runtimeBundles    = (SceneBundle**)CAllocTLSF(Maxu32(data->numBundles, 1u) * sizeof(SceneBundle*));
     for (u32 b = 0; b < data->numBundles; b++)
     {
         u32 numMaterials = 0;

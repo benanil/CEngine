@@ -4,7 +4,6 @@
 #include "Include/Platform.h"
 #include "Math/Matrix.h"
 
-#define IS_POISON_PTR(ptr) ((uintptr_t)(ptr) == (uintptr_t)0xCDCDCDCDCDCDCDCDull)
 
 // Mark animation-root descendants that need import-time root-scale compensation.
 static void MarkScaledNodes(const SceneBundle* gltf, s32 rootIndex, u8 scaledNodes[MAX_BONES * 2])
@@ -48,8 +47,8 @@ static bool ShouldScaleTranslationSampler(const AAnimation* animation, const u8 
 
 void BakeGLTFAnimations(SceneBundle* gltf)
 {
-    if (gltf == NULL || gltf->numSkins <= 0 || gltf->skins == NULL || IS_POISON_PTR(gltf->skins) ||
-        gltf->nodes == NULL || IS_POISON_PTR(gltf->nodes) || gltf->numNodes <= 0)
+    if (gltf == NULL || gltf->numSkins <= 0 || gltf->skins == NULL ||
+        gltf->nodes == NULL || gltf->numNodes <= 0)
         return;
 
     s32 rootIndex = Prefab_FindAnimRootNodeIndex(gltf);

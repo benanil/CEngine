@@ -1,5 +1,6 @@
 
 #include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_log.h>
 #include "Include/Memory.h"
 #include "Include/BasisBinding.h"
 #include "Extern/basis_universal/transcoder/basisu_transcoder.h"
@@ -187,6 +188,31 @@ typedef struct ImageLevelDesc_
     uint32_t width, height, blocks;
 } ImageLevelDesc;
 
+void GPUUploadBatch_Begin(GPUUploadBatch* batch)
+{
+    batch->cmd          = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
+    batch->pass         = batch->cmd ? SDL_BeginGPUCopyPass(batch->cmd) : NULL;
+    batch->numTransfers = 0u;
+    if (!batch->pass) SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "upload batch could not begin: %s", SDL_GetError());
+}
+
+void GPUUploadBatch_End(GPUUploadBatch* batch)
+{
+    if (!batch->cmd) return;
+    SDL_EndGPUCopyPass(batch->pass);
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(batch->cmd);
+    if (fence)
+    {
+        SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
+        SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    }
+    for (uint32_t i = 0; i < batch->numTransfers; i++)
+        SDL_ReleaseGPUTransferBuffer(g_GPUDevice, batch->transfers[i]);
+    batch->cmd = NULL;
+    batch->pass = NULL;
+    batch->numTransfers = 0u;
+}
+
 SDL_GPUTexture* BasisuMakeImage(
     const void* basisu_data, 
     uint64_t size, 
@@ -195,7 +221,8 @@ SDL_GPUTexture* BasisuMakeImage(
     SDL_GPUTextureFormat* format,
     uint32_t* mipLevels,
     bool isNormal, 
-    bool isMetallicRoughness) 
+    bool isMetallicRoughness,
+    GPUUploadBatch* batch) 
 {
     basist::basisu_transcoder         transcoder;
     basist::basisu_image_info         img_info;
@@ -227,7 +254,7 @@ SDL_GPUTexture* BasisuMakeImage(
     SDL_memset(&transferBufferCreateInfo, 0, sizeof(SDL_GPUTransferBufferCreateInfo));
     SDL_memset(&textureTransferInfo     , 0, sizeof(SDL_GPUTextureTransferInfo));
     SDL_memset(&textureRegion           , 0, sizeof(SDL_GPUTextureRegion));
-    SDL_memset(imageLevelDescriptions   , 0xCD, sizeof(imageLevelDescriptions));
+    SDL_memset(imageLevelDescriptions   , 0, sizeof(imageLevelDescriptions));
 
     if (!transcoder.start_transcoding(basisu_data, (uint32_t)size))
         return NULL;
@@ -261,8 +288,21 @@ SDL_GPUTexture* BasisuMakeImage(
     texDesc.usage                = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     texDesc.props                = 0;
 
-    uploadCmdBuf = SDL_AcquireGPUCommandBuffer(gpuDevice);
-    copyPass     = SDL_BeginGPUCopyPass(uploadCmdBuf);
+    GPUUploadBatch ownBatch;
+    if (!batch)
+    {
+        batch = &ownBatch;
+        GPUUploadBatch_Begin(batch);
+    }
+    else if (batch->numTransfers == GPU_UPLOAD_BATCH_MAX)
+    {
+        GPUUploadBatch_End(batch);
+        GPUUploadBatch_Begin(batch);
+    }
+    if (!batch->pass) return NULL;
+    uploadCmdBuf = batch->cmd;
+    copyPass     = batch->pass;
+    (void)uploadCmdBuf;
     
     result = SDL_CreateGPUTexture(gpuDevice, &texDesc);
     // CHECK_CREATE(result, "Compressed Texture");
@@ -309,12 +349,9 @@ SDL_GPUTexture* BasisuMakeImage(
         imageDataLength += levelDesc->blocks * bytes_per_block;
     }
     
-    SDL_EndGPUCopyPass(copyPass);
-    fence = SDL_SubmitGPUCommandBufferAndAcquireFence(uploadCmdBuf);
-    
-    SDL_WaitForGPUFences(gpuDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(gpuDevice, fence);
-    SDL_ReleaseGPUTransferBuffer(gpuDevice, textureTransferBuffer);
+    batch->transfers[batch->numTransfers++] = textureTransferBuffer; // released when the batch ends
+    if (batch == &ownBatch) GPUUploadBatch_End(batch);
+    (void)fence;
     
     *width  = img_info.m_width;
     *height = img_info.m_height;

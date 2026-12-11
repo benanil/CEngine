@@ -70,6 +70,14 @@
       Module.setStatus(left ? 'Preparing… (' + (this.totalDependencies - left) + '/' + this.totalDependencies + ')' : '');
     }
   };
+  // "stream" assets (Web/assets.txt) arrive after startup: CEngine.stream.js fetches its data and adds the files
+  // while the engine runs, the engine waits for them (Source/Terrain/TerrainFoliage.c). missing file: nothing streams
+  Module.onRuntimeInitialized = () => {
+    const script = document.createElement('script');
+    script.src = 'CEngine.stream.js';
+    document.body.appendChild(script);
+  };
+
   // browsers start audio only after a user gesture
   window.addEventListener('pointerdown', () => { Module.canvas.focus(); }, { once: true });
 
@@ -117,7 +125,8 @@
         Module.setStatus('Downloading… ' + (offset / 1048576).toFixed(0) + ' / ' + (list.size / 1048576).toFixed(0) + ' MB');
       }
     }
-    Module.getPreloadedPackage = () => data.buffer;
+    // only the startup package: CEngine.stream.js asks this hook too, it must download its own data
+    Module.getPreloadedPackage = (name) => (name.endsWith('CEngine.data') ? data.buffer : null);
   }
 
   function StartEngine() {

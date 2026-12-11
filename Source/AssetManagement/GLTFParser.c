@@ -39,7 +39,6 @@ typedef struct GLTFParseContext_
     int currentPrimitive;
 } GLTFParseContext;
 
-#define GLTF_IS_POISON_PTR(ptr) ((uintptr_t)(ptr) == (uintptr_t)0xCDCDCDCDCDCDCDCDull)
 
 static int GLTFAccessorElementSize(const GLTFAccessor* accessor)
 {
@@ -494,7 +493,7 @@ static void ParseMeshesObj(sj_Value sjMeshObj, void* element, GLTFParseContext* 
             mesh->numPrimitives * sizeof(APrimitive)
         );
 
-        MemSet(mesh->primitives, 0xCD, mesh->numPrimitives * sizeof(APrimitive));
+        MemSet(mesh->primitives, 0, mesh->numPrimitives * sizeof(APrimitive));
         int primitiveIndex = 0;
         sj_Value sjPrimitiveArr;
         while (sj_iter_array(ctx->sj, val, &sjPrimitiveArr))
@@ -1013,7 +1012,7 @@ int ParseGLTF(const char* path, SceneBundle* result, float scale)
     ASSERT(result && path);
     uint64_t sourceSize = 0;
     char* source = NULL;
-    MemSet(result, 0xCD, sizeof(SceneBundle));
+    MemSet(result, 0, sizeof(SceneBundle)); // arrays a file leaves out stay 0 / NULL
 
     if (FileHasExtension(path, StringLength(path), ".glb"))
     {
@@ -1094,7 +1093,7 @@ int ParseGLTF(const char* path, SceneBundle* result, float scale)
         AX_WARN("gltf retrying bufferViews parse after top-level iterator miss: %s", path);
         bufferViews = (GLTFBufferView*)ParseTopLevelArrayByName(source, sourceSize, "bufferViews", sizeof(GLTFBufferView), &numBufferViews, &ctx, ParseBufferViewObj);
     }
-    if (!isGLB && (result->buffers == NULL || GLTF_IS_POISON_PTR(result->buffers)))
+    if (!isGLB && (result->buffers == NULL))
     {
         AX_WARN("gltf retrying buffers parse after top-level iterator miss: %s", path);
         result->buffers = NULL;
@@ -1102,29 +1101,17 @@ int ParseGLTF(const char* path, SceneBundle* result, float scale)
         result->buffers = (GLTFBuffer*)ParseTopLevelArrayByName(source, sourceSize, "buffers", sizeof(GLTFBuffer), &result->numBuffers, &ctx, ParseBuffersObj);
     }
 
-    if (result->numMeshes     == 0xCDCDCDCD) { AX_WARN("numMeshes     undefined"); result->numMeshes     = 0; }
-    if (result->numNodes      == 0xCDCDCDCD) { AX_WARN("numNodes      undefined"); result->numNodes      = 0; }
-    if (result->numMaterials  == 0xCDCDCDCD) { AX_WARN("numMaterials  undefined"); result->numMaterials  = 0; }
-    if (result->numTextures   == 0xCDCDCDCD) { AX_WARN("numTextures   undefined"); result->numTextures   = 0; }
-    if (result->numImages     == 0xCDCDCDCD) { AX_WARN("numImages     undefined"); result->numImages     = 0; }
-    if (result->numSamplers   == 0xCDCDCDCD) { AX_WARN("numSamplers   undefined"); result->numSamplers   = 0; }
-    if (result->numCameras    == 0xCDCDCDCD) { AX_WARN("numCameras    undefined"); result->numCameras    = 0; }
-    if (result->numScenes     == 0xCDCDCDCD) { AX_WARN("numScenes     undefined"); result->numScenes     = 0; }
-    if (result->numSkins      == 0xCDCDCDCD) { AX_WARN("numSkins      undefined"); result->numSkins      = 0; }
-    if (result->numAnimations == 0xCDCDCDCD) { AX_WARN("numAnimations undefined"); result->numAnimations = 0; }
-    if (result->numBuffers    == 0xCDCDCDCD) { AX_WARN("numBuffers    undefined"); result->numBuffers    = 0; }
-
-    if (result->numMeshes     <= 0 || GLTF_IS_POISON_PTR(result->meshes))     result->meshes = NULL;
-    if (result->numNodes      <= 0 || GLTF_IS_POISON_PTR(result->nodes))      result->nodes = NULL;
-    if (result->numMaterials  <= 0 || GLTF_IS_POISON_PTR(result->materials))  result->materials = NULL;
-    if (result->numTextures   <= 0 || GLTF_IS_POISON_PTR(result->textures))   result->textures = NULL;
-    if (result->numImages     <= 0 || GLTF_IS_POISON_PTR(result->images))     result->images = NULL;
-    if (result->numSamplers   <= 0 || GLTF_IS_POISON_PTR(result->samplers))   result->samplers = NULL;
-    if (result->numCameras    <= 0 || GLTF_IS_POISON_PTR(result->cameras))    result->cameras = NULL;
-    if (result->numScenes     <= 0 || GLTF_IS_POISON_PTR(result->scenes))     result->scenes = NULL;
-    if (result->numSkins      <= 0 || GLTF_IS_POISON_PTR(result->skins))      result->skins = NULL;
-    if (result->numAnimations <= 0 || GLTF_IS_POISON_PTR(result->animations)) result->animations = NULL;
-    if (result->numBuffers    <= 0 || GLTF_IS_POISON_PTR(result->buffers))    result->buffers = NULL;
+    if (result->numMeshes     <= 0)     result->meshes = NULL;
+    if (result->numNodes      <= 0)      result->nodes = NULL;
+    if (result->numMaterials  <= 0)  result->materials = NULL;
+    if (result->numTextures   <= 0)   result->textures = NULL;
+    if (result->numImages     <= 0)     result->images = NULL;
+    if (result->numSamplers   <= 0)   result->samplers = NULL;
+    if (result->numCameras    <= 0)    result->cameras = NULL;
+    if (result->numScenes     <= 0)     result->scenes = NULL;
+    if (result->numSkins      <= 0)      result->skins = NULL;
+    if (result->numAnimations <= 0) result->animations = NULL;
+    if (result->numBuffers    <= 0)    result->buffers = NULL;
 
     AX_LOG("gltf parse: %s nodes=%d meshes=%d materials=%d textures=%d images=%d buffers=%d bufferViews=%d accessors=%d skins=%d animations=%d scenes=%d defaultScene=%d",
            path, result->numNodes, result->numMeshes, result->numMaterials, result->numTextures, result->numImages,
@@ -1466,7 +1453,7 @@ void FreeSceneBundle(SceneBundle* gltf)
 
 int Prefab_FindAnimRootNodeIndex(const SceneBundle* prefab)
 {
-    if (prefab->skins == NULL || prefab->skins == (ASkin*)0xCDCDCDCDCDCDCDCDull)
+    if (prefab->skins == NULL)
         return 0;
 
     ASkin skin = prefab->skins[0];

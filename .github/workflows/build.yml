@@ -1,0 +1,51 @@
+# Builds the desktop engine and the web build on every push and pull request.
+# The web build doubles as a strict checker: wasm32 (4 byte pointers) and WebGPU validation catch bugs that
+# x64 + Vulkan let through (see Web/HowWebWorks.md, "32-bit pitfalls"). It compiles and links here; GPU
+# validation errors still need a browser run (Web/BuildWeb.py --serve, then cengineLog in the console).
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Desktop shaders (spv) and struct layout check header
+        run: python Shaders/CompileShaders.py --format spv
+      - name: Configure
+        run: cmake -S . -B Build/CI -G Ninja -DCMAKE_BUILD_TYPE=Release -DCENGINE_STEAM_AUDIO=OFF
+      - name: Build
+        run: cmake --build Build/CI --parallel
+
+  web:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pillow (half size textures)
+        run: python -m pip install pillow
+      - name: Emscripten SDK
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git C:\emsdk
+          C:\emsdk\emsdk.bat install 7.0.5
+          C:\emsdk\emsdk.bat activate 7.0.5
+      - name: Web build (WGSL shaders, staged assets, wasm, site)
+        env:
+          EMSDK: C:/emsdk
+        run: python Web/BuildWeb.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cengine-web-site
+          path: Build/Web/Site
+          retention-days: 7

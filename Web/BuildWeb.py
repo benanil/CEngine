@@ -29,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "Web"
 WEB_ASSETS = ROOT / "Build" / "WebAssets"
+WEB_SCENE = "Assets/Scenes/Terrain.scene" # the scene the web build opens, EditorInit in Source/Editor/Editor.c
 HALVE_TOOL = ROOT / "Build" / "WebTools" / ("HalveBasis.exe" if os.name == "nt" else "HalveBasis")
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
 SKIP_EXTENSIONS = (".psd",)
@@ -96,12 +97,24 @@ def BuildHalveTool() -> None:
          "-Wno-everything", source, *[basis / s for s in BASIS_SOURCES], "-o", HALVE_TOOL])
 
 
-def ManifestFiles():
-    files = []
+STREAM_MARKER = "web_stream.ready" # written into every streamed folder, Source/Terrain/TerrainFoliage.c waits for it
+
+
+def ManifestEntries():
+    """(path, streamed) for every Web/assets.txt line. streamed: "stream <path>", fetched after startup"""
+    entries = []
     for line in (WEB / "assets.txt").read_text(encoding="utf-8").splitlines():
         entry = line.strip()
         if not entry or entry.startswith("#"):
             continue
+        streamed = entry.startswith("stream ")
+        entries.append((entry[len("stream "):].strip() if streamed else entry, streamed))
+    return entries
+
+
+def ManifestFiles():
+    files = []
+    for entry, _ in ManifestEntries():
         path = ROOT / entry
         if path.is_dir():
             files += [p for p in sorted(path.rglob("*")) if p.is_file()]
@@ -152,6 +165,13 @@ def StageAssets() -> None:
         print("[BuildWeb] halving {} basis textures".format(len(basisJobs)))
         Run([HALVE_TOOL, listFile])
 
+    for entry, streamed in ManifestEntries():
+        if streamed and (ROOT / entry).is_dir():
+            marker = WEB_ASSETS / entry / STREAM_MARKER
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("streamed\n")
+            staged.add(marker)
+
     for old in [p for p in WEB_ASSETS.rglob("*") if p.is_file() and p not in staged]:
         old.unlink() # dropped from the manifest, folders are packed whole
     total = sum(p.stat().st_size for p in staged)
@@ -182,6 +202,21 @@ def Build(debug: bool, mobile: bool, skipShaders: bool, env, tool) -> Path:
         html.unlink() # relinks, which repacks CEngine.data: cmake does not track the staged asset files
     Run(["cmake", "--build", buildDir, "--parallel"], env=env)
     return outputDir
+
+
+def PackStream(site: Path, env) -> None:
+    # the "stream" entries become CEngine.stream.data + CEngine.stream.js, which shell.html loads after main starts
+    streamed = [entry for entry, s in ManifestEntries() if s]
+    if not streamed:
+        return
+    packager = Path(env["EMSDK"]) / "upstream" / "emscripten" / "tools" / "file_packager.py"
+    args = [sys.executable, str(packager), str(site / "CEngine.stream.data"), "--js-output=" + str(site / "CEngine.stream.js")]
+    for entry in streamed:
+        args += ["--preload", "{}@/{}".format((WEB_ASSETS / entry).as_posix(), entry)]
+    Run(args, env=env)
+    size = (site / "CEngine.stream.data").stat().st_size
+    if size > 95 * 1024 * 1024:
+        Fail("CEngine.stream.data is {:.0f} MB, GitHub Pages rejects files over 100 MB: stream less".format(size / 1048576))
 
 
 def StageSite(outputDir: Path, partMB: int, mobile: bool) -> Path:
@@ -249,12 +284,16 @@ def main() -> int:
 
     env, tool = EmscriptenEnv()
     EnsureSdlPatch()
+    # broken references in the shipped scene only warn: the engine falls back to default textures and skips meshes
+    if subprocess.call([sys.executable, str(ROOT / "Build" / "AssetRefs.py"), WEB_SCENE]) != 0:
+        print("[BuildWeb] warning: {} references missing files, see above".format(WEB_SCENE))
     StageAssets()
     variants = [False, True] if args.both else [args.mobile]
     sites = []
     for mobile in variants:
         outputDir = Build(args.debug, mobile, args.skip_shaders, env, tool)
         site = StageSite(outputDir, args.part_mb, mobile)
+        PackStream(site, env)
         sites.append(site)
         if args.publish:
             folder = args.folder if args.folder and not args.both else ("cenginemobile" if mobile else "cengine")

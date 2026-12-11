@@ -318,6 +318,13 @@ static void Scene_ConsumeStage(SceneBundleStage* stage)
     stage->loaded = false;
 }
 
+u32 Scene_BundleRenderIdx(const Scene* scene, u32 bundleSlot)
+{
+    if (bundleSlot == INVALID_BUNDLE || bundleSlot >= scene->numBundles || !BitsetGet(scene->usedBundleBits, (s32)bundleSlot))
+        return INVALID_BUNDLE;
+    return scene->bundleRefs[bundleSlot].renderIdx;
+}
+
 u32 Scene_PublishBundle(Scene* scene, SceneBundleStage* stage)
 {
     if (!stage->loaded)

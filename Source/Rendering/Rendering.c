@@ -461,9 +461,11 @@ void CreateDrawBuffers(DrawBuffers* draw, u32 maxEntities, u32 maxGroups, bool o
     draw->args          = CreateBuffer(NULL, maxGroups * MESH_LOD_COUNT * sizeof(SDL_GPUIndexedIndirectDrawCommand), BIndirectBit | BWriteComputeBit, "CPDrawArgs");
     draw->occludedList  = NULL;
     draw->occludedArgs  = NULL;
+    draw->occludedDispatch = NULL;
     if (!occlusionLists) return;
     draw->occludedList  = CreateBuffer(NULL, maxEntities * sizeof(u32), BWriteComputeBit, "CPOccludedList");
     draw->occludedArgs  = CreateBuffer(NULL, sizeof(u32) * 4u, BIndirectBit | BWriteComputeBit, "CPOccludedArgs");
+    draw->occludedDispatch = CreateBuffer(NULL, sizeof(u32) * 4u, BIndirectBit, "CPOccludedDispatch");
 }
 
 void CreateRenderSetBuffers(RenderSetBuffers* buffers, u32 maxEntities, u32 maxGroups)
@@ -1282,6 +1284,7 @@ void DestroyDrawBuffers(DrawBuffers* draw)
     if (draw->args)            SDL_ReleaseGPUBuffer(g_GPUDevice, draw->args);
     if (draw->occludedList)    SDL_ReleaseGPUBuffer(g_GPUDevice, draw->occludedList);
     if (draw->occludedArgs)    SDL_ReleaseGPUBuffer(g_GPUDevice, draw->occludedArgs);
+    if (draw->occludedDispatch) SDL_ReleaseGPUBuffer(g_GPUDevice, draw->occludedDispatch);
 }
 
 void DestroyRenderSetBuffers(RenderSetBuffers* buffers)

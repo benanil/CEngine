@@ -239,7 +239,7 @@ typedef struct SceneImageLoadJob_
 
 // worker thread: the actual slow part - its own SDL_GPU command buffer/create/submit/fence-wait,
 // which is exactly the multithreading model SDL_GPU supports (each thread its own command buffer)
-static void SceneImageLoadJobRun(void* userData)
+static void SceneImageLoadJobRun(void* userData, GPUUploadBatch* batch)
 {
     SceneImageLoadJob* job = (SceneImageLoadJob*)userData;
 
@@ -261,7 +261,7 @@ static void SceneImageLoadJobRun(void* userData)
     job->dst->buffer     = basisData;
     job->dst->bufferSize = size;
     job->dst->handle = BasisuMakeImage(basisData, size, &job->dst->width, &job->dst->height, &job->dst->format,
-                                       &job->dst->mipLevels, (u8)isNormal, (u8)isMetallicRoughness);
+                                       &job->dst->mipLevels, (u8)isNormal, (u8)isMetallicRoughness, batch);
 
     if (!job->dst->handle)
     {
@@ -276,8 +276,12 @@ static void SceneImageLoadJobRun(void* userData)
 static void SceneImageLoadRange(u32 begin, u32 end, void* userData)
 {
     SceneImageLoadJob* jobs = (SceneImageLoadJob*)userData;
+    // one command buffer and fence for the whole range instead of one per texture
+    GPUUploadBatch batch;
+    GPUUploadBatch_Begin(&batch);
     for (u32 j = begin; j < end; j++)
-        SceneImageLoadJobRun(&jobs[j]);
+        SceneImageLoadJobRun(&jobs[j], &batch);
+    GPUUploadBatch_End(&batch);
 }
 
 // result: 1 fine, 2 some file is not exist, 3 not enough images for scene

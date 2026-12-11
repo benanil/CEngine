@@ -285,6 +285,8 @@ typedef struct DrawBuffers_
     SDL_GPUBuffer* args;
     SDL_GPUBuffer* occludedList; // early camera cull only: Hi-Z rejected entities, re-tested by the late cull
     SDL_GPUBuffer* occludedArgs; // indirect dispatch args of the late cull + list length
+    SDL_GPUBuffer* occludedDispatch; // copy of occludedArgs the late pass dispatches from: an indirect source
+                                     // can't be a read-write storage binding of the same pass (webgpu rejects it)
 } DrawBuffers;
 
 // per scene gpu mirrors of one render set, owned by Scene

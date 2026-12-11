@@ -128,6 +128,9 @@ void Scene_Update(float deltaTime);
 u32 Scene_AddRuntimeBundle(Scene* scene, SceneBundle* bundle, const char* name);
 u32 Scene_AddBundleFromPath(Scene* scene, const char* path);
 u32 Scene_BundleIdx(const Scene* scene, const SceneBundle* bundle);
+// scene bundle slots (what Scene_PublishBundle/Scene_AddRuntimeBundle return, Scene_* takes) are not render set
+// bundle indices (what CountNumEntities, AddBundleAsScene and RenderSet::bundlePrimRange take). maps one to the other
+u32 Scene_BundleRenderIdx(const Scene* scene, u32 bundleSlot);
 u32 Scene_BundleFindFromPath(const Scene* scene, const char* path);
 
 u32 Scene_DefaultAnimation(const Scene* scene, u32 bundleIdx);

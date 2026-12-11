@@ -37,6 +37,22 @@ extern "C" {
 void BasisuSetup(void);
 void BasisuShutdown(void);
 
+// many uploads in one command buffer and one fence wait, instead of a submit and wait per texture.
+// a batch belongs to one thread. transfer buffers are released when it ends, a full batch flushes itself
+#define GPU_UPLOAD_BATCH_MAX 64
+typedef struct GPUUploadBatch_
+{
+    SDL_GPUCommandBuffer*  cmd;
+    SDL_GPUCopyPass*       pass;
+    SDL_GPUTransferBuffer* transfers[GPU_UPLOAD_BATCH_MAX];
+    uint32_t               numTransfers;
+} GPUUploadBatch;
+
+void GPUUploadBatch_Begin(GPUUploadBatch* batch);
+// submits, waits for the copies and releases the transfer buffers
+void GPUUploadBatch_End(GPUUploadBatch* batch);
+
+// batch NULL: uploads on its own command buffer and waits for it
 SDL_GPUTexture* BasisuMakeImage(
     const void* basisu_data, 
     uint64_t size, 
@@ -45,7 +61,8 @@ SDL_GPUTexture* BasisuMakeImage(
     SDL_GPUTextureFormat* format,
     uint32_t* mipLevels,
     bool isNormal, 
-    bool isMetallicRoughness);
+    bool isMetallicRoughness,
+    GPUUploadBatch* batch);
 
 void* BasisuDecodeImageRGBA(
     const void* basisu_data,

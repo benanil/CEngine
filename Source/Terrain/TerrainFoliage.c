@@ -51,7 +51,8 @@ typedef struct tFoliageType_
 {
     char  path[T_FOLIAGE_MAX_PATH];
     char  name[T_FOLIAGE_NAME_LEN]; // display label: file name, no directory/extension
-    u32   bundleIdx; // in foliage scene
+    u32   bundleSlot; // foliage scene slot: Scene_* calls, debris
+    u32   renderIdx;  // surfaceSet bundle index: RenderSet calls (CountNumEntities, AddBundleAsScene)
     u32   numEntities;   // num nodes, CountNumEntities
     f32   localBaseY;    // lowest local-space point across all primitive groups
     f32   normalAlign;   // terrain-normal tilt amount; slender meshes stay mostly upright
@@ -165,7 +166,8 @@ static void VisitFile(const char* path, void* data)
     MemSet(type, 0, sizeof(*type));
     NormalizePath(path, type->path, T_FOLIAGE_MAX_PATH);
     GetFileNameNoExt(type->path, type->name);
-    type->bundleIdx = INVALID_BUNDLE;
+    type->bundleSlot = INVALID_BUNDLE;
+    type->renderIdx  = INVALID_BUNDLE;
     type->debrisSet = DEBRIS_INVALID_SET;
     type->params = (FoliageParams){
         .density      = RepeatMinMaxF32(PCGNext(&gFoliage.pcg), 7.5f, 10.0),
@@ -239,7 +241,8 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex)
         desc.roughness = 1.0f; // scales the texture's green channel
         SceneBundle_SetMaterial(bundle, SceneBundle_AddMaterial(bundle, &desc));
     }
-    u32 bundleIdx = Scene_AddRuntimeBundle(&gFoliage.scene, bundle, visualNames[variant]);
+    u32 bundleSlot = Scene_AddRuntimeBundle(&gFoliage.scene, bundle, visualNames[variant]);
+    u32 bundleIdx  = Scene_BundleRenderIdx(&gFoliage.scene, bundleSlot);
     if (bundleIdx == INVALID_BUNDLE) {
         AX_WARN("rock bundle add failed");
         return false;
@@ -253,7 +256,7 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex)
     if (piecesIdx != INVALID_BUNDLE)
     {
         // pieces reuse the visual's material so the texture is only loaded once
-        Range pieceRange = set->bundlePrimRange[piecesIdx];
+        Range pieceRange = set->bundlePrimRange[Scene_BundleRenderIdx(&gFoliage.scene, piecesIdx)];
         for (u32 g = pieceRange.start; g < pieceRange.start + pieceRange.count; g++)
             set->primitiveGroups[g].materialIndex = material;
         debrisSet = Debris_RegisterSet(piecesIdx, meshes.pieces, meshes.pieceCount);
@@ -264,7 +267,8 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex)
     MemSet(rock, 0, sizeof(*rock));
     SDL_strlcpy(rock->path, visualNames[variant], sizeof(rock->path));
     SDL_strlcpy(rock->name, visualNames[variant], sizeof(rock->name));
-    rock->bundleIdx     = bundleIdx;
+    rock->bundleSlot    = bundleSlot;
+    rock->renderIdx     = bundleIdx;
     rock->harvestTarget = HarvestTarget_Rock;
     rock->hull          = b3CreateHull((const b3Vec3*)meshes.visual.positions, meshes.visual.primitive->numVertices, T_ROCK_HULL_VERTS);
     if (!rock->hull) AX_WARN("rock hull failed, using box collider");
@@ -323,15 +327,16 @@ static bool BuildTreeType(u32 index, u32 tree)
 
     FoliageType* type = &gFoliage.types[index];
     SceneBundle* bundle = GenerateTree(&desc, names[tree]);
-    type->bundleIdx = bundle ? Scene_AddRuntimeBundle(&gFoliage.scene, bundle, names[tree]) : INVALID_BUNDLE;
+    type->bundleSlot = bundle ? Scene_AddRuntimeBundle(&gFoliage.scene, bundle, names[tree]) : INVALID_BUNDLE;
+    type->renderIdx  = Scene_BundleRenderIdx(&gFoliage.scene, type->bundleSlot);
     SDL_strlcpy(type->path, names[tree], sizeof(type->path));
     SDL_strlcpy(type->name, names[tree], sizeof(type->name));
-    if (type->bundleIdx == INVALID_BUNDLE) {
+    if (type->renderIdx == INVALID_BUNDLE) {
         AX_WARN("tree bundle add failed: %s", names[tree]);
         return false;
     }
     gFoliage.treeBundles[tree] = bundle;
-    type->numEntities = CountNumEntities(&gFoliage.scene.surfaceSet, type->bundleIdx, 1, NULL, false);
+    type->numEntities = CountNumEntities(&gFoliage.scene.surfaceSet, type->renderIdx, 1, NULL, false);
     type->params.colliderType   = desc.createTrunk ? b3_capsuleShape : b3_shapeTypeCount;
     type->params.colliderRadius = desc.trunk.radiusBottom * desc.scale;
     type->harvestTarget         = desc.createTrunk ? HarvestTarget_Wood : HarvestTarget_None;
@@ -385,8 +390,8 @@ void Foliage_ReloadTrees(void)
     for (u32 tree = 0; tree < T_TREE_SPECIES * T_TREE_VARIANTS; tree++)
     {
         u32 index = gFoliage.firstTreeType + tree;
-        if (gFoliage.types[index].bundleIdx != INVALID_BUNDLE)
-            Scene_RemoveBundle(&gFoliage.scene, gFoliage.types[index].bundleIdx);
+        if (gFoliage.types[index].bundleSlot != INVALID_BUNDLE)
+            Scene_RemoveBundle(&gFoliage.scene, gFoliage.types[index].bundleSlot);
         FreeRuntimeBundle(gFoliage.retiredTreeBundles[tree]);
         gFoliage.retiredTreeBundles[tree] = gFoliage.treeBundles[tree];
         gFoliage.treeBundles[tree] = NULL;
@@ -410,9 +415,20 @@ void Foliage_ReloadTrees(void)
     gFoliage.scene.renderDataDirty = true;
 }
 
+// the web build can stream Assets/Foliage after the first frame (Web/assets.txt "stream" lines). the package's
+// last file is this marker: until it exists the foliage scene stays empty and the types load later
+#define FOLIAGE_STREAM_MARKER "Assets/Foliage/web_stream.ready"
+
+static bool sFoliageTypesLoaded;
+static char sFoliagePendingParams[512]; // Foliage_Load before the types existed
+
+static void Foliage_LoadTypes(void);
+
 void Foliage_Init()
 {
     MemSet(&gFoliage, 0, sizeof(gFoliage));
+    sFoliageTypesLoaded = false;
+    sFoliagePendingParams[0] = '\0';
     gFoliage.pcg = (PCG){ 0x853c49e6748fea9bULL, 0xda3e39cb94b95bdbULL };
     Scene_Init(&gFoliage.scene);
     gFoliage.scene.isFoliageScene = true;
@@ -420,6 +436,20 @@ void Foliage_Init()
     // foliage objects needs more light for faking outdoor GI
     gFoliage.scene.ambientBoost = 8.0f;
 
+#ifdef IS_WEB
+    if (!FileExist(FOLIAGE_STREAM_MARKER))
+    {
+        AX_LOG("foliage waits for its streamed data");
+        return; // Foliage_Update loads the types once the package is in
+    }
+#endif
+    Foliage_LoadTypes();
+}
+
+// bundles, procedural rocks and trees, and the params a scene asked for while they were missing
+static void Foliage_LoadTypes(void)
+{
+    sFoliageTypesLoaded = true;
     if (VisitFolder("Assets/Foliage", VisitFile, NULL, true) == 0) {
         AX_WARN("foliage file traverse failed!");
         return;
@@ -440,8 +470,9 @@ void Foliage_Init()
     {
         FoliageType* type = &gFoliage.types[i];
         AX_LOG("foliage: %s", type->path);
-        u32 bundleIdx = Scene_PublishBundle(&gFoliage.scene, &stages[i]);
-        type->bundleIdx = bundleIdx;
+        type->bundleSlot = Scene_PublishBundle(&gFoliage.scene, &stages[i]);
+        u32 bundleIdx = Scene_BundleRenderIdx(&gFoliage.scene, type->bundleSlot);
+        type->renderIdx = bundleIdx;
         if (bundleIdx == INVALID_BUNDLE) continue;
 
         type->params.colliderRadius = 1.0f;
@@ -468,6 +499,11 @@ void Foliage_Init()
     PrepareRocks();
     PrepareTrees();
     PregenerateTreeCuts();
+    if (sFoliagePendingParams[0])
+    {
+        Foliage_Load(sFoliagePendingParams);
+        sFoliagePendingParams[0] = '\0';
+    }
 }
 
 void Foliage_Destroy()
@@ -565,6 +601,11 @@ void Foliage_Save(const char* path)
 
 void Foliage_Load(const char* filePath)
 {
+    if (!sFoliageTypesLoaded) // types still streaming in, apply the params when they arrive
+    {
+        StringCopy(filePath, sFoliagePendingParams, sizeof(sFoliagePendingParams));
+        return;
+    }
     char* txt = ReadAllTextAlloc(filePath, NULL, NULL);
     if (!txt) { AX_LOG("terrain foliage save file couldnt found"); return; }
     s32 version = *txt++;
@@ -710,7 +751,7 @@ static u8 GetFoliageGroups(u8 group, u8 foliages[T_MAX_FOLIAGE_SCENE])
     for (u32 t = 0; t < gFoliage.numTypes; t++)
     {
         const FoliageType* type = &gFoliage.types[t];
-        if (type->params.groupIndex == group && type->bundleIdx != INVALID_BUNDLE && type->params.enabled)
+        if (type->params.groupIndex == group && type->renderIdx != INVALID_BUNDLE && type->params.enabled)
             foliages[activeGroups++] = t; 
     }
     return activeGroups;
@@ -974,7 +1015,7 @@ bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out)
     out->key       = foliage->key;
     out->target    = type->harvestTarget;
     out->debrisSet = type->debrisSet;
-    out->bundleIdx = type->bundleIdx;
+    out->bundleIdx = type->bundleSlot; // debris spawns through Scene_Spawn
     out->typeIndex = foliage->typeIndex;
     out->chunkMin  = chunk->min;
     out->sparseIdx = sparseIdx;
@@ -1216,7 +1257,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
         {
             if (PlacementIsBroken(job->chunkMin, &job->placements[p])) continue;
             FoliageType* type = &gFoliage.types[job->placements[p].typeIndex];
-            totalEntityAdded += CountNumEntities(set, type->bundleIdx, 1, primitiveCounts, false);
+            totalEntityAdded += CountNumEntities(set, type->renderIdx, 1, primitiveCounts, false);
         }
     }
 
@@ -1261,10 +1302,10 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
             e.position = VecSetR(worldPos.x, worldPos.y, worldPos.z, 0.0f);
             e.rotation = placement->rotation;
             e.scale    = EntityPackUniformWorldScale(finalScale);
-            // RenderSet_AddSceneArray(set, type->bundleIdx, &e, 1, false);
+
             u32 sparseCursor = RenderSet_AllocateSparseIDRange(set, type->numEntities);
             if (AX_UNLIKELY(sparseCursor == INVALID_ENTITY)) break;
-            u32 numEntityAdded = AddBundleAsScene(set, type->bundleIdx, sparseCursor, &e, false);
+            u32 numEntityAdded = AddBundleAsScene(set, type->renderIdx, sparseCursor, &e, false);
             chunk->foliageEntities[chunk->foliageCount++] = (FoliageEntity){
                 (Range){ sparseCursor, numEntityAdded},
                 placement->typeIndex,
@@ -1287,6 +1328,15 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
 
 void Foliage_Update(void)
 {
+    if (!sFoliageTypesLoaded)
+    {
+#ifdef IS_WEB
+        if (!FileExist(FOLIAGE_STREAM_MARKER)) return; // placing now would mark the chunks built with nothing
+        Foliage_LoadTypes();
+#else
+        return;
+#endif
+    }
     JobSystem* js = tGetTerrainJobSystem();
     if (!js) return;
     const u64* occupied = tGetOccupiedChunksBitset();

@@ -888,6 +888,10 @@ def main() -> int:
 
     compile_all_shaders(args.format)
 
+    # desktop spv: refresh Include/GPUStructLayout.h, the strides Source/Rendering/GPUStructChecks.c asserts
+    if args.format == "spv" and OUT_ROOT[0] is None:
+        subprocess.call([sys.executable, str(SHADER_DIR / "GpuStructLayout.py")])
+
     print("\nSUCCESS: All shaders processed.")
 
     return 0

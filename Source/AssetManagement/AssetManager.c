@@ -152,7 +152,7 @@ static void WriteAMaterialTexture(GLTFTexture texture, AFile file)
 
 static void WriteGLTFString(const char* str, AFile file)
 {
-    if (str == NULL || str == (char*)0xCDCDCDCDCDCDCDCDull)
+    if (str == NULL)
     {
         s32 nameLen = sizeof("no_name_mat");
         AFileWrite(&nameLen, sizeof(s32), file, 1);
