@@ -1,2 +1,0 @@
-name,indices,ms_per_iteration,context_switches,cycles,instructions,branch_misses,branches,data_misses,data_accesses
-terrain_chunk_build,3360,0.5641,6,2424057,4914742,915,221773,316,958

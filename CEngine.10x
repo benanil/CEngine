@@ -1136,24 +1136,6 @@
 				<Path>PhysicsSettings.txt</Path>
 			</File>
 			<File>
-				<Path>AudioMapTest.c</Path>
-			</File>
-			<File>
-				<Path>AudioShapeTest.c</Path>
-			</File>
-			<File>
-				<Path>profile_cpu.csv</Path>
-			</File>
-			<File>
-				<Path>profile_bench.csv</Path>
-			</File>
-			<File>
-				<Path>profile_gpu_scale1.csv</Path>
-			</File>
-			<File>
-				<Path>profile_gpu_scale25.csv</Path>
-			</File>
-			<File>
 				<Path>NsightTrace.bat</Path>
 			</File>
 			<Folder>
