@@ -487,25 +487,107 @@ static SDL_GPUTexture* BloomUpsampleTexture(WindowState* winstate, u32 mip) {
     return winstate->tex_bloom_upsample[mip];
 }
 
-void DispatchBloomCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
+static bool PostSPDNeeded(void)
+{
+    return g_RenderSettings.enableBloom || g_RenderSettings.enableAutoExposure || g_RenderSettings.enableDOF;
+}
+
+static f32 DOFMaxRadius(void)
+{
+    return Clampf32(g_RenderSettings.dofMaxRadius, 0.0f, DOF_MAX_RADIUS);
+}
+
+void DispatchAutoExposureAdaptCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
 {
     WindowState* winstate = &g_WindowState;
-    if (!g_RenderSettings.enableBloom) return;
-    if (!winstate->tex_scene || !BloomDownsampleTexture(winstate, 0u) || winstate->bloom_mip_count == 0u) {
-        AX_WARN("Bloom resources are not ready");
+    bool autoExposure = g_RenderSettings.enableAutoExposure;
+    bool dof = g_RenderSettings.enableDOF;
+    if (!autoExposure && !dof) return;
+    if (!winstate->buf_lum_partial || !winstate->tex_hiz_depth || !g_RenderState.exposureBuffer) {
+        AX_WARN("Auto exposure resources are not ready");
         return;
     }
-    if (!winstate->buf_bloom_spd_counter) {
-        AX_WARN("Bloom SPD counter buffer is not ready");
-        return;
-    }
-    CHECK_CREATE(g_BloomDownsampleSPDComputePipeline, "Bloom Downsample SPD Compute Pipeline");
-    CHECK_CREATE(g_BloomUpsampleComputePipeline, "Bloom Upsample Compute Pipeline");
+    CHECK_CREATE(g_AutoExposureAdaptComputePipeline, "Auto Exposure Adapt Compute Pipeline");
 
-    // Capped by SDL_GPU's MAX_COMPUTE_WRITE_TEXTURES (8 read-write storage textures per compute
-    // stage), not AMD's own SPD limit of 12 — one fixed UAV slot per mip, so 8 is the ceiling.
-    const u32 kBloomSPDMaxMips = BLOOM_MAX_MIPS;
-    u32 spdMips = Minu32(winstate->bloom_mip_count, kBloomSPDMaxMips);
+    struct {
+        u32 numGroups;
+        f32 invPixelCount;
+        f32 deltaTime;
+        f32 targetKey;
+        f32 adaptSpeed;
+        f32 minExposure;
+        f32 maxExposure;
+        u32 autoExposureEnabled;
+        u32 dofEnabled;
+        u32 dofAutoFocus;
+        f32 dofManualFocus;
+        f32 dofFocusSpeed;
+        f32 dofCocNumerator;
+        f32 dofFocalMm;
+        f32 depthA;
+        f32 depthB;
+    } params = {0};
+
+    // PostSPD sums every texel of its 2x mip 0 area, odd edge columns/rows are skipped there too
+    u32 sumWidth  = Maxu32(width  / 2u, 1u) * 2u;
+    u32 sumHeight = Maxu32(height / 2u, 1u) * 2u;
+    params.numGroups     = Minu32(((width + 63u) / 64u) * ((height + 63u) / 64u), POST_SPD_MAX_GROUPS);
+    params.invPixelCount = 1.0f / (f32)(sumWidth * sumHeight);
+    params.deltaTime     = Clampf32(GetDeltaTime(), 0.0f, 0.25f);
+    params.targetKey     = Maxf32(g_RenderSettings.autoExposureKey, 0.001f);
+    params.adaptSpeed    = Maxf32(g_RenderSettings.autoExposureSpeed, 0.0f);
+    params.minExposure   = Maxf32(g_RenderSettings.autoExposureMin, 0.001f);
+    params.maxExposure   = Maxf32(g_RenderSettings.autoExposureMax, params.minExposure);
+    f32 day = GetDayFactor();
+    params.targetKey    *= Lerpf32(0.35f, 1.0f, day);
+    params.maxExposure   = Maxf32(Lerpf32(Minf32(params.maxExposure, 1.5f), params.maxExposure, day), params.minExposure);
+    params.autoExposureEnabled = autoExposure ? 1u : 0u;
+
+    // Thin lens CoC on a 36x24 sensor: c_mm = f^2 / (N * (S - f)) * (z - S) / z. The sensor height maps
+    // to the render height, so half res pixels per mm = height / 2 / 24. With reversed-Z
+    // (z = B / (depth + A), A and B from the projection) the shader turns this into depth * scale + bias.
+    f32 focalMm = Clampf32(g_RenderSettings.dofFocalLength, 8.0f, 600.0f);
+    f32 fStop   = Maxf32(g_RenderSettings.dofFStop, 0.5f);
+    params.dofEnabled      = dof ? 1u : 0u;
+    params.dofAutoFocus    = g_RenderSettings.dofAutoFocus ? 1u : 0u;
+    params.dofManualFocus  = Maxf32(g_RenderSettings.dofFocusDistance, 0.05f);
+    params.dofFocusSpeed   = Maxf32(g_RenderSettings.dofFocusSpeed, 0.0f);
+    params.dofCocNumerator = focalMm * focalMm / fStop * ((f32)height * 0.5f / 24.0f);
+    params.dofFocalMm      = focalMm;
+    params.depthA          = g_Camera.projection.m[2][2];
+    params.depthB          = Maxf32(g_Camera.projection.m[3][2], 1e-6f);
+
+    SDL_GPUStorageBufferReadWriteBinding exposureBinding = { .buffer = g_RenderState.exposureBuffer, .cycle = false };
+    SDL_GPUTextureSamplerBinding depthBinding = { .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler };
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, NULL, 0, &exposureBinding, 1);
+    SDL_BindGPUComputePipeline(pass, g_AutoExposureAdaptComputePipeline);
+    SDL_BindGPUComputeSamplers(pass, 0, &depthBinding, 1);
+    SDL_BindGPUComputeStorageBuffers(pass, 0, &winstate->buf_lum_partial, 1);
+    SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
+    SDL_DispatchGPUCompute(pass, 1, 1, 1);
+    SDL_EndGPUComputePass(pass);
+}
+
+void DispatchPostSPDCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
+{
+    WindowState* winstate = &g_WindowState;
+    if (!PostSPDNeeded()) return;
+    if (!winstate->tex_scene || !winstate->tex_hiz_depth || !BloomDownsampleTexture(winstate, 0u) || winstate->bloom_mip_count == 0u) {
+        AX_WARN("Post SPD resources are not ready");
+        return;
+    }
+    if (!winstate->buf_bloom_spd_counter || !winstate->buf_lum_partial || !winstate->tex_dof_half || !g_RenderState.exposureBuffer) {
+        AX_WARN("Post SPD buffers are not ready");
+        return;
+    }
+    CHECK_CREATE(g_PostSPDComputePipeline, "Post SPD Compute Pipeline");
+
+    u32 dispatchX = (width + 63u) / 64u;
+    u32 dispatchY = (height + 63u) / 64u;
+    if (dispatchX * dispatchY > POST_SPD_MAX_GROUPS) {
+        AX_WARN("Post SPD: %ux%u render exceeds POST_SPD_MAX_GROUPS", width, height);
+        return;
+    }
 
     struct {
         f32 invInputSize[2];
@@ -515,55 +597,69 @@ void DispatchBloomCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
         f32 threshold;
         f32 knee;
         f32 clampValue;
-        f32 padding0;
+        u32 dispatchX;
+        u32 dofEnabled;
+        f32 dofMaxRadius;
     } spdParams = {0};
-
-    u32 dispatchX = (width + 63u) / 64u;
-    u32 dispatchY = (height + 63u) / 64u;
 
     spdParams.invInputSize[0] = 1.0f / Maxf32((f32)width, 1.0f);
     spdParams.invInputSize[1] = 1.0f / Maxf32((f32)height, 1.0f);
-    spdParams.mip0Size[0] = winstate->bloom_width;
-    spdParams.mip0Size[1] = winstate->bloom_height;
-    spdParams.mips = spdMips;
-    spdParams.numWorkGroups = dispatchX * dispatchY;
-    spdParams.threshold = Maxf32(g_RenderSettings.bloomThreshold, 0.0f);
-    spdParams.knee = Maxf32(g_RenderSettings.bloomKnee, 0.0001f);
-    spdParams.clampValue = Maxf32(g_RenderSettings.bloomClamp, 1.0f);
+    spdParams.mip0Size[0]     = winstate->bloom_width;
+    spdParams.mip0Size[1]     = winstate->bloom_height;
+    // without bloom only mip 0 is stored, the luminance sums and the dof prefilter still need every source texel
+    spdParams.mips            = g_RenderSettings.enableBloom ? Minu32(winstate->bloom_mip_count, BLOOM_MAX_MIPS) : 1u;
+    spdParams.numWorkGroups   = dispatchX * dispatchY;
+    spdParams.threshold       = Maxf32(g_RenderSettings.bloomThreshold, 0.0f);
+    spdParams.knee            = Maxf32(g_RenderSettings.bloomKnee, 0.0001f);
+    spdParams.clampValue      = Maxf32(g_RenderSettings.bloomClamp, 1.0f);
+    spdParams.dispatchX       = dispatchX;
+    spdParams.dofEnabled      = g_RenderSettings.enableDOF ? 1u : 0u;
+    spdParams.dofMaxRadius    = DOFMaxRadius();
 
-    // The shader declares 8 fixed UAV slots (Mip0..Mip7) regardless of spdMips. Slots past
-    // bloom_mip_count are padded with dedicated 1x1 dummy textures (never written, since SPD's
-    // own mip-count gate stops before reaching them) — padding with a *repeated* real mip
-    // texture would bind the same VkImage at multiple UAV slots in one pass, which desyncs
-    // SDL_GPU's per-texture layout tracker and causes barrier validation errors.
+    // 8 fixed UAV slots: Mip0..Mip6 then the DOF half res target. Bloom slots past bloom_mip_count
+    // are padded with dedicated 1x1 dummy textures (never written, SPD's own mip-count gate stops
+    // before them) — padding with a *repeated* real mip texture would bind the same VkImage at
+    // multiple UAV slots in one pass, which desyncs SDL_GPU's per-texture layout tracker.
     SDL_GPUStorageTextureReadWriteBinding spdTextures[8] = {0};
-    for (u32 i = 0; i < kBloomSPDMaxMips; i++)
+    for (u32 i = 0; i < BLOOM_MAX_MIPS; i++)
     {
         spdTextures[i].texture = (i < winstate->bloom_mip_count) ? BloomDownsampleTexture(winstate, i) : winstate->tex_bloom_spd_dummy[i];
-        spdTextures[i].mip_level = 0;
-        spdTextures[i].layer = 0;
         spdTextures[i].cycle = (i == 0u);
         if (!spdTextures[i].texture) {
-            AX_WARN("Bloom SPD mip texture is not ready");
+            AX_WARN("Post SPD bloom mip texture is not ready");
             return;
         }
     }
+    spdTextures[BLOOM_MAX_MIPS].texture = winstate->tex_dof_half;
+    spdTextures[BLOOM_MAX_MIPS].cycle = true;
 
-    SDL_GPUStorageBufferReadWriteBinding spdCounter = { .buffer = winstate->buf_bloom_spd_counter, .cycle = false };
-    SDL_GPUTextureSamplerBinding sourceBinding = { .texture = winstate->tex_scene, .sampler = g_RenderState.sampler };
+    SDL_GPUStorageBufferReadWriteBinding spdBuffers[2] = {
+        { .buffer = winstate->buf_bloom_spd_counter, .cycle = false },
+        { .buffer = winstate->buf_lum_partial,       .cycle = false }
+    };
+    SDL_GPUTextureSamplerBinding sources[2] = {
+        { .texture = winstate->tex_scene,     .sampler = g_RenderState.sampler },
+        { .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler }
+    };
 
-    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, spdTextures, kBloomSPDMaxMips, &spdCounter, 1);
-    SDL_BindGPUComputePipeline(pass, g_BloomDownsampleSPDComputePipeline);
-    SDL_BindGPUComputeSamplers(pass, 0, &sourceBinding, 1);
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, spdTextures, SDL_arraysize(spdTextures), spdBuffers, SDL_arraysize(spdBuffers));
+    SDL_BindGPUComputePipeline(pass, g_PostSPDComputePipeline);
+    SDL_BindGPUComputeSamplers(pass, 0, sources, SDL_arraysize(sources));
+    SDL_BindGPUComputeStorageBuffers(pass, 0, &g_RenderState.exposureBuffer, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &spdParams, sizeof(spdParams));
     SDL_DispatchGPUCompute(pass, dispatchX, dispatchY, 1);
     SDL_EndGPUComputePass(pass);
+}
 
-    if (winstate->bloom_mip_count <= 1u) return;
+void DispatchBloomUpsampleCompute(SDL_GPUCommandBuffer* cmd)
+{
+    WindowState* winstate = &g_WindowState;
+    if (!g_RenderSettings.enableBloom || winstate->bloom_mip_count <= 1u) return;
+    CHECK_CREATE(g_BloomUpsampleComputePipeline, "Bloom Upsample Compute Pipeline");
 
     struct {
         f32 lowTexelSize[2];
-		u32 outputSize[2];
+        u32 outputSize[2];
     } upParams = {0};
 
     SDL_GPUStorageTextureReadWriteBinding output = {0};
@@ -592,7 +688,7 @@ void DispatchBloomCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
             AX_WARN("Bloom upsample source texture is not ready");
             return;
         }
-        pass = SDL_BeginGPUComputePass(cmd, &output, 1, NULL, 0);
+        SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &output, 1, NULL, 0);
         SDL_BindGPUComputePipeline(pass, g_BloomUpsampleComputePipeline);
         SDL_BindGPUComputeSamplers(pass, 0, inputs, SDL_arraysize(inputs));
         SDL_PushGPUComputeUniformData(cmd, 0, &upParams, sizeof(upParams));
@@ -601,95 +697,58 @@ void DispatchBloomCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
     }
 }
 
-void DispatchAutoExposureCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
+void DispatchDOFCompute(SDL_GPUCommandBuffer* cmd)
 {
     WindowState* winstate = &g_WindowState;
-    if (!g_RenderSettings.enableAutoExposure) return;
-    if (!winstate->tex_scene || !winstate->tex_lum || winstate->lum_mip_count == 0u ||
-        !winstate->buf_lum_spd_counter || !g_RenderState.exposureBuffer) {
-        AX_WARN("Auto exposure resources are not ready");
+    if (!g_RenderSettings.enableDOF) return;
+    if (!winstate->tex_dof_half || !winstate->tex_dof_tile || !winstate->tex_dof_far || !winstate->tex_dof_near) {
+        AX_WARN("DOF resources are not ready");
         return;
     }
-    CHECK_CREATE(g_AutoExposureLumaSPDComputePipeline, "Auto Exposure Luma SPD Compute Pipeline");
-    CHECK_CREATE(g_AutoExposureAdaptComputePipeline, "Auto Exposure Adapt Compute Pipeline");
+    CHECK_CREATE(g_DOFTileComputePipeline, "DOF Tile Compute Pipeline");
+    CHECK_CREATE(g_DOFGatherComputePipeline, "DOF Gather Compute Pipeline");
 
-    // SDL_GPU caps RW storage textures per compute stage at 8, so the pyramid is at most 8 levels.
-    const u32 kLumaSPDMaxMips = 8u;
-    u32 mips = Minu32(winstate->lum_mip_count, kLumaSPDMaxMips);
+    u32 halfW = winstate->bloom_width;
+    u32 halfH = winstate->bloom_height;
+    u32 tilesX = winstate->dof_tiles_x;
+    u32 tilesY = winstate->dof_tiles_y;
 
-    struct {
-        f32 invInputSize[2];
-        u32 mip0Size[2];
-        u32 mips;
-        u32 numWorkGroups;
-        f32 maxLuminance;
-        f32 padding0;
-    } spdParams = {0};
-
-    u32 dispatchX = (width + 63u) / 64u;
-    u32 dispatchY = (height + 63u) / 64u;
-    spdParams.invInputSize[0] = 1.0f / Maxf32((f32)width, 1.0f);
-    spdParams.invInputSize[1] = 1.0f / Maxf32((f32)height, 1.0f);
-    spdParams.mip0Size[0] = winstate->lum_width;
-    spdParams.mip0Size[1] = winstate->lum_height;
-    spdParams.mips = mips;
-    spdParams.numWorkGroups = dispatchX * dispatchY;
-    spdParams.maxLuminance = 64.0f; // keeps the sun disc from dominating the average
-
-    // one fixed UAV slot per level, unused slots get dedicated dummies (never the same texture twice in a pass)
-    SDL_GPUStorageTextureReadWriteBinding spdTextures[8] = {0};
-    for (u32 i = 0; i < kLumaSPDMaxMips; i++)
-    {
-        bool real = i < mips;
-        spdTextures[i].texture   = real ? winstate->tex_lum : winstate->tex_lum_spd_dummy[i];
-        spdTextures[i].mip_level = real ? i : 0u;
-        spdTextures[i].layer     = 0;
-        spdTextures[i].cycle     = false;
-        if (!spdTextures[i].texture) {
-            AX_WARN("Auto exposure SPD texture is not ready");
-            return;
-        }
-    }
-
-    SDL_GPUStorageBufferReadWriteBinding spdCounter = { .buffer = winstate->buf_lum_spd_counter, .cycle = false };
-    SDL_GPUTextureSamplerBinding sources[1] = {
-        { .texture = winstate->tex_scene, .sampler = g_RenderState.sampler }
-    };
-    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, spdTextures, kLumaSPDMaxMips, &spdCounter, 1);
-    SDL_BindGPUComputePipeline(pass, g_AutoExposureLumaSPDComputePipeline);
-    SDL_BindGPUComputeSamplers(pass, 0, sources, SDL_arraysize(sources));
-    SDL_PushGPUComputeUniformData(cmd, 0, &spdParams, sizeof(spdParams));
-    SDL_DispatchGPUCompute(pass, dispatchX, dispatchY, 1);
+    struct { u32 halfSize[2]; u32 padding0[2]; } tileParams = { { halfW, halfH }, { 0u, 0u } };
+    SDL_GPUStorageTextureReadWriteBinding tileOutput = { .texture = winstate->tex_dof_tile, .cycle = true };
+    SDL_GPUTextureSamplerBinding halfBinding = { .texture = winstate->tex_dof_half, .sampler = g_RenderState.hiZSampler };
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &tileOutput, 1, NULL, 0);
+    SDL_BindGPUComputePipeline(pass, g_DOFTileComputePipeline);
+    SDL_BindGPUComputeSamplers(pass, 0, &halfBinding, 1);
+    SDL_PushGPUComputeUniformData(cmd, 0, &tileParams, sizeof(tileParams));
+    SDL_DispatchGPUCompute(pass, tilesX, tilesY, 1);
     SDL_EndGPUComputePass(pass);
 
-    u32 lastMip = mips - 1u;
     struct {
-        u32 lastSize[2];
-        u32 lastMip;
-        f32 deltaTime;
-        f32 targetKey;
-        f32 adaptSpeed;
-        f32 minExposure;
-        f32 maxExposure;
-    } adaptParams = {0};
-    adaptParams.lastSize[0] = Maxu32(winstate->lum_width  >> lastMip, 1u);
-    adaptParams.lastSize[1] = Maxu32(winstate->lum_height >> lastMip, 1u);
-    adaptParams.lastMip     = lastMip;
-    adaptParams.deltaTime   = Clampf32(GetDeltaTime(), 0.0f, 0.25f);
-    adaptParams.targetKey   = Maxf32(g_RenderSettings.autoExposureKey, 0.001f);
-    adaptParams.adaptSpeed  = Maxf32(g_RenderSettings.autoExposureSpeed, 0.0f);
-    adaptParams.minExposure = Maxf32(g_RenderSettings.autoExposureMin, 0.001f);
-    adaptParams.maxExposure = Maxf32(g_RenderSettings.autoExposureMax, adaptParams.minExposure);
-    f32 day = GetDayFactor();
-    adaptParams.targetKey  *= Lerpf32(0.35f, 1.0f, day);
-    adaptParams.maxExposure = Maxf32(Lerpf32(Minf32(adaptParams.maxExposure, 1.5f), adaptParams.maxExposure, day), adaptParams.minExposure);
-
-    SDL_GPUStorageBufferReadWriteBinding exposureBinding = { .buffer = g_RenderState.exposureBuffer, .cycle = false };
-    pass = SDL_BeginGPUComputePass(cmd, NULL, 0, &exposureBinding, 1);
-    SDL_BindGPUComputePipeline(pass, g_AutoExposureAdaptComputePipeline);
-    SDL_BindGPUComputeStorageTextures(pass, 0, &winstate->tex_lum, 1);
-    SDL_PushGPUComputeUniformData(cmd, 0, &adaptParams, sizeof(adaptParams));
-    SDL_DispatchGPUCompute(pass, 1, 1, 1);
+        u32 halfSize[2];
+        f32 invHalfSize[2];
+        u32 tileCount[2];
+        u32 ringCount;
+        f32 padding0;
+    } gatherParams = {
+        { halfW, halfH },
+        { 1.0f / (f32)halfW, 1.0f / (f32)halfH },
+        { tilesX, tilesY },
+        g_RenderSettings.dofQuality == 0u ? 2u : 3u,
+        0.0f
+    };
+    SDL_GPUStorageTextureReadWriteBinding gatherOutputs[2] = {
+        { .texture = winstate->tex_dof_far,  .cycle = true },
+        { .texture = winstate->tex_dof_near, .cycle = true }
+    };
+    SDL_GPUTextureSamplerBinding gatherInputs[2] = {
+        { .texture = winstate->tex_dof_half, .sampler = g_RenderState.linearClampSampler },
+        { .texture = winstate->tex_dof_tile, .sampler = g_RenderState.hiZSampler }
+    };
+    pass = SDL_BeginGPUComputePass(cmd, gatherOutputs, SDL_arraysize(gatherOutputs), NULL, 0);
+    SDL_BindGPUComputePipeline(pass, g_DOFGatherComputePipeline);
+    SDL_BindGPUComputeSamplers(pass, 0, gatherInputs, SDL_arraysize(gatherInputs));
+    SDL_PushGPUComputeUniformData(cmd, 0, &gatherParams, sizeof(gatherParams));
+    SDL_DispatchGPUCompute(pass, tilesX, tilesY, 1);
     SDL_EndGPUComputePass(pass);
 }
 
@@ -792,11 +851,14 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
     };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rwTexture, 1, NULL, 0);
     SDL_BindGPUComputePipeline(pass, g_TonemapComputePipeline);
-    SDL_GPUTextureSamplerBinding inputs[4] = {
+    bool dofReady = g_RenderSettings.enableDOF && winstate->tex_dof_far && winstate->tex_dof_near && g_RenderState.exposureBuffer;
+    SDL_GPUTextureSamplerBinding inputs[6] = {
         { .texture = source, .sampler = g_RenderState.sampler },
         { .texture = depth, .sampler = g_RenderState.hiZSampler },
         { .texture = bloom, .sampler = g_RenderState.sampler },
-        { .texture = winstate->tex_godray ? winstate->tex_godray : source, .sampler = g_RenderState.sampler }
+        { .texture = winstate->tex_godray ? winstate->tex_godray : source, .sampler = g_RenderState.sampler },
+        { .texture = dofReady ? winstate->tex_dof_far  : source, .sampler = g_RenderState.linearClampSampler },
+        { .texture = dofReady ? winstate->tex_dof_near : source, .sampler = g_RenderState.linearClampSampler }
     };
     SDL_BindGPUComputeSamplers(pass, 0, inputs, SDL_arraysize(inputs));
     SDL_GPUBuffer* storageBuffers[2] = { g_RenderState.lightGridBuffer, g_RenderState.exposureBuffer };
@@ -813,13 +875,14 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
         u32 tilesX;
         u32 tileHeatEnabled;
         u32 autoExposureEnabled;
-        u32 exposurePadding;
+        u32 dofEnabled;
         mat4x4 invViewProj;
         f32 cameraPosition[4];
         f32 sunDirection[4];
         f32 fogColorDensity[4];
         f32 fogParams[4];
         f32 weather[4];
+        f32 dofParams[4];
     } params = {0};
     float3 sunDir = GetSkySunDirection();
     params.outputSize[0] = width;
@@ -831,6 +894,8 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
     params.bloomEnabled = (g_RenderSettings.enableBloom && bloomReady) ? 1u : 0u;
     params.godRayEnabled = (godRaysReady && winstate->tex_godray) ? 1u : 0u;
     params.autoExposureEnabled = (g_RenderSettings.enableAutoExposure && g_RenderState.exposureBuffer) ? 1u : 0u;
+    params.dofEnabled = dofReady ? 1u : 0u;
+    params.dofParams[0] = DOFMaxRadius();
     params.tilesX = tilesX;
     params.tileHeatEnabled = tileHeatEnabled ? 1u : 0u;
     params.invViewProj = M44Inverse(viewProj);

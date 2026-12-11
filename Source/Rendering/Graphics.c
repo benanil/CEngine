@@ -459,23 +459,19 @@ void CreateWindowBuffers()
     }
     winstate->tex_scene  = CreateTexture2D(width, height, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "Scene HDR Texture");
     winstate->tex_godray = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "God Ray Texture");
-    winstate->tex_lum = CreateTexture2D(bloomWidth, bloomHeight, SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT,
-        SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE,
-        SDL_GPU_SAMPLECOUNT_1, bloomMipCount, "Auto Exposure Luminance Pyramid");
-    if (!winstate->buf_lum_spd_counter)
+    if (!winstate->buf_lum_partial)
     {
-        // AMD FFX SPD self-resets this to 0 at the end of every dispatch, so it only needs zeroing once, here.
-        u32 zero = 0u;
-        winstate->buf_lum_spd_counter = CreateBuffer(&zero, sizeof(u32), BWriteComputeBit, "CPLumSPDCounter");
+        // persistent across resizes, the adapt pass reads last frame's sums so start from zeros
+        static f32 zeros[POST_SPD_MAX_GROUPS];
+        winstate->buf_lum_partial = CreateBuffer(zeros, sizeof(zeros), BWriteComputeBit | BReadCompute, "CPLumPartialBuffer");
     }
-    for (u32 i = 0; i < 8u; i++)
-    {
-        if (!winstate->tex_lum_spd_dummy[i])
-            winstate->tex_lum_spd_dummy[i] = CreateTexture2D(1u, 1u, SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT, SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE, SDL_GPU_SAMPLECOUNT_1, 1, "Luminance SPD Dummy Texture");
-    }
-    winstate->lum_width     = bloomWidth;
-    winstate->lum_height    = bloomHeight;
-    winstate->lum_mip_count = bloomMipCount;
+    // depth of field, all half res except the 8x8 tile maxima
+    winstate->dof_tiles_x  = (bloomWidth  + 7u) / 8u;
+    winstate->dof_tiles_y  = (bloomHeight + 7u) / 8u;
+    winstate->tex_dof_half = CreateTexture2D(bloomWidth, bloomHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Half Res Texture");
+    winstate->tex_dof_tile = CreateTexture2D(winstate->dof_tiles_x, winstate->dof_tiles_y, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Tile Texture");
+    winstate->tex_dof_far  = CreateTexture2D(bloomWidth, bloomHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Far Texture");
+    winstate->tex_dof_near = CreateTexture2D(bloomWidth, bloomHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Near Texture");
     winstate->bloom_width   = bloomWidth;
     winstate->bloom_height  = bloomHeight;
     winstate->bloom_mip_count = bloomMipCount;
@@ -1026,7 +1022,10 @@ void GraphicsDestroy()
     if (winstate->tex_depth_msaa) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_depth_msaa);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_post);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hiz);
-    if (winstate->tex_lum) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_lum);
+    if (winstate->tex_dof_half) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_dof_half);
+    if (winstate->tex_dof_tile) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_dof_tile);
+    if (winstate->tex_dof_far)  SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_dof_far);
+    if (winstate->tex_dof_near) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_dof_near);
     if (winstate->tex_scene)  SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_scene);
     if (winstate->tex_godray) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_godray);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hbao);

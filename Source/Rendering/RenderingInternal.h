@@ -92,9 +92,10 @@ extern SDL_GPUComputePipeline* g_CullDrawArgsComputePipeline;
 extern SDL_GPUComputePipeline* g_BuildLightGridComputePipeline;
 extern SDL_GPUComputePipeline* g_ReconstructNormalComputePipeline;
 extern SDL_GPUComputePipeline* g_TonemapComputePipeline;
-extern SDL_GPUComputePipeline* g_BloomDownsampleSPDComputePipeline;
+extern SDL_GPUComputePipeline* g_PostSPDComputePipeline;
 extern SDL_GPUComputePipeline* g_BloomUpsampleComputePipeline;
-extern SDL_GPUComputePipeline* g_AutoExposureLumaSPDComputePipeline;
+extern SDL_GPUComputePipeline* g_DOFTileComputePipeline;
+extern SDL_GPUComputePipeline* g_DOFGatherComputePipeline;
 extern SDL_GPUComputePipeline* g_AutoExposureAdaptComputePipeline;
 extern SDL_GPUComputePipeline* g_SkyCompositeComputePipeline;
 extern SDL_GPUComputePipeline* g_GodRayComputePipeline;
@@ -169,9 +170,14 @@ void DispatchHBAOCompute(SDL_GPUCommandBuffer* cmd, bool enabled, u32 width, u32
 void DispatchContactShadowsCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4x4 viewProj, u32 width, u32 height);
 void DispatchReconstructNormalCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj, u32 width, u32 height);
 void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, u32 tilesX, u32 tilesY, u32 numLights);
-void DispatchBloomCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
-// updates g_RenderState.exposureBuffer from the scene luminance, run after the scene is fully drawn and before the tonemap
-void DispatchAutoExposureCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
+// updates g_RenderState.exposureBuffer: exposure from last frame's PostSPD luminance sums, dof focus and CoC
+// scale/bias for this frame. run after the Hi-Z depth is built and before DispatchPostSPDCompute
+void DispatchAutoExposureAdaptCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
+// one SPD pass over tex_scene: bloom downsample chain, luminance sums, dof half res prefilter
+void DispatchPostSPDCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
+void DispatchBloomUpsampleCompute(SDL_GPUCommandBuffer* cmd);
+// dof tile maxima + half res gather into tex_dof_far / tex_dof_near, composited by the tonemap
+void DispatchDOFCompute(SDL_GPUCommandBuffer* cmd);
 // shades the sky and particle coverage into tex_scene, run before bloom and auto exposure
 void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj);
 // half res god ray march into tex_godray, false when skipped (the tonemap then adds nothing)

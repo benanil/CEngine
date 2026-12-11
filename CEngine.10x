@@ -546,13 +546,7 @@
 								<Path>Shaders/PostProcessing/bend_sss_gpu.h</Path>
 							</File>
 							<File>
-								<Path>Shaders/PostProcessing/BloomDownsampleSPDCompute.hlsl</Path>
-							</File>
-							<File>
 								<Path>Shaders/PostProcessing/AutoExposureAdaptCompute.hlsl</Path>
-							</File>
-							<File>
-								<Path>Shaders/PostProcessing/AutoExposureLumaSPDCompute.hlsl</Path>
 							</File>
 							<File>
 								<Path>Shaders/PostProcessing/FogCommon.hlsl</Path>
@@ -562,6 +556,18 @@
 							</File>
 							<File>
 								<Path>Shaders/PostProcessing/SkyCompositeCompute.hlsl</Path>
+							</File>
+							<File>
+								<Path>Shaders/PostProcessing/PostSPDCompute.hlsl</Path>
+							</File>
+							<File>
+								<Path>Shaders/PostProcessing/DOFCommon.hlsl</Path>
+							</File>
+							<File>
+								<Path>Shaders/PostProcessing/DOFTileCompute.hlsl</Path>
+							</File>
+							<File>
+								<Path>Shaders/PostProcessing/DOFGatherCompute.hlsl</Path>
 							</File>
 						</Children>
 					</Folder>

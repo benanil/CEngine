@@ -16,28 +16,34 @@ cbuffer TonemapParams : register(b0, space2)
     uint tilesX;
     uint tileHeatEnabled;
     uint autoExposureEnabled;
-    uint exposurePadding;
+    uint dofEnabled;
     float4x4 invViewProj;
     float4 cameraPosition;
     float4 sunDirection;
     float4 fogColorDensity;   // rgb = fog color, w = overall density scale
     float4 fogParams;         // x = base height, y = height falloff, z = sun scatter amt, w = enable (0/1)
     float4 weather;           // x = cloud coverage, y = fogginess
+    float4 dofParams;         // x = max CoC radius (half res pixels)
 };
 
 Texture2D<float4> SourceTexture : register(t0, space0);
 Texture2D<float> DepthTexture   : register(t1, space0);
 Texture2D<float4> BloomTexture : register(t2, space0);
 Texture2D<float> GodRayTexture : register(t3, space0);
-StructuredBuffer<uint2> sLightGrid : register(t4, space0);
-StructuredBuffer<float> sAutoExposure : register(t5, space0);
+Texture2D<float4> DofFarTexture  : register(t4, space0);
+Texture2D<float4> DofNearTexture : register(t5, space0);
+StructuredBuffer<uint2> sLightGrid : register(t6, space0);
+StructuredBuffer<float> sAutoExposure : register(t7, space0); // [0] exposure, [2..3] dof coc scale/bias, see DOFCommon.hlsl
 SamplerState SourceSampler      : register(s0, space0);
 SamplerState DepthSampler       : register(s1, space0);
 SamplerState BloomSampler       : register(s2, space0);
 SamplerState GodRaySampler      : register(s3, space0);
+SamplerState DofFarSampler      : register(s4, space0);
+SamplerState DofNearSampler     : register(s5, space0);
 [[vk::image_format("rgba8")]] RWTexture2D<float4> OutputTexture : register(u0, space1);
 
 #include "FogCommon.hlsl" // FogSunTint
+#include "DOFCommon.hlsl"
 
 float3 MulMat3(float3 row0, float3 row1, float3 row2, float3 v)
 {
@@ -194,6 +200,15 @@ void main(uint3 tid : SV_DispatchThreadID)
     float4 source = SourceTexture.SampleLevel(SourceSampler, uv, 0.0f);
     float3 color = source.rgb;
     float depth = DepthTexture.SampleLevel(DepthSampler, uv, 0.0f);
+    if (dofEnabled != 0u)
+    {
+        // half res far/near layers from DOFGatherCompute, blended by this pixel's own full res CoC
+        float coc = DofCoC(depth, sAutoExposure[2], sAutoExposure[3], dofParams.x);
+        float3 farColor = DofFarTexture.SampleLevel(DofFarSampler, uv, 0.0f).rgb;
+        color = lerp(color, farColor, smoothstep(0.5f, 1.5f, -coc));
+        float4 nearLayer = DofNearTexture.SampleLevel(DofNearSampler, uv, 0.0f);
+        color = lerp(color, nearLayer.rgb, max(nearLayer.a, smoothstep(0.5f, 1.5f, coc)));
+    }
     if (bloomEnabled != 0u)
         color += BloomTexture.SampleLevel(BloomSampler, uv, 0.0f).rgb * bloomIntensity;
 

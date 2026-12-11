@@ -27,7 +27,10 @@ typedef struct FrameTextureSet_
     SDL_GPUTexture* tex_depth_msaa;
     SDL_GPUTexture* tex_post;
     SDL_GPUTexture* tex_hiz;
-    SDL_GPUTexture* tex_lum;
+    SDL_GPUTexture* tex_dof_half;
+    SDL_GPUTexture* tex_dof_tile;
+    SDL_GPUTexture* tex_dof_far;
+    SDL_GPUTexture* tex_dof_near;
     SDL_GPUTexture* tex_scene;
     SDL_GPUTexture* tex_godray;
     SDL_GPUTexture* tex_hbao;
@@ -89,6 +92,8 @@ RenderSettings RenderSettingsDefaults()
         .enableMLAA                  = true,
         .enableBloom                 = true,
         .enableAutoExposure          = true,
+        .enableDOF                   = false,
+        .dofAutoFocus                = true,
         .autoExposureKey             = 0.18f,
         .autoExposureSpeed           = 1.5f,
         .autoExposureMin             = 0.1f,
@@ -113,6 +118,12 @@ RenderSettings RenderSettingsDefaults()
         .bloomKnee                   = 0.5f,
         .bloomClamp                  = 64.0f,
         .bloomIntensity              = 0.2f,
+        .dofFocusDistance            = 10.0f,
+        .dofFocalLength              = 50.0f,
+        .dofFStop                    = 2.4f,
+        .dofMaxRadius                = 2.0f,
+        .dofFocusSpeed               = 4.0f,
+        .dofQuality                  = 1u,
         .exposure                    = 1.0f,
         .gamma                       = 2.333333f,
         .godRayIntensity             = 2.5f,
@@ -163,6 +174,7 @@ void ApplyQualityPreset(u32 quality)
     switch (quality)
     {
         case 0: // Low
+            settings->dofQuality            = 0u;
             settings->enableHBAO            = false;
             settings->enableContactShadows  = false;
             settings->enableMLAA            = false;
@@ -179,6 +191,7 @@ void ApplyQualityPreset(u32 quality)
             settings->maxVisibleSpotShadows  = 0.0f;
             break;
         case 1: // Medium
+            settings->dofQuality            = 0u;
             settings->enableHBAO            = true;
             settings->enableContactShadows  = true;
             settings->enableMLAA            = true;
@@ -195,6 +208,7 @@ void ApplyQualityPreset(u32 quality)
             settings->maxVisibleSpotShadows  = 4.0f;
             break;
         case 2: // High, matches the startup defaults
+            settings->dofQuality            = 1u;
             settings->enableHBAO            = true;
             settings->enableContactShadows  = true;
             settings->enableMLAA            = true;
@@ -211,6 +225,7 @@ void ApplyQualityPreset(u32 quality)
             settings->maxVisibleSpotShadows  = 8.0f;
             break;
         case 3: // Ultra
+            settings->dofQuality            = 1u;
             settings->enableHBAO            = true;
             settings->enableContactShadows  = true;
             settings->enableMLAA            = true;
@@ -243,7 +258,10 @@ static void ReleaseFrameTextureSet(FrameTextureSet* set)
     if (set->tex_depth_msaa)               SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_depth_msaa);
     if (set->tex_post)                     SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_post);
     if (set->tex_hiz)                      SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hiz);
-    if (set->tex_lum)                      SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_lum);
+    if (set->tex_dof_half)                 SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_dof_half);
+    if (set->tex_dof_tile)                 SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_dof_tile);
+    if (set->tex_dof_far)                  SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_dof_far);
+    if (set->tex_dof_near)                 SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_dof_near);
     if (set->tex_scene)                    SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_scene);
     if (set->tex_godray)                   SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_godray);
     if (set->tex_hbao)                     SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hbao);
@@ -271,7 +289,10 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
         .tex_depth_msaa               = winstate->tex_depth_msaa,
         .tex_post                     = winstate->tex_post,
         .tex_hiz                      = winstate->tex_hiz,
-        .tex_lum                      = winstate->tex_lum,
+        .tex_dof_half                 = winstate->tex_dof_half,
+        .tex_dof_tile                 = winstate->tex_dof_tile,
+        .tex_dof_far                  = winstate->tex_dof_far,
+        .tex_dof_near                 = winstate->tex_dof_near,
         .tex_scene                    = winstate->tex_scene,
         .tex_godray                   = winstate->tex_godray,
         .tex_hbao                     = winstate->tex_hbao,
@@ -292,7 +313,7 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
     }
     winstate->tex_depth = winstate->tex_hiz_depth = winstate->tex_color = winstate->tex_color_msaa
                         = winstate->tex_depth_msaa = winstate->tex_post = winstate->tex_hiz = winstate->tex_hbao 
-                        = winstate->tex_hbao_blur = winstate->tex_hbao_normal = winstate->tex_bloom_ping = winstate->tex_lum = winstate->tex_scene = winstate->tex_godray
+                        = winstate->tex_hbao_blur = winstate->tex_hbao_normal = winstate->tex_bloom_ping = winstate->tex_dof_half = winstate->tex_dof_tile = winstate->tex_dof_far = winstate->tex_dof_near = winstate->tex_scene = winstate->tex_godray
                         = winstate->tex_contact_shadow = winstate->tex_bloom_pong = winstate->tex_mlaa_edge_mask 
                         = winstate->tex_mlaa_edge_count = winstate->tex_mlaa_output = NULL;
     
@@ -597,8 +618,8 @@ void InitBuffers(void)
     // flat list the forward shaders walk; lightIndexCounter is the global allocator.
     g_RenderState.lightGridBuffer      = CreateBuffer(NULL, sizeof(u32) * 2u * FORWARD_MAX_TILES                  , BReadRasterBit | BReadCompute | BWriteComputeBit, "CPLightGridBuffer");
     g_RenderState.lightIndexBuffer     = CreateBuffer(NULL, sizeof(u32) * FORWARD_MAX_TILES * MAX_LIGHTS_PER_TILE , BReadRasterBit | BWriteComputeBit, "CPLightIndexBuffer");
-    f32 initialExposure = 1.0f;
-    g_RenderState.exposureBuffer       = CreateBuffer(&initialExposure, sizeof(f32), BReadCompute | BWriteComputeBit, "CPAutoExposureBuffer");
+    f32 initialExposureState[4] = { 1.0f, 10.0f, 0.0f, 0.0f }; // exposure, dof focus distance, dof coc scale, dof coc bias
+    g_RenderState.exposureBuffer       = CreateBuffer(initialExposureState, sizeof(initialExposureState), BReadCompute | BWriteComputeBit, "CPAutoExposureBuffer");
     g_RenderState.lightIndexCounter    = CreateBuffer(NULL, sizeof(u32)                                           , BWriteComputeBit, "CPLightIndexCounter");
 
     g_LightVisTransfer = SDL_CreateGPUTransferBuffer(g_GPUDevice, &(SDL_GPUTransferBufferCreateInfo){
@@ -1048,8 +1069,10 @@ void Render(void)
     SDL_PushGPUDebugGroup(passCmd, "postfx");
     RenderLines(passCmd, &color_load_target, &main_depth_target, viewProj);
     DispatchSkyCompositeCompute(passCmd, renderW, renderH, viewProj); // before bloom and auto exposure so both see the sky
-    DispatchBloomCompute(passCmd, renderW, renderH);
-    DispatchAutoExposureCompute(passCmd, renderW, renderH);
+    DispatchAutoExposureAdaptCompute(passCmd, renderW, renderH);       // exposure from last frame's luminance, this frame's dof focus
+    DispatchPostSPDCompute(passCmd, renderW, renderH);                 // one scene read: bloom mips, luminance sums, dof half res
+    DispatchBloomUpsampleCompute(passCmd);
+    DispatchDOFCompute(passCmd);
     bool godRays = DispatchGodRaysCompute(passCmd, viewProj);
     DispatchTonemapCompute(passCmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat, godRays);
 
@@ -1176,6 +1199,7 @@ void DestroyPipeline(void)
     if (g_RenderState.uiShapeDrawArgsBuffer)    SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.uiShapeDrawArgsBuffer);
     if (g_RenderState.sampler)                  SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.sampler);
     if (g_RenderState.hiZSampler)               SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.hiZSampler);
+    if (g_RenderState.linearClampSampler)       SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.linearClampSampler);
     if (g_RenderState.shadowSampler)            SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.shadowSampler);
     if (GetActiveScene()) Scene_Destroy(GetActiveScene());
     TextureSystem_DestroyDevice();

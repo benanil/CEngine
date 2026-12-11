@@ -18,6 +18,8 @@ typedef struct RenderSettings_
     bool enableMLAA;
     bool enableBloom;
     bool enableAutoExposure; // adapts exposure to the scene luminance, the manual exposure slider becomes a multiplier
+    bool enableDOF;          // half res depth of field, prefiltered in the bloom/exposure SPD pass
+    bool dofAutoFocus;       // focus on the nearest surface around the screen center, else dofFocusDistance
     bool showMLAAEdges;
     bool enableLocalLights;
     bool enableLightFrustumCulling;
@@ -40,6 +42,12 @@ typedef struct RenderSettings_
     f32 bloomKnee;
     f32 bloomClamp;
     f32 bloomIntensity;
+    f32 dofFocusDistance;  // meters, manual focus (dofAutoFocus off)
+    f32 dofFocalLength;    // lens focal length in mm on a 36x24 sensor, longer = shallower depth of field
+    f32 dofFStop;          // aperture f-number, lower = more blur
+    f32 dofMaxRadius;      // CoC clamp in half res pixels, <= DOF_MAX_RADIUS
+    f32 dofFocusSpeed;     // autofocus adaptation rate, 1/seconds
+    u32 dofQuality;        // 0: 2 rings (25 taps), 1: 3 rings (49 taps)
     f32 exposure;
     f32 autoExposureKey;   // average scene luminance mapped to exposure 1 (0.18 = middle gray)
     f32 autoExposureSpeed; // adaptation rate, 1/seconds

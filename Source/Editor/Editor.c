@@ -398,6 +398,23 @@ static void DrawGraphicsWindow()
                 UISliderFloatValue("God rays"      , &settings->godRayIntensity, 0.00f, 8.00f, 2);
                 UIEditInt("God ray samples", &settings->godRaySamples, 0, 128);
             }
+            CLAY(CLAY_ID("GraphicsEditorDOFBox"), EditorPanelBoxDeclaration) {
+                UISectionHeader("Depth of field");
+                UICheckbox("Enable depth of field", &settings->enableDOF);
+                if (settings->enableDOF)
+                {
+                    UICheckbox("Auto focus", &settings->dofAutoFocus);
+                    if (settings->dofAutoFocus)
+                        UISliderFloatValue("Focus speed", &settings->dofFocusSpeed, 0.10f, 20.0f, 1);
+                    else
+                        UISliderFloatValue("Focus distance", &settings->dofFocusDistance, 0.10f, 200.0f, 2);
+                    UISliderFloatValue("Focal length (mm)", &settings->dofFocalLength, 12.0f, 300.0f, 0);
+                    UISliderFloatValue("F-stop"           , &settings->dofFStop      , 0.70f, 22.0f, 1);
+                    UISliderFloatValue("Max blur radius"  , &settings->dofMaxRadius  , 1.00f, DOF_MAX_RADIUS, 1);
+                    static const char* dofQualityOptions[] = { "25 taps", "49 taps" };
+                    UIDropdown("Quality", dofQualityOptions, 2u, &settings->dofQuality);
+                }
+            }
             CLAY(CLAY_ID("GraphicsEditorFogBox"), EditorPanelBoxDeclaration) {
                 UISectionHeader("Height fog");
                 UICheckbox("Enable height fog", &settings->enableHeightFog);

@@ -31,9 +31,10 @@
 #include "Shaders/msl/UI/UIImageVert.msl.h"
 #include "Shaders/msl/UI/UIImageFrag.msl.h"
 #include "Shaders/msl/PostProcessing/TonemapCompute.msl.h"
-#include "Shaders/msl/PostProcessing/BloomDownsampleSPDCompute.msl.h"
+#include "Shaders/msl/PostProcessing/PostSPDCompute.msl.h"
 #include "Shaders/msl/PostProcessing/BloomUpsampleCompute.msl.h"
-#include "Shaders/msl/PostProcessing/AutoExposureLumaSPDCompute.msl.h"
+#include "Shaders/msl/PostProcessing/DOFTileCompute.msl.h"
+#include "Shaders/msl/PostProcessing/DOFGatherCompute.msl.h"
 #include "Shaders/msl/PostProcessing/SkyCompositeCompute.msl.h"
 #include "Shaders/msl/PostProcessing/GodRayCompute.msl.h"
 #include "Shaders/msl/PostProcessing/AutoExposureAdaptCompute.msl.h"
@@ -66,9 +67,10 @@
 #define Shaders_CullDrawArgsCompute_spv Shaders_PreProcessing_CullDrawArgsCompute_msl
 #define Shaders_BuildLightGridCompute_spv Shaders_PreProcessing_BuildLightGridCompute_msl
 #define Shaders_TonemapCompute_spv Shaders_PostProcessing_TonemapCompute_msl
-#define Shaders_BloomDownsampleSPDCompute_spv Shaders_PostProcessing_BloomDownsampleSPDCompute_msl
+#define Shaders_PostSPDCompute_spv Shaders_PostProcessing_PostSPDCompute_msl
 #define Shaders_BloomUpsampleCompute_spv Shaders_PostProcessing_BloomUpsampleCompute_msl
-#define Shaders_AutoExposureLumaSPDCompute_spv Shaders_PostProcessing_AutoExposureLumaSPDCompute_msl
+#define Shaders_DOFTileCompute_spv Shaders_PostProcessing_DOFTileCompute_msl
+#define Shaders_DOFGatherCompute_spv Shaders_PostProcessing_DOFGatherCompute_msl
 #define Shaders_SkyCompositeCompute_spv Shaders_PostProcessing_SkyCompositeCompute_msl
 #define Shaders_GodRayCompute_spv Shaders_PostProcessing_GodRayCompute_msl
 #define Shaders_AutoExposureAdaptCompute_spv Shaders_PostProcessing_AutoExposureAdaptCompute_msl
@@ -138,9 +140,10 @@ extern const unsigned char Shaders_TerrainDepthOnlyFrag_msl[];
 #include "Shaders/spv/UI/UIImageVert.spv.h"
 #include "Shaders/spv/UI/UIImageFrag.spv.h"
 #include "Shaders/spv/PostProcessing/TonemapCompute.spv.h"
-#include "Shaders/spv/PostProcessing/BloomDownsampleSPDCompute.spv.h"
+#include "Shaders/spv/PostProcessing/PostSPDCompute.spv.h"
 #include "Shaders/spv/PostProcessing/BloomUpsampleCompute.spv.h"
-#include "Shaders/spv/PostProcessing/AutoExposureLumaSPDCompute.spv.h"
+#include "Shaders/spv/PostProcessing/DOFTileCompute.spv.h"
+#include "Shaders/spv/PostProcessing/DOFGatherCompute.spv.h"
 #include "Shaders/spv/PostProcessing/SkyCompositeCompute.spv.h"
 #include "Shaders/spv/PostProcessing/GodRayCompute.spv.h"
 #include "Shaders/spv/PostProcessing/AutoExposureAdaptCompute.spv.h"
@@ -176,16 +179,18 @@ extern const unsigned char Shaders_TerrainDepthOnlyFrag_msl[];
 #define Shaders_BuildLightGridCompute_spv_size Shaders_PreProcessing_BuildLightGridCompute_spv_size
 #define Shaders_TonemapCompute_spv Shaders_PostProcessing_TonemapCompute_spv
 #define Shaders_TonemapCompute_spv_size Shaders_PostProcessing_TonemapCompute_spv_size
-#define Shaders_BloomDownsampleSPDCompute_spv Shaders_PostProcessing_BloomDownsampleSPDCompute_spv
-#define Shaders_BloomDownsampleSPDCompute_spv_size Shaders_PostProcessing_BloomDownsampleSPDCompute_spv_size
+#define Shaders_PostSPDCompute_spv Shaders_PostProcessing_PostSPDCompute_spv
+#define Shaders_PostSPDCompute_spv_size Shaders_PostProcessing_PostSPDCompute_spv_size
 #define Shaders_BloomUpsampleCompute_spv Shaders_PostProcessing_BloomUpsampleCompute_spv
 #define Shaders_BloomUpsampleCompute_spv_size Shaders_PostProcessing_BloomUpsampleCompute_spv_size
 #define Shaders_SkyCompositeCompute_spv Shaders_PostProcessing_SkyCompositeCompute_spv
 #define Shaders_SkyCompositeCompute_spv_size Shaders_PostProcessing_SkyCompositeCompute_spv_size
 #define Shaders_GodRayCompute_spv Shaders_PostProcessing_GodRayCompute_spv
 #define Shaders_GodRayCompute_spv_size Shaders_PostProcessing_GodRayCompute_spv_size
-#define Shaders_AutoExposureLumaSPDCompute_spv Shaders_PostProcessing_AutoExposureLumaSPDCompute_spv
-#define Shaders_AutoExposureLumaSPDCompute_spv_size Shaders_PostProcessing_AutoExposureLumaSPDCompute_spv_size
+#define Shaders_DOFTileCompute_spv Shaders_PostProcessing_DOFTileCompute_spv
+#define Shaders_DOFTileCompute_spv_size Shaders_PostProcessing_DOFTileCompute_spv_size
+#define Shaders_DOFGatherCompute_spv Shaders_PostProcessing_DOFGatherCompute_spv
+#define Shaders_DOFGatherCompute_spv_size Shaders_PostProcessing_DOFGatherCompute_spv_size
 #define Shaders_AutoExposureAdaptCompute_spv Shaders_PostProcessing_AutoExposureAdaptCompute_spv
 #define Shaders_AutoExposureAdaptCompute_spv_size Shaders_PostProcessing_AutoExposureAdaptCompute_spv_size
 #define Shaders_HiZBuildCompute_spv Shaders_PreProcessing_HiZBuildCompute_spv
@@ -263,9 +268,10 @@ SDL_GPUComputePipeline* g_CullDrawArgsComputePipeline    = NULL;
 SDL_GPUComputePipeline* g_BuildLightGridComputePipeline  = NULL;
 SDL_GPUComputePipeline* g_ReconstructNormalComputePipeline = NULL;
 SDL_GPUComputePipeline* g_TonemapComputePipeline         = NULL;
-SDL_GPUComputePipeline* g_BloomDownsampleSPDComputePipeline = NULL;
+SDL_GPUComputePipeline* g_PostSPDComputePipeline          = NULL;
 SDL_GPUComputePipeline* g_BloomUpsampleComputePipeline   = NULL;
-SDL_GPUComputePipeline* g_AutoExposureLumaSPDComputePipeline = NULL;
+SDL_GPUComputePipeline* g_DOFTileComputePipeline          = NULL;
+SDL_GPUComputePipeline* g_DOFGatherComputePipeline        = NULL;
 SDL_GPUComputePipeline* g_SkyCompositeComputePipeline = NULL;
 SDL_GPUComputePipeline* g_GodRayComputePipeline       = NULL;
 SDL_GPUComputePipeline* g_AutoExposureAdaptComputePipeline   = NULL;
@@ -315,22 +321,31 @@ static void InitComputePipelines(void)
     }); CHECK_CREATE(g_HiZDownscaleSPDComputePipeline, "Hi-Z Downscale SPD Compute Pipeline");
 
     g_TonemapComputePipeline = COMPUTE_DEF(Shaders_TonemapCompute_spv),
-        .num_samplers = 4, .num_readonly_storage_buffers = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+        .num_samplers = 6, .num_readonly_storage_buffers = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_TonemapComputePipeline, "Tonemap Compute Pipeline");
 
-    // AMD FFX SPD: whole downsample mip chain (mip0..mipN) in one dispatch, wave/LDS reduction instead of a per-mip loop.
-    g_BloomDownsampleSPDComputePipeline = COMPUTE_DEF(Shaders_BloomDownsampleSPDCompute_spv),
-        .num_samplers = 1, .num_readwrite_storage_textures = 8, .num_readwrite_storage_buffers = 1, .num_uniform_buffers = 1,
+    // AMD FFX SPD: one read of the scene builds the bloom mip chain, the luminance sums and the DOF half res prefilter.
+    g_PostSPDComputePipeline = COMPUTE_DEF(Shaders_PostSPDCompute_spv),
+        .num_samplers = 2, .num_readonly_storage_buffers = 1, .num_readwrite_storage_textures = 8, .num_readwrite_storage_buffers = 2, .num_uniform_buffers = 1,
         THREAD_COUNT_XYZ(256, 1, 1)
-    }); CHECK_CREATE(g_BloomDownsampleSPDComputePipeline, "Bloom Downsample SPD Compute Pipeline");
+    }); CHECK_CREATE(g_PostSPDComputePipeline, "Post SPD Compute Pipeline");
+
+    g_DOFTileComputePipeline = COMPUTE_DEF(Shaders_DOFTileCompute_spv),
+        .num_samplers = 1, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+        THREAD_COUNT_XYZ(8, 8, 1)
+    }); CHECK_CREATE(g_DOFTileComputePipeline, "DOF Tile Compute Pipeline");
+
+    g_DOFGatherComputePipeline = COMPUTE_DEF(Shaders_DOFGatherCompute_spv),
+        .num_samplers = 2, .num_readwrite_storage_textures = 2, .num_uniform_buffers = 1,
+        THREAD_COUNT_XYZ(8, 8, 1)
+    }); CHECK_CREATE(g_DOFGatherComputePipeline, "DOF Gather Compute Pipeline");
 
     g_BloomUpsampleComputePipeline = COMPUTE_DEF(Shaders_BloomUpsampleCompute_spv),
         .num_samplers = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_BloomUpsampleComputePipeline, "Bloom Upsample Compute Pipeline");
 
-    // Auto exposure: SPD log luminance pyramid, then a single thread adapts the persistent exposure value.
     // Sky is shaded here (not in the tonemap) so bloom and auto exposure can see it.
     g_SkyCompositeComputePipeline = COMPUTE_DEF(Shaders_SkyCompositeCompute_spv),
         .num_samplers = 3, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
@@ -342,14 +357,10 @@ static void InitComputePipelines(void)
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_GodRayComputePipeline, "God Ray Compute Pipeline");
 
-    g_AutoExposureLumaSPDComputePipeline = COMPUTE_DEF(Shaders_AutoExposureLumaSPDCompute_spv),
-        .num_samplers = 1, .num_readwrite_storage_textures = 8, .num_readwrite_storage_buffers = 1, .num_uniform_buffers = 1,
-        THREAD_COUNT_XYZ(256, 1, 1)
-    }); CHECK_CREATE(g_AutoExposureLumaSPDComputePipeline, "Auto Exposure Luma SPD Compute Pipeline");
-
+    // Auto exposure adaptation from PostSPD's luminance sums + DOF focus, owns the persistent exposure buffer.
     g_AutoExposureAdaptComputePipeline = COMPUTE_DEF(Shaders_AutoExposureAdaptCompute_spv),
-        .num_readonly_storage_textures = 1, .num_readwrite_storage_buffers = 1, .num_uniform_buffers = 1,
-        THREAD_COUNT_XYZ(1, 1, 1)
+        .num_samplers = 1, .num_readonly_storage_buffers = 1, .num_readwrite_storage_buffers = 1, .num_uniform_buffers = 1,
+        THREAD_COUNT_XYZ(64, 1, 1)
     }); CHECK_CREATE(g_AutoExposureAdaptComputePipeline, "Auto Exposure Adapt Compute Pipeline");
 
     g_HBAOComputePipeline = COMPUTE_DEF(Shaders_HBAOCompute_spv),
@@ -405,6 +416,16 @@ static void InitSamplers(void)
         .address_mode_w  = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
         .min_lod         = 0.0f,
         .max_lod         = 32.0f
+    });
+    g_RenderState.linearClampSampler = SDL_CreateGPUSampler(g_GPUDevice, &(SDL_GPUSamplerCreateInfo){
+        .min_filter      = SDL_GPU_FILTER_LINEAR,
+        .mag_filter      = SDL_GPU_FILTER_LINEAR,
+        .mipmap_mode     = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
+        .address_mode_u  = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_v  = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_w  = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .min_lod         = 0.0f,
+        .max_lod         = 0.0f
     }); CHECK_CREATE(g_RenderState.hiZSampler, "Hi-Z Sampler")
 
     g_RenderState.shadowSampler = SDL_CreateGPUSampler(g_GPUDevice, &(SDL_GPUSamplerCreateInfo){
@@ -1101,9 +1122,10 @@ void DestroyRenderPipelines(void)
     if (g_BuildLightGridComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_BuildLightGridComputePipeline);
     if (g_ReconstructNormalComputePipeline) SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_ReconstructNormalComputePipeline);
     if (g_TonemapComputePipeline)          SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_TonemapComputePipeline);
-    if (g_BloomDownsampleSPDComputePipeline) SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_BloomDownsampleSPDComputePipeline);
+    if (g_PostSPDComputePipeline)          SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_PostSPDComputePipeline);
     if (g_BloomUpsampleComputePipeline)    SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_BloomUpsampleComputePipeline);
-    if (g_AutoExposureLumaSPDComputePipeline) SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_AutoExposureLumaSPDComputePipeline);
+    if (g_DOFTileComputePipeline)          SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_DOFTileComputePipeline);
+    if (g_DOFGatherComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_DOFGatherComputePipeline);
     if (g_AutoExposureAdaptComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_AutoExposureAdaptComputePipeline);
     if (g_SkyCompositeComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyCompositeComputePipeline);
     if (g_GodRayComputePipeline)              SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_GodRayComputePipeline);

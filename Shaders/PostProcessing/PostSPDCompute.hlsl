@@ -1,25 +1,37 @@
-// AMD FidelityFX Single Pass Downsampler (SPD) integration for the bloom downsample chain.
-// Replaces the per-mip dispatch loop in BloomPrefilterDownsampleCompute with one dispatch that
-// builds every mip via wave-intrinsic quad reduction + groupshared LDS bridging between waves.
-// Threshold/knee/clamp are folded into SpdLoadSourceImageH since SPD only ever reads the raw
-// source once per output texel (no per-mip re-threshold like the old chain). Packed (half
-// precision) path: halves LDS/register traffic for the reduction, UAVs stay rgba16f either way.
+// One AMD FidelityFX Single Pass Downsampler (SPD) dispatch that reads the full res HDR scene once
+// and feeds three effects:
+//   bloom          7 rgba16f mips (Mip0..Mip6), threshold/knee/clamp folded into the source load
+//   auto exposure  per workgroup sum of log2 luminance -> LumPartial[group], AutoExposureAdaptCompute
+//                  sums those next frame (exposure adapts over seconds, one frame of latency is free)
+//   depth of field half res color + signed CoC (DofHalf), the prefilter input of DOFTile/DOFGather
+// Luminance and DOF don't ride as SPD channels (bloom already fills all four and the 8 RW texture
+// slots), they piggyback on SPD's access pattern instead: every thread loads one 2x2 source quad with
+// four SpdLoadSourceImageH calls and then stores that quad's mip 0 texel with SpdStoreH (see
+// SpdReduceLoadSourceImageH / SpdDownsampleMips_0_1*H in ffx_spd.h). Per thread static accumulators
+// collect the quad during the loads and get flushed in the mip 0 store.
+#include "DOFCommon.hlsl"
+
 #define BLOOM_EPSILON AH1(0.0005)
 
-cbuffer SpdBloomParams : register(b0, space2)
+cbuffer PostSpdParams : register(b0, space2)
 {
     float2 invInputSize;   // 1 / full-res source dimensions
-    uint2  mip0Size;       // bloom_width, bloom_height (mip 0 dimensions)
-    uint   mips;           // total mip levels to produce (<=8, capped by SDL_GPU's per-stage RW storage texture limit)
+    uint2  mip0Size;       // bloom_width, bloom_height (mip 0 dimensions, also the DOF half res size)
+    uint   mips;           // bloom levels to produce (<=7, slot 7 is the DOF target)
     uint   numWorkGroups;  // dispatchX * dispatchY (single slice, so no z factor)
     float  threshold;
     float  knee;
     float  clampValue;
-    float  padding0;
+    uint   dispatchX;      // workgroups per row, LumPartial index
+    uint   dofEnabled;
+    float  dofMaxRadius;   // half res pixels
 };
 
 Texture2D<float4> SourceTexture : register(t0, space0);
+Texture2D<float>  DepthTexture  : register(t1, space0);
 SamplerState SourceSampler : register(s0, space0);
+SamplerState DepthSampler  : register(s1, space0);
+StructuredBuffer<float> ExposureBuffer : register(t2, space0); // [2] coc scale, [3] coc bias, see DOFCommon.hlsl
 
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Mip0  : register(u0,  space1);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Mip1  : register(u1,  space1);
@@ -30,9 +42,10 @@ SamplerState SourceSampler : register(s0, space0);
 // written here by all other workgroups, so it must be globally coherent.
 [[vk::image_format("rgba16f")]] globallycoherent RWTexture2D<float4> Mip5  : register(u5,  space1);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> Mip6  : register(u6,  space1);
-[[vk::image_format("rgba16f")]] RWTexture2D<float4> Mip7  : register(u7,  space1);
+[[vk::image_format("rgba16f")]] RWTexture2D<float4> DofHalf : register(u7, space1); // rgb color, a signed CoC
 
 globallycoherent RWStructuredBuffer<uint> SpdCounterBuffer : register(u8, space1);
+RWStructuredBuffer<float> LumPartial : register(u9, space1);
 
 bool SpdMipInBounds(int2 pix, uint mip) {
     uint2 sz = max(mip0Size >> mip, uint2(1u, 1u));
@@ -50,6 +63,16 @@ bool SpdMipInBounds(int2 pix, uint mip) {
 
 #include "../Vendor/FFX_SPD/ffx_a.h"
 
+// per thread (static globals are thread private), see the header comment
+static float  s_CocScale  = 0.0f;
+static float  s_CocBias   = 0.0f;
+static float  s_LumSum    = 0.0f; // log2 luminance of every source texel this thread loaded
+static float3 s_DofColor  = float3(0.0f, 0.0f, 0.0f);
+static float  s_DofWeight = 0.0f;
+static float  s_DofCocMax = -DOF_MAX_RADIUS;
+static float  s_DofCocSum = 0.0f;
+static float  s_DofCount  = 0.0f;
+
 AH3 SafeHDR(AH3 color) {
     return min(max(color, 0.0f), clampValue);
 }
@@ -66,6 +89,7 @@ AH3 QuadraticThreshold(AH3 color)
 
 groupshared AU1 spdCounter;
 groupshared AH4 spdIntermediate[16][16];
+groupshared float spdLumWave[64]; // one slot per wave, 256 threads / smallest wave size (4)
 
 // Karis style firefly suppression: every source texel is weighted by 1 / (1 + luma), and the
 // weight rides along in alpha. The SPD reduction is a plain average of (color * w, w), so the
@@ -74,14 +98,48 @@ groupshared AH4 spdIntermediate[16][16];
 // Four raw texel loads per output texel, the weight needs the individual samples.
 AH4 SpdLoadSourceImageH(ASU2 p, AU1 slice)
 {
+    // texels past the real mip 0 area (dispatch rounds up to 64px tiles) must not count anywhere
     if (any(uint2(p) >= mip0Size * 2u))
         return AH4(0.0, 0.0, 0.0, 0.0);
     AF2 uv = (AF2(p) + AF2(0.5f, 0.5f)) * invInputSize;
-    AH3 color = SafeHDR(SourceTexture.SampleLevel(SourceSampler, uv, 0.0f).rgb);
+    float3 raw = max(SourceTexture.SampleLevel(SourceSampler, uv, 0.0f).rgb, 0.0f);
+    float rawLuma = dot(raw, float3(0.2126f, 0.7152f, 0.0722f));
+    s_LumSum += log2(clamp(rawLuma, 1e-4f, 64.0f)); // clamp keeps the sun disc from dominating the average
+
+    if (dofEnabled != 0u)
+    {
+        float depth = DepthTexture.SampleLevel(DepthSampler, uv, 0.0f);
+        float coc = DofCoC(depth, s_CocScale, s_CocBias, dofMaxRadius);
+        float w = 1.0f / (1.0f + min(rawLuma, clampValue)); // same Karis weight as bloom
+        s_DofColor  += min(raw, clampValue) * w;
+        s_DofWeight += w;
+        s_DofCocMax  = max(s_DofCocMax, coc);
+        s_DofCocSum += coc;
+        s_DofCount  += 1.0f;
+    }
+
+    AH3 color = SafeHDR(AH3(raw));
     color = QuadraticThreshold(color);
     AH1 luma = AH1(dot(color, AH3(0.2126, 0.7152, 0.0722)));
     AH1 w = AH1(1.0) / (AH1(1.0) + luma);
     return AH4(color * w, w);
+}
+
+// Flushes the 2x2 quad accumulated by the four SpdLoadSourceImageH calls before this mip 0 store.
+// A quad touching the near field keeps its largest near CoC so foreground edges don't shrink,
+// otherwise the CoC is averaged.
+void StoreDofHalf(int2 pix)
+{
+    if (dofEnabled != 0u && SpdMipInBounds(pix, 0u) && s_DofCount > 0.0f)
+    {
+        float coc = s_DofCocMax > 0.0f ? s_DofCocMax : s_DofCocSum / s_DofCount;
+        DofHalf[pix] = float4(s_DofColor / max(s_DofWeight, 1e-4f), coc);
+    }
+    s_DofColor  = float3(0.0f, 0.0f, 0.0f);
+    s_DofWeight = 0.0f;
+    s_DofCocMax = -DOF_MAX_RADIUS;
+    s_DofCocSum = 0.0f;
+    s_DofCount  = 0.0f;
 }
 
 AH4 SpdLoadH(ASU2 p, AU1 slice) {
@@ -91,6 +149,8 @@ AH4 SpdLoadH(ASU2 p, AU1 slice) {
 
 void SpdStoreH(ASU2 pix, AH4 value, AU1 mip, AU1 slice)
 {
+    if (mip == 0u)
+        StoreDofHalf(pix);
     if (!SpdMipInBounds(pix, mip)) return;
     value = AH4(value.rgb / max(value.a, AH1(1e-4)), value.a);
     switch (mip)
@@ -102,7 +162,6 @@ void SpdStoreH(ASU2 pix, AH4 value, AU1 mip, AU1 slice)
         case 4:  Mip4[pix]  = value; break;
         case 5:  Mip5[pix]  = value; break;
         case 6:  Mip6[pix]  = value; break;
-        case 7:  Mip7[pix]  = value; break;
     }
 }
 
@@ -135,10 +194,27 @@ AH4 SpdReduce4H(AH4 v0, AH4 v1, AH4 v2, AH4 v3) {
 [numthreads(256, 1, 1)]
 void main(uint3 WorkGroupId : SV_GroupID, uint LocalThreadIndex : SV_GroupIndex)
 {
+    s_CocScale = ExposureBuffer[2];
+    s_CocBias  = ExposureBuffer[3];
+
     SpdDownsampleH(
         AU2(WorkGroupId.xy),
         AU1(LocalThreadIndex),
         AU1(mips),
         AU1(numWorkGroups),
         AU1(0));
+
+    // SPD's early outs are workgroup uniform, every thread of the group reaches this point
+    uint laneCount = WaveGetLaneCount();
+    float waveSum = WaveActiveSum(s_LumSum);
+    if (WaveIsFirstLane())
+        spdLumWave[LocalThreadIndex / laneCount] = waveSum;
+    GroupMemoryBarrierWithGroupSync();
+    if (LocalThreadIndex == 0u)
+    {
+        float sum = 0.0f;
+        for (uint i = 0u; i < 256u / laneCount; i++)
+            sum += spdLumWave[i];
+        LumPartial[WorkGroupId.y * dispatchX + WorkGroupId.x] = sum;
+    }
 }

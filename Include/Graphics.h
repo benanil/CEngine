@@ -16,7 +16,9 @@
 #define MAX_SCENE_TEXTURES      1024
 #define MAX_TEXTURE_DESCRIPTORS 2048
 #define MAX_GPU_MATERIALS       2048
-#define BLOOM_MAX_MIPS          8
+#define BLOOM_MAX_MIPS          7    // PostSPDCompute: 7 bloom mips + the DOF half res target fill SDL_GPU's 8 RW storage textures
+#define POST_SPD_MAX_GROUPS     4096 // 64x64 px SPD workgroups, covers a 4096x4096 render, sizes the luminance partial sum buffer
+#define DOF_MAX_RADIUS          16.0f // half res pixels, matches DOFCommon.hlsl (the gather dilates 2 tiles of 8)
 
 #define BReadRasterBit   SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ
 #define BWriteComputeBit SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE
@@ -239,9 +241,10 @@ typedef struct WindowState
     SDL_GPUBuffer*  buf_hiz_spd_counter; // AMD FFX SPD global atomic counter for the Hi-Z downscale chain, zero-initialized once at creation
     SDL_GPUTexture* tex_scene;             // HDR scene with the sky composited in (SkyCompositeCompute), source of bloom, auto exposure and tonemap
     SDL_GPUTexture* tex_godray;            // half res god ray intensity
-    SDL_GPUTexture* tex_lum;               // auto exposure rg32f log luminance pyramid (log2 lum * weight, weight), half res, lum_mip_count levels
-    SDL_GPUBuffer*  buf_lum_spd_counter;   // AMD FFX SPD global atomic counter for the luminance pyramid
-    SDL_GPUTexture* tex_lum_spd_dummy[8];  // distinct 1x1 rg32f padding targets for unused SPD UAV slots
+    SDL_GPUBuffer*  buf_lum_partial;       // POST_SPD_MAX_GROUPS floats, per PostSPD workgroup sum of log2 luminance, read by the auto exposure adapt pass
+    SDL_GPUTexture* tex_dof_half;          // half res rgb + signed CoC, written by PostSPDCompute
+    SDL_GPUTexture* tex_dof_tile;          // per 8x8 half res tile: near CoC max, |CoC| max
+    SDL_GPUTexture* tex_dof_far, *tex_dof_near; // half res gathered layers, composited in the tonemap
     SDL_GPUTexture* tex_hiz_spd_dummy[8]; // distinct 1x1 r32f padding targets for SPD UAV slots with no real tex_hiz mip level (tiny-resolution edge case)
     SDL_GPUTexture* tex_mlaa_edge_mask, *tex_mlaa_edge_count, *tex_mlaa_output;
     SDL_GPUTexture* tex_shadow_depth, *tex_shadow_color;
@@ -251,7 +254,7 @@ typedef struct WindowState
     u32 prev_width, prev_height;     // swapchain size, the ui renders at this resolution
     u32 render_width, render_height; // scene texture size, prev_* scaled by renderScale
     u32 bloom_width, bloom_height, bloom_mip_count;
-    u32 lum_width, lum_height, lum_mip_count;
+    u32 dof_tiles_x, dof_tiles_y;
     u32 hiz_width, hiz_height, hiz_mip_count;
     mat4x4 hiz_view_proj;
     bool hiz_valid;
@@ -303,8 +306,9 @@ typedef struct RenderState
     SDL_GPUGraphicsPipeline* foliageDepthPipeline;    // msaa only: foliage depth inside the forward pass
     SDL_GPUGraphicsPipeline* foliageForwardPipeline;  // msaa only: shades where the depth is equal
     SDL_GPUSampler*          sampler;
-    SDL_GPUBuffer*           exposureBuffer;          // one f32, the adapted auto exposure multiplier (gpu persistent state)
+    SDL_GPUBuffer*           exposureBuffer;          // 4 f32 gpu persistent state: adapted exposure, dof focus distance, dof coc scale, dof coc bias
     SDL_GPUSampler*          hiZSampler;
+    SDL_GPUSampler*          linearClampSampler;      // bilinear, clamp to edge (post process gathers)
     SDL_GPUSampler*          shadowSampler;
     SDL_GPUBuffer*           indexBuffer;
     SDL_GPUBuffer*           lineBuffer;
