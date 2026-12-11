@@ -66,7 +66,6 @@ COMPUTE_SHADERS = [
     ("PostProcessing/BloomUpsampleCompute", "main"),
     ("PostProcessing/SkyCompositeCompute", "main"),
     ("PostProcessing/GodRayCompute", "main"),
-    ("PostProcessing/DOFTileCompute", "main"),
     ("PostProcessing/DOFGatherCompute", "main"),
     ("PostProcessing/AutoExposureAdaptCompute", "main"),
     ("PostProcessing/HBAOCompute", "main"),

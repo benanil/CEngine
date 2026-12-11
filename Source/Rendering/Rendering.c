@@ -28,7 +28,6 @@ typedef struct FrameTextureSet_
     SDL_GPUTexture* tex_post;
     SDL_GPUTexture* tex_hiz;
     SDL_GPUTexture* tex_dof_half;
-    SDL_GPUTexture* tex_dof_tile;
     SDL_GPUTexture* tex_dof_far;
     SDL_GPUTexture* tex_dof_near;
     SDL_GPUTexture* tex_scene;
@@ -259,7 +258,6 @@ static void ReleaseFrameTextureSet(FrameTextureSet* set)
     if (set->tex_post)                     SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_post);
     if (set->tex_hiz)                      SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hiz);
     if (set->tex_dof_half)                 SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_dof_half);
-    if (set->tex_dof_tile)                 SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_dof_tile);
     if (set->tex_dof_far)                  SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_dof_far);
     if (set->tex_dof_near)                 SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_dof_near);
     if (set->tex_scene)                    SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_scene);
@@ -290,7 +288,6 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
         .tex_post                     = winstate->tex_post,
         .tex_hiz                      = winstate->tex_hiz,
         .tex_dof_half                 = winstate->tex_dof_half,
-        .tex_dof_tile                 = winstate->tex_dof_tile,
         .tex_dof_far                  = winstate->tex_dof_far,
         .tex_dof_near                 = winstate->tex_dof_near,
         .tex_scene                    = winstate->tex_scene,
@@ -313,7 +310,7 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
     }
     winstate->tex_depth = winstate->tex_hiz_depth = winstate->tex_color = winstate->tex_color_msaa
                         = winstate->tex_depth_msaa = winstate->tex_post = winstate->tex_hiz = winstate->tex_hbao 
-                        = winstate->tex_hbao_blur = winstate->tex_hbao_normal = winstate->tex_bloom_ping = winstate->tex_dof_half = winstate->tex_dof_tile = winstate->tex_dof_far = winstate->tex_dof_near = winstate->tex_scene = winstate->tex_godray
+                        = winstate->tex_hbao_blur = winstate->tex_hbao_normal = winstate->tex_bloom_ping = winstate->tex_dof_half = winstate->tex_dof_far = winstate->tex_dof_near = winstate->tex_scene = winstate->tex_godray
                         = winstate->tex_contact_shadow = winstate->tex_bloom_pong = winstate->tex_mlaa_edge_mask 
                         = winstate->tex_mlaa_edge_count = winstate->tex_mlaa_output = NULL;
     
@@ -1068,13 +1065,24 @@ void Render(void)
     if (!scene) Particles_Update(passCmd, viewProj, false);
     SDL_PushGPUDebugGroup(passCmd, "postfx");
     RenderLines(passCmd, &color_load_target, &main_depth_target, viewProj);
+    // nested debug groups so GPU traces split postfx per pass
+    SDL_PushGPUDebugGroup(passCmd, "sky_composite");
     DispatchSkyCompositeCompute(passCmd, renderW, renderH, viewProj); // before bloom and auto exposure so both see the sky
+    SDL_PopGPUDebugGroup(passCmd);
+    SDL_PushGPUDebugGroup(passCmd, "post_spd");
     DispatchAutoExposureAdaptCompute(passCmd, renderW, renderH);       // exposure from last frame's luminance, this frame's dof focus
     DispatchPostSPDCompute(passCmd, renderW, renderH);                 // one scene read: bloom mips, luminance sums, dof half res
+    SDL_PopGPUDebugGroup(passCmd);
+    SDL_PushGPUDebugGroup(passCmd, "bloom_upsample");
     DispatchBloomUpsampleCompute(passCmd);
+    SDL_PopGPUDebugGroup(passCmd);
+    SDL_PushGPUDebugGroup(passCmd, "dof_gather");
     DispatchDOFCompute(passCmd);
+    SDL_PopGPUDebugGroup(passCmd);
+    SDL_PushGPUDebugGroup(passCmd, "godrays_tonemap");
     bool godRays = DispatchGodRaysCompute(passCmd, viewProj);
     DispatchTonemapCompute(passCmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat, godRays);
+    SDL_PopGPUDebugGroup(passCmd);
 
     SDL_PopGPUDebugGroup(passCmd);
     ProfilerGpuSplit(&passCmd, GpuZone_PostFX);

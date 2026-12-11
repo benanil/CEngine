@@ -3,7 +3,9 @@
 //   bloom          7 rgba16f mips (Mip0..Mip6), threshold/knee/clamp folded into the source load
 //   auto exposure  per workgroup sum of log2 luminance -> LumPartial[group], AutoExposureAdaptCompute
 //                  sums those next frame (exposure adapts over seconds, one frame of latency is free)
-//   depth of field half res color + signed CoC (DofHalf), the prefilter input of DOFTile/DOFGather
+//   depth of field half res color + signed CoC (DofHalf) and the per 8x8 half res tile max |CoC|
+//                  (DofTileMax), the inputs of DOFGatherCompute. A workgroup covers 32x32 half res
+//                  texels = exactly 4x4 tiles, so the tile max is an LDS atomic max, no extra pass.
 // Luminance and DOF don't ride as SPD channels (bloom already fills all four and the 8 RW texture
 // slots), they piggyback on SPD's access pattern instead: every thread loads one 2x2 source quad with
 // four SpdLoadSourceImageH calls and then stores that quad's mip 0 texel with SpdStoreH (see
@@ -25,6 +27,8 @@ cbuffer PostSpdParams : register(b0, space2)
     uint   dispatchX;      // workgroups per row, LumPartial index
     uint   dofEnabled;
     float  dofMaxRadius;   // half res pixels
+    uint2  dofTiles;       // tile grid size, DofTileMax row stride
+    uint2  padding0;
 };
 
 Texture2D<float4> SourceTexture : register(t0, space0);
@@ -46,6 +50,7 @@ StructuredBuffer<float> ExposureBuffer : register(t2, space0); // [2] coc scale,
 
 globallycoherent RWStructuredBuffer<uint> SpdCounterBuffer : register(u8, space1);
 RWStructuredBuffer<float> LumPartial : register(u9, space1);
+RWStructuredBuffer<float> DofTileMax : register(u10, space1); // max |CoC| per 8x8 half res tile
 
 bool SpdMipInBounds(int2 pix, uint mip) {
     uint2 sz = max(mip0Size >> mip, uint2(1u, 1u));
@@ -90,6 +95,7 @@ AH3 QuadraticThreshold(AH3 color)
 groupshared AU1 spdCounter;
 groupshared AH4 spdIntermediate[16][16];
 groupshared float spdLumWave[64]; // one slot per wave, 256 threads / smallest wave size (4)
+groupshared uint  gsDofTileAbs[16]; // 4x4 tiles of this workgroup, |CoC| float bits (>= 0, so they order as uints)
 
 // Karis style firefly suppression: every source texel is weighted by 1 / (1 + luma), and the
 // weight rides along in alpha. The SPD reduction is a plain average of (color * w, w), so the
@@ -134,6 +140,8 @@ void StoreDofHalf(int2 pix)
     {
         float coc = s_DofCocMax > 0.0f ? s_DofCocMax : s_DofCocSum / s_DofCount;
         DofHalf[pix] = float4(s_DofColor / max(s_DofWeight, 1e-4f), coc);
+        uint2 tile = (uint2(pix) & 31u) >> 3u; // pix = workgroup * 32 + [0, 32)
+        InterlockedMax(gsDofTileAbs[tile.y * 4u + tile.x], asuint(abs(coc)));
     }
     s_DofColor  = float3(0.0f, 0.0f, 0.0f);
     s_DofWeight = 0.0f;
@@ -196,6 +204,9 @@ void main(uint3 WorkGroupId : SV_GroupID, uint LocalThreadIndex : SV_GroupIndex)
 {
     s_CocScale = ExposureBuffer[2];
     s_CocBias  = ExposureBuffer[3];
+    if (LocalThreadIndex < 16u)
+        gsDofTileAbs[LocalThreadIndex] = 0u;
+    GroupMemoryBarrierWithGroupSync();
 
     SpdDownsampleH(
         AU2(WorkGroupId.xy),
@@ -216,5 +227,11 @@ void main(uint3 WorkGroupId : SV_GroupID, uint LocalThreadIndex : SV_GroupIndex)
         for (uint i = 0u; i < 256u / laneCount; i++)
             sum += spdLumWave[i];
         LumPartial[WorkGroupId.y * dispatchX + WorkGroupId.x] = sum;
+    }
+    if (dofEnabled != 0u && LocalThreadIndex < 16u)
+    {
+        uint2 tile = WorkGroupId.xy * 4u + uint2(LocalThreadIndex & 3u, LocalThreadIndex >> 2u);
+        if (all(tile < dofTiles))
+            DofTileMax[tile.y * dofTiles.x + tile.x] = asfloat(gsDofTileAbs[LocalThreadIndex]);
     }
 }

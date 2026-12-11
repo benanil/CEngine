@@ -465,11 +465,12 @@ void CreateWindowBuffers()
         static f32 zeros[POST_SPD_MAX_GROUPS];
         winstate->buf_lum_partial = CreateBuffer(zeros, sizeof(zeros), BWriteComputeBit | BReadCompute, "CPLumPartialBuffer");
     }
-    // depth of field, all half res except the 8x8 tile maxima
+    // depth of field, half res layers + 8x8 tile maxima (persistent buffer, sized for the largest render)
     winstate->dof_tiles_x  = (bloomWidth  + 7u) / 8u;
     winstate->dof_tiles_y  = (bloomHeight + 7u) / 8u;
     winstate->tex_dof_half = CreateTexture2D(bloomWidth, bloomHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Half Res Texture");
-    winstate->tex_dof_tile = CreateTexture2D(winstate->dof_tiles_x, winstate->dof_tiles_y, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Tile Texture");
+    if (!winstate->buf_dof_tile)
+        winstate->buf_dof_tile = CreateBuffer(NULL, sizeof(f32) * DOF_MAX_TILES, BWriteComputeBit | BReadCompute, "CPDOFTileBuffer");
     winstate->tex_dof_far  = CreateTexture2D(bloomWidth, bloomHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Far Texture");
     winstate->tex_dof_near = CreateTexture2D(bloomWidth, bloomHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Near Texture");
     winstate->bloom_width   = bloomWidth;
@@ -1023,7 +1024,6 @@ void GraphicsDestroy()
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_post);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hiz);
     if (winstate->tex_dof_half) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_dof_half);
-    if (winstate->tex_dof_tile) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_dof_tile);
     if (winstate->tex_dof_far)  SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_dof_far);
     if (winstate->tex_dof_near) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_dof_near);
     if (winstate->tex_scene)  SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_scene);

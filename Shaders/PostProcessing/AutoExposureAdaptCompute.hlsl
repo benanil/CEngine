@@ -29,7 +29,7 @@ SamplerState DepthSampler : register(s0, space0);
 StructuredBuffer<float> LumPartial : register(t1, space0);
 RWStructuredBuffer<float> ExposureBuffer : register(u0, space1);
 
-groupshared float gsLumSum[64];
+groupshared float gsLumWave[64]; // one slot per wave
 
 float LinearDepth(float depth)
 {
@@ -42,21 +42,21 @@ void main(uint tid : SV_GroupIndex)
     float sum = 0.0f;
     for (uint i = tid; i < numGroups; i += 64u)
         sum += LumPartial[i];
-    gsLumSum[tid] = sum;
+    uint laneCount = WaveGetLaneCount();
+    float waveSum = WaveActiveSum(sum);
+    if (WaveIsFirstLane())
+        gsLumWave[tid / laneCount] = waveSum;
     GroupMemoryBarrierWithGroupSync();
-    for (uint s = 32u; s > 0u; s >>= 1u)
-    {
-        if (tid < s)
-            gsLumSum[tid] += gsLumSum[tid + s];
-        GroupMemoryBarrierWithGroupSync();
-    }
     if (tid != 0u) return;
+    float lumSum = 0.0f;
+    for (uint w = 0u; w < 64u / laneCount; w++)
+        lumSum += gsLumWave[w];
 
     float dt = max(deltaTime, 0.0f);
     if (autoExposureEnabled != 0u)
     {
         float current = ExposureBuffer[0];
-        float avgLum  = exp2(gsLumSum[0] * invPixelCount);
+        float avgLum  = exp2(lumSum * invPixelCount);
         float target  = clamp(targetKey / avgLum, minExposure, maxExposure);
         float blend   = 1.0f - exp(-dt * adaptSpeed);
         float newExp  = exp2(lerp(log2(max(current, 1e-4f)), log2(target), blend));

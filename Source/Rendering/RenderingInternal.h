@@ -94,7 +94,6 @@ extern SDL_GPUComputePipeline* g_ReconstructNormalComputePipeline;
 extern SDL_GPUComputePipeline* g_TonemapComputePipeline;
 extern SDL_GPUComputePipeline* g_PostSPDComputePipeline;
 extern SDL_GPUComputePipeline* g_BloomUpsampleComputePipeline;
-extern SDL_GPUComputePipeline* g_DOFTileComputePipeline;
 extern SDL_GPUComputePipeline* g_DOFGatherComputePipeline;
 extern SDL_GPUComputePipeline* g_AutoExposureAdaptComputePipeline;
 extern SDL_GPUComputePipeline* g_SkyCompositeComputePipeline;
@@ -176,7 +175,7 @@ void DispatchAutoExposureAdaptCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 
 // one SPD pass over tex_scene: bloom downsample chain, luminance sums, dof half res prefilter
 void DispatchPostSPDCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
 void DispatchBloomUpsampleCompute(SDL_GPUCommandBuffer* cmd);
-// dof tile maxima + half res gather into tex_dof_far / tex_dof_near, composited by the tonemap
+// dof half res gather into tex_dof_far / tex_dof_near (tile maxima come from PostSPD), composited by the tonemap
 void DispatchDOFCompute(SDL_GPUCommandBuffer* cmd);
 // shades the sky and particle coverage into tex_scene, run before bloom and auto exposure
 void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj);

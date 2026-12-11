@@ -58,10 +58,12 @@ static void MainSyncWindowSize(void)
 }
 
 // --bench [x z yaw pitch]: fixed view, sun and weather at render scale 1, for repeatable gpu captures
+// --dof: depth of field on (off by default), to capture its passes
 static void BenchInit(int argc, char* argv[])
 {
     for (int i = 1; i < argc; i++)
     {
+        if (SDL_strcmp(argv[i], "--dof") == 0) g_RenderSettings.enableDOF = true;
         if (SDL_strcmp(argv[i], "--bench") != 0) continue;
         s_Bench = true;
         if (i + 4 < argc)

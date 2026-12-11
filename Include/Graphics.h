@@ -19,6 +19,7 @@
 #define BLOOM_MAX_MIPS          7    // PostSPDCompute: 7 bloom mips + the DOF half res target fill SDL_GPU's 8 RW storage textures
 #define POST_SPD_MAX_GROUPS     4096 // 64x64 px SPD workgroups, covers a 4096x4096 render, sizes the luminance partial sum buffer
 #define DOF_MAX_RADIUS          16.0f // half res pixels, matches DOFCommon.hlsl (the gather dilates 2 tiles of 8)
+#define DOF_MAX_TILES           (POST_SPD_MAX_GROUPS * 16) // 8x8 half res tiles, 4x4 per PostSPD workgroup
 
 #define BReadRasterBit   SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ
 #define BWriteComputeBit SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE
@@ -243,7 +244,7 @@ typedef struct WindowState
     SDL_GPUTexture* tex_godray;            // half res god ray intensity
     SDL_GPUBuffer*  buf_lum_partial;       // POST_SPD_MAX_GROUPS floats, per PostSPD workgroup sum of log2 luminance, read by the auto exposure adapt pass
     SDL_GPUTexture* tex_dof_half;          // half res rgb + signed CoC, written by PostSPDCompute
-    SDL_GPUTexture* tex_dof_tile;          // per 8x8 half res tile: near CoC max, |CoC| max
+    SDL_GPUBuffer*  buf_dof_tile;          // DOF_MAX_TILES floats, max |CoC| per 8x8 half res tile, written by PostSPDCompute
     SDL_GPUTexture* tex_dof_far, *tex_dof_near; // half res gathered layers, composited in the tonemap
     SDL_GPUTexture* tex_hiz_spd_dummy[8]; // distinct 1x1 r32f padding targets for SPD UAV slots with no real tex_hiz mip level (tiny-resolution edge case)
     SDL_GPUTexture* tex_mlaa_edge_mask, *tex_mlaa_edge_count, *tex_mlaa_output;

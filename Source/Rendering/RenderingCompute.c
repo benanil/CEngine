@@ -576,7 +576,7 @@ void DispatchPostSPDCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
         AX_WARN("Post SPD resources are not ready");
         return;
     }
-    if (!winstate->buf_bloom_spd_counter || !winstate->buf_lum_partial || !winstate->tex_dof_half || !g_RenderState.exposureBuffer) {
+    if (!winstate->buf_bloom_spd_counter || !winstate->buf_lum_partial || !winstate->buf_dof_tile || !winstate->tex_dof_half || !g_RenderState.exposureBuffer) {
         AX_WARN("Post SPD buffers are not ready");
         return;
     }
@@ -600,6 +600,8 @@ void DispatchPostSPDCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
         u32 dispatchX;
         u32 dofEnabled;
         f32 dofMaxRadius;
+        u32 dofTiles[2];
+        u32 padding0[2];
     } spdParams = {0};
 
     spdParams.invInputSize[0] = 1.0f / Maxf32((f32)width, 1.0f);
@@ -615,6 +617,8 @@ void DispatchPostSPDCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
     spdParams.dispatchX       = dispatchX;
     spdParams.dofEnabled      = g_RenderSettings.enableDOF ? 1u : 0u;
     spdParams.dofMaxRadius    = DOFMaxRadius();
+    spdParams.dofTiles[0]     = winstate->dof_tiles_x;
+    spdParams.dofTiles[1]     = winstate->dof_tiles_y;
 
     // 8 fixed UAV slots: Mip0..Mip6 then the DOF half res target. Bloom slots past bloom_mip_count
     // are padded with dedicated 1x1 dummy textures (never written, SPD's own mip-count gate stops
@@ -633,9 +637,10 @@ void DispatchPostSPDCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
     spdTextures[BLOOM_MAX_MIPS].texture = winstate->tex_dof_half;
     spdTextures[BLOOM_MAX_MIPS].cycle = true;
 
-    SDL_GPUStorageBufferReadWriteBinding spdBuffers[2] = {
+    SDL_GPUStorageBufferReadWriteBinding spdBuffers[3] = {
         { .buffer = winstate->buf_bloom_spd_counter, .cycle = false },
-        { .buffer = winstate->buf_lum_partial,       .cycle = false }
+        { .buffer = winstate->buf_lum_partial,       .cycle = false },
+        { .buffer = winstate->buf_dof_tile,          .cycle = false }
     };
     SDL_GPUTextureSamplerBinding sources[2] = {
         { .texture = winstate->tex_scene,     .sampler = g_RenderState.sampler },
@@ -701,28 +706,16 @@ void DispatchDOFCompute(SDL_GPUCommandBuffer* cmd)
 {
     WindowState* winstate = &g_WindowState;
     if (!g_RenderSettings.enableDOF) return;
-    if (!winstate->tex_dof_half || !winstate->tex_dof_tile || !winstate->tex_dof_far || !winstate->tex_dof_near) {
+    if (!winstate->tex_dof_half || !winstate->buf_dof_tile || !winstate->tex_dof_far || !winstate->tex_dof_near) {
         AX_WARN("DOF resources are not ready");
         return;
     }
-    CHECK_CREATE(g_DOFTileComputePipeline, "DOF Tile Compute Pipeline");
     CHECK_CREATE(g_DOFGatherComputePipeline, "DOF Gather Compute Pipeline");
 
     u32 halfW = winstate->bloom_width;
     u32 halfH = winstate->bloom_height;
     u32 tilesX = winstate->dof_tiles_x;
     u32 tilesY = winstate->dof_tiles_y;
-
-    struct { u32 halfSize[2]; u32 padding0[2]; } tileParams = { { halfW, halfH }, { 0u, 0u } };
-    SDL_GPUStorageTextureReadWriteBinding tileOutput = { .texture = winstate->tex_dof_tile, .cycle = true };
-    SDL_GPUTextureSamplerBinding halfBinding = { .texture = winstate->tex_dof_half, .sampler = g_RenderState.hiZSampler };
-    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &tileOutput, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_DOFTileComputePipeline);
-    SDL_BindGPUComputeSamplers(pass, 0, &halfBinding, 1);
-    SDL_PushGPUComputeUniformData(cmd, 0, &tileParams, sizeof(tileParams));
-    SDL_DispatchGPUCompute(pass, tilesX, tilesY, 1);
-    SDL_EndGPUComputePass(pass);
-
     struct {
         u32 halfSize[2];
         f32 invHalfSize[2];
@@ -736,17 +729,16 @@ void DispatchDOFCompute(SDL_GPUCommandBuffer* cmd)
         g_RenderSettings.dofQuality == 0u ? 2u : 3u,
         0.0f
     };
+    // one 8x8 workgroup per tile, the tile maxima come from PostSPD (LDS atomics there, no tile pass)
     SDL_GPUStorageTextureReadWriteBinding gatherOutputs[2] = {
         { .texture = winstate->tex_dof_far,  .cycle = true },
         { .texture = winstate->tex_dof_near, .cycle = true }
     };
-    SDL_GPUTextureSamplerBinding gatherInputs[2] = {
-        { .texture = winstate->tex_dof_half, .sampler = g_RenderState.linearClampSampler },
-        { .texture = winstate->tex_dof_tile, .sampler = g_RenderState.hiZSampler }
-    };
-    pass = SDL_BeginGPUComputePass(cmd, gatherOutputs, SDL_arraysize(gatherOutputs), NULL, 0);
+    SDL_GPUTextureSamplerBinding halfBinding = { .texture = winstate->tex_dof_half, .sampler = g_RenderState.linearClampSampler };
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, gatherOutputs, SDL_arraysize(gatherOutputs), NULL, 0);
     SDL_BindGPUComputePipeline(pass, g_DOFGatherComputePipeline);
-    SDL_BindGPUComputeSamplers(pass, 0, gatherInputs, SDL_arraysize(gatherInputs));
+    SDL_BindGPUComputeSamplers(pass, 0, &halfBinding, 1);
+    SDL_BindGPUComputeStorageBuffers(pass, 0, &winstate->buf_dof_tile, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &gatherParams, sizeof(gatherParams));
     SDL_DispatchGPUCompute(pass, tilesX, tilesY, 1);
     SDL_EndGPUComputePass(pass);

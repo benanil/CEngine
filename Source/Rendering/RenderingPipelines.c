@@ -33,7 +33,6 @@
 #include "Shaders/msl/PostProcessing/TonemapCompute.msl.h"
 #include "Shaders/msl/PostProcessing/PostSPDCompute.msl.h"
 #include "Shaders/msl/PostProcessing/BloomUpsampleCompute.msl.h"
-#include "Shaders/msl/PostProcessing/DOFTileCompute.msl.h"
 #include "Shaders/msl/PostProcessing/DOFGatherCompute.msl.h"
 #include "Shaders/msl/PostProcessing/SkyCompositeCompute.msl.h"
 #include "Shaders/msl/PostProcessing/GodRayCompute.msl.h"
@@ -69,7 +68,6 @@
 #define Shaders_TonemapCompute_spv Shaders_PostProcessing_TonemapCompute_msl
 #define Shaders_PostSPDCompute_spv Shaders_PostProcessing_PostSPDCompute_msl
 #define Shaders_BloomUpsampleCompute_spv Shaders_PostProcessing_BloomUpsampleCompute_msl
-#define Shaders_DOFTileCompute_spv Shaders_PostProcessing_DOFTileCompute_msl
 #define Shaders_DOFGatherCompute_spv Shaders_PostProcessing_DOFGatherCompute_msl
 #define Shaders_SkyCompositeCompute_spv Shaders_PostProcessing_SkyCompositeCompute_msl
 #define Shaders_GodRayCompute_spv Shaders_PostProcessing_GodRayCompute_msl
@@ -142,7 +140,6 @@ extern const unsigned char Shaders_TerrainDepthOnlyFrag_msl[];
 #include "Shaders/spv/PostProcessing/TonemapCompute.spv.h"
 #include "Shaders/spv/PostProcessing/PostSPDCompute.spv.h"
 #include "Shaders/spv/PostProcessing/BloomUpsampleCompute.spv.h"
-#include "Shaders/spv/PostProcessing/DOFTileCompute.spv.h"
 #include "Shaders/spv/PostProcessing/DOFGatherCompute.spv.h"
 #include "Shaders/spv/PostProcessing/SkyCompositeCompute.spv.h"
 #include "Shaders/spv/PostProcessing/GodRayCompute.spv.h"
@@ -187,8 +184,6 @@ extern const unsigned char Shaders_TerrainDepthOnlyFrag_msl[];
 #define Shaders_SkyCompositeCompute_spv_size Shaders_PostProcessing_SkyCompositeCompute_spv_size
 #define Shaders_GodRayCompute_spv Shaders_PostProcessing_GodRayCompute_spv
 #define Shaders_GodRayCompute_spv_size Shaders_PostProcessing_GodRayCompute_spv_size
-#define Shaders_DOFTileCompute_spv Shaders_PostProcessing_DOFTileCompute_spv
-#define Shaders_DOFTileCompute_spv_size Shaders_PostProcessing_DOFTileCompute_spv_size
 #define Shaders_DOFGatherCompute_spv Shaders_PostProcessing_DOFGatherCompute_spv
 #define Shaders_DOFGatherCompute_spv_size Shaders_PostProcessing_DOFGatherCompute_spv_size
 #define Shaders_AutoExposureAdaptCompute_spv Shaders_PostProcessing_AutoExposureAdaptCompute_spv
@@ -270,7 +265,6 @@ SDL_GPUComputePipeline* g_ReconstructNormalComputePipeline = NULL;
 SDL_GPUComputePipeline* g_TonemapComputePipeline         = NULL;
 SDL_GPUComputePipeline* g_PostSPDComputePipeline          = NULL;
 SDL_GPUComputePipeline* g_BloomUpsampleComputePipeline   = NULL;
-SDL_GPUComputePipeline* g_DOFTileComputePipeline          = NULL;
 SDL_GPUComputePipeline* g_DOFGatherComputePipeline        = NULL;
 SDL_GPUComputePipeline* g_SkyCompositeComputePipeline = NULL;
 SDL_GPUComputePipeline* g_GodRayComputePipeline       = NULL;
@@ -327,17 +321,12 @@ static void InitComputePipelines(void)
 
     // AMD FFX SPD: one read of the scene builds the bloom mip chain, the luminance sums and the DOF half res prefilter.
     g_PostSPDComputePipeline = COMPUTE_DEF(Shaders_PostSPDCompute_spv),
-        .num_samplers = 2, .num_readonly_storage_buffers = 1, .num_readwrite_storage_textures = 8, .num_readwrite_storage_buffers = 2, .num_uniform_buffers = 1,
+        .num_samplers = 2, .num_readonly_storage_buffers = 1, .num_readwrite_storage_textures = 8, .num_readwrite_storage_buffers = 3, .num_uniform_buffers = 1,
         THREAD_COUNT_XYZ(256, 1, 1)
     }); CHECK_CREATE(g_PostSPDComputePipeline, "Post SPD Compute Pipeline");
 
-    g_DOFTileComputePipeline = COMPUTE_DEF(Shaders_DOFTileCompute_spv),
-        .num_samplers = 1, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_DOFTileComputePipeline, "DOF Tile Compute Pipeline");
-
     g_DOFGatherComputePipeline = COMPUTE_DEF(Shaders_DOFGatherCompute_spv),
-        .num_samplers = 2, .num_readwrite_storage_textures = 2, .num_uniform_buffers = 1,
+        .num_samplers = 1, .num_readonly_storage_buffers = 1, .num_readwrite_storage_textures = 2, .num_uniform_buffers = 1,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_DOFGatherComputePipeline, "DOF Gather Compute Pipeline");
 
@@ -1124,7 +1113,6 @@ void DestroyRenderPipelines(void)
     if (g_TonemapComputePipeline)          SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_TonemapComputePipeline);
     if (g_PostSPDComputePipeline)          SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_PostSPDComputePipeline);
     if (g_BloomUpsampleComputePipeline)    SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_BloomUpsampleComputePipeline);
-    if (g_DOFTileComputePipeline)          SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_DOFTileComputePipeline);
     if (g_DOFGatherComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_DOFGatherComputePipeline);
     if (g_AutoExposureAdaptComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_AutoExposureAdaptComputePipeline);
     if (g_SkyCompositeComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyCompositeComputePipeline);

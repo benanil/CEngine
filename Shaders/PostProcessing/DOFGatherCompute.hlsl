@@ -1,10 +1,13 @@
-// Depth of field, step 2: half res scatter-as-gather blur. Each 8x8 workgroup covers one CoC tile,
-// dilates the tile maxima over 5x5 neighbours (2 tiles = DOF_MAX_RADIUS) and gathers concentric rings
-// out to that radius. A sample only counts where its own CoC disc reaches the center:
+// Depth of field, half res scatter-as-gather blur. Each 8x8 workgroup covers one CoC tile, dilates
+// the tile max |CoC| (written by PostSPDCompute) over 5x5 neighbours (2 tiles = DOF_MAX_RADIUS) and
+// gathers concentric rings out to that radius. A sample only counts where its own CoC disc reaches
+// the center:
 //   far field   samples with CoC <= 0, so a sharp foreground never bleeds into the blurred background
 //   near field  samples with CoC > 0, alpha = how much of the kernel they cover, so a blurry foreground
 //               spreads over whatever is behind it
 // TonemapCompute blends both over the full res scene using the full res CoC.
+// Taps are bilinear texture fetches: an LDS copy of the footprint (fp16 packed, rounded taps) was
+// measured ~10% slower on RTX at 49 taps, the footprint load costs more than the texture cache misses.
 #include "DOFCommon.hlsl"
 
 cbuffer DofGatherParams : register(b0, space2)
@@ -17,41 +20,50 @@ cbuffer DofGatherParams : register(b0, space2)
 };
 
 Texture2D<float4> DofHalf : register(t0, space0); // rgb color, a signed CoC
-Texture2D<float4> DofTile : register(t1, space0); // x near max, y |coc| max
 SamplerState LinearSampler : register(s0, space0);
-SamplerState PointSampler  : register(s1, space0);
+StructuredBuffer<float> DofTileMax : register(t1, space0); // max |CoC| per tile
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> DofFar  : register(u0, space1); // rgb, a unused
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> DofNear : register(u1, space1); // rgb, a coverage
 
-groupshared float2 gsTile[25];
+groupshared float gsRadiusWave[64]; // one slot per wave
 
 [numthreads(DOF_TILE_SIZE, DOF_TILE_SIZE, 1)]
 void main(uint3 groupId : SV_GroupID, uint3 tid : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
 {
+    // 5x5 tile dilation: 25 lanes load, wave max, then the per wave maxima meet in LDS
+    float tileMax = 0.0f;
     if (groupIndex < 25u)
     {
         int2 tile = int2(groupId.xy) + int2(groupIndex % 5u, groupIndex / 5u) - 2;
         tile = clamp(tile, int2(0, 0), int2(tileCount) - 1);
-        gsTile[groupIndex] = DofTile.SampleLevel(PointSampler, (float2(tile) + 0.5f) / float2(tileCount), 0.0f).xy;
+        tileMax = DofTileMax[uint(tile.y) * tileCount.x + uint(tile.x)];
     }
+    uint laneCount = WaveGetLaneCount();
+    float waveMax = WaveActiveMax(tileMax);
+    if (WaveIsFirstLane())
+        gsRadiusWave[groupIndex / laneCount] = waveMax;
     GroupMemoryBarrierWithGroupSync();
-
     float radius = 0.0f;
-    for (uint t = 0u; t < 25u; t++)
-        radius = max(radius, gsTile[t].y);
+    for (uint w = 0u; w < (DOF_TILE_SIZE * DOF_TILE_SIZE) / laneCount; w++)
+        radius = max(radius, gsRadiusWave[w]);
 
-    if (any(tid.xy >= halfSize)) return;
-
-    float2 uv = (float2(tid.xy) + 0.5f) * invHalfSize;
-    float4 center = DofHalf.SampleLevel(PointSampler, uv, 0.0f);
+    bool inside = all(tid.xy < halfSize);
 
     // workgroup uniform, the in focus majority of the screen leaves here
     if (radius < 0.5f)
     {
-        DofFar[tid.xy]  = float4(center.rgb, 1.0f);
-        DofNear[tid.xy] = float4(center.rgb, 0.0f);
+        if (inside)
+        {
+            float4 center = DofHalf.Load(int3(tid.xy, 0));
+            DofFar[tid.xy]  = float4(center.rgb, 1.0f);
+            DofNear[tid.xy] = float4(center.rgb, 0.0f);
+        }
         return;
     }
+
+    if (!inside) return;
+    float2 uv = (float2(tid.xy) + 0.5f) * invHalfSize;
+    float4 center = DofHalf.Load(int3(tid.xy, 0));
 
     float  farW     = (center.a <= 0.0f) ? 1.0f : 0.0f;
     float  nearW    = (center.a > 0.0f) ? 1.0f : 0.0f;
@@ -71,7 +83,7 @@ void main(uint3 groupId : SV_GroupID, uint3 tid : SV_DispatchThreadID, uint grou
         float2 rot;
         sincos(step, rot.y, rot.x);
 
-        for (uint i = 0u; i < taps; i++)
+        for (uint t = 0u; t < taps; t++)
         {
             float4 s = DofHalf.SampleLevel(LinearSampler, uv + dir * dist * invHalfSize, 0.0f);
             float wFar  = (s.a <= 0.0f) ? saturate(-s.a - dist + 1.0f) : 0.0f;
