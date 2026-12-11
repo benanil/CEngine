@@ -283,6 +283,8 @@ typedef struct DrawBuffers_
 {
     SDL_GPUBuffer* sparseIndices;
     SDL_GPUBuffer* args;
+    SDL_GPUBuffer* occludedList; // early camera cull only: Hi-Z rejected entities, re-tested by the late cull
+    SDL_GPUBuffer* occludedArgs; // indirect dispatch args of the late cull + list length
 } DrawBuffers;
 
 // per scene gpu mirrors of one render set, owned by Scene
@@ -296,6 +298,7 @@ typedef struct RenderSetBuffers_
     SDL_GPUBuffer* visibleCount;
     SDL_GPUBuffer* dispatchArgs;
     DrawBuffers draw;
+    DrawBuffers drawLate; // two phase occlusion: entities the Hi-Z of last frame hid but this frame's does not
 } RenderSetBuffers;
 
 // shared per set type: pipelines and the vertex pools every scene draws from
@@ -344,7 +347,6 @@ typedef struct RenderState
     SDL_GPUBuffer*           lightVisibilityBuffer;
     SDL_GPUBuffer*           lightGridBuffer;     // Forward+: per-tile {offset,count}
     SDL_GPUBuffer*           lightIndexBuffer;    // Forward+: flat per-tile light index list
-    SDL_GPUBuffer*           lightIndexCounter;   // Forward+: global allocator for lightIndexBuffer
     SDL_GPUBuffer*           uiShapeBuffer;
     SDL_GPUBuffer*           uiShapeDrawArgsBuffer;
     SDL_GPUBuffer*           shadowCascadeBuffer;
@@ -380,7 +382,7 @@ static inline s32 GetRootNodeIdx(SceneBundle* bundle)
 
 // per scene render set gpu buffers, implemented in Rendering.c
 void CreateRenderSetBuffers(RenderSetBuffers* buffers, u32 maxEntities, u32 maxGroups);
-void CreateDrawBuffers(DrawBuffers* draw, u32 maxEntities, u32 maxGroups);
+void CreateDrawBuffers(DrawBuffers* draw, u32 maxEntities, u32 maxGroups, bool occlusionLists);
 void DestroyRenderSetBuffers(RenderSetBuffers* buffers);
 void DestroyDrawBuffers(DrawBuffers* buffers);
 

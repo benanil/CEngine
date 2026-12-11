@@ -63,6 +63,11 @@ struct SDL_GPUCommandBuffer;
 // once per frame after input is polled: finishes the previous row and reads the capture keys
 void ProfilerFrame(void);
 
+// --bench --profile-gpu: starts the F10 gpu capture after this many frames, no keypress needed
+void ProfilerRequestGpuCapture(u32 afterFrames);
+// true once a requested capture wrote profile_gpu.csv, the bench then quits
+bool ProfilerRequestedCaptureDone(void);
+
 // main thread only, a zone may run several times per frame
 void ProfilerBegin(u32 cpuZone);
 void ProfilerEnd(u32 cpuZone);

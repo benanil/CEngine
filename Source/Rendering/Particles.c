@@ -1,4 +1,12 @@
 #include "Include/Particles.h"
+// generated per shader slot counts, written by Shaders/CompileShaders.py with the shader headers
+#if defined(PLATFORM_MACOSX)
+#include "Shaders/msl/ShaderResources.h"
+#elif defined(IS_WEB)
+#include "Shaders/wgsl/ShaderResources.h"
+#else
+#include "Shaders/spv/ShaderResources.h"
+#endif
 #include "Source/Rendering/RenderingInternal.h"
 #include "Include/Random.h"
 #include "Math/Color.h"
@@ -579,35 +587,30 @@ void Particles_CreatePipelines(void)
     SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
 
     gEmitPipeline = SDL_CreateGPUComputePipeline(g_GPUDevice, &(SDL_GPUComputePipelineCreateInfo){
-        .code = Shaders_ParticleEmitCompute_spv, .code_size = sizeof(Shaders_ParticleEmitCompute_spv),
+        .code = Shaders_ParticleEmitCompute_spv, SHADER_RESOURCES_Particles_ParticleEmitCompute, .code_size = sizeof(Shaders_ParticleEmitCompute_spv),
         .entrypoint = AX_GPU_COMPUTE_ENTRYPOINT, .format = shaderformat,
-        .num_uniform_buffers = 1, .num_readonly_storage_buffers = 1, .num_readwrite_storage_buffers = 1,
         .threadcount_x = PARTICLE_GROUP_SIZE, .threadcount_y = 1, .threadcount_z = 1
     }); CHECK_CREATE(gEmitPipeline, "Particle Emit Compute Pipeline");
 
     gSimPipeline = SDL_CreateGPUComputePipeline(g_GPUDevice, &(SDL_GPUComputePipelineCreateInfo){
-        .code = Shaders_ParticleSimCompute_spv, .code_size = sizeof(Shaders_ParticleSimCompute_spv),
+        .code = Shaders_ParticleSimCompute_spv, SHADER_RESOURCES_Particles_ParticleSimCompute, .code_size = sizeof(Shaders_ParticleSimCompute_spv),
         .entrypoint = AX_GPU_COMPUTE_ENTRYPOINT, .format = shaderformat,
-        .num_samplers = 2, .num_uniform_buffers = 1, .num_readwrite_storage_buffers = 3,
         .threadcount_x = PARTICLE_GROUP_SIZE, .threadcount_y = 1, .threadcount_z = 1
     }); CHECK_CREATE(gSimPipeline, "Particle Sim Compute Pipeline");
 
     gFinalizePipeline = SDL_CreateGPUComputePipeline(g_GPUDevice, &(SDL_GPUComputePipelineCreateInfo){
-        .code = Shaders_ParticleFinalizeCompute_spv, .code_size = sizeof(Shaders_ParticleFinalizeCompute_spv),
+        .code = Shaders_ParticleFinalizeCompute_spv, SHADER_RESOURCES_Particles_ParticleFinalizeCompute, .code_size = sizeof(Shaders_ParticleFinalizeCompute_spv),
         .entrypoint = AX_GPU_COMPUTE_ENTRYPOINT, .format = shaderformat,
-        .num_readwrite_storage_buffers = 2,
         .threadcount_x = 1, .threadcount_y = 1, .threadcount_z = 1
     }); CHECK_CREATE(gFinalizePipeline, "Particle Finalize Compute Pipeline");
 
     SDL_GPUShader* vert = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .code = Shaders_ParticleDrawVert_spv, .code_size = sizeof(Shaders_ParticleDrawVert_spv),
+        .code = Shaders_ParticleDrawVert_spv, SHADER_RESOURCES_ParticleDrawVert, .code_size = sizeof(Shaders_ParticleDrawVert_spv),
         .format = shaderformat, .stage = SDL_GPU_SHADERSTAGE_VERTEX, .entrypoint = "vert",
-        .num_uniform_buffers = 2, .num_samplers = 1, .num_storage_buffers = 5
     });
     SDL_GPUShader* frag = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .code = Shaders_ParticleDrawFrag_spv, .code_size = sizeof(Shaders_ParticleDrawFrag_spv),
+        .code = Shaders_ParticleDrawFrag_spv, SHADER_RESOURCES_ParticleDrawFrag, .code_size = sizeof(Shaders_ParticleDrawFrag_spv),
         .format = shaderformat, .stage = SDL_GPU_SHADERSTAGE_FRAGMENT, .entrypoint = "frag",
-        .num_samplers = 2, .num_uniform_buffers = 1
     });
     CHECK_CREATE(vert, "Particle Vertex Shader");
     CHECK_CREATE(frag, "Particle Fragment Shader");

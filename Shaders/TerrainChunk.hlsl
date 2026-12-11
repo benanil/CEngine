@@ -85,13 +85,9 @@ float3 DecodeTerrainPosition(uint packedPosition, uint drawID)
     return float3(chunkCoord) * (f32)T_CHUNK_CELLS + local;
 }
 
-#ifdef IS_WEB
-// web: no DrawIndex. each terrain chunk draw is 1 instance with firstInstance = its draw index, and
-// WGSL instance_index includes firstInstance, so SV_InstanceID is the draw id (see CullDrawArgsCompute.hlsl)
+// no DrawIndex: each terrain chunk draw is 1 instance with firstInstance = its draw index, and
+// SV_InstanceID includes firstInstance, so it is the draw id (see CullDrawArgsCompute.hlsl)
 VSOutput vert(VSInput i, uint drawID : SV_InstanceID)
-#else
-VSOutput vert(VSInput i, [[vk::builtin("DrawIndex")]] uint drawID : DRAWINDEX)
-#endif
 {
     VSOutput o;
     float3 worldPos = DecodeTerrainPosition(i.position, drawID);
@@ -191,7 +187,7 @@ float4 frag(VSOutput i) : SV_Target0
     float3 color = ApplyPBR(baseColor, shadingN, viewDir, metallic, roughness,
                             shadow, ao, uSunDirection.xyz, float4(uSunColor.rgb, uSunColor.w * 2.0f));
     color += baseColor * (0.08 + saturate(shadingN.y) * 0.08) * uSunColor.w;
-    color += AccumulateTileLights(baseColor, shadingN, viewDir, metallic, roughness,
-                                  i.worldPos, ao, uint2(i.position.xy), uTilesX, uTileSize);
+    color += AccumulateClusterLights(baseColor, shadingN, viewDir, metallic, roughness,
+                                     i.worldPos, ao, uv, i.viewDepth);
     return float4(color, 1.0);
 }

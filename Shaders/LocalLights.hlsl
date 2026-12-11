@@ -20,6 +20,7 @@
 #include "PBR.hlsl"
 #include "CommonStructs.hlsl"
 #include "Shadow/Shadow.hlsl"
+#include "PostProcessing/FroxelCommon.hlsl" // the light clusters are the fog's froxel groups
 
 #ifndef LOCAL_SHADOW_TAPS // the froxel fog defines its own, one tap per froxel
 #ifdef IS_MOBILE
@@ -166,15 +167,23 @@ float3 ApplyLocalLightForward(float3 albedo, float3 normal, float3 viewDir, floa
     return ApplyPBRLight(albedo, normal, viewDir, metallic, perceptualRoughness, radiance, lightDir) * saturate(ao);
 }
 
-#ifndef LOCAL_LIGHTS_NO_TILE_GRID // shaders without sLightGrid / sLightIndex (froxel fog culls its own lights)
-// Accumulate every light binned into this pixel's screen tile.
-float3 AccumulateTileLights(float3 albedo, float3 normal, float3 viewDir, float metallic,
-                            float perceptualRoughness, float3 worldPos, float ao,
-                            uint2 pixel, uint tilesX, uint tileSize)
+// cluster of BuildLightGridCompute that holds a screen uv at a view depth (along the camera forward)
+uint LightClusterIndex(float2 uv, float viewDepth)
 {
-    uint2 tile = pixel / tileSize;
-    uint tileIndex = tile.y * tilesX + tile.x;
-    uint2 cell = sLightGrid[tileIndex]; // x = offset into sLightIndex, y = light count
+    uint2 column = min(uint2(saturate(uv) * float2(FROXEL_X, FROXEL_Y)) / FROXEL_GROUP_SIZE,
+                       uint2(LIGHT_CLUSTER_X - 1u, LIGHT_CLUSTER_Y - 1u));
+    uint froxelSlice = uint(saturate(FroxelDepthToSlice(viewDepth)) * float(FROXEL_Z));
+    uint slice = min(froxelSlice / FROXEL_GROUP_SIZE, LIGHT_CLUSTER_Z - 1u);
+    return (slice * LIGHT_CLUSTER_Y + column.y) * LIGHT_CLUSTER_X + column.x;
+}
+
+#ifndef LOCAL_LIGHTS_NO_TILE_GRID // shaders without sLightGrid / sLightIndex
+// Accumulate every light binned into this pixel's cluster.
+float3 AccumulateClusterLights(float3 albedo, float3 normal, float3 viewDir, float metallic,
+                               float perceptualRoughness, float3 worldPos, float ao,
+                               float2 uv, float viewDepth)
+{
+    uint2 cell = sLightGrid[LightClusterIndex(uv, viewDepth)]; // x = offset into sLightIndex, y = light count
     float3 sum = float3(0.0f, 0.0f, 0.0f);
     for (uint i = 0u; i < cell.y; i++)
     {

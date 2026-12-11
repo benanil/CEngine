@@ -27,6 +27,22 @@
 #define CULL_DRAW_FLAG_CULL_SPHERE         (1u << 3u)
 #define CULL_DRAW_FLAG_SHADOW              (1u << 4u)
 #define CULL_DRAW_FLAG_TRANSPARENT         (1u << 5u)
+#define CULL_DRAW_FLAG_OCCLUDED_OUTPUT     (1u << 7u) // early pass: entities rejected only by the Hi-Z go to occludedList
+#define CULL_DRAW_FLAG_LATE                (1u << 8u) // late pass reset: leave the occluded list alone
+
+// modeAndFlags & 0xF
+#define CULL_MODE_RESET 0u
+#define CULL_MODE_CULL  1u
+#define CULL_MODE_LATE  2u // two phase occlusion: re-test occludedList against this frame's Hi-Z
+
+// occludedArgs[0]: indirect dispatch args of the late pass + the list length
+struct OccludedArgs
+{
+    uint groupCountX;
+    uint groupCountY;
+    uint groupCountZ;
+    uint count;
+};
 
 Texture2D<float>                 hiZTexture            : register(t0);
 StructuredBuffer<Entity>         entities              : register(t1);
@@ -42,6 +58,10 @@ RWStructuredBuffer<uint>                visibleCount      : register(u4, space1)
 // numVisible / 32 = dispatchArgs[0].groupCountX = dispatchArgs[1].groupCountY
 // maxVertexOfAnyMesh / 32 = dispatchArgs[1].groupCountZ 
 RWStructuredBuffer<IndirectDispatchCommand> dispatchArgs     : register(u5, space1); 
+// two phase occlusion (see Rendering.c): the early cull appends Hi-Z rejected entities here, the late cull re-tests
+// them against the Hi-Z built from this frame's early prepass and draws the ones that became visible
+RWStructuredBuffer<uint>                    occludedList     : register(u6, space1); // dense entity indices
+RWStructuredBuffer<OccludedArgs>            occludedArgs     : register(u7, space1); // one value
 
 cbuffer params : register(b0, space2)
 {
@@ -306,10 +326,9 @@ void Initialize(uint idx, uint flags)
         drawArgs[idx].numInstances  = 0;
         drawArgs[idx].firstIndex    = lodGroup.lodIndexOffset[lod];
         drawArgs[idx].vertexOffset  = 0;
-#ifdef IS_WEB
-        // WebGPU has no DrawIndex (SDL loops the multi draw indirect), so the vertex shaders get their draw
-        // from firstInstance instead: WGSL instance_index = firstInstance + local instance (needs the
-        // indirect-first-instance feature). firstInstance is the draw's first sparse index slot, scaled by the
+        // No DrawIndex (WebGPU has none and SDL loops its multi draw indirect), so the vertex shaders get their
+        // draw from firstInstance instead: SV_InstanceID = firstInstance + local instance on Vulkan (InstanceIndex,
+        // drawIndirectFirstInstance), Metal and WebGPU (indirect-first-instance). firstInstance is the draw's first sparse index slot, scaled by the
         // instance multiplier (6 for point shadow faces), so in the vertex shader:
         //   slot     = SV_InstanceID / instanceMultiplier  (face = SV_InstanceID % instanceMultiplier)
         //   denseIdx = drawSparseIndices[slot], primitive = EntityGetPrimitiveID(entities[denseIdx]), lod = slot / stride
@@ -318,9 +337,6 @@ void Initialize(uint idx, uint flags)
         // No per instance vertex buffer may be bound for these draws, firstInstance would offset it.
         // Terrain chunk draws (args written on the CPU) use the same idea: 1 instance, firstInstance = draw index.
         drawArgs[idx].firstInstance = (lod * sparseIndexLODStride + PrimitiveGroup_EntityOffset(group)) * max(instanceMultiplier, 1u);
-#else
-        drawArgs[idx].firstInstance = 0;
-#endif
     }
     const uint visibilityOutReset = CULL_DRAW_FLAG_VISIBILITY_OUTPUT | CULL_DRAW_FLAG_RESET_VISIBILITY;
     if (idx == 0)
@@ -342,23 +358,21 @@ void Initialize(uint idx, uint flags)
             dispatchArgs[0].groupCountY = 1;
             dispatchArgs[0].groupCountZ = 1;
         }
+
+        if ((flags & CULL_DRAW_FLAG_LATE) == 0u)
+        {
+            occludedArgs[0].groupCountX = 0;
+            occludedArgs[0].groupCountY = 1;
+            occludedArgs[0].groupCountZ = 1;
+            occludedArgs[0].count       = 0;
+        }
     }
 }
 
-[numthreads(64, 1, 1)]
-void main(uint3 tid : SV_DispatchThreadID)
+void CullEntity(uint dense, uint flags, bool late)
 {
-    uint idx = tid.x;
-    uint flags = modeAndFlags >> 8;
-    if ((modeAndFlags & 0xF) == 0u) {
-        Initialize(idx, flags);
-        return;
-    }
-    if (idx >= maxEntityID)
-        return;
     const bool onlyTransparent = (flags & CULL_DRAW_FLAG_TRANSPARENT) != 0;
-    
-    uint dense = idx;
+
     Entity entity = entities[dense];
     uint entityFlags = EntityGetFlags(entity);
     const bool entityTransparent = (entityFlags & EntityFlags_Transparent) != 0;
@@ -418,6 +432,15 @@ void main(uint3 tid : SV_DispatchThreadID)
     else if (hiZOccluded) AddAABBLineColored(worldMin, worldMax, 0xFFFF00FFu);
     else if (isShadow && frustumVisible && !visible) AddAABBLineColored(worldMin, worldMax, 0x8000FFFFu); // culled by shadow player-distance rule
 #endif
+    // early pass: the frustum keeps it and only last frame's Hi-Z hides it, so it may have been disoccluded
+    if (!late && hiZOccluded && (flags & CULL_DRAW_FLAG_OCCLUDED_OUTPUT) != 0u)
+    {
+        uint occludedSlot;
+        InterlockedAdd(occludedArgs[0].count, 1u, occludedSlot);
+        occludedList[occludedSlot] = dense;
+        InterlockedMax(occludedArgs[0].groupCountX, (occludedSlot + 64u) / 64u);
+    }
+
     if (!visible)
         return;
 
@@ -462,4 +485,30 @@ void main(uint3 tid : SV_DispatchThreadID)
         InterlockedAdd(visibleCount[0], 1, visibleSlot);
         InterlockedMax(dispatchArgs[0].groupCountX, (visibleSlot + 32u) / 32u);
     }
+}
+
+[numthreads(64, 1, 1)]
+void main(uint3 tid : SV_DispatchThreadID)
+{
+    uint idx = tid.x;
+    uint flags = modeAndFlags >> 8;
+    uint mode = modeAndFlags & 0xFu;
+
+    if (mode == CULL_MODE_RESET)
+    {
+        Initialize(idx, flags);
+        return;
+    }
+
+    if (mode == CULL_MODE_LATE)
+    {
+        if (idx >= occludedArgs[0].count)
+            return;
+        CullEntity(occludedList[idx], flags, true);
+        return;
+    }
+
+    if (idx >= maxEntityID)
+        return;
+    CullEntity(idx, flags, false);
 }

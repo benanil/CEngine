@@ -64,10 +64,26 @@ static void ProfilerStart(u32 mode)
     SDL_Log("profiler: %s capture started", mode == ProfilerMode_Cpu ? "cpu" : "gpu");
 }
 
+static u32  s_RequestFrames; // frames left before a requested gpu capture, 0 = none pending
+static bool s_RequestActive;
+static bool s_RequestDone;
+
 static void ProfilerStop(void)
 {
     if (s_NumFrames > 0u) ProfilerWrite();
+    if (s_RequestActive && s_Mode == ProfilerMode_Gpu) s_RequestDone = true;
     s_Mode = ProfilerMode_Off;
+}
+
+void ProfilerRequestGpuCapture(u32 afterFrames)
+{
+    s_RequestFrames = afterFrames + 1u;
+    s_RequestActive = true;
+}
+
+bool ProfilerRequestedCaptureDone(void)
+{
+    return s_RequestDone;
 }
 
 void ProfilerFrame(void)
@@ -91,6 +107,7 @@ void ProfilerFrame(void)
         else if (s_Mode == ProfilerMode_Off) ProfilerStart(ProfilerMode_Cpu);
     }
     if (GetKeyPressed(SDLK_F10) && s_Mode == ProfilerMode_Off) ProfilerStart(ProfilerMode_Gpu);
+    if (s_RequestFrames > 0u && --s_RequestFrames == 0u && s_Mode == ProfilerMode_Off) ProfilerStart(ProfilerMode_Gpu);
     if (GetKeyPressed(SDLK_F8) && s_Mode == ProfilerMode_Off) ProfilerRunBenchmarks();
 
     if (s_Mode == ProfilerMode_Gpu)

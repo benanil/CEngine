@@ -1,5 +1,13 @@
 #define CLAY_IMPLEMENTATION
 #include "UI_Internal.h"
+// generated per shader slot counts, written by Shaders/CompileShaders.py with the shader headers
+#if defined(PLATFORM_MACOSX)
+#include "Shaders/msl/ShaderResources.h"
+#elif defined(IS_WEB)
+#include "Shaders/wgsl/ShaderResources.h"
+#else
+#include "Shaders/spv/ShaderResources.h"
+#endif
 #include "Include/Memory.h"
 #include "Include/Platform.h" // PlatformContext.lastTime for milisecond text
 #include "Include/Random.h"
@@ -1822,12 +1830,11 @@ static void UIColorPickRender(void)
     if (!g_UIColorPickPipeline)
     {
         g_UIColorPickPipeline = SDL_CreateGPUComputePipeline(g_GPUDevice, &(SDL_GPUComputePipelineCreateInfo){
-            .code = Shaders_UI_ColorPickCompute_spv,
+            .code = Shaders_UI_ColorPickCompute_spv, SHADER_RESOURCES_UI_ColorPickCompute,
             .code_size = sizeof(Shaders_UI_ColorPickCompute_spv),
             .entrypoint = AX_GPU_COMPUTE_ENTRYPOINT,
             .format = AX_GPU_SHADER_FORMAT,
-            .num_readwrite_storage_textures = 1,
-            .num_uniform_buffers = 1,
+
             .threadcount_x = 8,
             .threadcount_y = 8,
             .threadcount_z = 1,

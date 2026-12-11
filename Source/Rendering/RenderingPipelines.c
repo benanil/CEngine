@@ -1,4 +1,12 @@
 #include "RenderingInternal.h"
+// generated per shader slot counts, written by Shaders/CompileShaders.py with the shader headers
+#if defined(PLATFORM_MACOSX)
+#include "Shaders/msl/ShaderResources.h"
+#elif defined(IS_WEB)
+#include "Shaders/wgsl/ShaderResources.h"
+#else
+#include "Shaders/spv/ShaderResources.h"
+#endif
 #include "Source/Terrain/TerrainInternal.h"
 #include "Include/Slug.h"
 
@@ -539,130 +547,94 @@ SDL_GPUComputePipeline* g_MLAABlendComputePipeline       = NULL;
 static void InitComputePipelines(void)
 {
     SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    g_AnimComputePipeline = COMPUTE_DEF(Shaders_AnimationCompute_spv),
-        .num_uniform_buffers           = 1, .num_readonly_storage_buffers  = 6, .num_readwrite_storage_buffers = 1,
+    g_AnimComputePipeline = COMPUTE_DEF(Shaders_AnimationCompute_spv), SHADER_RESOURCES_Animation_AnimationCompute,
         THREAD_COUNT_XYZ(32, 1, 1)
     }); CHECK_CREATE(g_AnimComputePipeline, "Animation Compute Pipeline");
 
-#ifdef IS_WEB
-    // web reads several hi-z mips, a storage view holds one: hi-z is a sampled texture there
-    #define CULL_HIZ_SAMPLERS 1
-    #define CULL_HIZ_RO_TEXTURES 0
-    #define HIZ_SPD_RW_TEXTURES 7 // + the read-only source = 8, the webgpu per stage storage texture limit
-#else
-    #define CULL_HIZ_SAMPLERS 0
-    #define CULL_HIZ_RO_TEXTURES 1
-    #define HIZ_SPD_RW_TEXTURES 8
-#endif
-    g_CullDrawArgsComputePipeline = COMPUTE_DEF(Shaders_CullDrawArgsCompute_spv),
-        .num_samplers = CULL_HIZ_SAMPLERS, .num_readonly_storage_textures = CULL_HIZ_RO_TEXTURES, .num_uniform_buffers = 1, .num_readonly_storage_buffers  = 3, .num_readwrite_storage_buffers = 6,
+    g_CullDrawArgsComputePipeline = COMPUTE_DEF(Shaders_CullDrawArgsCompute_spv), SHADER_RESOURCES_PreProcessing_CullDrawArgsCompute,
         THREAD_COUNT_XYZ(64, 1, 1)
     }); CHECK_CREATE(g_CullDrawArgsComputePipeline, "Cull Draw Args Compute Pipeline");
 
-    // Forward+ tiled light culling: 1 sampled depth + light buffer in, grid/index/counter/visibility out.
-    g_BuildLightGridComputePipeline = COMPUTE_DEF(Shaders_BuildLightGridCompute_spv),
-        .num_samplers = 1, .num_uniform_buffers = 1, .num_readonly_storage_buffers = 1, .num_readwrite_storage_buffers = 4,
-        THREAD_COUNT_XYZ(16, 16, 1)
+    // clustered light culling for the forward shaders and the froxel fog: one workgroup per cluster column
+    g_BuildLightGridComputePipeline = COMPUTE_DEF(Shaders_BuildLightGridCompute_spv), SHADER_RESOURCES_PreProcessing_BuildLightGridCompute,
+        THREAD_COUNT_XYZ(64, 1, 1)
     }); CHECK_CREATE(g_BuildLightGridComputePipeline, "Build Light Grid Compute Pipeline");
 
     // Forward+ AO helper: reconstructs world normals from the prepass depth for HBAO.
-    g_ReconstructNormalComputePipeline = COMPUTE_DEF(Shaders_ReconstructNormalCompute_spv),
-        .num_samplers = 1, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_ReconstructNormalComputePipeline = COMPUTE_DEF(Shaders_ReconstructNormalCompute_spv), SHADER_RESOURCES_ReconstructNormalCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_ReconstructNormalComputePipeline, "Reconstruct Normal Compute Pipeline");
 
-    g_HiZBuildComputePipeline = COMPUTE_DEF(Shaders_HiZBuildCompute_spv),
-        .num_samplers = 1, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_HiZBuildComputePipeline = COMPUTE_DEF(Shaders_HiZBuildCompute_spv), SHADER_RESOURCES_PreProcessing_HiZBuildCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_HiZBuildComputePipeline, "Hi-Z Build Compute Pipeline");
     
     // AMD FFX SPD: whole reduction chain (tex_hiz mip1..mipN) in one dispatch, wave/LDS min-reduction instead of a per-mip loop.
-    g_HiZDownscaleSPDComputePipeline = COMPUTE_DEF(Shaders_HiZDownscaleSPDCompute_spv),
-        .num_readonly_storage_textures = 1, .num_readwrite_storage_textures = HIZ_SPD_RW_TEXTURES, .num_readwrite_storage_buffers = 1, .num_uniform_buffers = 1,
+    g_HiZDownscaleSPDComputePipeline = COMPUTE_DEF(Shaders_HiZDownscaleSPDCompute_spv), SHADER_RESOURCES_PreProcessing_HiZDownscaleSPDCompute,
         THREAD_COUNT_XYZ(256, 1, 1)
     }); CHECK_CREATE(g_HiZDownscaleSPDComputePipeline, "Hi-Z Downscale SPD Compute Pipeline");
 
-    g_TonemapComputePipeline = COMPUTE_DEF(Shaders_TonemapCompute_spv),
-        .num_samplers = 7, .num_readonly_storage_buffers = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_TonemapComputePipeline = COMPUTE_DEF(Shaders_TonemapCompute_spv), SHADER_RESOURCES_PostProcessing_TonemapCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_TonemapComputePipeline, "Tonemap Compute Pipeline");
 
     // AMD FFX SPD: one read of the scene builds the bloom mip chain, the luminance sums and the DOF half res prefilter.
-#ifdef IS_WEB
-    #define POST_SPD_RW_BUFFERS 4 // + Mip5Buffer, see buf_spd_mip5
-#else
-    #define POST_SPD_RW_BUFFERS 3
-#endif
-    g_PostSPDComputePipeline = COMPUTE_DEF(Shaders_PostSPDCompute_spv),
-        .num_samplers = 2, .num_readonly_storage_buffers = 1, .num_readwrite_storage_textures = 8, .num_readwrite_storage_buffers = POST_SPD_RW_BUFFERS, .num_uniform_buffers = 1,
+    g_PostSPDComputePipeline = COMPUTE_DEF(Shaders_PostSPDCompute_spv), SHADER_RESOURCES_PostProcessing_PostSPDCompute,
         THREAD_COUNT_XYZ(256, 1, 1)
     }); CHECK_CREATE(g_PostSPDComputePipeline, "Post SPD Compute Pipeline");
 
-    g_DOFGatherComputePipeline = COMPUTE_DEF(Shaders_DOFGatherCompute_spv),
-        .num_samplers = 1, .num_readonly_storage_buffers = 1, .num_readwrite_storage_textures = 2, .num_uniform_buffers = 1,
+    g_DOFGatherComputePipeline = COMPUTE_DEF(Shaders_DOFGatherCompute_spv), SHADER_RESOURCES_PostProcessing_DOFGatherCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_DOFGatherComputePipeline, "DOF Gather Compute Pipeline");
 
-    g_BloomUpsampleComputePipeline = COMPUTE_DEF(Shaders_BloomUpsampleCompute_spv),
-        .num_samplers = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_BloomUpsampleComputePipeline = COMPUTE_DEF(Shaders_BloomUpsampleCompute_spv), SHADER_RESOURCES_PostProcessing_BloomUpsampleCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_BloomUpsampleComputePipeline, "Bloom Upsample Compute Pipeline");
 
     // Sky is shaded here (not in the tonemap) so bloom and auto exposure can see it.
-    g_SkyCompositeComputePipeline = COMPUTE_DEF(Shaders_SkyCompositeCompute_spv),
-        .num_samplers = 3, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_SkyCompositeComputePipeline = COMPUTE_DEF(Shaders_SkyCompositeCompute_spv), SHADER_RESOURCES_PostProcessing_SkyCompositeCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_SkyCompositeComputePipeline, "Sky Composite Compute Pipeline");
 
-    g_GodRayComputePipeline = COMPUTE_DEF(Shaders_GodRayCompute_spv),
-        .num_samplers = 1, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_GodRayComputePipeline = COMPUTE_DEF(Shaders_GodRayCompute_spv), SHADER_RESOURCES_PostProcessing_GodRayCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_GodRayComputePipeline, "God Ray Compute Pipeline");
 
     // froxel fog: cascade, point, spot shadow maps, history volume, density noise in, lights / shadow matrices / cascades as buffers
-    g_FroxelInjectComputePipeline = COMPUTE_DEF(Shaders_FroxelInjectCompute_spv),
-        .num_samplers = 5, .num_readonly_storage_buffers = 4, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_FroxelInjectComputePipeline = COMPUTE_DEF(Shaders_FroxelInjectCompute_spv), SHADER_RESOURCES_PostProcessing_FroxelInjectCompute,
         THREAD_COUNT_XYZ(FROXEL_GROUP_SIZE, FROXEL_GROUP_SIZE, FROXEL_GROUP_SIZE)
     }); CHECK_CREATE(g_FroxelInjectComputePipeline, "Froxel Inject Compute Pipeline");
 
-    g_FroxelIntegrateComputePipeline = COMPUTE_DEF(Shaders_FroxelIntegrateCompute_spv),
-        .num_samplers = 1, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_FroxelIntegrateComputePipeline = COMPUTE_DEF(Shaders_FroxelIntegrateCompute_spv), SHADER_RESOURCES_PostProcessing_FroxelIntegrateCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_FroxelIntegrateComputePipeline, "Froxel Integrate Compute Pipeline");
 
     // Auto exposure adaptation from PostSPD's luminance sums + DOF focus, owns the persistent exposure buffer.
-    g_AutoExposureAdaptComputePipeline = COMPUTE_DEF(Shaders_AutoExposureAdaptCompute_spv),
-        .num_samplers = 1, .num_readonly_storage_buffers = 1, .num_readwrite_storage_buffers = 1, .num_uniform_buffers = 1,
+    g_AutoExposureAdaptComputePipeline = COMPUTE_DEF(Shaders_AutoExposureAdaptCompute_spv), SHADER_RESOURCES_PostProcessing_AutoExposureAdaptCompute,
         THREAD_COUNT_XYZ(64, 1, 1)
     }); CHECK_CREATE(g_AutoExposureAdaptComputePipeline, "Auto Exposure Adapt Compute Pipeline");
 
-    g_HBAOComputePipeline = COMPUTE_DEF(Shaders_HBAOCompute_spv),
-        .num_samplers = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_HBAOComputePipeline = COMPUTE_DEF(Shaders_HBAOCompute_spv), SHADER_RESOURCES_PostProcessing_HBAOCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_HBAOComputePipeline, "HBAO Compute Pipeline");
 
-    g_HBAOBlurComputePipeline = COMPUTE_DEF(Shaders_HBAOBlurCompute_spv),
-        .num_samplers = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_HBAOBlurComputePipeline = COMPUTE_DEF(Shaders_HBAOBlurCompute_spv), SHADER_RESOURCES_PostProcessing_HBAOBlurCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_HBAOBlurComputePipeline, "HBAO Blur Compute Pipeline");
 
-    g_ContactShadowsComputePipeline = COMPUTE_DEF(Shaders_ContactShadowsCompute_spv),
-        .num_samplers = 1, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_ContactShadowsComputePipeline = COMPUTE_DEF(Shaders_ContactShadowsCompute_spv), SHADER_RESOURCES_PostProcessing_ContactShadowsCompute,
         THREAD_COUNT_XYZ(64, 1, 1)
     }); CHECK_CREATE(g_ContactShadowsComputePipeline, "Contact Shadows Compute Pipeline");
 
-    g_MLAAEdgeMaskComputePipeline = COMPUTE_DEF(Shaders_MLAAEdgeMaskCompute_spv),
-        .num_samplers = 1, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_MLAAEdgeMaskComputePipeline = COMPUTE_DEF(Shaders_MLAAEdgeMaskCompute_spv), SHADER_RESOURCES_PostProcessing_MLAAEdgeMaskCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_MLAAEdgeMaskComputePipeline, "MLAA Edge Mask Compute Pipeline");
 
-    g_MLAALineLengthComputePipeline = COMPUTE_DEF(Shaders_MLAALineLengthCompute_spv),
-        .num_readonly_storage_textures  = 1, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_MLAALineLengthComputePipeline = COMPUTE_DEF(Shaders_MLAALineLengthCompute_spv), SHADER_RESOURCES_PostProcessing_MLAALineLengthCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_MLAALineLengthComputePipeline, "MLAA Line Length Compute Pipeline");
 
-    g_MLAABlendComputePipeline = COMPUTE_DEF(Shaders_MLAABlendCompute_spv),
-        .num_samplers = 1, .num_readonly_storage_textures  = 2, .num_readwrite_storage_textures = 1, .num_uniform_buffers = 1,
+    g_MLAABlendComputePipeline = COMPUTE_DEF(Shaders_MLAABlendCompute_spv), SHADER_RESOURCES_PostProcessing_MLAABlendCompute,
         THREAD_COUNT_XYZ(8, 8, 1)
     }); CHECK_CREATE(g_MLAABlendComputePipeline, "MLAA Blend Compute Pipeline");
 }
@@ -716,7 +688,7 @@ static void InitSamplers(void)
 static void InitLinePipeline(void)
 {
     SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_LineDebugVert_spv), .num_uniform_buffers = 1 }); CHECK_CREATE(vertex_shader, "Vertex Shader")
+    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_LineDebugVert_spv), SHADER_RESOURCES_LineDebugVert,}); CHECK_CREATE(vertex_shader, "Vertex Shader")
     SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_LineDebugFrag_spv)});                            CHECK_CREATE(fragment_shader, "Fragment Shader")
 
     const SDL_GPUVertexAttribute vertex_attributes[2] = {
@@ -763,7 +735,7 @@ static void InitLinePipeline(void)
 static void InitGizmoLinePipeline(void)
 {
     SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_LineDebugVert_spv), .num_uniform_buffers = 1 }); CHECK_CREATE(vertex_shader, "Gizmo Vertex Shader")
+    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_LineDebugVert_spv), SHADER_RESOURCES_LineDebugVert,}); CHECK_CREATE(vertex_shader, "Gizmo Vertex Shader")
     SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_LineDebugFrag_spv)});                            CHECK_CREATE(fragment_shader, "Gizmo Fragment Shader")
 
     const SDL_GPUVertexAttribute vertex_attributes[2] = {
@@ -803,8 +775,8 @@ SDL_GPUGraphicsPipeline* g_TerrainTriangleShadowPipeline;
 static void InitTerrainTrianglePipeline(void)
 {
     SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_TerrainChunkVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 2 }); CHECK_CREATE(vertex_shader, "Terrain Triangle Vertex Shader")
-    SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_TerrainChunkFrag_spv), .num_uniform_buffers = 1, .num_samplers = 8, .num_storage_buffers = 5 }); CHECK_CREATE(fragment_shader, "Terrain Triangle Fragment Shader")
+    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_TerrainChunkVert_spv), SHADER_RESOURCES_TerrainChunkVert,}); CHECK_CREATE(vertex_shader, "Terrain Triangle Vertex Shader")
+    SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_TerrainChunkFrag_spv), SHADER_RESOURCES_TerrainChunkFrag,}); CHECK_CREATE(fragment_shader, "Terrain Triangle Fragment Shader")
 
     const SDL_GPUVertexAttribute vertex_attributes[3] = {
         { .location = 0, .buffer_slot = 0, .format = VFORMAT_UINT,  .offset = offsetof(tVertex, position) },
@@ -841,12 +813,11 @@ static void InitTerrainTrianglePipeline(void)
     CHECK_CREATE(g_TerrainTrianglePipeline, "Terrain Triangle Pipeline")
 
     SDL_GPUShader* depth_fragment_shader = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .code = Shaders_TerrainDepthOnlyFrag_spv,
+        .code = Shaders_TerrainDepthOnlyFrag_spv, SHADER_RESOURCES_TerrainDepthOnlyFrag,
         .code_size = Shaders_TerrainDepthOnlyFrag_spv_size,
         .format = shaderformat,
         .stage = SDL_GPU_SHADERSTAGE_FRAGMENT,
         .entrypoint = "frag",
-        .num_uniform_buffers = 0
     });
     CHECK_CREATE(depth_fragment_shader, "Terrain Triangle Depth Fragment Shader")
     SDL_GPUGraphicsPipelineCreateInfo depthDesc = {
@@ -880,7 +851,7 @@ static void InitTerrainTrianglePipeline(void)
     // shadow maps are standard-Z, unlike the reversed-Z camera depth
     depthDesc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
     SDL_GPUShader* shadow_fragment_shader = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .code = Shaders_TerrainShadowFrag_spv,
+        .code = Shaders_TerrainShadowFrag_spv, SHADER_RESOURCES_TerrainShadowFrag,
         .code_size = Shaders_TerrainShadowFrag_spv_size,
         .format = shaderformat,
         .stage = SDL_GPU_SHADERSTAGE_FRAGMENT,
@@ -901,7 +872,7 @@ static void InitTerrainTrianglePipeline(void)
 static void InitOutlinePipeline(void)
 {
     SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_OutlineVert_spv), .num_uniform_buffers = 1 }); CHECK_CREATE(vertex_shader, "Outline Vertex Shader")
+    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_OutlineVert_spv), SHADER_RESOURCES_OutlineVert,}); CHECK_CREATE(vertex_shader, "Outline Vertex Shader")
     SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_OutlineFrag_spv)});                            CHECK_CREATE(fragment_shader, "Outline Fragment Shader")
 
     const SDL_GPUVertexAttribute vertex_attributes[3] = {
@@ -949,16 +920,14 @@ static void InitOutlinePipeline(void)
 static void InitSlugPipeline(void)
 {
     SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader     = PIPELINE_VERT_DEF(Shaders_SlugVert_spv), .num_uniform_buffers = 1 }); CHECK_CREATE(vertex_shader, "Slug Vertex Shader");
-    SDL_GPUShader* fragment_shader   = PIPELINE_FRAG_DEF(Shaders_SlugFrag_spv), .num_storage_buffers = 2 }); CHECK_CREATE(fragment_shader, "Slug Fragment Shader");
+    SDL_GPUShader* vertex_shader     = PIPELINE_VERT_DEF(Shaders_SlugVert_spv), SHADER_RESOURCES_UI_SlugVert,}); CHECK_CREATE(vertex_shader, "Slug Vertex Shader");
+    SDL_GPUShader* fragment_shader   = PIPELINE_FRAG_DEF(Shaders_SlugFrag_spv), SHADER_RESOURCES_UI_SlugFrag,}); CHECK_CREATE(fragment_shader, "Slug Fragment Shader");
     
     SDL_GPUShader* vertex_2d_shader = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .num_uniform_buffers = 1,
         .format              = AX_GPU_SHADER_FORMAT,
-        .code                = Shaders_Slug2DVert_spv,
+        .code                = Shaders_Slug2DVert_spv, SHADER_RESOURCES_Slug2DVert,
         .code_size           = sizeof(Shaders_Slug2DVert_spv),
-        .num_samplers        = 0,
-        .num_storage_buffers = 0,
+
         .stage               = SDL_GPU_SHADERSTAGE_VERTEX,
         .entrypoint          = "vert2d"
     }); CHECK_CREATE(vertex_2d_shader, "Slug 2D Vertex Shader")
@@ -1027,8 +996,8 @@ static void InitSlugPipeline(void)
 static void InitUIShapePipeline(void)
 {
     SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_UIShapeVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 1 }); CHECK_CREATE(vertex_shader, "UI Shape Vertex Shader")
-    SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_UIShapeFrag_spv), .num_uniform_buffers = 1 });                           CHECK_CREATE(fragment_shader, "UI Shape Fragment Shader")
+    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_UIShapeVert_spv), SHADER_RESOURCES_UI_UIShapeVert,}); CHECK_CREATE(vertex_shader, "UI Shape Vertex Shader")
+    SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_UIShapeFrag_spv), SHADER_RESOURCES_UI_UIShapeFrag,});                           CHECK_CREATE(fragment_shader, "UI Shape Fragment Shader")
 
     SDL_GPUColorTargetDescription colorTarget = {
         .format = SDL_GetGPUSwapchainTextureFormat(g_GPUDevice, g_SDLWindow), // ui renders to the swapchain at native resolution
@@ -1064,8 +1033,8 @@ static void InitUIShapePipeline(void)
 static void InitUIImagePipeline(void)
 {
     SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_UIImageVert_spv), .num_uniform_buffers = 1 });                    CHECK_CREATE(vertex_shader, "UI Image Vertex Shader")
-    SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_UIImageFrag_spv), .num_uniform_buffers = 1, .num_samplers = 1 }); CHECK_CREATE(fragment_shader, "UI Image Fragment Shader")
+    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_UIImageVert_spv), SHADER_RESOURCES_UI_UIImageVert,});                    CHECK_CREATE(vertex_shader, "UI Image Vertex Shader")
+    SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_UIImageFrag_spv), SHADER_RESOURCES_UI_UIImageFrag,}); CHECK_CREATE(fragment_shader, "UI Image Fragment Shader")
 
     SDL_GPUColorTargetDescription colorTarget = {
         .format = SDL_GetGPUSwapchainTextureFormat(g_GPUDevice, g_SDLWindow), // ui renders to the swapchain at native resolution
@@ -1104,10 +1073,10 @@ static void InitUIImagePipeline(void)
 static void InitForwardPipelines(void)
 {
     SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* sur_vert = PIPELINE_VERT_DEF(Shaders_SurfaceForwardVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 3 }); CHECK_CREATE(sur_vert, "Surface Forward Vertex Shader")
-    SDL_GPUShader* sur_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceForwardFrag_spv), .num_uniform_buffers = 1, .num_samplers = 8, .num_storage_buffers = 8 }); CHECK_CREATE(sur_frag, "Surface Forward Fragment Shader")
-    SDL_GPUShader* ski_vert = PIPELINE_VERT_DEF(Shaders_SkinnedForwardVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 6 }); CHECK_CREATE(ski_vert, "Skinned Forward Vertex Shader")
-    SDL_GPUShader* ski_frag = PIPELINE_FRAG_DEF(Shaders_SkinnedForwardFrag_spv), .num_uniform_buffers = 1, .num_samplers = 8, .num_storage_buffers = 7 }); CHECK_CREATE(ski_frag, "Skinned Forward Fragment Shader")
+    SDL_GPUShader* sur_vert = PIPELINE_VERT_DEF(Shaders_SurfaceForwardVert_spv), SHADER_RESOURCES_SurfaceForwardVert,}); CHECK_CREATE(sur_vert, "Surface Forward Vertex Shader")
+    SDL_GPUShader* sur_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceForwardFrag_spv), SHADER_RESOURCES_SurfaceForwardFrag,}); CHECK_CREATE(sur_frag, "Surface Forward Fragment Shader")
+    SDL_GPUShader* ski_vert = PIPELINE_VERT_DEF(Shaders_SkinnedForwardVert_spv), SHADER_RESOURCES_SkinnedForwardVert,}); CHECK_CREATE(ski_vert, "Skinned Forward Vertex Shader")
+    SDL_GPUShader* ski_frag = PIPELINE_FRAG_DEF(Shaders_SkinnedForwardFrag_spv), SHADER_RESOURCES_SkinnedForwardFrag,}); CHECK_CREATE(ski_frag, "Skinned Forward Fragment Shader")
 
     const SDL_GPUVertexAttribute sur_attributes[3] = {
         { .location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_UINT2, .offset = offsetof(AVertex, position) },
@@ -1152,8 +1121,8 @@ static void InitForwardPipelines(void)
     g_RenderState.surface.forwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
     CHECK_CREATE(g_RenderState.surface.forwardPipeline, "Surface Forward Pipeline")
 
-    SDL_GPUShader* leaf_vert = PIPELINE_VERT_DEF(Shaders_FoliageForwardVert_spv), .num_uniform_buffers = 2, .num_storage_buffers = 4 }); CHECK_CREATE(leaf_vert, "Foliage Forward Vertex Shader")
-    SDL_GPUShader* leaf_frag = PIPELINE_FRAG_DEF(Shaders_FoliageForwardFrag_spv), .num_uniform_buffers = 1, .num_samplers = 8, .num_storage_buffers = 8 }); CHECK_CREATE(leaf_frag, "Foliage Forward Fragment Shader")
+    SDL_GPUShader* leaf_vert = PIPELINE_VERT_DEF(Shaders_FoliageForwardVert_spv), SHADER_RESOURCES_FoliageForwardVert,}); CHECK_CREATE(leaf_vert, "Foliage Forward Vertex Shader")
+    SDL_GPUShader* leaf_frag = PIPELINE_FRAG_DEF(Shaders_FoliageForwardFrag_spv), SHADER_RESOURCES_FoliageForwardFrag,}); CHECK_CREATE(leaf_frag, "Foliage Forward Fragment Shader")
     desc.vertex_shader   = leaf_vert;
     desc.fragment_shader = leaf_frag;
     g_RenderState.leafForwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
@@ -1193,8 +1162,8 @@ static void InitForwardPipelines(void)
         g_RenderState.foliageForwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
         CHECK_CREATE(g_RenderState.foliageForwardPipeline, "Foliage Forward Pipeline")
 
-        SDL_GPUShader* depth_vert = PIPELINE_VERT_DEF(Shaders_FoliageDepthOnlyVert_spv), .num_uniform_buffers = 2, .num_storage_buffers = 4 }); CHECK_CREATE(depth_vert, "Foliage Depth Vertex Shader")
-        SDL_GPUShader* depth_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceDepthOnlyFrag_spv), .num_samplers = 1, .num_storage_buffers = 2 }); CHECK_CREATE(depth_frag, "Foliage Depth Fragment Shader")
+        SDL_GPUShader* depth_vert = PIPELINE_VERT_DEF(Shaders_FoliageDepthOnlyVert_spv), SHADER_RESOURCES_FoliageDepthOnlyVert,}); CHECK_CREATE(depth_vert, "Foliage Depth Vertex Shader")
+        SDL_GPUShader* depth_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceDepthOnlyFrag_spv), SHADER_RESOURCES_SurfaceDepthOnlyFrag,}); CHECK_CREATE(depth_frag, "Foliage Depth Fragment Shader")
         desc.vertex_shader   = depth_vert;
         desc.fragment_shader = depth_frag;
         desc.target_info.color_target_descriptions = &(SDL_GPUColorTargetDescription){
@@ -1255,18 +1224,18 @@ static void CreatePipelineWithDesc(RenderSetShared* buffers, SDL_GPUGraphicsPipe
 static void InitDepthOnlyPipelines(void)
 {
     SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* sur_ver  = PIPELINE_VERT_DEF(Shaders_SurfaceDepthOnlyVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 3 });
-    SDL_GPUShader* ski_ver  = PIPELINE_VERT_DEF(Shaders_SkinnedDepthOnlyVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 5 });
-    SDL_GPUShader* sur_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceDepthOnlyFrag_spv), .num_uniform_buffers = 0, .num_samplers = 1, .num_storage_buffers = 2 });
-    SDL_GPUShader* ski_frag = PIPELINE_FRAG_DEF(Shaders_SkinnedDepthOnlyFrag_spv), .num_storage_buffers = 2 ,.num_samplers = 1 });
-    SDL_GPUShader* sur_shadow_ver        = PIPELINE_VERT_DEF(Shaders_SurfaceShadowDepthOnlyVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 4 });
-    SDL_GPUShader* ski_shadow_ver        = PIPELINE_VERT_DEF(Shaders_SkinnedShadowDepthOnlyVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 6 });
+    SDL_GPUShader* sur_ver  = PIPELINE_VERT_DEF(Shaders_SurfaceDepthOnlyVert_spv), SHADER_RESOURCES_SurfaceDepthOnlyVert,});
+    SDL_GPUShader* ski_ver  = PIPELINE_VERT_DEF(Shaders_SkinnedDepthOnlyVert_spv), SHADER_RESOURCES_SkinnedDepthOnlyVert,});
+    SDL_GPUShader* sur_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceDepthOnlyFrag_spv), SHADER_RESOURCES_SurfaceDepthOnlyFrag,});
+    SDL_GPUShader* ski_frag = PIPELINE_FRAG_DEF(Shaders_SkinnedDepthOnlyFrag_spv), SHADER_RESOURCES_SkinnedDepthOnlyFrag,});
+    SDL_GPUShader* sur_shadow_ver        = PIPELINE_VERT_DEF(Shaders_SurfaceShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_SurfaceShadowDepthOnlyVert,});
+    SDL_GPUShader* ski_shadow_ver        = PIPELINE_VERT_DEF(Shaders_SkinnedShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_SkinnedShadowDepthOnlyVert,});
     SDL_GPUShader* sur_shadow_frag       = PIPELINE_FRAG_DEF(Shaders_SurfaceShadowDepthOnlyFrag_spv) });
     SDL_GPUShader* ski_shadow_frag       = PIPELINE_FRAG_DEF(Shaders_SkinnedShadowDepthOnlyFrag_spv) });
-    SDL_GPUShader* sur_point_shadow_ver  = PIPELINE_VERT_DEF(Shaders_SurfacePointShadowDepthOnlyVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 4 });
-    SDL_GPUShader* ski_point_shadow_ver  = PIPELINE_VERT_DEF(Shaders_SkinnedPointShadowDepthOnlyVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 6 });
-    SDL_GPUShader* sur_spot_shadow_ver   = PIPELINE_VERT_DEF(Shaders_Shadow_SurfaceSpotShadowDepthOnlyVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 4 });
-    SDL_GPUShader* ski_spot_shadow_ver   = PIPELINE_VERT_DEF(Shaders_Shadow_SkinnedSpotShadowDepthOnlyVert_spv), .num_uniform_buffers = 1, .num_storage_buffers = 6 });
+    SDL_GPUShader* sur_point_shadow_ver  = PIPELINE_VERT_DEF(Shaders_SurfacePointShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_SurfacePointShadowDepthOnlyVert,});
+    SDL_GPUShader* ski_point_shadow_ver  = PIPELINE_VERT_DEF(Shaders_SkinnedPointShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_SkinnedPointShadowDepthOnlyVert,});
+    SDL_GPUShader* sur_spot_shadow_ver   = PIPELINE_VERT_DEF(Shaders_Shadow_SurfaceSpotShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_SurfaceSpotShadowDepthOnlyVert,});
+    SDL_GPUShader* ski_spot_shadow_ver   = PIPELINE_VERT_DEF(Shaders_Shadow_SkinnedSpotShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_SkinnedSpotShadowDepthOnlyVert,});
     SDL_GPUShader* sur_point_shadow_frag = PIPELINE_FRAG_DEF(Shaders_SurfacePointShadowDepthOnlyFrag_spv) });
     SDL_GPUShader* ski_point_shadow_frag = PIPELINE_FRAG_DEF(Shaders_SkinnedPointShadowDepthOnlyFrag_spv) });
     SDL_GPUShader* sur_spot_shadow_frag  = PIPELINE_FRAG_DEF(Shaders_SurfacePointShadowDepthOnlyFrag_spv) });
@@ -1316,8 +1285,8 @@ static void InitDepthOnlyPipelines(void)
         .num_vertex_attributes = ARRAY_SIZE(ski_attributes)
     };
 
-    SDL_GPUShader* leaf_ver        = PIPELINE_VERT_DEF(Shaders_FoliageDepthOnlyVert_spv), .num_uniform_buffers = 2, .num_storage_buffers = 4 });
-    SDL_GPUShader* leaf_shadow_ver = PIPELINE_VERT_DEF(Shaders_Shadow_FoliageShadowDepthOnlyVert_spv), .num_uniform_buffers = 2, .num_storage_buffers = 5 });
+    SDL_GPUShader* leaf_ver        = PIPELINE_VERT_DEF(Shaders_FoliageDepthOnlyVert_spv), SHADER_RESOURCES_FoliageDepthOnlyVert,});
+    SDL_GPUShader* leaf_shadow_ver = PIPELINE_VERT_DEF(Shaders_Shadow_FoliageShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_FoliageShadowDepthOnlyVert,});
     CHECK_CREATE(leaf_ver, "Foliage Depth Vertex Shader") CHECK_CREATE(leaf_shadow_ver, "Foliage Shadow Vertex Shader")
     SDL_GPUGraphicsPipelineCreateInfo leaf_desc = sur_desc;
     leaf_desc.vertex_shader   = leaf_ver;

@@ -346,11 +346,9 @@ u32              g_NumTerrainChunkDraws;
 u32              g_NumTerrainShadowDraws;
 f32              g_TerrainBrushPosRadius[4]; // xyz brush position, w radius (<= 0 inactive)
 
-#ifdef IS_WEB
+// the terrain vertex shader reads its chunk from SV_InstanceID (no DrawIndex on any backend): every chunk draw
+// is one instance whose first_instance is the draw index (SDL requires drawIndirectFirstInstance on Vulkan)
 #define TERRAIN_FIRST_INSTANCE(drawIndex) (drawIndex)
-#else
-#define TERRAIN_FIRST_INSTANCE(drawIndex) 0u
-#endif
 
 void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 visibleCount, u32 count)
 {
@@ -362,9 +360,7 @@ void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 visibleCoun
     if (count == 0 || !g_RenderState.terrainDrawArgsBuffer)
         return;
 
-    // first_instance stays 0 on desktop: SDL only guarantees it with the drawIndirectFirstInstance
-    // feature, and the terrain shader reads DrawIndex. webgpu has no DrawIndex but requires
-    // indirect-first-instance, so there the draw index rides in first_instance (TerrainChunk.hlsl)
+    // the draw index rides in first_instance, see TERRAIN_FIRST_INSTANCE and TerrainChunk.hlsl
     static SDL_GPUIndexedIndirectDrawCommand commands[MAX_TERRAIN_CHUNK_DRAWS];
     static u32 chunkLocations[MAX_TERRAIN_CHUNK_DRAWS * 2u];
     for (u32 i = 0; i < count; i++)
@@ -459,10 +455,15 @@ RenderLightDebugInfo RendererGetLightDebugInfo(void)
     return g_LightDebugInfo;
 }
 
-void CreateDrawBuffers(DrawBuffers* draw, u32 maxEntities, u32 maxGroups)
+void CreateDrawBuffers(DrawBuffers* draw, u32 maxEntities, u32 maxGroups, bool occlusionLists)
 {
     draw->sparseIndices = CreateBuffer(NULL, maxEntities * MESH_LOD_COUNT * sizeof(u32), BReadRasterBit |  BWriteComputeBit, "CPDrawSparseIndices");
     draw->args          = CreateBuffer(NULL, maxGroups * MESH_LOD_COUNT * sizeof(SDL_GPUIndexedIndirectDrawCommand), BIndirectBit | BWriteComputeBit, "CPDrawArgs");
+    draw->occludedList  = NULL;
+    draw->occludedArgs  = NULL;
+    if (!occlusionLists) return;
+    draw->occludedList  = CreateBuffer(NULL, maxEntities * sizeof(u32), BWriteComputeBit, "CPOccludedList");
+    draw->occludedArgs  = CreateBuffer(NULL, sizeof(u32) * 4u, BIndirectBit | BWriteComputeBit, "CPOccludedArgs");
 }
 
 void CreateRenderSetBuffers(RenderSetBuffers* buffers, u32 maxEntities, u32 maxGroups)
@@ -471,7 +472,8 @@ void CreateRenderSetBuffers(RenderSetBuffers* buffers, u32 maxEntities, u32 maxG
     size_t groupLODBytes = maxGroups * sizeof(PrimitiveGroupLOD);
     size_t entityBytes = maxEntities * sizeof(Entity);
     
-    CreateDrawBuffers(&buffers->draw, maxEntities, maxGroups);
+    CreateDrawBuffers(&buffers->draw, maxEntities, maxGroups, true);
+    CreateDrawBuffers(&buffers->drawLate, maxEntities, maxGroups, false);
     buffers->primitiveGroup    = CreateBuffer(NULL, groupBytes, BReadCompute, "CPPrimitiveGroups");
     buffers->primitiveGroupLOD = CreateBuffer(NULL, groupLODBytes, BReadCompute, "CPPrimitiveGroupLODs");
     buffers->sparseToDense     = CreateBuffer(NULL, maxEntities * sizeof(u32), BReadCompute, "CPSparseToDense");
@@ -628,13 +630,12 @@ void InitBuffers(void)
     g_RenderState.terrainChunkLocationBuffer = CreateBuffer(NULL, sizeof(u32) * 2u * MAX_TERRAIN_CHUNK_DRAWS, BReadRasterBit, "CPTerrainChunkLocationBuffer");
     g_RenderState.lightBuffer              = CreateBuffer(NULL, sizeof(LightGPU) * MAX_LIGHT_COUNT     , BReadRasterBit | BReadCompute    , "CPLightBuffer");
     g_RenderState.lightVisibilityBuffer    = CreateBuffer(NULL, sizeof(u32) * MAX_LIGHT_COUNT          , BWriteComputeBit, "CPLightVisibilityBuffer");
-    // Forward+ tiled light grid. lightGrid holds a {offset,count} per tile; lightIndex is a
-    // flat list the forward shaders walk; lightIndexCounter is the global allocator.
-    g_RenderState.lightGridBuffer      = CreateBuffer(NULL, sizeof(u32) * 2u * FORWARD_MAX_TILES                  , BReadRasterBit | BReadCompute | BWriteComputeBit, "CPLightGridBuffer");
-    g_RenderState.lightIndexBuffer     = CreateBuffer(NULL, sizeof(u32) * FORWARD_MAX_TILES * MAX_LIGHTS_PER_TILE , BReadRasterBit | BWriteComputeBit, "CPLightIndexBuffer");
+    // clustered light lists (BuildLightGridCompute): lightGrid holds a {offset,count} per cluster, lightIndex
+    // MAX_LIGHTS_PER_CLUSTER slots per cluster. read by the forward shaders and the froxel fog
+    g_RenderState.lightGridBuffer      = CreateBuffer(NULL, sizeof(u32) * 2u * LIGHT_CLUSTER_COUNT                , BReadRasterBit | BReadCompute | BWriteComputeBit, "CPLightGridBuffer");
+    g_RenderState.lightIndexBuffer     = CreateBuffer(NULL, sizeof(u32) * LIGHT_CLUSTER_COUNT * MAX_LIGHTS_PER_CLUSTER, BReadRasterBit | BReadCompute | BWriteComputeBit, "CPLightIndexBuffer");
     f32 initialExposureState[4] = { 1.0f, 10.0f, 0.0f, 0.0f }; // exposure, dof focus distance, dof coc scale, dof coc bias
     g_RenderState.exposureBuffer       = CreateBuffer(initialExposureState, sizeof(initialExposureState), BReadCompute | BWriteComputeBit, "CPAutoExposureBuffer");
-    g_RenderState.lightIndexCounter    = CreateBuffer(NULL, sizeof(u32)                                           , BWriteComputeBit, "CPLightIndexCounter");
 
     g_LightVisTransfer = SDL_CreateGPUTransferBuffer(g_GPUDevice, &(SDL_GPUTransferBufferCreateInfo){
         .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,
@@ -769,6 +770,28 @@ static SDL_GPUColorTargetInfo MakeHiZDepthTarget(WindowState* winstate) {
 static void UploadRenderSetEntities(RenderSet* set, RenderSetBuffers* buffers) {
     if (set->numEntities == 0) return;
     UpdateGPUBufferCycle(buffers->entity, set->entities, set->numEntities * sizeof(Entity), 0ull, true);
+}
+
+bool g_LateDrawsActive;
+
+// two phase occlusion, second half of CullScene: re-tests what the early camera cull's Hi-Z (last frame's) rejected
+static void CullSceneLate(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags flags)
+{
+    Scene* scene = GetActiveScene();
+    DispatchCullDrawArgsLate(cmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->skinnedBuffers.draw, &scene->skinnedBuffers.drawLate, planes, viewProj, flags);
+    DispatchCullDrawArgsLate(cmd, &scene->surfaceSet, &scene->surfaceBuffers, &scene->transparentDrawBuffers, &scene->transparentDrawBuffersLate, planes, viewProj, flags | CullDrawFlag_Transparent);
+    DispatchCullDrawArgsLate(cmd, &scene->surfaceSet, &scene->surfaceBuffers, &scene->surfaceBuffers.draw, &scene->surfaceBuffers.drawLate, planes, viewProj, flags);
+    Scene* foliageScene = Foliage_GetScene();
+    if (foliageScene && foliageScene->surfaceSet.numGroups > 0)
+        DispatchCullDrawArgsLate(cmd, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
+                                 &foliageScene->surfaceBuffers.drawLate, planes, viewProj, flags);
+}
+
+static SDL_GPUColorTargetInfo MakeHiZDepthLoadTarget(WindowState* winstate) {
+    SDL_GPUColorTargetInfo target = MakeHiZDepthTarget(winstate);
+    target.load_op = SDL_GPU_LOADOP_LOAD;
+    target.cycle = false;
+    return target;
 }
 
 void CullScene(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags flags)
@@ -1049,7 +1072,9 @@ void Render(void)
         // would produce flicker, so the flag must be gated on enableHiZ rather than hardcoded on.
         SDL_PushGPUDebugGroup(passCmd, "cull_depth");
         CullDrawFlags cullFlags = CullDrawFlag_None;
-        if (enableHiZ) cullFlags |= CullDrawFlag_EnableHiZ;
+        // two phase occlusion: the early cull also lists what last frame's Hi-Z hid, the late cull below re-tests it
+        if (enableHiZ) cullFlags |= CullDrawFlag_EnableHiZ | CullDrawFlag_OccludedOutput;
+        g_LateDrawsActive = false;
         CullScene(passCmd, cameraFrustum, hiZViewProj, cullFlags);
 
         // foliage is not merged into SceneManager::ActiveScene, so it is culled by hand here.
@@ -1071,31 +1096,46 @@ void Render(void)
         });
         SDL_PopGPUDebugGroup(passCmd);
         ProfilerGpuSplit(&passCmd, GpuZone_CullDepth);
-        // Tiled Forward+: AO + light grid run off the prepass depth, then a single
-        // forward opaque pass shades everything into tex_color.
-        u32 tilesX = (renderW + FORWARD_TILE_SIZE - 1u) / FORWARD_TILE_SIZE;
-        u32 tilesY = (renderH + FORWARD_TILE_SIZE - 1u) / FORWARD_TILE_SIZE;
-        bool tilesFit = tilesX <= FORWARD_MAX_TILES_X && tilesY <= FORWARD_MAX_TILES_Y;
-        bool forwardLocalLights = g_RenderSettings.enableLocalLights && tilesFit;
-        tonemapTilesX = tilesX;
-        tonemapTileHeat = forwardLocalLights;
-        static bool s_tileBudgetWarned = false;
-        if (!tilesFit && !s_tileBudgetWarned) {
-            s_tileBudgetWarned = true;
-            AX_WARN("Forward+ render resolution exceeds the tile budget; local lights disabled");
+
+        // Hi-Z of this frame's early prepass: the late cull tests against it, the next frame's early cull reuses it
+        // (with this viewProj). Objects drawn late are missing from it, which only makes the next cull less strict.
+        SDL_PushGPUDebugGroup(passCmd, "hiz");
+        DispatchHiZBuildCompute(passCmd);
+        winstate->hiz_view_proj = viewProj;
+        winstate->hiz_valid = true;
+        if (enableHiZ)
+        {
+            SDL_PushGPUDebugGroup(passCmd, "late_cull_depth");
+            CullDrawFlags lateFlags = (cullFlags & ~CullDrawFlag_OccludedOutput) | CullDrawFlag_EnableHiZ;
+            CullSceneLate(passCmd, cameraFrustum, viewProj, lateFlags);
+            g_LateDrawsActive = true;
+            SDL_GPUColorTargetInfo        hiz_depth_load_target = MakeHiZDepthLoadTarget(winstate);
+            RenderDepth(passCmd, &(DepthPassContext){
+                .colorTarget       = &hiz_depth_load_target,
+                .depthTarget       = &main_depth_target,
+                .skinnedPipeline   = g_RenderState.skinned.depthPipeline,
+                .surfacePipeline   = g_RenderState.surface.depthPipeline,
+                .viewProj          = viewProj,
+                .cascadeIndex      = 0,
+                .flags             = DepthPassFlag_AlphaClip | DepthPassFlag_EnableLOD | DepthPassFlag_Late
+            });
+            SDL_PopGPUDebugGroup(passCmd);
         }
+        SDL_PopGPUDebugGroup(passCmd);
+        ProfilerGpuSplit(&passCmd, GpuZone_HiZ);
+        // Clustered forward: AO + light clusters run off the prepass depth, then a single
+        // forward opaque pass shades everything into tex_color. The fog reads the same clusters.
+        bool forwardLocalLights = g_RenderSettings.enableLocalLights;
+        tonemapTilesX = forwardLocalLights ? 1u : 0u; // the tonemap heat debug only checks for non zero
+        tonemapTileHeat = forwardLocalLights;
 
         SDL_PushGPUDebugGroup(passCmd, "screen_space");
         DispatchReconstructNormalCompute(passCmd, viewProj, renderW, renderH);
         Particles_Update(passCmd, viewProj, true);
         DispatchHBAOCompute(passCmd, g_RenderSettings.enableHBAO, renderW, renderH);
         DispatchContactShadowsCompute(passCmd, g_RenderSettings.enableContactShadows, viewProj, renderW, renderH);
-        // lights off: build a single empty tile and give the forward shaders a tile size that maps every pixel to it
-        u32 lightTileSize = forwardLocalLights ? FORWARD_TILE_SIZE : 0xFFFFFFFFu;
-        if (forwardLocalLights)
-            DispatchBuildLightGridCompute(passCmd, renderW, renderH, tilesX, tilesY, g_RenderState.numLights);
-        else
-            DispatchBuildLightGridCompute(passCmd, renderW, renderH, 1u, 1u, 0u);
+        // lights off: every cluster list stays empty
+        DispatchBuildLightGridCompute(passCmd, renderW, renderH, forwardLocalLights ? g_RenderState.numLights : 0u);
         SDL_PopGPUDebugGroup(passCmd);
         ProfilerGpuSplit(&passCmd, GpuZone_ScreenSpace);
         RenderSceneForward(&passCmd, &(ScenePassContext){
@@ -1104,10 +1144,9 @@ void Render(void)
             .depthTarget     = &forward_depth_target,
             .shadowCascades  = shadowCascades,
             .viewProj        = viewProj
-        }, renderW, renderH, tilesX, lightTileSize);
+        }, renderW, renderH, 0u, 0u); // the forward shaders find their light cluster from uv and view depth
         ProfilerGpuSplit(&passCmd, GpuZone_Particles);
-        SDL_PushGPUDebugGroup(passCmd, "hiz");
-        DispatchHiZBuildCompute(passCmd);
+        SDL_PushGPUDebugGroup(passCmd, "light_visibility");
 
         // Per-light visibility readback (one frame of latency) for shadow assignment.
         // The forward light-grid pass fills lightVisibilityBuffer. Only issue when the
@@ -1123,10 +1162,7 @@ void Render(void)
             submitLightVisReadback = true;
         }
 
-        winstate->hiz_view_proj = viewProj;
-        winstate->hiz_valid = true;
         SDL_PopGPUDebugGroup(passCmd);
-        ProfilerGpuSplit(&passCmd, GpuZone_HiZ);
     }
 
     if (!scene) Particles_Update(passCmd, viewProj, false);
@@ -1244,11 +1280,14 @@ void DestroyDrawBuffers(DrawBuffers* draw)
 {
     if (draw->sparseIndices)   SDL_ReleaseGPUBuffer(g_GPUDevice, draw->sparseIndices);
     if (draw->args)            SDL_ReleaseGPUBuffer(g_GPUDevice, draw->args);
+    if (draw->occludedList)    SDL_ReleaseGPUBuffer(g_GPUDevice, draw->occludedList);
+    if (draw->occludedArgs)    SDL_ReleaseGPUBuffer(g_GPUDevice, draw->occludedArgs);
 }
 
 void DestroyRenderSetBuffers(RenderSetBuffers* buffers)
 {
     DestroyDrawBuffers(&buffers->draw);
+    DestroyDrawBuffers(&buffers->drawLate);
     if (buffers->entity)               SDL_ReleaseGPUBuffer(g_GPUDevice, buffers->entity);
     if (buffers->primitiveGroup)       SDL_ReleaseGPUBuffer(g_GPUDevice, buffers->primitiveGroup);
     if (buffers->primitiveGroupLOD)    SDL_ReleaseGPUBuffer(g_GPUDevice, buffers->primitiveGroupLOD);
@@ -1274,7 +1313,6 @@ void DestroyPipeline(void)
     if (g_RenderState.lightVisibilityBuffer)      SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightVisibilityBuffer);
     if (g_RenderState.lightGridBuffer)            SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightGridBuffer);
     if (g_RenderState.lightIndexBuffer)           SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightIndexBuffer);
-    if (g_RenderState.lightIndexCounter)          SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightIndexCounter);
     if (g_RenderState.exposureBuffer)             SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.exposureBuffer);
     if (g_LightVisFence)                        SDL_ReleaseGPUFence(g_GPUDevice, g_LightVisFence);
     if (g_LightVisTransfer)                     SDL_ReleaseGPUTransferBuffer(g_GPUDevice, g_LightVisTransfer);

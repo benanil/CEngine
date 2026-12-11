@@ -200,6 +200,7 @@ static void DrawRenderBufferDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* 
     const RenderSetBuffers*  buffers   = isSkinned ? &scene->skinnedBuffers : &scene->surfaceBuffers;
     const RenderSet*         renderSet = isSkinned ? &scene->skinnedSet     : &scene->surfaceSet;
     SDL_GPUGraphicsPipeline* pipeline  = isSkinned ? ctx->skinnedPipeline   : ctx->surfacePipeline;
+    const DrawBuffers*       draw      = (ctx->flags & DepthPassFlag_Late) ? &buffers->drawLate : &buffers->draw;
     if (renderSet->numGroups <= 1) return;
     if (!isSkinned && scene->leafShading) // point and spot shadows stay still
     {
@@ -217,7 +218,7 @@ static void DrawRenderBufferDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* 
     u32 count = 0;
     storageBuffers[count++] = buffers->entity;
     storageBuffers[count++] = buffers->primitiveGroup;
-    storageBuffers[count++] = buffers->draw.sparseIndices;
+    storageBuffers[count++] = draw->sparseIndices;
     if (isSkinned) storageBuffers[count++] = scene->animSystem.boneBuffer;
     if (useShadow) storageBuffers[count++] = ctx->shadowMatrixBuffer;
     if (isSkinned) storageBuffers[count++] = buffers->primitiveGroupLOD;
@@ -241,7 +242,7 @@ static void DrawRenderBufferDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* 
         depthParams.cameraPosition[3] = 0.0f;
         SDL_PushGPUVertexUniformData(cmd, 0, &depthParams, sizeof(depthParams));
     }
-    SDL_DrawGPUIndexedPrimitivesIndirect(pass, buffers->draw.args, 0, renderSet->numGroups * MESH_LOD_COUNT);
+    SDL_DrawGPUIndexedPrimitivesIndirect(pass, draw->args, 0, renderSet->numGroups * MESH_LOD_COUNT);
 }
 
 void RenderDepth(SDL_GPUCommandBuffer* cmd, const DepthPassContext* ctx)
@@ -279,8 +280,11 @@ void RenderDepth(SDL_GPUCommandBuffer* cmd, const DepthPassContext* ctx)
         DrawRenderBufferDepth(cmd, pass, false, foliageScene, surfaceVertex, foliageAlbedoSampler, ctx, foliageFragmentBuffers);
     }
 
-    // terrain casts sun shadows only, local light shadow passes skip it
-    if (ctx->flags & DepthPassFlag_ShadowCascades)
+    // terrain casts sun shadows only, local light shadow passes skip it. the late pass only redraws meshes
+    if (ctx->flags & DepthPassFlag_Late)
+    {
+    }
+    else if (ctx->flags & DepthPassFlag_ShadowCascades)
     {
         // this cascade's culled list, see RendererCullTerrainShadowDraws
         u32 offset = ctx->cascadeIndex * g_NumTerrainShadowDraws * sizeof(SDL_GPUIndexedIndirectDrawCommand);
@@ -447,6 +451,10 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     DrawRenderBufferForward(cmd, pass, true, scene, &scene->skinnedSet, &scene->skinnedBuffers, &scene->skinnedBuffers.draw,
                             g_RenderState.skinned.forwardPipeline, skinnedVertex, fragmentSamplers, fragmentBuffers,
                             &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
+    if (g_LateDrawsActive)
+        DrawRenderBufferForward(cmd, pass, true, scene, &scene->skinnedSet, &scene->skinnedBuffers, &scene->skinnedBuffers.drawLate,
+                                g_RenderState.skinned.forwardPipeline, skinnedVertex, fragmentSamplers, fragmentBuffers,
+                                &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
 
     SDL_PopGPUDebugGroup(cmd);
     SplitForwardPass(&cmd, &pass, &color, &depth, GpuZone_Skinned);
@@ -456,6 +464,10 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     DrawRenderBufferForward(cmd, pass, false, scene, &scene->surfaceSet, &scene->surfaceBuffers, &scene->surfaceBuffers.draw,
                             g_RenderState.surface.forwardPipeline, surfaceVertex, fragmentSamplers, fragmentBuffers,
                             &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
+    if (g_LateDrawsActive)
+        DrawRenderBufferForward(cmd, pass, false, scene, &scene->surfaceSet, &scene->surfaceBuffers, &scene->surfaceBuffers.drawLate,
+                                g_RenderState.surface.forwardPipeline, surfaceVertex, fragmentSamplers, fragmentBuffers,
+                                &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
 
     SDL_PopGPUDebugGroup(cmd);
     SplitForwardPass(&cmd, &pass, &color, &depth, GpuZone_Meshes);
@@ -488,6 +500,13 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
                                       .viewProj        = ctx->viewProj,
                                       .flags           = DepthPassFlag_AlphaClip
                                   }, foliageFragmentBuffers);
+            if (g_LateDrawsActive)
+                DrawRenderBufferDepth(cmd, pass, false, foliageScene, surfaceVertex, foliageFragmentSamplers[0],
+                                      &(DepthPassContext){
+                                          .surfacePipeline = g_RenderState.foliageDepthPipeline,
+                                          .viewProj        = ctx->viewProj,
+                                          .flags           = DepthPassFlag_AlphaClip | DepthPassFlag_Late
+                                      }, foliageFragmentBuffers);
             SDL_PopGPUDebugGroup(cmd);
             foliagePipeline = g_RenderState.foliageForwardPipeline;
         }
@@ -495,6 +514,10 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
         DrawRenderBufferForward(cmd, pass, false, foliageScene, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
                                 foliagePipeline, surfaceVertex, foliageFragmentSamplers, foliageFragmentBuffers,
                                 &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
+        if (g_LateDrawsActive)
+            DrawRenderBufferForward(cmd, pass, false, foliageScene, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.drawLate,
+                                    foliagePipeline, surfaceVertex, foliageFragmentSamplers, foliageFragmentBuffers,
+                                    &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
     }
 
     SDL_PopGPUDebugGroup(cmd);
@@ -505,6 +528,10 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     DrawRenderBufferForward(cmd, pass, false, scene, &scene->surfaceSet, &scene->surfaceBuffers, &scene->transparentDrawBuffers,
                             g_RenderState.transparentForwardPipeline, surfaceVertex, fragmentSamplers, fragmentBuffers,
                             &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
+    if (g_LateDrawsActive)
+        DrawRenderBufferForward(cmd, pass, false, scene, &scene->surfaceSet, &scene->surfaceBuffers, &scene->transparentDrawBuffersLate,
+                                g_RenderState.transparentForwardPipeline, surfaceVertex, fragmentSamplers, fragmentBuffers,
+                                &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
 
     SDL_PopGPUDebugGroup(cmd);
 

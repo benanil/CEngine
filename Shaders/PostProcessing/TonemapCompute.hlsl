@@ -220,12 +220,16 @@ float3 ApplyTileHeatDebug(float3 color, uint2 pixel)
     if ((enableFlags & TONEMAP_FLAG_TILE_HEAT) == 0u || tilesX == 0u)
         return color;
 
-    uint2 tile = pixel / FORWARD_TILE_SIZE;
-    uint lightCount = sLightGrid[tile.y * tilesX + tile.x].y;
+    // busiest cluster of this pixel's column (BuildLightGridCompute)
+    float2 uv = (float2(pixel) + 0.5f) / float2(outputSize);
+    uint2 column = min(uint2(uv * float2(FROXEL_X, FROXEL_Y)) / FROXEL_GROUP_SIZE, uint2(LIGHT_CLUSTER_X - 1u, LIGHT_CLUSTER_Y - 1u));
+    uint lightCount = 0u;
+    for (uint z = 0u; z < LIGHT_CLUSTER_Z; z++)
+        lightCount = max(lightCount, sLightGrid[(z * LIGHT_CLUSTER_Y + column.y) * LIGHT_CLUSTER_X + column.x].y);
     if (lightCount == 0u)
         return color;
 
-    float heat = sqrt(saturate(float(lightCount) / float(MAX_LIGHTS_PER_TILE)));
+    float heat = sqrt(saturate(float(lightCount) / float(MAX_LIGHTS_PER_CLUSTER)));
     color = lerp(color, float3(1.0f, 0.0f, 0.0f), heat);
 #endif
     return color;

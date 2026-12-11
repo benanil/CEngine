@@ -47,28 +47,16 @@ VSOutput MakeAtlasOutput(float4 clip, uint face)
     return output;
 }
 
-#ifdef IS_WEB
 VSOutput vert(VSInput input, uint instanceID : SV_InstanceID)
-#else
-VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("DrawIndex")]] uint drawID : DRAWINDEX)
-#endif
 {
     uint face = instanceID % POINT_SHADOW_FACE_COUNT;
     uint entityInstanceID = instanceID / POINT_SHADOW_FACE_COUNT;
-#ifdef IS_WEB
-    // web: no DrawIndex, entityInstanceID is the sparse index slot (firstInstance contract in CullDrawArgsCompute.hlsl)
+    // no DrawIndex: entityInstanceID is the sparse index slot (firstInstance contract in CullDrawArgsCompute.hlsl)
     uint denseIdx = sDrawSparseIndices[entityInstanceID];
     Entity entity = sEntities[denseIdx];
     uint primitiveIdx = EntityGetPrimitiveID(entity);
     uint lod = entityInstanceID / MAX_ENTITY;
     PrimitiveGroup group = sPrimitiveGroups[primitiveIdx];
-#else
-    uint primitiveIdx = drawID / MESH_LOD_COUNT;
-    uint lod = drawID - primitiveIdx * MESH_LOD_COUNT;
-    PrimitiveGroup group = sPrimitiveGroups[primitiveIdx];
-    uint denseIdx = sDrawSparseIndices[lod * MAX_ENTITY + PrimitiveGroup_EntityOffset(group) + entityInstanceID];
-    Entity entity = sEntities[denseIdx];
-#endif
     float3 aabbMin = PrimitiveGroup_AABBMin(group);
     float3 aabbMax = PrimitiveGroup_AABBMax(group);
 

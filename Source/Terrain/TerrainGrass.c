@@ -1,4 +1,12 @@
 #include "Include/Terrain.h"
+// generated per shader slot counts, written by Shaders/CompileShaders.py with the shader headers
+#if defined(PLATFORM_MACOSX)
+#include "Shaders/msl/ShaderResources.h"
+#elif defined(IS_WEB)
+#include "Shaders/wgsl/ShaderResources.h"
+#else
+#include "Shaders/spv/ShaderResources.h"
+#endif
 #include "Source/Terrain/TerrainInternal.h"
 #include "Source/Rendering/RenderingInternal.h"
 #include "Include/Graphics.h"
@@ -225,22 +233,19 @@ static void TerrainGrassCreatePipeline(TerrainGrassState* tf)
     };
 
     SDL_GPUShader* vert = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .code = Shaders_GrassVert_spv,
+        .code = Shaders_GrassVert_spv, SHADER_RESOURCES_GrassVert,
         .code_size = sizeof(Shaders_GrassVert_spv),
         .format = AX_GPU_SHADER_FORMAT,
         .stage = SDL_GPU_SHADERSTAGE_VERTEX,
         .entrypoint = "vert",
-        .num_uniform_buffers = 2,
-        .num_samplers = 1,
-        .num_storage_buffers = 3
+
     });
     SDL_GPUShader* frag = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .code = Shaders_GrassFrag_spv,
+        .code = Shaders_GrassFrag_spv, SHADER_RESOURCES_GrassFrag,
         .code_size = sizeof(Shaders_GrassFrag_spv),
         .format = AX_GPU_SHADER_FORMAT,
         .stage = SDL_GPU_SHADERSTAGE_FRAGMENT,
         .entrypoint = "frag",
-        .num_samplers = 1
     });
     CHECK_CREATE(vert, "Grass Vertex Shader");
     CHECK_CREATE(frag, "Grass Fragment Shader");

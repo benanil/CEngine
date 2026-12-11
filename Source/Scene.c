@@ -105,7 +105,8 @@ void Scene_Init(Scene* scene)
     RenderSet_SetHookScene(&scene->surfaceSet, scene);
     CreateRenderSetBuffers(&scene->skinnedBuffers, MAX_ANIM_INSTANCES, MAX_GROUP);
     CreateRenderSetBuffers(&scene->surfaceBuffers, MAX_ENTITY, MAX_GROUP);
-    CreateDrawBuffers(&scene->transparentDrawBuffers, MAX_ENTITY, MAX_GROUP);
+    CreateDrawBuffers(&scene->transparentDrawBuffers, MAX_ENTITY, MAX_GROUP, true);
+    CreateDrawBuffers(&scene->transparentDrawBuffersLate, MAX_ENTITY, MAX_GROUP, false);
 
     TextureSystem_Init(&scene->textureSystem);
     AnimationSystem_Init(&scene->animSystem);
@@ -132,6 +133,7 @@ void Scene_Destroy(Scene* scene)
     DestroyRenderSetBuffers(&scene->skinnedBuffers);
     DestroyRenderSetBuffers(&scene->surfaceBuffers);
     DestroyDrawBuffers(&scene->transparentDrawBuffers);
+    DestroyDrawBuffers(&scene->transparentDrawBuffersLate);
     TextureSystem_Destroy(&scene->textureSystem);
     AnimationSystem_Destroy(&scene->animSystem);
     RenderSet_Destroy(&scene->skinnedSet);

@@ -1,6 +1,6 @@
 // Froxel volumetric fog, pass 1: per froxel density and in-scattered light (sun with cascade shadows,
 // ambient fog color, point and spot lights with their shadow maps), blended with the reprojected
-// previous frame. One 4x4x4 cluster per workgroup, the local lights are culled per cluster first.
+// previous frame. One 4x4x4 cluster per workgroup, its local lights come from BuildLightGridCompute.
 #include "../../Include/RenderLimits.h"
 #include "../CommonStructs.hlsl"
 #include "../Shadow/Shadow.hlsl"
@@ -35,6 +35,8 @@ StructuredBuffer<LightGPU>            sLights             : register(t5, space0)
 StructuredBuffer<PointShadowMatrix>   PointShadowMatrices : register(t6, space0);
 StructuredBuffer<PointShadowMatrix>   SpotShadowMatrices  : register(t7, space0);
 StructuredBuffer<ShadowCascadeBuffer> sShadowCascades     : register(t8, space0);
+StructuredBuffer<uint2>               sLightGrid          : register(t9, space0);  // BuildLightGridCompute clusters
+StructuredBuffer<uint>                sLightIndex         : register(t10, space0);
 SamplerState ShadowSampler      : register(s0, space0);
 SamplerState PointShadowSampler : register(s1, space0);
 SamplerState SpotShadowSampler  : register(s2, space0);
@@ -51,13 +53,6 @@ SamplerState NoiseSampler       : register(s4, space0); // bilinear, repeat
 #define FROXEL_HISTORY_WEIGHT 0.9f
 #define FROXEL_SUN_RADIANCE   float3(12.0f, 11.6f, 10.8f) // float3(3.0, 2.9, 2.7) * 4, same sun as ApplyPBR
 
-groupshared float3 gClusterMin;
-groupshared float3 gClusterMax;
-groupshared uint   gLightCount;
-groupshared uint   gLightList[FROXEL_MAX_CLUSTER_LIGHTS];
-#ifdef IS_WEB
-groupshared float3 gClusterCorners[8]; // no subgroups on WebGPU core, the 8 corners meet in LDS instead
-#endif
 
 float3 FroxelWorldPosition(float3 rayDir, float viewDepth)
 {
@@ -132,87 +127,11 @@ float3 FroxelLocalLight(LightGPU light, float3 worldPos, float3 rayDir, float g)
     return LightGPU_Color(light) * LightGPU_Intensity(light) * attenuation * shadow * phase;
 }
 
-void CullClusterLights(uint3 groupId, uint groupIndex)
-{
-    if (groupIndex == 0u)
-        gLightCount = 0u;
-    // cluster bounds: lanes 0..7 each build one corner, widened by half a slice on both depth sides for the jitter.
-    // the 8 lanes always share the first wave, so a wave min / max reduces them without groupshared atomics
-    if (groupIndex < 8u)
-    {
-        float2 uv0 = float2(groupId.xy * FROXEL_GROUP_SIZE) / float2(FROXEL_X, FROXEL_Y);
-        float2 uv1 = min(float2((groupId.xy + 1u) * FROXEL_GROUP_SIZE) / float2(FROXEL_X, FROXEL_Y), 1.0f);
-        float depth0 = FroxelSliceToDepth(saturate((float(groupId.z * FROXEL_GROUP_SIZE) - 0.5f) / float(FROXEL_Z)));
-        float depth1 = FroxelSliceToDepth(saturate((float((groupId.z + 1u) * FROXEL_GROUP_SIZE) + 0.5f) / float(FROXEL_Z)));
-        if (groupId.z == 0u)
-            depth0 = 0.0f;
-
-        float2 uv = float2((groupIndex & 1u) != 0u ? uv1.x : uv0.x, (groupIndex & 2u) != 0u ? uv1.y : uv0.y);
-        float depth = (groupIndex & 4u) != 0u ? depth1 : depth0;
-        float3 corner = FroxelWorldPosition(FroxelViewRay(invViewProj, cameraPosition.xyz, uv), depth);
-#ifdef IS_WEB
-        gClusterCorners[groupIndex] = corner;
-#else
-        float3 minP = WaveActiveMin(corner);
-        float3 maxP = WaveActiveMax(corner);
-        if (groupIndex == 0u)
-        {
-            gClusterMin = minP;
-            gClusterMax = maxP;
-        }
-#endif
-    }
-    GroupMemoryBarrierWithGroupSync();
-
-    const uint groupThreads = FROXEL_GROUP_SIZE * FROXEL_GROUP_SIZE * FROXEL_GROUP_SIZE;
-#ifdef IS_WEB
-    float3 clusterMin = gClusterCorners[0];
-    float3 clusterMax = gClusterCorners[0];
-    [unroll]
-    for (uint c = 1u; c < 8u; c++)
-    {
-        clusterMin = min(clusterMin, gClusterCorners[c]);
-        clusterMax = max(clusterMax, gClusterCorners[c]);
-    }
-#else
-    float3 clusterMin = gClusterMin;
-    float3 clusterMax = gClusterMax;
-#endif
-    for (uint i = groupIndex; i < numLights; i += groupThreads)
-    {
-        LightGPU light = sLights[i];
-        float radius = max(light.positionRadius.w, 0.001f);
-        float3 closest = clamp(light.positionRadius.xyz, clusterMin, clusterMax);
-        float3 delta = closest - light.positionRadius.xyz;
-        bool hit = dot(delta, delta) < radius * radius;
-#ifdef IS_WEB
-        // no subgroups: one groupshared atomic per hit lane
-        if (hit)
-        {
-            uint slot;
-            InterlockedAdd(gLightCount, 1u, slot);
-            if (slot < FROXEL_MAX_CLUSTER_LIGHTS)
-                gLightList[slot] = i;
-        }
-#else
-        // one groupshared atomic per wave, lanes take consecutive slots by prefix count
-        uint hits = WaveActiveCountBits(hit);
-        uint base = 0u;
-        if (hits != 0u && WaveIsFirstLane())
-            InterlockedAdd(gLightCount, hits, base);
-        base = WaveReadLaneFirst(base);
-        uint slot = base + WavePrefixCountBits(hit);
-        if (hit && slot < FROXEL_MAX_CLUSTER_LIGHTS)
-            gLightList[slot] = i;
-#endif
-    }
-    GroupMemoryBarrierWithGroupSync();
-}
-
 [numthreads(FROXEL_GROUP_SIZE, FROXEL_GROUP_SIZE, FROXEL_GROUP_SIZE)]
 void main(uint3 tid : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
 {
-    CullClusterLights(groupId, groupIndex);
+    // this workgroup is one light cluster of BuildLightGridCompute (same 4x4x4 froxel partition)
+    uint2 cell = sLightGrid[(groupId.z * LIGHT_CLUSTER_Y + groupId.y) * LIGHT_CLUSTER_X + groupId.x];
     if (tid.x >= FROXEL_X || tid.y >= FROXEL_Y || tid.z >= FROXEL_Z) return;
 
     float2 uv = (float2(tid.xy) + 0.5f) / float2(FROXEL_X, FROXEL_Y);
@@ -235,10 +154,9 @@ void main(uint3 tid : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint grou
         inscatter += FROXEL_SUN_RADIANCE * sunColor.rgb * saturate(shadow) * phase;
     }
 
-    uint lightCount = min(gLightCount, FROXEL_MAX_CLUSTER_LIGHTS);
     float3 local = float3(0.0f, 0.0f, 0.0f);
-    for (uint i = 0u; i < lightCount; i++)
-        local += FroxelLocalLight(sLights[gLightList[i]], worldPos, rayDir, g);
+    for (uint i = 0u; i < cell.y; i++)
+        local += FroxelLocalLight(sLights[sLightIndex[cell.x + i]], worldPos, rayDir, g);
     inscatter += local * sunColor.w;
 
     // scattering albedo 1: scattering == extinction

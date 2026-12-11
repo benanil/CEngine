@@ -69,15 +69,14 @@
 #define MAX_LINE_COUNT (MAX_ENTITY * 100)
 #define MAX_LIGHT_COUNT 1024u
 
-// Tiled Forward+ light culling. One screen tile is FORWARD_TILE_SIZE pixels square;
-// each tile keeps up to MAX_LIGHTS_PER_TILE local light indices. The grid/index buffers
-// are sized for FORWARD_MAX_TILES (covers up to 4096x2560 render resolution); larger
-// resolutions are clamped on the CPU side.
-#define FORWARD_TILE_SIZE     16u
-#define MAX_LIGHTS_PER_TILE   32u
-#define FORWARD_MAX_TILES_X   256u
-#define FORWARD_MAX_TILES_Y   160u
-#define FORWARD_MAX_TILES     (FORWARD_MAX_TILES_X * FORWARD_MAX_TILES_Y)
+// Clustered light culling (BuildLightGridCompute), shared by the forward shaders and the froxel fog. One cluster is
+// FROXEL_GROUP_SIZE^3 froxels (the fog inject workgroup), the last depth slice reaches to infinity for surfaces past
+// FROXEL_FAR. Each cluster keeps up to MAX_LIGHTS_PER_CLUSTER local light indices at a fixed offset.
+#define LIGHT_CLUSTER_X          (FROXEL_X / FROXEL_GROUP_SIZE)
+#define LIGHT_CLUSTER_Y          ((FROXEL_Y + FROXEL_GROUP_SIZE - 1u) / FROXEL_GROUP_SIZE)
+#define LIGHT_CLUSTER_Z          (FROXEL_Z / FROXEL_GROUP_SIZE)
+#define LIGHT_CLUSTER_COUNT      (LIGHT_CLUSTER_X * LIGHT_CLUSTER_Y * LIGHT_CLUSTER_Z)
+#define MAX_LIGHTS_PER_CLUSTER   FROXEL_MAX_CLUSTER_LIGHTS
 
 // compute particles: one ring pool, emits past the pool size or the per frame request limit are dropped
 #define PARTICLE_MAX       131072u

@@ -29,6 +29,7 @@ typedef enum DepthPassFlags_
     DepthPassFlag_SpotShadowSides  = 1u << 2,
     DepthPassFlag_AlphaClip        = 1u << 3,
     DepthPassFlag_EnableLOD        = 1u << 4,
+    DepthPassFlag_Late             = 1u << 5, // two phase occlusion: draw the late (disoccluded) draw buffers
     DepthPassFlag_AnyShadow        = DepthPassFlag_ShadowCascades | DepthPassFlag_PointShadowSides | DepthPassFlag_SpotShadowSides,
 } DepthPassFlags;
 
@@ -57,7 +58,9 @@ typedef enum CullDrawFlags_
     // writes to transparent buffers in gpu
     CullDrawFlag_Transparent         = 1u << 5u,
     // will not draw transparent objects
-    CullDrawFlag_ExcludeTransparent  = 1u << 6u // not used in gpu
+    CullDrawFlag_ExcludeTransparent  = 1u << 6u, // not used in gpu
+    CullDrawFlag_OccludedOutput      = 1u << 7u, // two phase occlusion: early cull lists the Hi-Z rejected entities
+    CullDrawFlag_Late                = 1u << 8u  // set by DispatchCullDrawArgsLate
 } CullDrawFlags;
 
 typedef struct ScenePassContext_
@@ -166,11 +169,24 @@ void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet
                                  u32               instanceMultiplier,
                                  const f32         cullSphere[4]);
 
+// two phase occlusion, second half: re-tests the entities the early cull of earlyDraw rejected by the Hi-Z
+// (CullDrawFlag_OccludedOutput) against the current Hi-Z, the visible ones go to lateDraw
+void DispatchCullDrawArgsLate(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet,
+                              RenderSetBuffers* buffers,
+                              DrawBuffers*      earlyDraw,
+                              DrawBuffers*      lateDraw,
+                              FrustumPlanes     frustumPlanes,
+                              mat4x4            viewProj,
+                              CullDrawFlags     flags);
+
+// true while this frame's camera passes also draw the late draw buffers (set in Render)
+extern bool g_LateDrawsActive;
+
 void DispatchHiZBuildCompute(SDL_GPUCommandBuffer* cmd);
 void DispatchHBAOCompute(SDL_GPUCommandBuffer* cmd, bool enabled, u32 width, u32 height);
 void DispatchContactShadowsCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4x4 viewProj, u32 width, u32 height);
 void DispatchReconstructNormalCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj, u32 width, u32 height);
-void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, u32 tilesX, u32 tilesY, u32 numLights);
+void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, u32 numLights);
 // updates g_RenderState.exposureBuffer: exposure from last frame's PostSPD luminance sums, dof focus and CoC
 // scale/bias for this frame. run after the Hi-Z depth is built and before DispatchPostSPDCompute
 void DispatchAutoExposureAdaptCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);

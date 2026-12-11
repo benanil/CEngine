@@ -13,16 +13,11 @@ cbuffer HiZSPDParams : register(b0, space2)
     uint   padding1;
 };
 
-#ifdef IS_WEB
-// web: the source is a read-only storage texture (SDL binds a mip 0 only view), a sampled view would cover every
-// mip and conflict with the storage writes to mips 1..7 in the same pass. NonWritable = decoration 24.
-// Only 7 RW mips (Mip1..Mip7, mips <= 7), so the stage stays at 8 storage textures with the source.
+// the source is a read-only storage texture: a sampled view would cover every mip and conflict with the storage
+// writes to the other mips in the same pass (WebGPU binds a mip 0 only view). NonWritable = decoration 24.
+// Web has only 7 RW mips (Mip1..Mip7, mips <= 7), so its stage stays at 8 storage textures with the source.
 [[vk::image_format("r32f")]] [[vk::ext_decorate(24)]] [[vk::binding(0, 0)]] RWTexture2D<float> SourceHiZ;
 #define LOAD_SOURCE_HIZ(p) SourceHiZ[p]
-#else
-Texture2D<float> SourceHiZ : register(t0, space0);
-#define LOAD_SOURCE_HIZ(p) SourceHiZ.Load(int3(p, 0))
-#endif
 
 [[vk::image_format("r32f")]] RWTexture2D<float> Mip1 : register(u0, space1);
 [[vk::image_format("r32f")]] RWTexture2D<float> Mip2 : register(u1, space1);

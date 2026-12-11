@@ -1,16 +1,10 @@
 #include "MLAACommon.hlsl"
 
 Texture2D<float4> SourceTexture : register(t0, space0);
-#ifdef IS_WEB
-// web: SDL binds these as read-only storage textures (WGSL texture_storage_2d<fmt, read>, NonWritable = decoration 24)
+// SDL binds these as read-only storage textures (WGSL texture_storage_2d<fmt, read>, NonWritable = decoration 24)
 [[vk::image_format("r32ui")]] [[vk::ext_decorate(24)]] [[vk::binding(1, 0)]] RWTexture2D<uint> EdgeMaskTexture;
 [[vk::image_format("rg32ui")]] [[vk::ext_decorate(24)]] [[vk::binding(2, 0)]] RWTexture2D<uint2> EdgeCountTexture;
 #define LOAD_EDGE(tex, p) tex[p]
-#else
-Texture2D<uint> EdgeMaskTexture : register(t1, space0);
-Texture2D<uint2> EdgeCountTexture : register(t2, space0);
-#define LOAD_EDGE(tex, p) tex.Load(int3(p, 0))
-#endif
 [[vk::image_format("rgba8")]] RWTexture2D<float4> OutputTexture : register(u0, space1);
 
 // OPTIMIZATION: Bypassed SamplerState entirely.

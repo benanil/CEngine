@@ -4,15 +4,76 @@
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_time.h>
 
+// sampled on every backend: the cull reads several hi-z mips, a webgpu storage view covers one
 static void CullBindHiZ(SDL_GPUComputePass* pass, SDL_GPUTexture* hiZTexture)
 {
-#ifdef IS_WEB
-    // sampled on web: the cull reads several mips and a webgpu storage view covers one
     SDL_GPUTextureSamplerBinding binding = { .texture = hiZTexture, .sampler = g_RenderState.hiZSampler };
     SDL_BindGPUComputeSamplers(pass, 0, &binding, 1);
-#else
-    SDL_BindGPUComputeStorageTextures(pass, 0, &hiZTexture, 1);
-#endif
+}
+
+typedef struct CullDrawParams_
+{
+    FrustumPlanes planes;
+    FrustumPlanes cameraPlanes;
+    mat4x4 viewProjection;
+    f32 cullSphere[4];
+    u32 numEntities;
+    u32 numPrimitiveGroups;
+    u32 modeAndFlags;
+    u32 _pad0;
+    u32 hiZSize[2];
+    u32 hiZMipCount;
+    f32 hiZDepthBias;
+    u32 sparseIndexLODStride;
+    f32 lodDistanceModifier;
+    u32 instanceMultiplier;
+    u32 _pad1;
+    u32 padding[2];
+} CullDrawParams;
+
+#define CULL_MODE_RESET 0u
+#define CULL_MODE_CULL  1u
+#define CULL_MODE_LATE  2u
+
+static void FillCullDrawParams(CullDrawParams* params, RenderSet* renderSet, FrustumPlanes frustumPlanes, mat4x4 viewProj,
+                               CullDrawFlags flags, u32 instanceMultiplier, const f32 cullSphere[4])
+{
+    WindowState* winstate = &g_WindowState;
+    u8 isShadow = (flags & CullDrawFlag_Shadow) != 0;
+    MemsetZero(params, sizeof(*params));
+    MemCopy(&params->planes, frustumPlanes.planes, sizeof(FrustumPlanes));
+    if (isShadow) MemCopy(&params->cameraPlanes, g_Camera.frustumPlanes.planes, sizeof(FrustumPlanes));
+    params->numPrimitiveGroups = renderSet->numGroups;
+    params->numEntities    = renderSet->numEntities;
+    params->modeAndFlags   = CULL_MODE_RESET | (flags << 8);
+    params->viewProjection = viewProj;
+    params->hiZSize[0]     = winstate->hiz_width;
+    params->hiZSize[1]     = winstate->hiz_height;
+    params->hiZMipCount    = winstate->hiz_mip_count;
+    params->hiZDepthBias   = 0.02f;
+    params->sparseIndexLODStride = renderSet->maxEntities;
+    Scene* foliageScene = Foliage_GetScene();
+    // foliage is dense, it switches to the cheaper lods sooner
+    f32 lodScale = (foliageScene && renderSet == &foliageScene->surfaceSet) ? 0.5f : 1.0f;
+    params->lodDistanceModifier = Maxf32((g_RenderSettings.lodDistanceModifier + isShadow) * lodScale, 0.001f);
+    params->instanceMultiplier = Maxu32(instanceMultiplier, 1u);
+    if (cullSphere) MemCopy(params->cullSphere, cullSphere, sizeof(params->cullSphere));
+    else MemCopy(params->cullSphere, &g_Camera.position.x, sizeof(float3));
+}
+
+// one dispatch per compute pass: SDL_GPU does not synchronize dispatches within a pass, so running reset
+// (mode 0) and cull (mode 1) together causes race conditions that zero out instance counts
+static SDL_GPUComputePass* BeginCullPass(SDL_GPUCommandBuffer* cmd, RenderSetBuffers* buffers,
+                                         const SDL_GPUStorageBufferReadWriteBinding rwBindings[8],
+                                         const CullDrawParams* params)
+{
+    SDL_GPUBuffer* roBuffers[3] = { buffers->entity, buffers->primitiveGroup, buffers->primitiveGroupLOD };
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, NULL, 0, rwBindings, 8);
+    SDL_BindGPUComputePipeline(pass, g_CullDrawArgsComputePipeline);
+    SDL_BindGPUComputeStorageBuffers(pass, 0, roBuffers, SDL_arraysize(roBuffers));
+    if (g_WindowState.tex_hiz) CullBindHiZ(pass, g_WindowState.tex_hiz);
+    SDL_PushGPUComputeUniformData(cmd, 0, params, sizeof(*params));
+    return pass;
 }
 
 void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet,
@@ -26,93 +87,83 @@ void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet
 {
     if (renderSet->numGroups == 0) return;
     CHECK_CREATE(g_CullDrawArgsComputePipeline, "Cull Draw Args Compute Pipeline");
-    struct {
-        FrustumPlanes planes;
-        FrustumPlanes cameraPlanes;
-        mat4x4 viewProjection;
-        f32 cullSphere[4];
-        u32 numEntities;
-        u32 numPrimitiveGroups;
-        u32 modeAndFlags;
-        u32 _pad0;
-        u32 hiZSize[2];
-        u32 hiZMipCount;
-        f32 hiZDepthBias;
-        u32 sparseIndexLODStride;
-        f32 lodDistanceModifier;
-        u32 instanceMultiplier;
-        u32 _pad1;
-        u32 padding[2];
-    } params;
+    if (!drawBuffers->occludedList)
+    {
+        AX_WARN("cull draw args needs draw buffers with occlusion lists (the early ones)");
+        return;
+    }
 
-    WindowState* winstate = &g_WindowState;
-    SDL_GPUTexture* hiZTexture = winstate->tex_hiz;
-    u32 hiZWidth = winstate->hiz_width;
-    u32 hiZHeight = winstate->hiz_height;
-    u32 hiZMipCount = winstate->hiz_mip_count;
-    u8 isShadow = (flags & CullDrawFlag_Shadow) != 0;
-    MemCopy(&params.planes, frustumPlanes.planes, sizeof(FrustumPlanes));
-    if (isShadow) MemCopy(&params.cameraPlanes, g_Camera.frustumPlanes.planes, sizeof(FrustumPlanes));
-    params.numPrimitiveGroups = renderSet->numGroups;
-    params.numEntities    = renderSet->numEntities;
-    params.modeAndFlags   = 0 | (flags << 8);
-    params.viewProjection = viewProj;
-    params.hiZSize[0]     = hiZWidth;
-    params.hiZSize[1]     = hiZHeight;
-    params.hiZMipCount    = hiZMipCount;
-    params.hiZDepthBias   = 0.02f;
-    params.sparseIndexLODStride = renderSet->maxEntities;
-    Scene* foliageScene = Foliage_GetScene();
-    // foliage is dense, it switches to the cheaper lods sooner
-    f32 lodScale = (foliageScene && renderSet == &foliageScene->surfaceSet) ? 0.5f : 1.0f;
-    params.lodDistanceModifier = Maxf32((g_RenderSettings.lodDistanceModifier + isShadow) * lodScale, 0.001f);
-    params.instanceMultiplier = Maxu32(instanceMultiplier, 1u);
-    params.padding[0] = params.padding[1] = 0;
-    if (cullSphere) MemCopy(params.cullSphere, cullSphere, sizeof(params.cullSphere));
-    else MemCopy(params.cullSphere, &g_Camera.position.x, sizeof(float3));
+    CullDrawParams params;
+    FillCullDrawParams(&params, renderSet, frustumPlanes, viewProj, flags & ~CullDrawFlag_Late, instanceMultiplier, cullSphere);
 
-    SDL_GPUBuffer* ro_buffers[3] = {
-        buffers->entity,
-        buffers->primitiveGroup,
-        buffers->primitiveGroupLOD
-    };
-    SDL_GPUStorageBufferReadWriteBinding rw_bindings[6] = {
+    SDL_GPUStorageBufferReadWriteBinding rwBindings[8] = {
         { drawBuffers->sparseIndices },
         { drawBuffers->args },
         { g_RenderState.lineBuffer },
         { g_RenderState.lineDrawArgsBuffer },
         { buffers->visibleCount },
-        { buffers->dispatchArgs }
+        { buffers->dispatchArgs },
+        { drawBuffers->occludedList },
+        { drawBuffers->occludedArgs }
     };
 
-    // End the reset pass before starting the cull pass. SDL_GPU does not 
-    // synchronize dispatches within a pass, so running reset (mode 0) and cull 
-    // (mode 1) together causes race conditions that zero out instance counts.
     u32 resetCount = renderSet->numGroups * MESH_LOD_COUNT;
     if ((flags & CullDrawFlag_VisibilityOutput) != 0u && renderSet->numEntities > resetCount) 
         resetCount = renderSet->numEntities;
 
-    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, NULL, 0, rw_bindings, SDL_arraysize(rw_bindings));
-    SDL_BindGPUComputePipeline(pass, g_CullDrawArgsComputePipeline);
-    SDL_BindGPUComputeStorageBuffers(pass, 0, ro_buffers, SDL_arraysize(ro_buffers));
-    if (hiZTexture)
-        CullBindHiZ(pass, hiZTexture);
-    SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
+    SDL_GPUComputePass* pass = BeginCullPass(cmd, buffers, rwBindings, &params);
     SDL_DispatchGPUCompute(pass, (resetCount + 63) / 64, 1, 1);
     SDL_EndGPUComputePass(pass);
 
     if (renderSet->numEntities > 0)
     {
-        params.modeAndFlags |= 1;
-        pass = SDL_BeginGPUComputePass(cmd, NULL, 0, rw_bindings, SDL_arraysize(rw_bindings));
-        SDL_BindGPUComputePipeline(pass, g_CullDrawArgsComputePipeline);
-        SDL_BindGPUComputeStorageBuffers(pass, 0, ro_buffers, SDL_arraysize(ro_buffers));
-        if (hiZTexture)
-            CullBindHiZ(pass, hiZTexture);
-        SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
+        params.modeAndFlags |= CULL_MODE_CULL;
+        pass = BeginCullPass(cmd, buffers, rwBindings, &params);
         SDL_DispatchGPUCompute(pass, (renderSet->numEntities + 63) / 64, 1, 1);
         SDL_EndGPUComputePass(pass);
     }
+}
+
+void DispatchCullDrawArgsLate(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet,
+                              RenderSetBuffers* buffers,
+                              DrawBuffers*      earlyDraw,
+                              DrawBuffers*      lateDraw,
+                              FrustumPlanes     frustumPlanes,
+                              mat4x4            viewProj,
+                              CullDrawFlags     flags)
+{
+    if (renderSet->numGroups == 0) return;
+    CHECK_CREATE(g_CullDrawArgsComputePipeline, "Cull Draw Args Compute Pipeline");
+    if (!earlyDraw->occludedList)
+    {
+        AX_WARN("late cull needs the early draw buffers' occlusion lists");
+        return;
+    }
+
+    // the late draws are reset even without entities: the camera passes draw them this frame
+    CullDrawParams params;
+    flags = (flags & ~(CullDrawFlag_OccludedOutput | CullDrawFlag_VisibilityOutput | CullDrawFlag_ResetVisibility)) | CullDrawFlag_Late;
+    FillCullDrawParams(&params, renderSet, frustumPlanes, viewProj, flags, 1u, NULL);
+
+    SDL_GPUStorageBufferReadWriteBinding rwBindings[8] = {
+        { lateDraw->sparseIndices },
+        { lateDraw->args },
+        { g_RenderState.lineBuffer },
+        { g_RenderState.lineDrawArgsBuffer },
+        { buffers->visibleCount },
+        { buffers->dispatchArgs },
+        { earlyDraw->occludedList },
+        { earlyDraw->occludedArgs }
+    };
+
+    SDL_GPUComputePass* pass = BeginCullPass(cmd, buffers, rwBindings, &params);
+    SDL_DispatchGPUCompute(pass, (renderSet->numGroups * MESH_LOD_COUNT + 63) / 64, 1, 1);
+    SDL_EndGPUComputePass(pass);
+
+    params.modeAndFlags |= CULL_MODE_LATE;
+    pass = BeginCullPass(cmd, buffers, rwBindings, &params);
+    SDL_DispatchGPUComputeIndirect(pass, earlyDraw->occludedArgs, 0);
+    SDL_EndGPUComputePass(pass);
 }
 
 void DispatchHiZBuildCompute(SDL_GPUCommandBuffer* cmd)
@@ -248,61 +299,61 @@ void DispatchReconstructNormalCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj
 // Forward+ tiled light culling. First a tiny reset dispatch zeroes the global index
 // allocator and per-light visibility, then one group per 16x16 screen tile bins the
 // visible local lights into a flat per-tile index list.
-void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, u32 tilesX, u32 tilesY, u32 numLights)
+// clustered light lists for the forward shaders and the froxel fog, see BuildLightGridCompute.hlsl
+void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, u32 numLights)
 {
     WindowState* winstate = &g_WindowState;
     if (!winstate->tex_hiz_depth || !g_RenderState.lightBuffer || !g_RenderState.lightGridBuffer ||
-        !g_RenderState.lightIndexBuffer || !g_RenderState.lightIndexCounter || !g_RenderState.lightVisibilityBuffer)
+        !g_RenderState.lightIndexBuffer || !g_RenderState.lightVisibilityBuffer)
         return;
     CHECK_CREATE(g_BuildLightGridComputePipeline, "Build Light Grid Compute Pipeline");
 
     struct {
-        mat4x4 invProjection;
-        mat4x4 view;
+        mat4x4 invViewProj;
+        f32 cameraPosition[4];
+        f32 cameraForward[4];
         u32 screenSize[2];
-        u32 tileSize;
-        u32 tilesX;
-        u32 tilesY;
         u32 numLights;
         u32 resetMode;
-        u32 padding0;
     } params = {0};
-    params.invProjection = g_Camera.inverseProjection;
-    params.view = g_Camera.view;
+    // the fog's unjittered camera: the clusters are its froxel groups
+    params.invViewProj = M44Inverse(M44Multiply(g_Camera.view, g_Camera.projection));
+    params.cameraPosition[0] = g_Camera.position.x;
+    params.cameraPosition[1] = g_Camera.position.y;
+    params.cameraPosition[2] = g_Camera.position.z;
+    params.cameraForward[0] = g_Camera.front.x;
+    params.cameraForward[1] = g_Camera.front.y;
+    params.cameraForward[2] = g_Camera.front.z;
     params.screenSize[0] = width;
     params.screenSize[1] = height;
-    params.tileSize = FORWARD_TILE_SIZE;
-    params.tilesX = tilesX;
-    params.tilesY = tilesY;
     params.numLights = numLights;
 
-    SDL_GPUStorageBufferReadWriteBinding rw[4] = {
+    SDL_GPUStorageBufferReadWriteBinding rw[3] = {
         { g_RenderState.lightGridBuffer },
         { g_RenderState.lightIndexBuffer },
-        { g_RenderState.lightIndexCounter },
         { g_RenderState.lightVisibilityBuffer }
     };
     SDL_GPUTextureSamplerBinding depthBinding = { .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler };
     SDL_GPUBuffer* roBuffers[1] = { g_RenderState.lightBuffer };
 
-    // reset pass
+    // reset pass: per light visibility
     params.resetMode = 1u;
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, NULL, 0, rw, SDL_arraysize(rw));
     SDL_BindGPUComputePipeline(pass, g_BuildLightGridComputePipeline);
     SDL_BindGPUComputeSamplers(pass, 0, &depthBinding, 1);
     SDL_BindGPUComputeStorageBuffers(pass, 0, roBuffers, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
-    SDL_DispatchGPUCompute(pass, Maxu32((numLights + 255u) / 256u, 1u), 1, 1);
+    SDL_DispatchGPUCompute(pass, Maxu32((numLights + 63u) / 64u, 1u), 1, 1);
     SDL_EndGPUComputePass(pass);
 
-    // main per-tile pass
+    // one workgroup per cluster column
     params.resetMode = 0u;
     pass = SDL_BeginGPUComputePass(cmd, NULL, 0, rw, SDL_arraysize(rw));
     SDL_BindGPUComputePipeline(pass, g_BuildLightGridComputePipeline);
     SDL_BindGPUComputeSamplers(pass, 0, &depthBinding, 1);
     SDL_BindGPUComputeStorageBuffers(pass, 0, roBuffers, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
-    SDL_DispatchGPUCompute(pass, tilesX, tilesY, 1);
+    SDL_DispatchGPUCompute(pass, LIGHT_CLUSTER_X, LIGHT_CLUSTER_Y, 1);
     SDL_EndGPUComputePass(pass);
 }
 
@@ -948,11 +999,13 @@ bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
         { .texture = history,                          .sampler = g_RenderState.linearClampSampler },
         { .texture = g_RenderState.skyNoise3D,         .sampler = g_RenderState.sampler }
     };
-    SDL_GPUBuffer* injectBuffers[4] = {
+    SDL_GPUBuffer* injectBuffers[6] = {
         g_RenderState.lightBuffer,
         g_RenderState.pointShadowMatrixBuffer,
         g_RenderState.spotShadowMatrixBuffer,
-        g_RenderState.shadowCascadeBuffer
+        g_RenderState.shadowCascadeBuffer,
+        g_RenderState.lightGridBuffer,  // light clusters of BuildLightGridCompute
+        g_RenderState.lightIndexBuffer
     };
     SDL_PushGPUDebugGroup(cmd, "froxel_inject");
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &scatterOutput, 1, NULL, 0);

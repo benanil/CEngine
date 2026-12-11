@@ -738,7 +738,8 @@ SDL_GPUTexture* CreateHiZTexture(u32 drawablew, u32 drawableh, u32* mipCount)
     u32 levels = GetMipCount(drawablew, drawableh);
     if (mipCount) *mipCount = levels;
     return CreateTexture2D(drawablew, drawableh, SDL_GPU_TEXTUREFORMAT_R32_FLOAT,
-        SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE,
+        // sampled by the cull (several mips per dispatch), storage for the SPD build
+        SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE,
         SDL_GPU_SAMPLECOUNT_1, levels, "Hi-Z Texture");
 }
 

@@ -1,4 +1,12 @@
 #include "Include/TextureSystem.h"
+// generated per shader slot counts, written by Shaders/CompileShaders.py with the shader headers
+#if defined(PLATFORM_MACOSX)
+#include "Shaders/msl/ShaderResources.h"
+#elif defined(IS_WEB)
+#include "Shaders/wgsl/ShaderResources.h"
+#else
+#include "Shaders/spv/ShaderResources.h"
+#endif
 #include "Include/BasisBinding.h"
 #include "Include/Memory.h"
 #include "Include/Platform.h"
@@ -175,13 +183,11 @@ static u32 PageMipCount(const TextureSystem* ts)
 static void InitCopyPipelines(void)
 {
     gCopyRGBAPipeline = SDL_CreateGPUComputePipeline(g_GPUDevice, &(SDL_GPUComputePipelineCreateInfo){
-        .code = Shaders_TexturePageCopyRGBA_spv,
+        .code = Shaders_TexturePageCopyRGBA_spv, SHADER_RESOURCES_TexturePageCopyRGBA,
         .code_size = sizeof(Shaders_TexturePageCopyRGBA_spv),
         .entrypoint = AX_GPU_COMPUTE_ENTRYPOINT,
         .format = AX_GPU_SHADER_FORMAT,
-        .num_samplers = 1,
-        .num_readwrite_storage_textures = 1,
-        .num_uniform_buffers = 1,
+
         .threadcount_x = 8,
         .threadcount_y = 8,
         .threadcount_z = 1,
@@ -189,13 +195,11 @@ static void InitCopyPipelines(void)
     CHECK_CREATE(gCopyRGBAPipeline, "Texture Page Copy RGBA Pipeline");
 
     gCopyRGPipeline = SDL_CreateGPUComputePipeline(g_GPUDevice, &(SDL_GPUComputePipelineCreateInfo){
-        .code = Shaders_TexturePageCopyRG_spv,
+        .code = Shaders_TexturePageCopyRG_spv, SHADER_RESOURCES_TexturePageCopyRG,
         .code_size = sizeof(Shaders_TexturePageCopyRG_spv),
         .entrypoint = AX_GPU_COMPUTE_ENTRYPOINT,
         .format = AX_GPU_SHADER_FORMAT,
-        .num_samplers = 1,
-        .num_readwrite_storage_textures = 1,
-        .num_uniform_buffers = 1,
+
         .threadcount_x = 8,
         .threadcount_y = 8,
         .threadcount_z = 1,

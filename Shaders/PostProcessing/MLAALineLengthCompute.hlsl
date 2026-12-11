@@ -1,13 +1,8 @@
 #include "MLAACommon.hlsl"
 
-#ifdef IS_WEB
-// web: SDL binds these as read-only storage textures (WGSL texture_storage_2d<fmt, read>, NonWritable = decoration 24)
+// SDL binds these as read-only storage textures (WGSL texture_storage_2d<fmt, read>, NonWritable = decoration 24)
 [[vk::image_format("r32ui")]] [[vk::ext_decorate(24)]] [[vk::binding(0, 0)]] RWTexture2D<uint> EdgeMaskTexture;
 #define LOAD_EDGE_MASK(p) EdgeMaskTexture[p]
-#else
-Texture2D<uint> EdgeMaskTexture : register(t0, space0);
-#define LOAD_EDGE_MASK(p) EdgeMaskTexture.Load(int3(p, 0))
-#endif
 [[vk::image_format("rg32ui")]] RWTexture2D<uint2> EdgeCountTexture : register(u0, space1);
 
 // Fast bit-scanning helper to find how far an edge extends

@@ -31,7 +31,7 @@ StructuredBuffer<PrimitiveGroup> sPrimitiveGroups     : register(t1);
 StructuredBuffer<uint>           sDrawSparseIndices   : register(t2);
 StructuredBuffer<uint>           sBoneMtx             : register(t3);
 StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t4);
-StructuredBuffer<PrimitiveGroupLOD> sPrimitiveGroupLODs : register(t6);
+StructuredBuffer<PrimitiveGroupLOD> sPrimitiveGroupLODs : register(t5); // C binds it right after the cascades
 
 Texture2DArray<float4> AlbedoPages            : register(t0, space2);
 Texture2DArray<float2> NormalPages            : register(t1, space2);
@@ -85,26 +85,14 @@ struct VSOutput
     nointerpolation uint   materialIndex : TEXCOORD8;
 };
 
-#ifdef IS_WEB
 VSOutput vert(VSInput input, uint instanceID : SV_InstanceID)
-#else
-VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("DrawIndex")]] uint drawID : DRAWINDEX)
-#endif
 {
-#ifdef IS_WEB
-    // web: no DrawIndex, instanceID is the sparse index slot (firstInstance contract in CullDrawArgsCompute.hlsl)
+    // no DrawIndex: instanceID is the sparse index slot (firstInstance contract in CullDrawArgsCompute.hlsl)
     uint denseIdx = sDrawSparseIndices[instanceID];
     Entity entity = sEntities[denseIdx];
     uint primitiveIdx = EntityGetPrimitiveID(entity);
     uint lod = instanceID / uint(MAX_ANIM_INSTANCES);
     PrimitiveGroup group = sPrimitiveGroups[primitiveIdx];
-#else
-    uint primitiveIdx = drawID / MESH_LOD_COUNT;
-    uint lod = drawID - primitiveIdx * MESH_LOD_COUNT;
-    PrimitiveGroup group = sPrimitiveGroups[primitiveIdx];
-    uint denseIdx  = sDrawSparseIndices[lod * uint(MAX_ANIM_INSTANCES) + PrimitiveGroup_EntityOffset(group) + instanceID];
-    Entity entity = sEntities[denseIdx];
-#endif
     f16_4  insRot   = EntityGetRotation(entity);
     f16_3  insScale = EntityGetScale(entity);
 
@@ -180,7 +168,7 @@ float4 frag(VSOutput input) : SV_Target0
 
     float3 color = ApplyPBR(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
                             saturate(shadow), ao, uSunDirection.xyz, uSunColor);
-    color += AccumulateTileLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
-                                  worldPos, ao, uint2(input.position.xy), uTilesX, uTileSize);
+    color += AccumulateClusterLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
+                                     worldPos, ao, uv, input.viewDepth);
     return float4(color, 1.0f);
 }
