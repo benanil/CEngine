@@ -87,6 +87,7 @@ v128f Gameplay_GetCharacterPivot(Entity* character);
 void SpawnCharacter(Character* ch, Scene* scene, Entity* entity, u32 bundleId);
 
 void CharacterMovement(Gameplay* gp, Entity* character, f32 dt);
+void CharacterApplyTransform(Gameplay* gp);
 
 void Character_Destroy(Character* ch);
 

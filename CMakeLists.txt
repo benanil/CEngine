@@ -74,7 +74,9 @@ include_directories(${CMAKE_SOURCE_DIR})
 
 add_executable(${EXECUTABLE_NAME})
 
-find_package(OpenMP)
+if(NOT EMSCRIPTEN)
+    find_package(OpenMP)
+endif()
 if (OPENMP_FOUND)
     set (CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${OpenMP_C_FLAGS}")
     set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${OpenMP_CXX_FLAGS}")
@@ -255,6 +257,54 @@ set_property(TARGET ${EXECUTABLE_NAME} PROPERTY CXX_STANDARD_REQUIRED ON)
 #     target_link_libraries(${EXECUTABLE_NAME} PUBLIC d3d12 dxgi dxguid)
 # endif()
 
+# ---------------------------------------------------------------------------------------------
+# Web: SDL GPU WebGPU backend (experimental, SDL main). needs asyncify for device creation and
+# pthreads for the job system, so the page must be served with COOP/COEP headers (Web/serve.py)
+if(EMSCRIPTEN)
+    set(SDL_WEBGPU ON CACHE BOOL "" FORCE)
+    set(SDL_WEBGPU_EMSCRIPTEN ON CACHE BOOL "" FORCE)
+    set(SDL_PTHREADS ON CACHE BOOL "" FORCE)
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -pthread")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -pthread")
+    set(CMAKE_EXECUTABLE_SUFFIX ".html")
+    set(CENGINE_WEB_THREADS 16 CACHE STRING "pthread pool size of the web build")
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE IS_WEB=1 AX_WEB_THREADS=${CENGINE_WEB_THREADS})
+
+    # Web/assets.txt: one path per line, relative to the repo root, mounted at the same path in MEMFS.
+    # Web/BuildWeb.py points CENGINE_WEB_ASSET_ROOT at a staged copy with half size textures
+    set(CENGINE_WEB_ASSET_ROOT "${CMAKE_SOURCE_DIR}" CACHE PATH "folder the Web/assets.txt paths are packed from")
+    set(CENGINE_WEB_PRELOAD "")
+    file(STRINGS "${CMAKE_SOURCE_DIR}/Web/assets.txt" CENGINE_WEB_ASSETS)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Web/assets.txt") # re-read on edit
+    foreach(asset ${CENGINE_WEB_ASSETS})
+        string(STRIP "${asset}" asset)
+        if(asset STREQUAL "" OR asset MATCHES "^#")
+            continue()
+        endif()
+        # SHELL: keeps each flag with its path, cmake de-duplicates repeated bare "--preload-file" options
+        list(APPEND CENGINE_WEB_PRELOAD "SHELL:--preload-file \"${CENGINE_WEB_ASSET_ROOT}/${asset}@/${asset}\"")
+    endforeach()
+
+    target_link_options(${EXECUTABLE_NAME} PRIVATE
+        -pthread
+        -sPTHREAD_POOL_SIZE=${CENGINE_WEB_THREADS}
+        -sASYNCIFY=1
+        -sASYNCIFY_STACK_SIZE=65536
+        -sALLOW_MEMORY_GROWTH=1
+        -sINITIAL_MEMORY=512MB
+        -sMAXIMUM_MEMORY=4GB
+        -sSTACK_SIZE=8MB
+        -sDEFAULT_PTHREAD_STACK_SIZE=2MB
+        -sENVIRONMENT=web,worker
+        -sEXIT_RUNTIME=0
+        --use-port=emdawnwebgpu
+        --profiling-funcs # function names in browser stack traces
+        --shell-file "${CMAKE_SOURCE_DIR}/Web/shell.html"
+        ${CENGINE_WEB_PRELOAD})
+    set_property(TARGET ${EXECUTABLE_NAME} APPEND PROPERTY LINK_DEPENDS
+        "${CMAKE_SOURCE_DIR}/Web/shell.html" "${CMAKE_SOURCE_DIR}/Web/assets.txt")
+endif()
+
 # Configure SDL by calling its CMake file.
 # we use EXCLUDE_FROM_ALL so that its install targets and configs don't
 # pollute upwards into our configuration.
@@ -266,7 +316,11 @@ target_include_directories(${EXECUTABLE_NAME} PRIVATE
     Extern/basis_universal/transcoder
 )
 
-if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+if(EMSCRIPTEN)
+    # wasm simd128, emscripten maps SSE up to 4.2 onto it. no f16c on wasm so the AVX2 paths stay off
+    target_compile_options(${EXECUTABLE_NAME} PRIVATE -msimd128 -msse4.2 -pthread
+        -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-incompatible-function-pointer-types)
+elseif(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(${EXECUTABLE_NAME} PRIVATE -mavx2 -mf16c -mfma)
 elseif(MSVC)
     target_compile_options(${EXECUTABLE_NAME} PRIVATE /arch:AVX2)
@@ -379,7 +433,22 @@ else()
 endif()
 option(CENGINE_MOBILE "Compile the cheaper mobile shader variants" ${CENGINE_MOBILE_DEFAULT})
 
-if(CENGINE_MOBILE)
+if(CENGINE_MOBILE AND EMSCRIPTEN)
+    # mobile web: the wgsl headers go to their own root, first on the include path, so "Shaders/wgsl/X.h"
+    # resolves to the mobile variants and the desktop web headers in Shaders/wgsl stay as they are
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE IS_MOBILE=1)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    set(CENGINE_WEB_SHADER_ROOT "${CMAKE_BINARY_DIR}/MobileShaders")
+    target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE "${CENGINE_WEB_SHADER_ROOT}")
+    file(GLOB_RECURSE CENGINE_SHADER_HEADERS "${CENGINE_WEB_SHADER_ROOT}/Shaders/wgsl/*.h")
+    add_custom_target(MobileShaders
+        COMMAND ${Python3_EXECUTABLE} Shaders/CompileShaders.py --mobile --web --format wgsl --out-root "${CENGINE_WEB_SHADER_ROOT}"
+        BYPRODUCTS ${CENGINE_SHADER_HEADERS}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        COMMENT "Compiling mobile web shaders"
+        VERBATIM)
+    add_dependencies(${EXECUTABLE_NAME} MobileShaders)
+elseif(CENGINE_MOBILE)
     target_compile_definitions(${EXECUTABLE_NAME} PRIVATE IS_MOBILE=1)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     if(APPLE)
@@ -407,6 +476,8 @@ set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT "
 
 # cmake -S . -B Build/GCC -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release
 # cmake --build Build/GCC --parallel
+
+# web: python Web/BuildWeb.py --serve   (see Web/HowToBuildWeb.md, it configures Build/Web with emcmake)
 
 # tests only:
 # cmake -S . -B Build/Tests -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Debug -DCENGINE_TESTS=ON

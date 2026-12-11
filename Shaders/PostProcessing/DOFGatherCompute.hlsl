@@ -38,6 +38,15 @@ void main(uint3 groupId : SV_GroupID, uint3 tid : SV_DispatchThreadID, uint grou
         tile = clamp(tile, int2(0, 0), int2(tileCount) - 1);
         tileMax = DofTileMax[uint(tile.y) * tileCount.x + uint(tile.x)];
     }
+#ifdef IS_WEB
+    // no subgroups on WebGPU core: the 25 tile maxima go through LDS, every thread reads them back
+    if (groupIndex < 25u)
+        gsRadiusWave[groupIndex] = tileMax;
+    GroupMemoryBarrierWithGroupSync();
+    float radius = 0.0f;
+    for (uint w = 0u; w < 25u; w++)
+        radius = max(radius, gsRadiusWave[w]);
+#else
     uint laneCount = WaveGetLaneCount();
     float waveMax = WaveActiveMax(tileMax);
     if (WaveIsFirstLane())
@@ -46,6 +55,7 @@ void main(uint3 groupId : SV_GroupID, uint3 tid : SV_DispatchThreadID, uint grou
     float radius = 0.0f;
     for (uint w = 0u; w < (DOF_TILE_SIZE * DOF_TILE_SIZE) / laneCount; w++)
         radius = max(radius, gsRadiusWave[w]);
+#endif
 
     bool inside = all(tid.xy < halfSize);
 

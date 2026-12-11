@@ -94,13 +94,26 @@ struct VSOutput
     nointerpolation uint     materialIndexLod : TEXCOORD8;
 };
 
+#ifdef IS_WEB
+VSOutput vert(VSInput input, uint instanceID : SV_InstanceID)
+#else
 VSOutput vert(VSInput input, uint instanceID : SV_InstanceID, [[vk::builtin("DrawIndex")]] uint drawID : DRAWINDEX)
+#endif
 {
+#ifdef IS_WEB
+    // web: no DrawIndex, instanceID is the sparse index slot (firstInstance contract in CullDrawArgsCompute.hlsl)
+    uint denseIdx = sDrawSparseIndices[instanceID];
+    Entity entity = sEntities[denseIdx];
+    uint primitiveIdx = EntityGetPrimitiveID(entity);
+    uint lod = instanceID / MAX_ENTITY;
+    PrimitiveGroup group = sPrimitiveGroups[primitiveIdx];
+#else
     uint primitiveIdx = drawID / MESH_LOD_COUNT;
     uint lod = drawID - primitiveIdx * MESH_LOD_COUNT;
     PrimitiveGroup group = sPrimitiveGroups[primitiveIdx];
     uint denseIdx = sDrawSparseIndices[lod * MAX_ENTITY + PrimitiveGroup_EntityOffset(group) + instanceID];
     Entity entity = sEntities[denseIdx];
+#endif
     float3 aabbMin = PrimitiveGroup_AABBMin(group);
     float3 aabbMax = PrimitiveGroup_AABBMax(group);
     f16_4  insRot   = EntityGetRotation(entity);

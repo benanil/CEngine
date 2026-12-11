@@ -260,6 +260,11 @@ JobSystem* JobSystem_Create(u32 threadCount, u32 queueCapacity)
         threadCount = coreCount > 0 ? (u32)coreCount : 1u;
     }
     if (threadCount > JOB_SYSTEM_MAX_THREADS) threadCount = JOB_SYSTEM_MAX_THREADS;
+#ifdef IS_WEB
+    // web threads come from a fixed pthread pool (AX_WEB_THREADS) shared by every job system,
+    // ParallelFor and Async. a spawn past the pool needs the main thread to yield, which never happens
+    if (threadCount > 3u) threadCount = 3u;
+#endif
     if (queueCapacity == 0u) queueCapacity = JOB_SYSTEM_DEFAULT_QUEUE_CAPACITY;
 
     JobSystem* jobs = (JobSystem*)SDL_calloc(1, sizeof(JobSystem));

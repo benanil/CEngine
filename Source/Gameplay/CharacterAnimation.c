@@ -20,6 +20,7 @@
 #include "Include/Platform.h"
 #include "Math/Color.h"
 #include "Include/Random.h"
+#include "Include/Algorithm.h"
 
 #define BLEND_SLOTS          4
 #define BLEND_CAPACITY       8

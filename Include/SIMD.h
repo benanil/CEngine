@@ -50,7 +50,13 @@ extern "C" {
 #endif
 
 /* Intrinsics Support */
-#if (defined(AX_X64) || defined(AX_X86)) && !defined(AX_ARM)
+#if defined(__EMSCRIPTEN__)
+    // emscripten translates SSE up to 4.2 into wasm simd128 (-msimd128 -msse4.2), AVX/FMA are emulated in the SSE block below
+    #if defined(__wasm_simd128__)
+        #define AX_SUPPORT_SSE
+        #include <nmmintrin.h>
+    #endif
+#elif (defined(AX_X64) || defined(AX_X86)) && !defined(AX_ARM)
     #if defined(_MSC_VER) && !defined(__clang__)
         #if _MSC_VER >= 1400   /* 2005 */
             #define AX_SUPPORT_SSE
@@ -196,6 +202,27 @@ extern "C" {
 typedef __m128  v128f;
 typedef __m128  v128i;
 typedef __m128i v128u;
+
+#if defined(__EMSCRIPTEN__) && !defined(__AVX__)
+// wasm simd128 has no avx permute, fma or per lane variable shift, emulate the few this file uses
+#define _mm_permute_ps(v, m) _mm_shuffle_ps(v, v, m)
+static inline __m128 _mm_fmadd_ps(__m128 a, __m128 b, __m128 c) { return _mm_add_ps(_mm_mul_ps(a, b), c); }
+static inline __m128 _mm_fmsub_ps(__m128 a, __m128 b, __m128 c) { return _mm_sub_ps(_mm_mul_ps(a, b), c); }
+static inline __m128i _mm_srlv_epi32(__m128i a, __m128i b)
+{
+    AX_ALIGN(16) uint32_t x[4], s[4];
+    _mm_store_si128((__m128i*)x, a); _mm_store_si128((__m128i*)s, b);
+    return _mm_setr_epi32((int)(s[0] < 32u ? x[0] >> s[0] : 0u), (int)(s[1] < 32u ? x[1] >> s[1] : 0u),
+                          (int)(s[2] < 32u ? x[2] >> s[2] : 0u), (int)(s[3] < 32u ? x[3] >> s[3] : 0u));
+}
+static inline __m128i _mm_sllv_epi32(__m128i a, __m128i b)
+{
+    AX_ALIGN(16) uint32_t x[4], s[4];
+    _mm_store_si128((__m128i*)x, a); _mm_store_si128((__m128i*)s, b);
+    return _mm_setr_epi32((int)(s[0] < 32u ? x[0] << s[0] : 0u), (int)(s[1] < 32u ? x[1] << s[1] : 0u),
+                          (int)(s[2] < 32u ? x[2] << s[2] : 0u), (int)(s[3] < 32u ? x[3] << s[3] : 0u));
+}
+#endif
 
 #define VecZero()                _mm_setzero_ps()
 #define VecNegZero()             _mm_set1_ps(-0.0f)

@@ -172,7 +172,7 @@ void DynamicMover_Create( DynamicMover* mover, b3WorldId worldId, const DynamicM
     bodyDef.fixedRotation = true; 
 	bodyDef.enableSleep = false;
 	bodyDef.name = "mover";
-    bodyDef.userData = (void*)(((u64)PhysBit_Player) << 32ull); // PhysBit_Player
+    bodyDef.userData = NULL; // player, told apart by its PhysBit_Player shapes
 
 	mover->moverId = b3CreateBody( worldId, &bodyDef );
 

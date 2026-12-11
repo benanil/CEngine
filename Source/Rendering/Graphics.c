@@ -263,6 +263,9 @@ void GraphicsApplyVSync(void)
 void GraphicsPaceFrame(void)
 {
     static u64 nextFrame = 0; // nanoseconds
+#ifdef __EMSCRIPTEN__
+    return; // requestAnimationFrame paces the browser, a sleep here would block the page
+#endif
     if (g_RenderSettings.vsyncMode != VSync_Half) return;
 
     f64 refreshRate = 60.0;
@@ -293,6 +296,13 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, gpuDebug);
     SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "metal");
+#elif defined(__EMSCRIPTEN__)
+    // experimental SDL WebGPU backend, wgsl only. validation messages go to the browser console
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetHint(SDL_HINT_GPU_DRIVER, "webgpu");
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_WGSL_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, gpuDebug);
+    SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "webgpu");
 #else
     VkPhysicalDeviceFeatures vk10_features = { .shaderInt16 = VK_TRUE };
 
@@ -418,10 +428,10 @@ void CreateWindowBuffers()
     winstate->tex_depth_msaa      = msaa ? CreateTexture2D(width, height, TEX_FMT_D32_FLT, TEX_DEPTH_STENCIL, sceneSampleCount, 1, "MSAA Depth Texture") : NULL;
     winstate->tex_depth           = CreateTexture2D(width, height, TEX_FMT_D32_FLT, TEX_DEPTH_STENCIL | TEX_SAMPLER, TEX_SMP_CNT1, 1, "Depth Texture");
     winstate->tex_post            = CreateTexture2D(width, height, TEX_FMT_8UNORM4, TEX_SAMPLER | TEX_COLOR_TARGET | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "Post Process Texture");
-    winstate->tex_hbao            = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "HBAO Texture");
-    winstate->tex_hbao_blur       = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "HBAO Texture");
+    winstate->tex_hbao            = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_STORAGE_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "HBAO Texture");
+    winstate->tex_hbao_blur       = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_STORAGE_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "HBAO Texture");
     winstate->tex_hbao_normal     = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_8UNORM4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "HBAO Normal Texture");
-    winstate->tex_contact_shadow  = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "Contact Shadow Texture");
+    winstate->tex_contact_shadow  = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_STORAGE_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "Contact Shadow Texture");
     for (u32 mip = 0; mip < bloomMipCount; mip++)
     {
         u32 mipWidth = GetBloomMipSize(bloomWidth, mip);
@@ -463,7 +473,7 @@ void CreateWindowBuffers()
             winstate->tex_hiz_spd_dummy[i] = CreateTexture2D(1u, 1u, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE, SDL_GPU_SAMPLECOUNT_1, 1, "Hi-Z SPD Dummy Texture");
     }
     winstate->tex_scene  = CreateTexture2D(width, height, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "Scene HDR Texture");
-    winstate->tex_godray = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "God Ray Texture");
+    winstate->tex_godray = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_STORAGE_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "God Ray Texture");
     if (!winstate->buf_lum_partial)
     {
         // persistent across resizes, the adapt pass reads last frame's sums so start from zeros
@@ -474,6 +484,10 @@ void CreateWindowBuffers()
     winstate->dof_tiles_x  = (bloomWidth  + 7u) / 8u;
     winstate->dof_tiles_y  = (bloomHeight + 7u) / 8u;
     winstate->tex_dof_half = CreateTexture2D(bloomWidth, bloomHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Half Res Texture");
+#ifdef IS_WEB
+    if (!winstate->buf_spd_mip5)
+        winstate->buf_spd_mip5 = CreateBuffer(NULL, 64u * 64u * sizeof(u32) * 2u, BWriteComputeBit | BReadCompute, "SPDMip5Buffer");
+#endif
     if (!winstate->buf_dof_tile)
         winstate->buf_dof_tile = CreateBuffer(NULL, sizeof(f32) * DOF_MAX_TILES, BWriteComputeBit | BReadCompute, "CPDOFTileBuffer");
     winstate->tex_dof_far  = CreateTexture2D(bloomWidth, bloomHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Far Texture");

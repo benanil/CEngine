@@ -4,6 +4,17 @@
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_time.h>
 
+static void CullBindHiZ(SDL_GPUComputePass* pass, SDL_GPUTexture* hiZTexture)
+{
+#ifdef IS_WEB
+    // sampled on web: the cull reads several mips and a webgpu storage view covers one
+    SDL_GPUTextureSamplerBinding binding = { .texture = hiZTexture, .sampler = g_RenderState.hiZSampler };
+    SDL_BindGPUComputeSamplers(pass, 0, &binding, 1);
+#else
+    SDL_BindGPUComputeStorageTextures(pass, 0, &hiZTexture, 1);
+#endif
+}
+
 void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet,
                                  RenderSetBuffers* buffers,
                                  DrawBuffers*      drawBuffers,
@@ -85,7 +96,7 @@ void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet
     SDL_BindGPUComputePipeline(pass, g_CullDrawArgsComputePipeline);
     SDL_BindGPUComputeStorageBuffers(pass, 0, ro_buffers, SDL_arraysize(ro_buffers));
     if (hiZTexture)
-        SDL_BindGPUComputeStorageTextures(pass, 0, &hiZTexture, 1);
+        CullBindHiZ(pass, hiZTexture);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
     SDL_DispatchGPUCompute(pass, (resetCount + 63) / 64, 1, 1);
     SDL_EndGPUComputePass(pass);
@@ -97,7 +108,7 @@ void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet
         SDL_BindGPUComputePipeline(pass, g_CullDrawArgsComputePipeline);
         SDL_BindGPUComputeStorageBuffers(pass, 0, ro_buffers, SDL_arraysize(ro_buffers));
         if (hiZTexture)
-            SDL_BindGPUComputeStorageTextures(pass, 0, &hiZTexture, 1);
+            CullBindHiZ(pass, hiZTexture);
         SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
         SDL_DispatchGPUCompute(pass, (renderSet->numEntities + 63) / 64, 1, 1);
         SDL_EndGPUComputePass(pass);
@@ -141,7 +152,11 @@ void DispatchHiZBuildCompute(SDL_GPUCommandBuffer* cmd)
     // Same SDL_GPU MAX_COMPUTE_WRITE_TEXTURES=8 ceiling as bloom, one fixed UAV slot per real
     // tex_hiz mip level (1..8). Full-screen Hi-Z chains almost always need <=8 reduction levels
     // anyway (mip 9+ would be sub-4px tiles), so this rarely bites in practice.
+#ifdef IS_WEB
+    const u32 kHiZSPDMaxMips = 7u; // 7 written mips + the read-only source fill webgpu's 8 storage textures
+#else
     const u32 kHiZSPDMaxMips = 8u;
+#endif
     u32 reductionLevels = Minu32(mipCount - 1u, kHiZSPDMaxMips);
 
     struct {
@@ -637,10 +652,13 @@ void DispatchPostSPDCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
     spdTextures[BLOOM_MAX_MIPS].texture = winstate->tex_dof_half;
     spdTextures[BLOOM_MAX_MIPS].cycle = true;
 
-    SDL_GPUStorageBufferReadWriteBinding spdBuffers[3] = {
+    SDL_GPUStorageBufferReadWriteBinding spdBuffers[] = {
         { .buffer = winstate->buf_bloom_spd_counter, .cycle = false },
         { .buffer = winstate->buf_lum_partial,       .cycle = false },
-        { .buffer = winstate->buf_dof_tile,          .cycle = false }
+        { .buffer = winstate->buf_dof_tile,          .cycle = false },
+#ifdef IS_WEB
+        { .buffer = winstate->buf_spd_mip5,          .cycle = false }, // u11 Mip5Buffer
+#endif
     };
     SDL_GPUTextureSamplerBinding sources[2] = {
         { .texture = winstate->tex_scene,     .sampler = g_RenderState.sampler },

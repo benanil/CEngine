@@ -85,7 +85,13 @@ float3 DecodeTerrainPosition(uint packedPosition, uint drawID)
     return float3(chunkCoord) * (f32)T_CHUNK_CELLS + local;
 }
 
+#ifdef IS_WEB
+// web: no DrawIndex. each terrain chunk draw is 1 instance with firstInstance = its draw index, and
+// WGSL instance_index includes firstInstance, so SV_InstanceID is the draw id (see CullDrawArgsCompute.hlsl)
+VSOutput vert(VSInput i, uint drawID : SV_InstanceID)
+#else
 VSOutput vert(VSInput i, [[vk::builtin("DrawIndex")]] uint drawID : DRAWINDEX)
+#endif
 {
     VSOutput o;
     float3 worldPos = DecodeTerrainPosition(i.position, drawID);

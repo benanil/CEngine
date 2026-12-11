@@ -29,9 +29,18 @@
 #include "Include/AssetManager.h"
 #include "Include/Audio.h"
 #include "Include/Profiler.h"
+#include "Include/ParallelFor.h"
 #include "Include/BVH.h"
 #include "Source/Gameplay/Gameplay.h"
 #include "Math/Quaternion.h"
+
+#ifdef IS_WEB
+// status line of Web/shell.html, empty hides it
+static void WebStatus(const char* text)
+{
+    EM_ASM({ if (Module.setStatus) Module.setStatus(UTF8ToString($0)); }, text);
+}
+#endif
 
 static s32 done = 0;
 static bool g_MainLoopTicking;
@@ -123,12 +132,21 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     GraphicsInit(msaa, window, width, height);
     TextureSystem_InitDevice();
     RendererInit();
+#ifdef IS_MOBILE
+    ApplyQualityPreset(0u); // Low: mobile gpus and the mobile web build, after RendererInit set the defaults
+    GraphicsApplyMSAASettings();
+#endif
 
     InitBuffers();
 
     if (SelfTest_Requested(argc, argv))
         return SelfTest_Run() ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
 
+#ifdef IS_WEB
+    WebStatus("Loading scene...");
+    WebSetLoading(true);
+    emscripten_sleep(0); // let the page paint the status before the first long load
+#endif
     AudioInit(); // game keeps running silent when no audio device exists
     Gameplay_InitEvents();
     // if (DemoScene_Create()) if (!Scene_MakeActive(DemoScene_Get())) return SDL_APP_FAILURE;
@@ -138,6 +156,10 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     
     CameraInit(&g_Camera, width, height);
     BenchInit(argc, argv);
+#ifdef IS_WEB
+    WebSetLoading(false);
+    WebStatus("");
+#endif
     return SDL_APP_CONTINUE;
 }
 

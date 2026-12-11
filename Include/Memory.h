@@ -6,7 +6,11 @@
 #include <stdbool.h>
 
 #ifndef TLSF_MEMORY_SIZE
-    #define TLSF_MEMORY_SIZE (2048ull * 1024ull * 1024ull)
+    #ifdef IS_WEB
+        #define TLSF_MEMORY_SIZE (1024ull * 1024ull * 1024ull) // 32 bit tlsf pools stop just above 1GB
+    #else
+        #define TLSF_MEMORY_SIZE (2048ull * 1024ull * 1024ull)
+    #endif
 #endif
 
 #ifndef ARENA_MEMORY_SIZE

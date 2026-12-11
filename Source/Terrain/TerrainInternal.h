@@ -57,11 +57,15 @@
 // bigger T_CHUNK_CELLS means fewer resident chunks short-circuit as fully empty
 // (each spans more height), so real occupancy per view volume goes up - rescale
 // this budget when T_CHUNK_CELLS changes, don't just watch the eviction warning.
+#ifdef IS_WEB
+#define T_MAX_VERTICES        (6u << 20)  // wasm32 address space, see RenderLimits.h
+#else
 #define T_MAX_VERTICES        (21u << 20) // 252MB at 12B/vertex
+#endif
 // indices are chunk-relative u16 (per-chunk vertex count is capped at
 // T_MARCHING_VERTEX_CAP == 65536); sized ~5x T_MAX_VERTICES for the real indices:vertices
 // ratio of an indexed mesh, or the index heap exhausts first and silently caps vertex use
-#define T_MAX_INDICES          (105u << 20) // 210MB at 2B/index, 5x T_MAX_VERTICES
+#define T_MAX_INDICES          (T_MAX_VERTICES * 5u) // 210MB at 2B/index on desktop
 
 // densities are clamped signed distance in meters, negative inside the solid, scaled so
 // that +-TERRAIN_SDF_CLAMP maps to +-127. the scale is world fixed (NOT per lod): the

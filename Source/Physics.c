@@ -19,9 +19,6 @@ extern Graphics gGFX; // cpu mega buffers, declared per translation unit as else
 // finite segment length for picking rays; the ray dir is unit length so fraction*length is world t
 #define PHYSICS_SETTINGS_PATH "PhysicsSettings.txt"
 
-#define PHYSICS_TERRAIN_USERDATA (1ull << 32ull)
-#define PHYSICS_FOLIAGE_USERDATA (((u64)PhysBit_Foliage) << 32ull)
-#define PHYSICS_PLAYER_USERDATA (((u64)PhysBit_Player) << 32ull)
 
 // single global box3d world, independent of any Scene's lifetime. bodies from every
 // scene (including gFoliage's private one) live here so they can physically interact.
@@ -306,28 +303,20 @@ static b3BodyId* PhysicsEntitySlot(Scene* scene, const Entity* entity) {
     return &scene->physics.bodies[EntityGetSparseID(entity)];
 }
 
-static uintptr_t PhysicsBodyUserData(EntityID entityID, bool isFoliage) {
-    return (uintptr_t)entityID | (((uintptr_t)isFoliage) * PHYSICS_FOLIAGE_USERDATA);
-}
-
-static bool PhysicsUserDataIsTerrain(void* userData) {
-    return (((uintptr_t)userData) & PHYSICS_TERRAIN_USERDATA) != 0u;
-}
-
+// body userData holds only the entity id (sparse | gen << 24). what a body is (terrain, foliage, player,
+// debris) comes from its shapes' filter category: flags packed above bit 31 of a pointer vanish on 32 bit
+// targets (wasm), which made the player move entity 0 and every overlap miss foliage and terrain
 static EntityID PhysicsUserDataEntity(void* userData) {
-    return (EntityID)((uintptr_t)userData & 0xFFFFFFFFull);
+    return (EntityID)(uintptr_t)userData;
 }
 
-static bool PhysicsUserDataIsFoliage(void* userData) {
-    return ((uintptr_t)userData & PHYSICS_FOLIAGE_USERDATA) != 0;
+static u64 PhysicsShapeCategory(b3ShapeId shape) {
+    return b3Shape_GetFilter(shape).categoryBits;
 }
 
-static bool PhysicsUserDataIsDebris(void* userData) {
-    return ((uintptr_t)userData & PHYSICS_DEBRIS_USERDATA) != 0;
-}
-
-static bool PhysicsUserDataIsPlayer(void* userData) {
-    return ((uintptr_t)userData & PHYSICS_PLAYER_USERDATA) != 0;
+static u64 PhysicsBodyCategory(b3BodyId body) {
+    b3ShapeId shape;
+    return b3Body_GetShapes(body, &shape, 1) > 0 ? PhysicsShapeCategory(shape) : 0ull;
 }
 
 void Physics_Update(Scene* scene, float deltaTime)
@@ -361,9 +350,10 @@ void Physics_Update(Scene* scene, float deltaTime)
     for (int i = 0; i < events.moveCount; i++)
     {
         const b3BodyMoveEvent* move = &events.moveEvents[i];
-        if (PhysicsUserDataIsPlayer(move->userData) || PhysicsUserDataIsDebris(move->userData)) continue;
+        u64 category = PhysicsBodyCategory(move->bodyId);
+        if ((category & (PhysBit_Player | PhysBit_Debris)) != 0u) continue;
         if (emitMoves || (gGeometryFn && move->fellAsleep)) PhysicsEmitBody(PhysicsGeometry_Move, move->bodyId);
-        Scene* opScene = PhysicsUserDataIsFoliage(move->userData) ? GetFoliageScene() : scene;
+        Scene* opScene = (category & PhysBit_Foliage) != 0u ? GetFoliageScene() : scene;
         RenderSet* set = &opScene->surfaceSet;
         u32 sparseIdx = PhysicsUserDataEntity(move->userData);
         u32 dense = set->sparseData[sparseIdx].id;
@@ -546,7 +536,7 @@ void PhysicsCreateEntityBody(Scene* scene, const Entity* entity, const void* dat
     bd.rotation   = ToB3Quat(EntityGetRotation(entity));
     u32 sparseID  = EntityGetSparseID(entity);
     SparseData sparseData = scene->surfaceSet.sparseData[sparseID];
-    bd.userData   = (void*)PhysicsBodyUserData(sparseID | (sparseData.gen << 24), scene->isFoliageScene);
+    bd.userData   = (void*)(uintptr_t)(sparseID | (sparseData.gen << 24));
     b3BodyId body = b3CreateBody(gPhysicsWorld, &bd);
     b3ShapeDef sd = b3DefaultShapeDef();
     sd.filter.categoryBits = scene->isFoliageScene ? PhysBit_Foliage : PhysBit_Surface;
@@ -671,7 +661,7 @@ bool Physics_SyncTerrainChunkMesh(u64* inOutBody, struct b3MeshData** inOutMesh,
     {
         b3BodyDef bd = b3DefaultBodyDef();
         bd.type     = b3_staticBody;
-        bd.userData = (void*)(u64)PHYSICS_TERRAIN_USERDATA;
+        bd.userData = NULL; // terrain, told apart by PhysBit_Terrain
         body = b3CreateBody(gPhysicsWorld, &bd);
         
         b3ShapeDef sd = b3DefaultShapeDef();
@@ -1058,10 +1048,11 @@ s32 Physics_PhysicsRaycastPick(v128f origin, v128f dir, float rayLen, BVHHit* hi
     f32 t = r.fraction * rayLen; // dir is unit length, so this is world distance
     if (t >= hit->hit.t) return 0;
 
-    // body userData packs the sparse id plus the render-set kind; resolve it to (group, local entity)
+    // body userData is the entity id, the shape category says which render set; resolve it to (group, local entity)
     void* userData = b3Body_GetUserData(b3Shape_GetBody(r.shapeId));
-    if (PhysicsUserDataIsDebris(userData)) return 0;
-    if (PhysicsUserDataIsTerrain(userData))
+    u64 category = PhysicsShapeCategory(r.shapeId);
+    if ((category & PhysBit_Debris) != 0u) return 0;
+    if ((category & PhysBit_Terrain) != 0u)
     {
         hit->hit.t      = t;
         hit->hit.u      = 0.0f;
@@ -1069,14 +1060,14 @@ s32 Physics_PhysicsRaycastPick(v128f origin, v128f dir, float rayLen, BVHHit* hi
         hit->skinnedSet = 0xFFFFFFFFu;
         hit->bundleIdx  = 0xFFFFFFFFu;
         hit->groupIdx   = 0u;
-        hit->groupLocalID  = 0u; // no chunk id in userData anymore, see PHYSICS_TERRAIN_USERDATA
+        hit->groupLocalID  = 0u; // terrain bodies carry no chunk id
         hit->triIndex   = (u32)r.triangleIndex;
         return 1;
     }
 
     EntityID entityID = PhysicsUserDataEntity(userData);
     u32 sparse = entityID & 0x00FFFFFFu;
-    bool isFoliage = PhysicsUserDataIsFoliage(userData);
+    bool isFoliage = (category & PhysBit_Foliage) != 0u;
     Scene* scene = isFoliage ? Foliage_GetScene() : GetActiveScene();
     hit->scene = scene;
     const RenderSet* set = &scene->surfaceSet;
@@ -1105,11 +1096,11 @@ s32 Physics_PhysicsRaycastPick(v128f origin, v128f dir, float rayLen, BVHHit* hi
 static bool PhysicsTouchCallback(b3ShapeId shape, void* context)
 {
     PhysTouch* touch = (PhysTouch*)context;
-    void* userData = b3Body_GetUserData(b3Shape_GetBody(shape));
-    if (PhysicsUserDataIsTerrain(userData))
+    u64 category = PhysicsShapeCategory(shape);
+    if ((category & PhysBit_Terrain) != 0u)
         touch->terrain = true;
-    else if (PhysicsUserDataIsFoliage(userData) && !PhysicsUserDataIsDebris(userData) && touch->numFoliage < PHYS_MAX_TOUCHES)
-        touch->foliage[touch->numFoliage++] = PhysicsUserDataEntity(userData);
+    else if ((category & PhysBit_Foliage) != 0u && touch->numFoliage < PHYS_MAX_TOUCHES)
+        touch->foliage[touch->numFoliage++] = PhysicsUserDataEntity(b3Body_GetUserData(b3Shape_GetBody(shape)));
     return true;
 }
 

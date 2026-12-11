@@ -145,7 +145,8 @@ extern "C" {
     #define AX_UNREACHABLE() 
 #endif
 
-#define PTR_VALID(p) ((u64)(p) != 0xCDCDCDCDCDCDCDCDull && (u64)(p) != 0)
+// pointer sized: on 32 bit targets (wasm) the CDAllocTLSF fill reads back as 0xCDCDCDCD
+#define PTR_VALID(p) ((uintptr_t)(p) != (uintptr_t)0xCDCDCDCDCDCDCDCDull && (uintptr_t)(p) != 0)
 //------------------------------------------------------------------------
 // Determinate Operating System
 
@@ -677,7 +678,10 @@ static inline bool IsDebugMode()
     #endif
 }
 
-#ifndef PLATFORM_MACOSX
+#if defined(__EMSCRIPTEN__)
+    #define AX_GPU_SHADER_FORMAT SDL_GPU_SHADERFORMAT_WGSL
+    #define AX_GPU_COMPUTE_ENTRYPOINT "main"
+#elif !defined(PLATFORM_MACOSX)
     #ifndef AX_GPU_SHADER_FORMAT
         #define AX_GPU_SHADER_FORMAT SDL_GPU_SHADERFORMAT_SPIRV
         #define AX_GPU_COMPUTE_ENTRYPOINT "main"

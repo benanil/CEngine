@@ -53,6 +53,14 @@
 #define TEX_FMT_8UNORM4    SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM
 #define TEX_FMT_8UNORM2    SDL_GPU_TEXTUREFORMAT_R8G8_UNORM
 #define TEX_FMT_8UNORM1    SDL_GPU_TEXTUREFORMAT_R8_UNORM
+// compute written 8 bit targets. r8/rg8 storage is not core webgpu, the IS_WEB shaders write rgba8
+#ifdef IS_WEB
+#define TEX_FMT_STORAGE_8UNORM1 TEX_FMT_8UNORM4
+#define TEX_FMT_STORAGE_8UNORM2 TEX_FMT_8UNORM4
+#else
+#define TEX_FMT_STORAGE_8UNORM1 TEX_FMT_8UNORM1
+#define TEX_FMT_STORAGE_8UNORM2 TEX_FMT_8UNORM2
+#endif
 
 #define LIGHT_FLAG_SHADOWED (1u << 0)
 #define LIGHT_SHADOW_INDEX_INVALID 0xffu
@@ -244,6 +252,9 @@ typedef struct WindowState
     SDL_GPUTexture* tex_godray;            // half res god ray intensity
     SDL_GPUBuffer*  buf_lum_partial;       // POST_SPD_MAX_GROUPS floats, per PostSPD workgroup sum of log2 luminance, read by the auto exposure adapt pass
     SDL_GPUTexture* tex_dof_half;          // half res rgb + signed CoC, written by PostSPDCompute
+#ifdef IS_WEB
+    SDL_GPUBuffer*  buf_spd_mip5;          // 64x64 packed half4 mirror of SPD mip 5, rgba16f storage can't be read back on webgpu
+#endif
     SDL_GPUBuffer*  buf_dof_tile;          // DOF_MAX_TILES floats, max |CoC| per 8x8 half res tile, written by PostSPDCompute
     SDL_GPUTexture* tex_dof_far, *tex_dof_near; // half res gathered layers, composited in the tonemap
     SDL_GPUTexture* tex_froxel_scatter[2]; // 3D, rgb in-scattered light * scattering, a extinction. ping-pong, the other one is the history

@@ -294,10 +294,14 @@ SDL_GPUTexture* BasisuMakeImage(
         textureTransferInfo.offset = imageDataLength;
         uint32_t mipWidth = basisu::maximum(texDesc.width >> i, 1u);
         uint32_t mipHeight = basisu::maximum(texDesc.height >> i, 1u);
-        
+        // block compressed: the region covers exactly the level's transcoded blocks, clamped to the mip
+        // (a region past the data reads outside the transfer buffer, webgpu rejects that)
+        uint32_t blockWidth  = basisu::minimum((levelDesc->width + 3u) & ~3u, mipWidth);
+        uint32_t blockHeight = basisu::minimum((levelDesc->height + 3u) & ~3u, mipHeight);
+
         textureRegion.texture = result;
-        textureRegion.w = IsBlockCompressedSDLFormat(texDesc.format) ? mipWidth : levelDesc->width;
-        textureRegion.h = IsBlockCompressedSDLFormat(texDesc.format) ? mipHeight : levelDesc->height;
+        textureRegion.w = IsBlockCompressedSDLFormat(texDesc.format) ? blockWidth : levelDesc->width;
+        textureRegion.h = IsBlockCompressedSDLFormat(texDesc.format) ? blockHeight : levelDesc->height;
         textureRegion.d = 1;
         textureRegion.mip_level = i;
         

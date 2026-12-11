@@ -14,6 +14,7 @@
 #include "Include/Camera.h"
 #include "Math/Quaternion.h"
 #include "Math/Math.h"
+#include "Include/Algorithm.h"
 
 #define TEST_MAX_SOUNDS 32
 #define TEST_MAX_SCALE  10.0f // engine limit for an object's scale, larger boxes are tiled

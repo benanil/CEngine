@@ -10,7 +10,12 @@ cbuffer CopyParams : register(b0, space2)
 
 Texture2D<float4> SourceTexture : register(t0, space0);
 SamplerState SourceSampler      : register(s0, space0);
+#ifdef IS_WEB
+// rg8unorm is not a core WebGPU storage format (needs texture-formats-tier1), the web texture is RGBA8_UNORM
+[[vk::image_format("rgba8")]] RWTexture2D<float2> DestTexture : register(u0, space1);
+#else
 [[vk::image_format("rg8")]] RWTexture2D<float2> DestTexture : register(u0, space1);
+#endif
 
 [numthreads(8, 8, 1)]
 void main(uint3 tid : SV_DispatchThreadID)

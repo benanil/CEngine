@@ -28,7 +28,12 @@ struct VSInput {
 
 struct VSOutput {
     float4 position     : SV_Position;
+#ifdef IS_WEB
+    // clip distances are an optional WebGPU feature: interpolate them and discard per face tile in frag instead
+    float4 clipDistance : TEXCOORD1;
+#else
     float4 clipDistance : SV_ClipDistance;
+#endif
 };
 
 float4 AtlasPointShadowClip(float4 clip, uint face)
@@ -45,18 +50,32 @@ VSOutput MakeAtlasOutput(float4 clip, uint face)
     return output;
 }
 
+#ifdef IS_WEB
+VSOutput vert(VSInput input,
+              uint instanceID : SV_InstanceID)
+#else
 VSOutput vert(VSInput input,
               uint instanceID : SV_InstanceID,
               [[vk::builtin("DrawIndex")]] uint drawID : DRAWINDEX)
+#endif
 {
     uint entityInstanceID = instanceID / POINT_SHADOW_FACE_COUNT;
     uint face         = instanceID % POINT_SHADOW_FACE_COUNT;
+#ifdef IS_WEB
+    // web: no DrawIndex, entityInstanceID is the sparse index slot (firstInstance contract in CullDrawArgsCompute.hlsl)
+    uint denseIdx = sDrawSparseIndices[entityInstanceID];
+    Entity entity = sEntities[denseIdx];
+    uint primitiveIdx = EntityGetPrimitiveID(entity);
+    uint lod = entityInstanceID / uint(MAX_ANIM_INSTANCES);
+    PrimitiveGroup group = sPrimitiveGroups[primitiveIdx];
+#else
     uint primitiveIdx = drawID / MESH_LOD_COUNT;
     uint lod          = drawID - primitiveIdx * MESH_LOD_COUNT;
 
     PrimitiveGroup group  = sPrimitiveGroups[primitiveIdx];
     uint denseIdx = sDrawSparseIndices[lod * uint(MAX_ANIM_INSTANCES) + PrimitiveGroup_EntityOffset(group) + entityInstanceID];
     Entity entity  = sEntities[denseIdx];
+#endif
 
     f16_4 insRot = EntityGetRotation(entity);
     f16_3 insScale = EntityGetScale(entity);
@@ -69,7 +88,13 @@ VSOutput vert(VSInput input,
     return MakeAtlasOutput(clip, face);
 }
 
+#ifdef IS_WEB
+float frag(float4 position : SV_Position, float4 clipDistance : TEXCOORD1) : SV_Target0
+{
+    if (any(clipDistance < 0.0f)) discard;
+#else
 float frag(float4 position : SV_Position) : SV_Target0
 {
+#endif
     return position.z;
 }

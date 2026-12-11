@@ -1,8 +1,16 @@
 #include "MLAACommon.hlsl"
 
 Texture2D<float4> SourceTexture : register(t0, space0);
+#ifdef IS_WEB
+// web: SDL binds these as read-only storage textures (WGSL texture_storage_2d<fmt, read>, NonWritable = decoration 24)
+[[vk::image_format("r32ui")]] [[vk::ext_decorate(24)]] [[vk::binding(1, 0)]] RWTexture2D<uint> EdgeMaskTexture;
+[[vk::image_format("rg32ui")]] [[vk::ext_decorate(24)]] [[vk::binding(2, 0)]] RWTexture2D<uint2> EdgeCountTexture;
+#define LOAD_EDGE(tex, p) tex[p]
+#else
 Texture2D<uint> EdgeMaskTexture : register(t1, space0);
 Texture2D<uint2> EdgeCountTexture : register(t2, space0);
+#define LOAD_EDGE(tex, p) tex.Load(int3(p, 0))
+#endif
 [[vk::image_format("rgba8")]] RWTexture2D<float4> OutputTexture : register(u0, space1);
 
 // OPTIMIZATION: Bypassed SamplerState entirely.
@@ -105,18 +113,18 @@ void main(uint3 tid : SV_DispatchThreadID)
     // Debug optimization path
     if (showEdges != 0u)
     {
-        uint mask = EdgeMaskTexture.Load(int3(p, 0));
+        uint mask = LOAD_EDGE(EdgeMaskTexture, p);
         OutputTexture[tid.xy] = mask != 0u ? float4(1.0f, 0.0f, 0.0f, 1.0f) : LoadSource(p);
         return;
     }
 
     // Coalesce loading: Fetch target pixels and offset counts efficiently
-    uint2 counts = EdgeCountTexture.Load(int3(p, 0));
+    uint2 counts = LOAD_EDGE(EdgeCountTexture, p);
     uint hcount = counts.x;
     uint vcount = counts.y;
     
-    uint hcountUp = EdgeCountTexture.Load(int3(ClampPixel(p + int2(0, 1)), 0)).x;
-    uint vcountRight = EdgeCountTexture.Load(int3(ClampPixel(p + int2(-1, 0)), 0)).y;
+    uint hcountUp = LOAD_EDGE(EdgeCountTexture, ClampPixel(p + int2(0, 1))).x;
+    uint vcountRight = LOAD_EDGE(EdgeCountTexture, ClampPixel(p + int2(-1, 0))).y;
 
     // Vector Early Out: If nothing needs blending in this thread, skip entirely
     if ((hcount | vcount | hcountUp | vcountRight) == 0u)

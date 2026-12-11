@@ -1,0 +1,22 @@
+# files and folders packed into the web build (CEngine.data), mounted at the same path in MEMFS
+# keep this small: everything here is downloaded before the engine starts.
+# Web/BuildWeb.py packs a staged copy: textures at half size, a png/jpg next to a same named .basis dropped
+Assets/Scenes/Terrain.scene
+Assets/Scenes/Terrain.terrain
+Assets/Scenes/Terrain.foliage
+Assets/Scenes/Terrain.chunks
+Assets/Meshes/Biker
+Assets/Meshes/Axe
+Assets/Meshes/Pickaxe
+Assets/Meshes/Shovel
+Assets/Foliage
+Assets/Textures/Terrain/TerrainAlbedo.basis
+Assets/Textures/Terrain/TerrainNormal.basis
+Assets/Textures/Terrain/TerrainARM.basis
+Assets/Textures/Grass.basis
+Assets/Textures/Grass0.png
+Assets/Textures/Grass1.png
+Assets/Fonts/maple-mono-latin-400-normal.ttf
+Assets/Fonts/JetBrainsMono-Regular.ttf
+Assets/Audio
+Assets/Icons/CLogo.png

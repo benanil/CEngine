@@ -51,6 +51,13 @@ StructuredBuffer<float> ExposureBuffer : register(t2, space0); // [2] coc scale,
 globallycoherent RWStructuredBuffer<uint> SpdCounterBuffer : register(u8, space1);
 RWStructuredBuffer<float> LumPartial : register(u9, space1);
 RWStructuredBuffer<float> DofTileMax : register(u10, space1); // max |CoC| per 8x8 half res tile
+#ifdef IS_WEB
+// read_write is core WebGPU only for r32 storage textures, so Mip5 stays write only and the texels SPD's
+// last workgroup re-reads are mirrored here as packed halves (x = rg, y = ba). SPD caps mip 5 at 64x64,
+// so the C side binds a 64 * 64 * 8 byte buffer as the 4th read-write storage buffer.
+#define SPD_MIP5_BUFFER_WIDTH 64u
+globallycoherent RWStructuredBuffer<uint2> Mip5Buffer : register(u11, space1);
+#endif
 
 bool SpdMipInBounds(int2 pix, uint mip) {
     uint2 sz = max(mip0Size >> mip, uint2(1u, 1u));
@@ -65,6 +72,16 @@ bool SpdMipInBounds(int2 pix, uint mip) {
 // We only ever call the packed (H-suffixed) entry point below; this makes ffx_spd.h stub out
 // the non-packed AF4 hook functions instead of requiring real ones from us.
 #define SPD_PACKED_ONLY
+
+#ifdef IS_WEB
+    // WebGPU core has no f16 and no subgroups: ffx_a.h A_HALF spells float16_t directly, alias it to 32-bit
+    // (the vendor header stays untouched), and SPD takes its groupshared (non wave) reduction path
+    #define float16_t  float
+    #define float16_t2 float2
+    #define float16_t3 float3
+    #define float16_t4 float4
+    #define SPD_NO_WAVE_OPERATIONS
+#endif
 
 #include "../Vendor/FFX_SPD/ffx_a.h"
 
@@ -94,7 +111,11 @@ AH3 QuadraticThreshold(AH3 color)
 
 groupshared AU1 spdCounter;
 groupshared AH4 spdIntermediate[16][16];
+#ifdef IS_WEB
+groupshared float spdLumWave[256]; // one slot per thread, no subgroups on WebGPU core
+#else
 groupshared float spdLumWave[64]; // one slot per wave, 256 threads / smallest wave size (4)
+#endif
 groupshared uint  gsDofTileAbs[16]; // 4x4 tiles of this workgroup, |CoC| float bits (>= 0, so they order as uints)
 
 // Karis style firefly suppression: every source texel is weighted by 1 / (1 + luma), and the
@@ -151,7 +172,14 @@ void StoreDofHalf(int2 pix)
 }
 
 AH4 SpdLoadH(ASU2 p, AU1 slice) {
+#ifdef IS_WEB
+    if (!SpdMipInBounds(p, 5u))
+        return AH4(0.0, 0.0, 0.0, 0.0); // what an out of bounds texture read returns on desktop
+    uint2 packed = Mip5Buffer[uint(p.y) * SPD_MIP5_BUFFER_WIDTH + uint(p.x)];
+    AH4 v = AH4(f16tof32(packed.x & 0xFFFFu), f16tof32(packed.x >> 16), f16tof32(packed.y & 0xFFFFu), f16tof32(packed.y >> 16));
+#else
     AH4 v = AH4(Mip5[p]);
+#endif
     return AH4(v.rgb * v.a, v.a);
 }
 
@@ -168,7 +196,15 @@ void SpdStoreH(ASU2 pix, AH4 value, AU1 mip, AU1 slice)
         case 2:  Mip2[pix]  = value; break;
         case 3:  Mip3[pix]  = value; break;
         case 4:  Mip4[pix]  = value; break;
+#ifdef IS_WEB
+        case 5:
+            Mip5[pix] = value;
+            Mip5Buffer[uint(pix.y) * SPD_MIP5_BUFFER_WIDTH + uint(pix.x)] =
+                uint2(f32tof16(value.x) | (f32tof16(value.y) << 16), f32tof16(value.z) | (f32tof16(value.w) << 16));
+            break;
+#else
         case 5:  Mip5[pix]  = value; break;
+#endif
         case 6:  Mip6[pix]  = value; break;
     }
 }
@@ -216,6 +252,19 @@ void main(uint3 WorkGroupId : SV_GroupID, uint LocalThreadIndex : SV_GroupIndex)
         AU1(0));
 
     // SPD's early outs are workgroup uniform, every thread of the group reaches this point
+#ifdef IS_WEB
+    // groupshared tree reduction over the 256 threads
+    spdLumWave[LocalThreadIndex] = s_LumSum;
+    GroupMemoryBarrierWithGroupSync();
+    for (uint stride = 128u; stride > 0u; stride >>= 1u)
+    {
+        if (LocalThreadIndex < stride)
+            spdLumWave[LocalThreadIndex] += spdLumWave[LocalThreadIndex + stride];
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if (LocalThreadIndex == 0u)
+        LumPartial[WorkGroupId.y * dispatchX + WorkGroupId.x] = spdLumWave[0];
+#else
     uint laneCount = WaveGetLaneCount();
     float waveSum = WaveActiveSum(s_LumSum);
     if (WaveIsFirstLane())
@@ -228,6 +277,7 @@ void main(uint3 WorkGroupId : SV_GroupID, uint LocalThreadIndex : SV_GroupIndex)
             sum += spdLumWave[i];
         LumPartial[WorkGroupId.y * dispatchX + WorkGroupId.x] = sum;
     }
+#endif
     if (dofEnabled != 0u && LocalThreadIndex < 16u)
     {
         uint2 tile = WorkGroupId.xy * 4u + uint2(LocalThreadIndex & 3u, LocalThreadIndex >> 2u);

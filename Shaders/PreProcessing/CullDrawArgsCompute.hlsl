@@ -154,6 +154,40 @@ float FrustumClosestPlaneDistance(float3 p, float4 planes[6])
     return dst;
 }
 
+#ifdef IS_WEB
+// tint (Dawn v20261210) asserts when a plane array of this cbuffer (which also holds the row major
+// viewProjection) reaches a function as an array, or is copied whole. These index the cbuffer directly.
+bool AABBVisibleFrustum(float3 center, float3 extent, uint flags)
+{
+    if ((flags & CULL_DRAW_FLAG_CULL_SPHERE) != 0u)
+    {
+        float3 closest = clamp(cullSphere.xyz, center - extent, center + extent);
+        float3 delta = cullSphere.xyz - closest;
+        return dot(delta, delta) <= cullSphere.w * cullSphere.w;
+    }
+
+    [unroll]
+    for (uint i = 0; i < 6; i++)
+    {
+        float4 plane = frustumPlanes[i];
+        float d = dot(plane.xyz, center) + plane.w;
+        float r = dot(abs(plane.xyz), extent);
+        if (d + r < -0.001f)
+            return false;
+    }
+    return true;
+}
+
+float CameraClosestPlaneDistance(float3 p)
+{
+    float dst = 9999.0f;
+    [unroll]
+    for (uint i = 0; i < 6; i++)
+        dst = min(dst, dot(cameraPlanes[i].xyz, p) + cameraPlanes[i].w);
+    return dst;
+}
+#endif
+
 bool AABBTooSmallAndFar(in ProjectedAABB proj, uint flags)
 {
     #if SMALL_OBJECT_CULL_ENABLED
@@ -272,7 +306,21 @@ void Initialize(uint idx, uint flags)
         drawArgs[idx].numInstances  = 0;
         drawArgs[idx].firstIndex    = lodGroup.lodIndexOffset[lod];
         drawArgs[idx].vertexOffset  = 0;
+#ifdef IS_WEB
+        // WebGPU has no DrawIndex (SDL loops the multi draw indirect), so the vertex shaders get their draw
+        // from firstInstance instead: WGSL instance_index = firstInstance + local instance (needs the
+        // indirect-first-instance feature). firstInstance is the draw's first sparse index slot, scaled by the
+        // instance multiplier (6 for point shadow faces), so in the vertex shader:
+        //   slot     = SV_InstanceID / instanceMultiplier  (face = SV_InstanceID % instanceMultiplier)
+        //   denseIdx = drawSparseIndices[slot], primitive = EntityGetPrimitiveID(entities[denseIdx]), lod = slot / stride
+        // This needs the reset (mode 0) dispatch to carry the same sparseIndexLODStride and instanceMultiplier as the
+        // cull dispatch, and stride must match the vertex shaders (MAX_ENTITY, MAX_ANIM_INSTANCES for skinned).
+        // No per instance vertex buffer may be bound for these draws, firstInstance would offset it.
+        // Terrain chunk draws (args written on the CPU) use the same idea: 1 instance, firstInstance = draw index.
+        drawArgs[idx].firstInstance = (lod * sparseIndexLODStride + PrimitiveGroup_EntityOffset(group)) * max(instanceMultiplier, 1u);
+#else
         drawArgs[idx].firstInstance = 0;
+#endif
     }
     const uint visibilityOutReset = CULL_DRAW_FLAG_VISIBILITY_OUTPUT | CULL_DRAW_FLAG_RESET_VISIBILITY;
     if (idx == 0)
@@ -330,7 +378,11 @@ void main(uint3 tid : SV_DispatchThreadID)
     float3 worldMax;
     BuildWorldAABB(entity, group, worldCenter, worldExtent, worldMin, worldMax);
 
+#ifdef IS_WEB
+    bool frustumVisible = AABBVisibleFrustum(worldCenter, worldExtent, flags);
+#else
     bool frustumVisible = AABBVisible(worldCenter, worldExtent, flags, frustumPlanes);
+#endif
     bool needProjection = frustumVisible && ((flags & CULL_DRAW_FLAG_ENABLE_HIZ) != 0u ||
                                                        SMALL_OBJECT_CULL_ENABLED != 0);
     ProjectedAABB proj;
@@ -350,7 +402,11 @@ void main(uint3 tid : SV_DispatchThreadID)
     const uint isShadow = (flags & CULL_DRAW_FLAG_SHADOW) != 0;
     if (isShadow && frustumVisible)
     {
+#ifdef IS_WEB
+        float playerVisibleDist = CameraClosestPlaneDistance(worldCenter);
+#else
         float playerVisibleDist = FrustumClosestPlaneDistance(worldCenter, cameraPlanes);
+#endif
         float shadowDistance = max(15.0f, length(worldExtent) * 4.0f);
         // we are expanding player frustum and testing
         visible &= playerVisibleDist + shadowDistance > 0.0f;

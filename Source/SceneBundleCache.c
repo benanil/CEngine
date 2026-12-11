@@ -211,11 +211,13 @@ static void BVHCallback(void* data, s32 result)
     else AX_LOG("bvh creation skipped/failed");
 }
 
-// Builds the picking BVH off the main thread. data is the cache key (not a pointer): entries move in
-// the map, so we re-find by key under the lock to read the bundle and to publish the result.
+// Builds the picking BVH off the main thread. data is an SDL_malloc'd copy of the 64 bit cache key
+// (a pointer can't carry it on 32 bit targets): entries move in the map, so we re-find by key under
+// the lock to read the bundle and to publish the result.
 static s32 CreateBVH(void* data)
 {
-    u64 key = (u64)(uintptr_t)data;
+    u64 key = *(const u64*)data;
+    SDL_free(data); // BVHCallback ignores its data
 
     SceneBundle* bundle = BundleCacheFindBundle(key);
     if (!bundle) return 0;
@@ -318,7 +320,9 @@ static bool BundleCacheAcquireBundle(SceneBundleStage* stage)
     if (baked)
         BundleCacheQueueSave(stage->path, stage->cacheKey);
 
-    AsyncRun("Create BVH", CreateBVH, BVHCallback, (void*)(uintptr_t)stage->cacheKey);
+    u64* key = (u64*)SDL_malloc(sizeof(u64));
+    *key = stage->cacheKey;
+    AsyncRun("Create BVH", CreateBVH, BVHCallback, key);
     return true;
 }
 

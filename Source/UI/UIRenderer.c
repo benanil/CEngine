@@ -1796,7 +1796,12 @@ bool UIEditIntNID(const char* labelS, s32 index, s32* values, u32 numComponents,
 /*                               Color Edit                                 */
 /*//////////////////////////////////////////////////////////////////////////*/
 
+#if defined(IS_WEB)
+#include "Shaders/wgsl/UI/ColorPickCompute.wgsl.h"
+#define Shaders_UI_ColorPickCompute_spv Shaders_UI_ColorPickCompute_wgsl
+#else
 #include "Shaders/spv/UI/ColorPickCompute.spv.h"
+#endif
 #include "Math/Color.h"
 
 extern SDL_GPUDevice* g_GPUDevice;

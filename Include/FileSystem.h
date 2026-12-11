@@ -13,7 +13,7 @@
 
 #include "Common.h"
 
-#if defined(PLATFORM_WINDOWS) || defined(__ANDROID__)
+#if defined(PLATFORM_WINDOWS) || defined(__ANDROID__) || defined(__EMSCRIPTEN__)
     #include <stdio.h>
 #endif
 

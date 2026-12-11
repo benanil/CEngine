@@ -63,8 +63,8 @@ float3 VertexLocalLights(float3 worldPos)
         attenuation *= attenuation;
         if (LightGPU_Type(light) == LIGHT_TYPE_SPOT)
         {
-            float coneCos = float(light.directionCone.w);
-            float spotCos = dot(normalize(-float3(light.directionCone.xyz)), toLight / dist);
+            float coneCos = float(LIGHT_DIRECTION_CONE(light).w);
+            float spotCos = dot(normalize(-float3(LIGHT_DIRECTION_CONE(light).xyz)), toLight / dist);
             float spot = saturate((spotCos - coneCos) / max(1.0 - coneCos, 0.0001));
             attenuation *= spot * spot;
         }

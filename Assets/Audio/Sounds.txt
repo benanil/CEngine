@@ -192,7 +192,7 @@ maxInstances 4
 # placeholder until a real impactMetal / impactPlate recording replaces the clip
 event tool_clank
 bus sfx
-clip impactSoft_heavy_000.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
 volume 0.75
 pitch 0.55 0.8
 distance 1 40

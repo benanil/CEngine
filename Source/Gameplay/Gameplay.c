@@ -521,6 +521,3 @@ void Gameplay_Destroy()
         g_Gameplay.boneTransfer[i] = NULL;
     }
 }
-
-
-

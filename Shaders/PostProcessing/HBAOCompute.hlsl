@@ -16,7 +16,12 @@ cbuffer HBAOParams : register(b0, space2)
 
 Texture2D<float> DepthTexture : register(t0, space0);
 Texture2D<float4> NormalTexture : register(t1, space0);
+#ifdef IS_WEB
+// r8unorm is not a core WebGPU storage format (needs texture-formats-tier1), the web texture is RGBA8_UNORM
+[[vk::image_format("rgba8")]] RWTexture2D<float> OutputAO : register(u0, space1);
+#else
 [[vk::image_format("r8")]] RWTexture2D<float> OutputAO : register(u0, space1);
+#endif
 
 static const float HBAO_PI = 3.14159265f;
 #ifdef IS_MOBILE

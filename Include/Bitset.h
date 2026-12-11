@@ -199,7 +199,6 @@ static inline s32 BitsetFindFirstEmpty(const u64* bits, s32 bitCount)
     while (wordIdx + 4 <= wordCount && PopCount256(bits + wordIdx) == 256)
         wordIdx += 4;
 
-    AX_ASSUME(wordCount - wordIdx >= 0 && wordCount - wordIdx < 8);
     AX_NO_UNROLL
     for (; wordIdx < wordCount; ++wordIdx) {
         const s32 bitIdx = FindFirstSet(~bits[wordIdx]);
@@ -224,7 +223,6 @@ static inline s32 BitsetFindFirstSet(const u64* bits, s32 bitCount)
     while (wordIdx + 4 <= wordCount && PopCount256(bits + wordIdx) == 0)
         wordIdx += 4;
 
-    AX_ASSUME(wordCount - wordIdx >= 0 && wordCount - wordIdx < 8);
     AX_NO_UNROLL
     for (; wordIdx < wordCount; ++wordIdx) {
         const s32 bitIdx = FindFirstSet(bits[wordIdx]);

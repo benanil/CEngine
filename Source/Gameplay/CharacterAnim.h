@@ -79,6 +79,7 @@ typedef struct ChrAnim_
 
 void cAnimInit(cAnim* an, const Scene* scene, u32 characterId);
 
+struct Character_;
 void cAnimate(Scene* scene, struct Character_* ch, f32 dt);
 
 void cPlayOnce(cAnim* an, u16 anim, f32 mixInTime, f32 speed, bool upperLower);

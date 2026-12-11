@@ -16,7 +16,6 @@
 /////////////////////////////
 #define PHYS_PICK_MAX_DIST   1.0e5f
 // body userData tag of debris pieces, their owner writes transforms back and picking skips them
-#define PHYSICS_DEBRIS_USERDATA (((u64)PhysBit_Debris) << 32ull)
 
 // collision categories for static geometry. scene picking filters to surface only, matching the
 // old cpu-BVH picking 
@@ -85,6 +84,8 @@ typedef struct PhysicsSystem_
 void Physics_Init(void);
 void Physics_Destroy(void);
 b3WorldId Physics_GetWorld(void);
+
+struct Scene_; // file scope, a first mention inside a parameter list is a different type to clang
 
 void Scene_InitPhysics(struct Scene_* scene);
 void Scene_DestroyPhysics(struct Scene_* scene);

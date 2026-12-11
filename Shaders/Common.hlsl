@@ -9,6 +9,13 @@
     #define PLATFORM_VULKAN 0
 #endif
 
+// WebGPU core (WGSL) has no 16-bit types: CompileShaders.py --web drops -enable-16bit-types, and every
+// s16/u16/f16 typedef below falls back to its 32-bit type. Bitpack.hlsl then packs halves with f16tof32/f32tof16.
+#ifdef IS_WEB
+    #define FLOAT16_SUPPORTED 0
+    #define INT16_SUPPORTED   0
+#endif
+
 #ifndef FLOAT16_SUPPORTED
     #if PLATFORM_VULKAN
         #define FLOAT16_SUPPORTED 1

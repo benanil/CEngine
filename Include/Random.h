@@ -51,6 +51,10 @@ purefn u64 MurmurHashInverse(u64 x) {
 #include <immintrin.h> // intrin.h is included defaultly with msvc
 #endif
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+#endif
+
 static inline u64 RandomReadCounter(void)
 {
     #if defined(_M_ARM64)
@@ -61,6 +65,8 @@ static inline u64 RandomReadCounter(void)
     return r;
     #elif defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
     return __rdtsc();
+    #elif defined(__EMSCRIPTEN__)
+    return (u64)(emscripten_get_now() * 1000000.0); // no cycle counter on wasm, nanoseconds
     #endif
 }
 // these random seeds waay more slower than PCG and MTwister but good choice for random seed

@@ -126,7 +126,7 @@ RenderSettings RenderSettingsDefaults()
         .exposure                    = 1.0f,
         .gamma                       = 2.333333f,
         .enableChromaticAberration   = !IsMobilePlatform(),
-        .chromaticAberration         = 8.0f,
+        .chromaticAberration         = 4.0f,
         .godRayIntensity             = 2.5f,
         .godRaySamples               = 64.0f,
         .enableHeightFog             = true,
@@ -346,6 +346,12 @@ u32              g_NumTerrainChunkDraws;
 u32              g_NumTerrainShadowDraws;
 f32              g_TerrainBrushPosRadius[4]; // xyz brush position, w radius (<= 0 inactive)
 
+#ifdef IS_WEB
+#define TERRAIN_FIRST_INSTANCE(drawIndex) (drawIndex)
+#else
+#define TERRAIN_FIRST_INSTANCE(drawIndex) 0u
+#endif
+
 void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 visibleCount, u32 count)
 {
     count = draws ? Minu32(count, MAX_TERRAIN_CHUNK_DRAWS) : 0;
@@ -356,13 +362,14 @@ void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 visibleCoun
     if (count == 0 || !g_RenderState.terrainDrawArgsBuffer)
         return;
 
-    // first_instance stays 0: SDL only guarantees it with the drawIndirectFirstInstance
-    // feature, and the terrain shader does not use instancing anyway
+    // first_instance stays 0 on desktop: SDL only guarantees it with the drawIndirectFirstInstance
+    // feature, and the terrain shader reads DrawIndex. webgpu has no DrawIndex but requires
+    // indirect-first-instance, so there the draw index rides in first_instance (TerrainChunk.hlsl)
     static SDL_GPUIndexedIndirectDrawCommand commands[MAX_TERRAIN_CHUNK_DRAWS];
     static u32 chunkLocations[MAX_TERRAIN_CHUNK_DRAWS * 2u];
     for (u32 i = 0; i < count; i++)
     {
-        commands[i] = (SDL_GPUIndexedIndirectDrawCommand){ draws[i].indexCount, 1u, draws[i].firstIndex, draws[i].baseVertex, 0u };
+        commands[i] = (SDL_GPUIndexedIndirectDrawCommand){ draws[i].indexCount, 1u, draws[i].firstIndex, draws[i].baseVertex, TERRAIN_FIRST_INSTANCE(i) };
         chunkLocations[i * 2u + 0u] = draws[i].chunkXY;
         chunkLocations[i * 2u + 1u] = draws[i].chunkZ;
     }
@@ -396,7 +403,7 @@ void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_CASCADE_
                                      (f32)(s16)(draw->chunkZ & 0xFFFFu)  * (f32)T_CHUNK_CELLS, 0.0f);
             v128f chunkMax = VecAdd(chunkMin, VecSet1((f32)T_CHUNK_CELLS));
             u32 visible = CheckAABBCulled(chunkMin, chunkMax, frustum.planes) ? 1u : 0u;
-            list[i] = (SDL_GPUIndexedIndirectDrawCommand){ draw->indexCount, visible, draw->firstIndex, draw->baseVertex, 0u };
+            list[i] = (SDL_GPUIndexedIndirectDrawCommand){ draw->indexCount, visible, draw->firstIndex, draw->baseVertex, TERRAIN_FIRST_INSTANCE(i) };
         }
     }
     UpdateGPUBufferCycle(g_RenderState.terrainShadowArgsBuffer, commands,
@@ -846,6 +853,50 @@ SDL_GPUFence* RendererUploadAnimations(Scene* scene, SparseData* readEntitySpars
     return fence;
 }
 
+#ifdef IS_WEB
+static SDL_GPUTexture* g_WebBackbuffer;
+static u32 g_WebBackbufferW, g_WebBackbufferH;
+
+// screen sized color target standing in for the swapchain texture during the frame
+static SDL_GPUTexture* WebBackbuffer(u32* width, u32* height)
+{
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(g_SDLWindow, &w, &h);
+    *width = (u32)Maxs32(w, 1);
+    *height = (u32)Maxs32(h, 1);
+    if (g_WebBackbuffer && g_WebBackbufferW == *width && g_WebBackbufferH == *height)
+        return g_WebBackbuffer;
+
+    if (g_WebBackbuffer) SDL_ReleaseGPUTexture(g_GPUDevice, g_WebBackbuffer);
+    SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(g_GPUDevice, g_SDLWindow);
+    g_WebBackbuffer  = CreateTexture2D(*width, *height, format, TEX_COLOR_TARGET | TEX_SAMPLER, TEX_SMP_CNT1, 1, "Web Backbuffer");
+    g_WebBackbufferW = *width;
+    g_WebBackbufferH = *height;
+    return g_WebBackbuffer;
+}
+
+static void WebAcquireAndPresent(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* backbuffer, u32 width, u32 height)
+{
+    SDL_GPUTexture* swapchainTexture = NULL;
+    Uint32 swapW = 0, swapH = 0;
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, g_SDLWindow, &swapchainTexture, &swapW, &swapH) || !swapchainTexture)
+    {
+        AX_WARN("Failed to acquire swapchain texture: %s", SDL_GetError());
+        return; // the frame is submitted anyway, only this present is skipped
+    }
+    SDL_GPUBlitInfo blit = {0};
+    blit.source.texture      = backbuffer;
+    blit.source.w            = width;
+    blit.source.h            = height;
+    blit.destination.texture = swapchainTexture;
+    blit.destination.w       = swapW;
+    blit.destination.h       = swapH;
+    blit.load_op             = SDL_GPU_LOADOP_DONT_CARE;
+    blit.filter              = SDL_GPU_FILTER_NEAREST;
+    SDL_BlitGPUTexture(cmd, &blit);
+}
+#endif
+
 void Render(void)
 {
     g_RenderFrameIndex++;
@@ -866,11 +917,17 @@ void Render(void)
     Uint32 screenW, screenH;
     // blocks while all frames in flight are queued, this is where vsync paces the loop
     ProfilerBegin(CpuZone_SwapchainWait);
+#ifdef IS_WEB
+    // the frame records into a backbuffer, WebAcquireAndPresent takes the canvas texture right before
+    // submit: a transfer map in between yields to the browser, which expires the acquired canvas texture
+    swapchainTexture = WebBackbuffer(&screenW, &screenH);
+#else
     if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, g_SDLWindow, &swapchainTexture, &screenW, &screenH)) {
         if (swapchainLogged++ < 4) AX_WARN("Failed to acquire swapchain texture: %s", SDL_GetError());
         SDL_CancelGPUCommandBuffer(cmd);
         return;
     }
+#endif
 
     if (swapchainTexture == NULL || screenW == 0u || screenH == 0u) {
         if (swapchainLogged++ < 4) AX_WARN("Swapchain texture unavailable");
@@ -1155,6 +1212,9 @@ void Render(void)
 
     SDL_GPUColorTargetInfo ui_target = MakeLoadedTextureTarget(swapchainTexture);
     UIEndFrame(cmd, &ui_target);
+#ifdef IS_WEB
+    WebAcquireAndPresent(cmd, swapchainTexture, screenW, screenH);
+#endif
 
     ProfilerEnd(CpuZone_RenderRecord);
 

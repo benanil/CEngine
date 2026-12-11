@@ -23,6 +23,14 @@
 
 #define Shaders_TexturePageCopyRGBA_spv Shaders_TexturePageCopyRGBA_msl
 #define Shaders_TexturePageCopyRG_spv Shaders_TexturePageCopyRG_msl
+#elif defined(IS_WEB)
+// generated from the spv block: wgsl headers, the code keeps using the _spv names
+#include "Shaders/wgsl/TexturePageCopyRGBA.wgsl.h"
+#include "Shaders/wgsl/TexturePageCopyRG.wgsl.h"
+#define Shaders_TexturePageCopyRGBA_spv Shaders_TexturePageCopyRGBA_wgsl
+#define Shaders_TexturePageCopyRGBA_spv_size Shaders_TexturePageCopyRGBA_wgsl_size
+#define Shaders_TexturePageCopyRG_spv Shaders_TexturePageCopyRG_wgsl
+#define Shaders_TexturePageCopyRG_spv_size Shaders_TexturePageCopyRG_wgsl_size
 #elif defined(PLATFORM_WINDOWS)
 #include "Shaders/spv/TexturePageCopyRGBA.spv.h"
 #include "Shaders/spv/TexturePageCopyRG.spv.h"
@@ -136,14 +144,14 @@ static TextureClassInfo GetTextureClassInfo(u32 textureClass)
     if (textureClass == TextureClass_Normal)
     {
         return (TextureClassInfo){
-            "NormalPages", SDL_GPU_TEXTUREFORMAT_R8G8_UNORM,
+            "NormalPages", TEX_FMT_STORAGE_8UNORM2,
             TextureDesc_Normal, TextureDesc_DefaultNormal, 0u
         };
     }
     if (textureClass == TextureClass_MetallicRoughness)
     {
         return (TextureClassInfo){
-            "MetallicRoughnessPages", SDL_GPU_TEXTUREFORMAT_R8G8_UNORM,
+            "MetallicRoughnessPages", TEX_FMT_STORAGE_8UNORM2,
             TextureDesc_MetallicRoughness, TextureDesc_DefaultMetallicRoughness, 1u
         };
     }

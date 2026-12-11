@@ -12,6 +12,14 @@
     #include "Shaders/msl/GrassFrag.msl.h"
     #define Shaders_GrassVert_spv Shaders_GrassVert_msl
     #define Shaders_GrassFrag_spv Shaders_GrassFrag_msl
+#elif defined(IS_WEB)
+// generated from the spv block: wgsl headers, the code keeps using the _spv names
+    #include "Shaders/wgsl/GrassVert.wgsl.h"
+    #include "Shaders/wgsl/GrassFrag.wgsl.h"
+#define Shaders_GrassVert_spv Shaders_GrassVert_wgsl
+#define Shaders_GrassVert_spv_size Shaders_GrassVert_wgsl_size
+#define Shaders_GrassFrag_spv Shaders_GrassFrag_wgsl
+#define Shaders_GrassFrag_spv_size Shaders_GrassFrag_wgsl_size
 #elif defined(PLATFORM_WINDOWS)
     #include "Shaders/spv/GrassVert.spv.h"
     #include "Shaders/spv/GrassFrag.spv.h"

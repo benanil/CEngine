@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C Engine</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+  #canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+  #status { position: fixed; left: 16px; bottom: 16px; color: #ccc; font: 14px monospace; pointer-events: none; }
+  #controls { position: fixed; right: 16px; bottom: 16px; padding: 12px 16px; background: rgba(12, 12, 14, 0.82);
+              color: #ddd; font: 13px/1.55 monospace; border: 1px solid #333; border-radius: 6px; user-select: none; }
+  #controls h2 { margin: 0 0 6px; font-size: 13px; color: #f0b44c; display: flex; justify-content: space-between; gap: 24px; }
+  #controls button { background: none; border: none; color: #888; font: inherit; cursor: pointer; padding: 0; }
+  #controls table { border-collapse: collapse; }
+  #controls td { padding: 0 12px 0 0; vertical-align: top; }
+  #controls td:first-child { color: #9cd; white-space: nowrap; }
+  #controls .hint { margin-top: 6px; color: #777; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="status">Loading…</div>
+<div id="controls">
+  <h2><span>Controls</span><button id="controls-close" title="Hide (H)">✕</button></h2>
+  <table>
+    <tr><td>Shift + Enter</td><td>start / stop playing the character</td></tr>
+    <tr><td>W A S D</td><td>move, Shift to run</td></tr>
+    <tr><td>Mouse</td><td>look</td></tr>
+    <tr><td>Space</td><td>jump</td></tr>
+    <tr><td>Left mouse</td><td>swing the tool (hold to keep swinging)</td></tr>
+    <tr><td>1 2 3 4 / 0</td><td>axe, pickaxe, shovel, torch / empty hands</td></tr>
+    <tr><td>E / C</td><td>with the torch: place or pick up a torch / campfire</td></tr>
+    <tr><td>F / T</td><td>first person / third person camera</td></tr>
+    <tr><td>Left Alt</td><td>free or lock the mouse</td></tr>
+    <tr><td>Right mouse + WASD</td><td>fly the camera when not playing (Q / E down, up)</td></tr>
+    <tr><td>F7</td><td>frame rate</td></tr>
+  </table>
+  <div class="hint">Gamepad works too. H shows or hides this panel.</div>
+</div>
+<!-- the engine script stays inert here until its data is downloaded, see StartEngine -->
+<template id="engine-script">{{{ SCRIPT }}}</template>
+<script>
+  // webgpu validation repeats every frame: print each distinct message once, keep them in window.cengineLog
+  window.cengineLog = [];
+  window.cengineOut = []; // engine stdout (AX_LOG/AX_WARN), capped
+  (function () {
+    const seen = new Set();
+    for (const level of ['warn', 'error']) {
+      const original = console[level].bind(console);
+      console[level] = (...args) => {
+        const text = args.map(String).join(' ');
+        if (seen.has(text)) return;
+        seen.add(text);
+        window.cengineLog.push(level + ': ' + text);
+        original(...args);
+      };
+    }
+  })();
+  const statusEl = document.getElementById('status');
+
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    print: (t) => { console.log(t); if (window.cengineOut.length < 20000) window.cengineOut.push(t); },
+    printErr: (t) => console.error(t),
+    setStatus: (t) => { statusEl.textContent = t; statusEl.style.display = t ? 'block' : 'none'; },
+    totalDependencies: 0,
+    monitorRunDependencies: function (left) {
+      this.totalDependencies = Math.max(this.totalDependencies, left);
+      Module.setStatus(left ? 'Preparing… (' + (this.totalDependencies - left) + '/' + this.totalDependencies + ')' : '');
+    }
+  };
+  // browsers start audio only after a user gesture
+  window.addEventListener('pointerdown', () => { Module.canvas.focus(); }, { once: true });
+
+  // controls panel: H toggles it, the close button hides it
+  const controlsEl = document.getElementById('controls');
+  const ToggleControls = () => { controlsEl.style.display = controlsEl.style.display === 'none' ? '' : 'none'; };
+  document.getElementById('controls-close').addEventListener('click', (e) => { e.stopPropagation(); controlsEl.style.display = 'none'; Module.canvas.focus(); });
+  window.addEventListener('keydown', (e) => { if (e.code === 'KeyH' && !e.repeat) ToggleControls(); }, true);
+
+  // threads need SharedArrayBuffer, which needs COOP/COEP headers. Web/serve.py sends them, static hosts
+  // like GitHub Pages can't, there coi-serviceworker.js adds them and the page reloads once under it
+  async function EnsureCrossOriginIsolated() {
+    if (self.crossOriginIsolated) { sessionStorage.removeItem('cengine-coi-reload'); return true; }
+    if (!('serviceWorker' in navigator) || !window.isSecureContext) return false;
+    if (sessionStorage.getItem('cengine-coi-reload')) { sessionStorage.removeItem('cengine-coi-reload'); return false; }
+    try {
+      await navigator.serviceWorker.register('coi-serviceworker.js');
+      await navigator.serviceWorker.ready;
+    } catch (e) {
+      console.error('coi-serviceworker registration failed: ' + e.message);
+      return false;
+    }
+    sessionStorage.setItem('cengine-coi-reload', '1');
+    location.reload();
+    return null; // reloading
+  }
+
+  // the build splits CEngine.data into parts under GitHub's 100MB file limit (Web/BuildWeb.py).
+  // they are fetched into one buffer and handed to the preload code through getPreloadedPackage
+  async function DownloadDataParts() {
+    const listResponse = await fetch('CEngine.data.parts.json', { cache: 'no-cache' });
+    if (!listResponse.ok) return; // local build: the preload code fetches CEngine.data itself
+    const list = await listResponse.json();
+    const data = new Uint8Array(list.size);
+    let offset = 0;
+    for (const part of list.parts) {
+      const response = await fetch(part);
+      if (!response.ok) throw new Error('failed to download ' + part);
+      const reader = response.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        data.set(value, offset);
+        offset += value.length;
+        Module.setStatus('Downloading… ' + (offset / 1048576).toFixed(0) + ' / ' + (list.size / 1048576).toFixed(0) + ' MB');
+      }
+    }
+    Module.getPreloadedPackage = () => data.buffer;
+  }
+
+  function StartEngine() {
+    const inert = document.getElementById('engine-script').content.querySelector('script');
+    const script = document.createElement('script');
+    script.src = inert.getAttribute('src');
+    document.body.appendChild(script);
+  }
+
+  // mobile build (Web/BuildWeb.py --mobile sets window.CENGINE_MOBILE) or ?touch: on screen controls that
+  // pose as a gamepad, they must be in place before the engine starts so SDL finds the pad at init
+  function LoadTouchControls() {
+    return new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = 'touch-controls.js';
+      script.onload = resolve;
+      script.onerror = () => { console.error('touch-controls.js failed to load'); resolve(); };
+      document.head.appendChild(script);
+    });
+  }
+
+  (async function () {
+    if (!navigator.gpu) { Module.setStatus('WebGPU is not available in this browser (try a recent Chrome or Edge).'); return; }
+    if (window.CENGINE_MOBILE || new URLSearchParams(location.search).has('touch')) {
+      controlsEl.style.display = 'none';
+      await LoadTouchControls();
+    }
+    const isolated = await EnsureCrossOriginIsolated();
+    if (isolated === null) return;
+    if (!isolated) { Module.setStatus('This page needs cross origin isolation for threads and could not get it.'); return; }
+    try {
+      await DownloadDataParts();
+    } catch (e) {
+      Module.setStatus('Download failed: ' + e.message);
+      return;
+    }
+    StartEngine();
+  })();
+</script>
+</body>
+</html>

@@ -13,7 +13,16 @@ cbuffer HiZSPDParams : register(b0, space2)
     uint   padding1;
 };
 
+#ifdef IS_WEB
+// web: the source is a read-only storage texture (SDL binds a mip 0 only view), a sampled view would cover every
+// mip and conflict with the storage writes to mips 1..7 in the same pass. NonWritable = decoration 24.
+// Only 7 RW mips (Mip1..Mip7, mips <= 7), so the stage stays at 8 storage textures with the source.
+[[vk::image_format("r32f")]] [[vk::ext_decorate(24)]] [[vk::binding(0, 0)]] RWTexture2D<float> SourceHiZ;
+#define LOAD_SOURCE_HIZ(p) SourceHiZ[p]
+#else
 Texture2D<float> SourceHiZ : register(t0, space0);
+#define LOAD_SOURCE_HIZ(p) SourceHiZ.Load(int3(p, 0))
+#endif
 
 [[vk::image_format("r32f")]] RWTexture2D<float> Mip1 : register(u0, space1);
 [[vk::image_format("r32f")]] RWTexture2D<float> Mip2 : register(u1, space1);
@@ -24,9 +33,13 @@ Texture2D<float> SourceHiZ : register(t0, space0);
 // written here by all other workgroups, so it must be globally coherent.
 [[vk::image_format("r32f")]] globallycoherent RWTexture2D<float> Mip6 : register(u5, space1);
 [[vk::image_format("r32f")]] RWTexture2D<float> Mip7 : register(u6, space1);
+#ifdef IS_WEB
+globallycoherent RWStructuredBuffer<uint> SpdCounterBuffer : register(u7, space1);
+#else
 [[vk::image_format("r32f")]] RWTexture2D<float> Mip8 : register(u7, space1);
 
 globallycoherent RWStructuredBuffer<uint> SpdCounterBuffer : register(u8, space1);
+#endif
 
 bool SpdMipInBounds(int2 pix, uint mip)
 {
@@ -36,6 +49,9 @@ bool SpdMipInBounds(int2 pix, uint mip)
 
 #define A_GPU
 #define A_HLSL
+#ifdef IS_WEB
+    #define SPD_NO_WAVE_OPERATIONS // no subgroups on WebGPU core, SPD reduces through groupshared instead
+#endif
 
 #include "../Vendor/FFX_SPD/ffx_a.h"
 
@@ -47,7 +63,7 @@ groupshared AF1 spdIntermediate[16][16];
 // Depth is single-channel; SPD's plumbing is float4-shaped throughout, so it rides in .x only.
 AF4 SpdLoadSourceImage(ASU2 p, AU1 slice) {
     uint2 clamped = min(uint2(p), sourceSize - 1u);
-    float d = SourceHiZ.Load(int3(clamped, 0));
+    float d = LOAD_SOURCE_HIZ(clamped);
     return AF4(d, 0.0f, 0.0f, 0.0f);
 }
 
@@ -67,7 +83,9 @@ void SpdStore(ASU2 pix, AF4 value, AU1 mip, AU1 slice)
         case 4: Mip5[pix] = value.x; break;
         case 5: Mip6[pix] = value.x; break;
         case 6: Mip7[pix] = value.x; break;
-        case 7: Mip8[pix] = value.x; break;
+#ifndef IS_WEB
+        case 7: Mip8[pix] = value.x; break; // web has no Mip8, stores past mip index 6 fall through the switch
+#endif
     }
 }
 

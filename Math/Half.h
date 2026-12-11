@@ -14,6 +14,7 @@
 #pragma once
 
 #include "../Include/SIMD.h"
+#include "../Include/Common.h" // BitCast, the scalar paths need it
 
 /*//////////////////////////////////////////////////////////////////////////*/
 /*                             Half                                         */
@@ -167,10 +168,13 @@ static inline v128f Half4ToFloat4Vec(const void* half4)
     return _mm_cvtph_ps(_mm_loadu_si64(half4));
     #elif defined(AX_SUPPORT_NEON)
     return vcvt_f32_f16(vld1_f16((const float16_t*)half4));
-    #else
-    STATIC_ASSERT(0, "undefined Half4ToFloat4Vec");
+    #else // sse without f16c (wasm)
+    const f16* h = (const f16*)half4;
+    return VecSetR(HalfToFloat(h[0]), HalfToFloat(h[1]), HalfToFloat(h[2]), HalfToFloat(h[3]));
     #endif
 }
+
+static inline void Float4ToHalf4(void* result, const f32* f4);
 
 static inline void Float4ToHalf4V(u64* result, v128f f4)
 {
@@ -178,8 +182,10 @@ static inline void Float4ToHalf4V(u64* result, v128f f4)
     _mm_storel_pi((__m64*)result, _mm_castsi128_ps(_mm_cvtps_ph(f4, _MM_FROUND_TO_NEAREST_INT)));
     #elif defined(AX_SUPPORT_NEON)
     vst1_f16((float16_t*)result, vcvt_f16_f32(f4));
-    #else
-    STATIC_ASSERT(0, "undefined Float4ToHalf4V");
+    #else // sse without f16c (wasm)
+    AX_ALIGN(16) f32 f[4];
+    VecStore(f, f4);
+    Float4ToHalf4(result, f);
     #endif
 }
 
@@ -209,10 +215,10 @@ static inline void Float4ToHalf4(void* result, const f32* f4)
     Result = VeciOr(Result, Sign);
 
     #ifdef AX_SUPPORT_SSE
-    const int shufleMask = MakeShuffleMask(0, 2, 1, 3);
-    __m128i lo = _mm_shufflelo_epi16(Result, shufleMask);
-    __m128i hi = _mm_shufflehi_epi16(lo, shufleMask);
-    Result = _mm_shuffle_epi32(hi, shufleMask);
+    // the mask has to be an integer constant expression, wasm shuffles take immediates only
+    __m128i lo = _mm_shufflelo_epi16(Result, MakeShuffleMask(0, 2, 1, 3));
+    __m128i hi = _mm_shufflehi_epi16(lo, MakeShuffleMask(0, 2, 1, 3));
+    Result = _mm_shuffle_epi32(hi, MakeShuffleMask(0, 2, 1, 3));
     *((long long*)result) = _mm_extract_epi64(Result, 0);
     #else
     // todo test

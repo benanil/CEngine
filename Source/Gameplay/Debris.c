@@ -211,7 +211,7 @@ static b3BodyId CreatePieceBody(const DebrisSet* set, u32 piece, const Entity* e
     bd.angularVelocity = (b3Vec3){ NextRandom(-DEBRIS_SPIN_SPEED, DEBRIS_SPIN_SPEED),
                                    NextRandom(-DEBRIS_SPIN_SPEED, DEBRIS_SPIN_SPEED),
                                    NextRandom(-DEBRIS_SPIN_SPEED, DEBRIS_SPIN_SPEED) };
-    bd.userData        = (void*)PHYSICS_DEBRIS_USERDATA;
+    bd.userData        = NULL; // debris, told apart by PhysBit_Debris
     b3BodyId body = b3CreateBody(Physics_GetWorld(), &bd);
 
     // no piece to piece contacts: fracture hulls overlap at spawn and would explode apart
@@ -606,7 +606,7 @@ static void SpawnLog(u32 bundleIdx, float3 center, float3 axis, f32 length, f32 
     bd.type      = b3_dynamicBody;
     bd.position  = Float3ToB3Vec3(center);
     bd.rotation  = EntityGetB3Quat(entity);
-    bd.userData  = (void*)PHYSICS_DEBRIS_USERDATA;
+    bd.userData  = NULL; // debris, told apart by PhysBit_Debris
     bd.linearDamping  = LOG_LINEAR_DAMPING;
     bd.angularDamping = LOG_ANGULAR_DAMPING;
     b3BodyId body = b3CreateBody(Physics_GetWorld(), &bd);

@@ -1,6 +1,13 @@
 #include "MLAACommon.hlsl"
 
+#ifdef IS_WEB
+// web: SDL binds these as read-only storage textures (WGSL texture_storage_2d<fmt, read>, NonWritable = decoration 24)
+[[vk::image_format("r32ui")]] [[vk::ext_decorate(24)]] [[vk::binding(0, 0)]] RWTexture2D<uint> EdgeMaskTexture;
+#define LOAD_EDGE_MASK(p) EdgeMaskTexture[p]
+#else
 Texture2D<uint> EdgeMaskTexture : register(t0, space0);
+#define LOAD_EDGE_MASK(p) EdgeMaskTexture.Load(int3(p, 0))
+#endif
 [[vk::image_format("rg32ui")]] RWTexture2D<uint2> EdgeCountTexture : register(u0, space1);
 
 // Fast bit-scanning helper to find how far an edge extends
@@ -17,7 +24,7 @@ uint FindEdgeDistance(uint edgeMask, int2 startPos, int2 stepDir, uint targetBit
     for (int i = 1; i <= int(MLAA_MAX_EDGE_LENGTH); i++)
     {
         int2 scanPos = ClampPixel(startPos + stepDir * i);
-        uint nextPixel = EdgeMaskTexture.Load(int3(scanPos, 0));
+        uint nextPixel = LOAD_EDGE_MASK(scanPos);
 
         // Mask out the bit we care about
         if (edgeFound && ((nextPixel & targetBit) != 0u))
@@ -40,7 +47,7 @@ void main(uint3 tid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID)
     if (tid.x >= outputSize.x || tid.y >= outputSize.y) return;
 
     int2 p = int2(tid.xy);
-    uint pixel = EdgeMaskTexture.Load(int3(p, 0));
+    uint pixel = LOAD_EDGE_MASK(p);
     
     bool anyEdge = (pixel & (MLAA_UPPER_MASK | MLAA_RIGHT_MASK)) != 0u;
     if (!anyEdge)

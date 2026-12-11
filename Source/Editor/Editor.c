@@ -289,7 +289,11 @@ static void WindowTestUI(void)
     UIEndWindow();
 }
 
+#ifdef IS_MOBILE
+static u32 editorQualityIndex = 0u; // Main applies the Low preset on mobile
+#else
 static u32 editorQualityIndex = 2u; // the startup defaults are High with msaa off
+#endif
 static bool graphicsSectionOpen[GraphicsSection_Count] = { [GraphicsSection_Features] = true };
 
 static bool GraphicsSectionHeader(Clay_ElementId id, const char* label, u32 section)
@@ -760,9 +764,14 @@ bool EditorInit()
             ArenaPopGlobal(4096);
         }
     }
+#ifdef IS_WEB
+    // the web build ships the gameplay scene only: terrain, foliage, character and tools (Web/assets.txt)
+    return Scene_OpenActive("Assets/Scenes/Terrain.scene", NULL) != NULL;
+#else
     if (editorOpenLastScene && editorLastScene[0])
         return Scene_OpenActive(editorLastScene, NULL) != NULL;
     return false;
+#endif
 }
 
 void GraphicsEditorUI(void)

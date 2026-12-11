@@ -42,6 +42,19 @@ void main(uint tid : SV_GroupIndex)
     float sum = 0.0f;
     for (uint i = tid; i < numGroups; i += 64u)
         sum += LumPartial[i];
+#ifdef IS_WEB
+    // no subgroups on WebGPU core: groupshared tree reduction over the 64 threads
+    gsLumWave[tid] = sum;
+    GroupMemoryBarrierWithGroupSync();
+    for (uint stride = 32u; stride > 0u; stride >>= 1u)
+    {
+        if (tid < stride)
+            gsLumWave[tid] += gsLumWave[tid + stride];
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if (tid != 0u) return;
+    float lumSum = gsLumWave[0];
+#else
     uint laneCount = WaveGetLaneCount();
     float waveSum = WaveActiveSum(sum);
     if (WaveIsFirstLane())
@@ -51,6 +64,7 @@ void main(uint tid : SV_GroupIndex)
     float lumSum = 0.0f;
     for (uint w = 0u; w < 64u / laneCount; w++)
         lumSum += gsLumWave[w];
+#endif
 
     float dt = max(deltaTime, 0.0f);
     if (autoExposureEnabled != 0u)

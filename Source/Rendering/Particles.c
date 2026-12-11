@@ -5,6 +5,7 @@
 #include "Include/Memory.h"
 #include "Extern/SmolAtlas.h"
 #include "Extern/stb/stb_image.h"
+#include <SDL3/SDL_timer.h>
 
 #if defined(PLATFORM_MACOSX)
     #include "Shaders/msl/ParticleDrawVert.msl.h"
@@ -17,6 +18,26 @@
     #define Shaders_ParticleEmitCompute_spv Shaders_Particles_ParticleEmitCompute_msl
     #define Shaders_ParticleSimCompute_spv Shaders_Particles_ParticleSimCompute_msl
     #define Shaders_ParticleFinalizeCompute_spv Shaders_Particles_ParticleFinalizeCompute_msl
+#elif defined(IS_WEB)
+// generated from the spv block: wgsl headers, the code keeps using the _spv names
+    #include "Shaders/wgsl/ParticleDrawVert.wgsl.h"
+    #include "Shaders/wgsl/ParticleDrawFrag.wgsl.h"
+    #include "Shaders/wgsl/Particles/ParticleEmitCompute.wgsl.h"
+    #include "Shaders/wgsl/Particles/ParticleSimCompute.wgsl.h"
+    #include "Shaders/wgsl/Particles/ParticleFinalizeCompute.wgsl.h"
+    #define Shaders_ParticleEmitCompute_spv Shaders_Particles_ParticleEmitCompute_wgsl
+    #define Shaders_ParticleSimCompute_spv Shaders_Particles_ParticleSimCompute_wgsl
+    #define Shaders_ParticleFinalizeCompute_spv Shaders_Particles_ParticleFinalizeCompute_wgsl
+#define Shaders_ParticleDrawVert_spv Shaders_ParticleDrawVert_wgsl
+#define Shaders_ParticleDrawVert_spv_size Shaders_ParticleDrawVert_wgsl_size
+#define Shaders_ParticleDrawFrag_spv Shaders_ParticleDrawFrag_wgsl
+#define Shaders_ParticleDrawFrag_spv_size Shaders_ParticleDrawFrag_wgsl_size
+#define Shaders_Particles_ParticleEmitCompute_spv Shaders_Particles_ParticleEmitCompute_wgsl
+#define Shaders_Particles_ParticleEmitCompute_spv_size Shaders_Particles_ParticleEmitCompute_wgsl_size
+#define Shaders_Particles_ParticleSimCompute_spv Shaders_Particles_ParticleSimCompute_wgsl
+#define Shaders_Particles_ParticleSimCompute_spv_size Shaders_Particles_ParticleSimCompute_wgsl_size
+#define Shaders_Particles_ParticleFinalizeCompute_spv Shaders_Particles_ParticleFinalizeCompute_wgsl
+#define Shaders_Particles_ParticleFinalizeCompute_spv_size Shaders_Particles_ParticleFinalizeCompute_wgsl_size
 #elif defined(PLATFORM_WINDOWS)
     #include "Shaders/spv/ParticleDrawVert.spv.h"
     #include "Shaders/spv/ParticleDrawFrag.spv.h"

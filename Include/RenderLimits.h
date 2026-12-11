@@ -87,9 +87,15 @@
 #define PARTICLE_MAX_TEXTURES 255u
 
 // max animation bounds is ANIMATION_MAX_METERS because we use ANIMATION_PRECISION bit precision
+#ifdef IS_WEB
+// wasm32 has a 4GB address space shared by the CPU mirrors, TLSF and the emscripten heap
+#define MAX_SURFACE_VERTEX                   4000000ull
+#define MAX_INDEX                            12000000ull
+#else
 #define MAX_SURFACE_VERTEX                   16000000ull /* 256 megabytes */
+#define MAX_INDEX  48000000ull /* 196 megabytes */
+#endif
 #define MAX_SKINNED_SOURCE_VERTEX            262144ull
 #define MAX_VERTEX MAX_SURFACE_VERTEX
-#define MAX_INDEX  48000000ull /* 196 megabytes */
 
 #endif

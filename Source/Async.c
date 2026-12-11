@@ -85,6 +85,14 @@ AsyncTask* AsyncRun(const char* name, AsyncTaskFn fn, AsyncCallback callback, vo
     AsyncTask* task = AsyncCreateTask(callback, userData);
     task->run = AsyncRunUserFn;
     task->userFn = fn;
+#ifdef IS_WEB
+    // tasks and callbacks may touch the gpu, which only the device thread can on webgpu.
+    // the task stays allocated: callers keep it for AsyncWait, which is a no-op without a thread
+    (void)name;
+    s32 result = fn(userData);
+    if (callback) callback(userData, result);
+    return task;
+#endif
     if (!AsyncStart(task, name ? name : "AsyncTask"))
     {
         s32 result = fn(userData);

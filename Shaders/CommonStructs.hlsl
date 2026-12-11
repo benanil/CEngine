@@ -135,10 +135,24 @@ typedef struct LineVertex_
 typedef struct LightGPU_
 {
     float4 positionRadius;
+#ifdef IS_WEB
+    uint2 directionConePacked; // 4 halves like the C struct (f16 directionCone[4]), f16_4 would be a 16 byte float4 on web
+#else
     f16_4 directionCone;
+#endif
     uint colorShadow;        // r8 | g8 << 8 | b8 << 16 | shadowIndex << 24
     uint intensityTypeFlags; // intensity f16 | type << 16 | flags << 24
 } LightGPU;
+
+#ifdef IS_WEB
+float4 LightGPU_UnpackDirectionCone(uint2 packed)
+{
+    return float4(f16tof32(packed.x & 0xFFFFu), f16tof32(packed.x >> 16), f16tof32(packed.y & 0xFFFFu), f16tof32(packed.y >> 16));
+}
+#define LIGHT_DIRECTION_CONE(light) LightGPU_UnpackDirectionCone((light).directionConePacked)
+#else
+#define LIGHT_DIRECTION_CONE(light) (light).directionCone
+#endif
 
 float3 LightGPU_Color(LightGPU light)
 {

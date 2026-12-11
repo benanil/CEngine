@@ -117,7 +117,7 @@ float LocalLights_SampleSpotShadow(LightGPU light, float3 worldPos, float3 norma
     float ndotl = saturate(dot(normal, lightDir));
     float2 texel = 1.0f / float2(max(width, 1u), max(height, 1u));
     float zFar = max(light.positionRadius.w, SPOT_SHADOW_NEAR_PLANE + 0.1f); // same as BuildSpotShadowData
-    float coneCos = clamp(float(light.directionCone.w), 0.1f, 0.995f);
+    float coneCos = clamp(float(LIGHT_DIRECTION_CONE(light).w), 0.1f, 0.995f);
     float tanHalfFov = sqrt(1.0f - coneCos * coneCos) / coneCos;
     float receiver = shadowPos.w - LocalLights_ShadowBias(2.0f * shadowPos.w * tanHalfFov * texel.x, ndotl);
     float shadow = 0.0f;
@@ -151,8 +151,8 @@ float3 ApplyLocalLightForward(float3 albedo, float3 normal, float3 viewDir, floa
     uint lightType = LightGPU_Type(light);
     if (lightType == LIGHT_TYPE_SPOT)
     {
-        float coneCos = float(light.directionCone.w);
-        float spotCos = dot(normalize(-float3(light.directionCone.xyz)), lightDir);
+        float coneCos = float(LIGHT_DIRECTION_CONE(light).w);
+        float spotCos = dot(normalize(-float3(LIGHT_DIRECTION_CONE(light).xyz)), lightDir);
         float spot = saturate((spotCos - coneCos) / max(1.0f - coneCos, 0.0001f));
         attenuation *= spot * spot;
     }

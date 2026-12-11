@@ -16,7 +16,12 @@ cbuffer HBAOParams : register(b0, space2)
 
 Texture2D<float> AOSource : register(t0, space0);
 Texture2D<float> DepthTexture : register(t1, space0);
+#ifdef IS_WEB
+// r8unorm is not a core WebGPU storage format (needs texture-formats-tier1), the web texture is RGBA8_UNORM
+[[vk::image_format("rgba8")]] RWTexture2D<float> OutputAO : register(u0, space1);
+#else
 [[vk::image_format("r8")]] RWTexture2D<float> OutputAO : register(u0, space1);
+#endif
 
 // Shared memory for 8x8 thread group with a 2-pixel apron on all sides (8 + 2*2 = 12)
 groupshared float s_Depth[12][12];

@@ -55,6 +55,9 @@ groupshared float3 gClusterMin;
 groupshared float3 gClusterMax;
 groupshared uint   gLightCount;
 groupshared uint   gLightList[FROXEL_MAX_CLUSTER_LIGHTS];
+#ifdef IS_WEB
+groupshared float3 gClusterCorners[8]; // no subgroups on WebGPU core, the 8 corners meet in LDS instead
+#endif
 
 float3 FroxelWorldPosition(float3 rayDir, float viewDepth)
 {
@@ -110,8 +113,8 @@ float3 FroxelLocalLight(LightGPU light, float3 worldPos, float3 rayDir, float g)
     uint lightType = LightGPU_Type(light);
     if (lightType == LIGHT_TYPE_SPOT)
     {
-        float coneCos = float(light.directionCone.w);
-        float spotCos = dot(normalize(-float3(light.directionCone.xyz)), lightDir);
+        float coneCos = float(LIGHT_DIRECTION_CONE(light).w);
+        float spotCos = dot(normalize(-float3(LIGHT_DIRECTION_CONE(light).xyz)), lightDir);
         float spot = saturate((spotCos - coneCos) / max(1.0f - coneCos, 0.0001f));
         attenuation *= spot * spot;
     }
@@ -147,6 +150,9 @@ void CullClusterLights(uint3 groupId, uint groupIndex)
         float2 uv = float2((groupIndex & 1u) != 0u ? uv1.x : uv0.x, (groupIndex & 2u) != 0u ? uv1.y : uv0.y);
         float depth = (groupIndex & 4u) != 0u ? depth1 : depth0;
         float3 corner = FroxelWorldPosition(FroxelViewRay(invViewProj, cameraPosition.xyz, uv), depth);
+#ifdef IS_WEB
+        gClusterCorners[groupIndex] = corner;
+#else
         float3 minP = WaveActiveMin(corner);
         float3 maxP = WaveActiveMax(corner);
         if (groupIndex == 0u)
@@ -154,12 +160,24 @@ void CullClusterLights(uint3 groupId, uint groupIndex)
             gClusterMin = minP;
             gClusterMax = maxP;
         }
+#endif
     }
     GroupMemoryBarrierWithGroupSync();
 
     const uint groupThreads = FROXEL_GROUP_SIZE * FROXEL_GROUP_SIZE * FROXEL_GROUP_SIZE;
+#ifdef IS_WEB
+    float3 clusterMin = gClusterCorners[0];
+    float3 clusterMax = gClusterCorners[0];
+    [unroll]
+    for (uint c = 1u; c < 8u; c++)
+    {
+        clusterMin = min(clusterMin, gClusterCorners[c]);
+        clusterMax = max(clusterMax, gClusterCorners[c]);
+    }
+#else
     float3 clusterMin = gClusterMin;
     float3 clusterMax = gClusterMax;
+#endif
     for (uint i = groupIndex; i < numLights; i += groupThreads)
     {
         LightGPU light = sLights[i];
@@ -167,6 +185,16 @@ void CullClusterLights(uint3 groupId, uint groupIndex)
         float3 closest = clamp(light.positionRadius.xyz, clusterMin, clusterMax);
         float3 delta = closest - light.positionRadius.xyz;
         bool hit = dot(delta, delta) < radius * radius;
+#ifdef IS_WEB
+        // no subgroups: one groupshared atomic per hit lane
+        if (hit)
+        {
+            uint slot;
+            InterlockedAdd(gLightCount, 1u, slot);
+            if (slot < FROXEL_MAX_CLUSTER_LIGHTS)
+                gLightList[slot] = i;
+        }
+#else
         // one groupshared atomic per wave, lanes take consecutive slots by prefix count
         uint hits = WaveActiveCountBits(hit);
         uint base = 0u;
@@ -176,6 +204,7 @@ void CullClusterLights(uint3 groupId, uint groupIndex)
         uint slot = base + WavePrefixCountBits(hit);
         if (hit && slot < FROXEL_MAX_CLUSTER_LIGHTS)
             gLightList[slot] = i;
+#endif
     }
     GroupMemoryBarrierWithGroupSync();
 }

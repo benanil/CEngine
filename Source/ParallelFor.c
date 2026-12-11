@@ -2,6 +2,11 @@
 
 #include <SDL3/SDL_cpuinfo.h>
 #include <SDL3/SDL_thread.h>
+#ifdef IS_WEB
+#include <SDL3/SDL_timer.h>
+#include <emscripten/emscripten.h>
+#include <emscripten/threading.h>
+#endif
 
 #define PARALLEL_FOR_MAX_WORKERS 256u
 
@@ -12,6 +17,26 @@ typedef struct ParallelForTask_
     u32 begin;
     u32 end;
 } ParallelForTask;
+
+#ifdef IS_WEB
+static bool sWebLoading;
+static u64  sWebLastYield;
+
+void WebSetLoading(bool loading)
+{
+    sWebLoading   = loading;
+    sWebLastYield = SDL_GetTicks();
+}
+
+void WebLoadYield(void)
+{
+    if (!sWebLoading || !emscripten_is_main_browser_thread()) return;
+    u64 now = SDL_GetTicks();
+    if (now - sWebLastYield < 16u) return;
+    emscripten_sleep(0);
+    sWebLastYield = SDL_GetTicks();
+}
+#endif
 
 static int ParallelForThreadMain(void* userData)
 {
@@ -27,6 +52,16 @@ void ParallelFor(u32 itemCount, u32 minItemsPerWorker, ParallelForFn fn, void* u
 
     if (!fn || itemCount == 0u) return;
     if (minItemsPerWorker == 0u) minItemsPerWorker = 1u;
+#ifdef IS_WEB
+    // webgpu objects belong to the thread that created the device, the ranges here upload
+    // textures and bundles, so they run on the caller. the job systems stay threaded
+    for (u32 i = 0; i < itemCount; i++)
+    {
+        fn(i, i + 1u, userData);
+        WebLoadYield();
+    }
+    return;
+#endif
 
     u32 workerCount = (u32)SDL_GetNumLogicalCPUCores();
     if (workerCount < 2u || itemCount < minItemsPerWorker * 2u)
