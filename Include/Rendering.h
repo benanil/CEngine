@@ -28,6 +28,7 @@ typedef struct RenderSettings_
     bool enableHeightFog;
     bool enableVolumetricFog; // froxel fog with shadowed sun and local light scattering, replaces the analytic height fog on geometry
     bool enableSoftParticles; // particles fade out near opaque geometry, needs the depth texture. off on low and mobile
+    bool enableChromaticAberration; // lens color fringes toward the screen edges, done in the tonemap pass
     u32 msaaSamples;        // requested scene MSAA samples: 1, 2, 4, or 8. UI/post stay single-sample
     u32 vsyncMode;          // VSync_On, VSync_Half or VSync_Off
     f32 hbaoRadius;
@@ -55,6 +56,7 @@ typedef struct RenderSettings_
     f32 autoExposureMin;
     f32 autoExposureMax;
     f32 gamma;
+    f32 chromaticAberration; // max red/blue shift in pixels at the screen corner
     f32 godRayIntensity;
     f32 godRaySamples;    // ray march steps, 0 disables
     f32 fogColor[3];      // fog tint (linear rgb)

@@ -19,7 +19,7 @@ cbuffer TonemapParams : register(b0, space2)
     float4 fogColorDensity;   // rgb = fog color, w = overall density scale
     float4 fogParams;         // x = base height, y = height falloff, z = sun scatter amt, w = enable (0/1)
     float4 weather;           // x = cloud coverage, y = fogginess
-    float4 dofParams;         // x = max CoC radius (half res pixels)
+    float4 dofParams;         // x = max CoC radius (half res pixels), y = chromatic aberration shift (pixels at the screen corner)
     float4 cameraForward;
 };
 
@@ -182,6 +182,22 @@ float3 ApplyVolumetricFog(float3 color, float2 uv, float depth)
     return color * fog.a + fog.rgb;
 }
 
+// lateral chromatic aberration: red lands outward, blue inward, green stays put
+float3 SampleChromatic(Texture2D<float4> tex, SamplerState smp, float2 uv, float2 shiftUV)
+{
+    float3 a = tex.SampleLevel(smp, uv + shiftUV, 0.0f).rgb;
+    float3 b = tex.SampleLevel(smp, uv - shiftUV, 0.0f).rgb;
+    return float3(a.r, (a.g + b.g) * 0.5f, b.b);
+}
+
+// radial shift, grows with the squared distance from the center, dofParams.y pixels at the corners
+float2 ChromaticShiftUV(float2 uv)
+{
+    float2 d = uv - 0.5f;
+    // |d| = 0.7071 at a corner: d * dot(d, d) * 2.8284 has length 1 there
+    return d * (dot(d, d) * 2.8284271f * dofParams.y) / float2(outputSize);
+}
+
 float Vignette(float2 uv)
 {
     uv *=  1.0 - uv.yx;   //vec2(1.0)- uv.yx; -> 1.-u.yx; Thanks FabriceNeyret !
@@ -221,8 +237,13 @@ void main(uint3 tid : SV_DispatchThreadID)
     if (tid.x >= outputSize.x || tid.y >= outputSize.y) return;
 
     float2 uv = (float2(tid.xy) + 0.5f) / float2(outputSize);
-    float4 source = SourceTexture.SampleLevel(SourceSampler, uv, 0.0f);
-    float3 color = source.rgb;
+    bool chromatic = (enableFlags & TONEMAP_FLAG_CHROMATIC) != 0u;
+    float2 shiftUV = chromatic ? ChromaticShiftUV(uv) : float2(0.0f, 0.0f);
+    float3 color;
+    if (chromatic)
+        color = SampleChromatic(SourceTexture, SourceSampler, uv, shiftUV);
+    else
+        color = SourceTexture.SampleLevel(SourceSampler, uv, 0.0f).rgb;
     float depth = DepthTexture.SampleLevel(DepthSampler, uv, 0.0f);
     if ((enableFlags & TONEMAP_FLAG_DOF) != 0u)
     {
@@ -234,7 +255,14 @@ void main(uint3 tid : SV_DispatchThreadID)
         color = lerp(color, nearLayer.rgb, max(nearLayer.a, smoothstep(0.5f, 1.5f, coc)));
     }
     if ((enableFlags & TONEMAP_FLAG_BLOOM) != 0u)
-        color += BloomTexture.SampleLevel(BloomSampler, uv, 0.0f).rgb * bloomIntensity;
+    {
+        float3 bloom;
+        if (chromatic)
+            bloom = SampleChromatic(BloomTexture, BloomSampler, uv, shiftUV);
+        else
+            bloom = BloomTexture.SampleLevel(BloomSampler, uv, 0.0f).rgb;
+        color += bloom * bloomIntensity;
+    }
 
     // the sky (and its horizon fog) is already part of SourceTexture, see SkyCompositeCompute.hlsl
     if ((enableFlags & TONEMAP_FLAG_VOLUMETRIC) != 0u)

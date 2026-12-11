@@ -1043,8 +1043,11 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
     if (g_RenderSettings.enableAutoExposure && g_RenderState.exposureBuffer) flags |= TONEMAP_FLAG_AUTO_EXPOSURE;
     if (dofReady)                                                           flags |= TONEMAP_FLAG_DOF;
     if (volumetricReady)                                                    flags |= TONEMAP_FLAG_VOLUMETRIC;
+    f32 chromaticShift = Clampf32(g_RenderSettings.chromaticAberration, 0.0f, 32.0f);
+    if (g_RenderSettings.enableChromaticAberration && chromaticShift > 0.0f) flags |= TONEMAP_FLAG_CHROMATIC;
     params.enableFlags = flags;
     params.dofParams[0] = DOFMaxRadius();
+    params.dofParams[1] = chromaticShift;
     params.cameraForward[0] = g_Camera.front.x;
     params.cameraForward[1] = g_Camera.front.y;
     params.cameraForward[2] = g_Camera.front.z;

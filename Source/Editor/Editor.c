@@ -12,6 +12,20 @@
 #include "Math/Color.h"
 #include "EditorInternal.h"
 
+// graphics editor collapsing sections, index into graphicsSectionOpen
+enum {
+    GraphicsSection_Features,
+    GraphicsSection_Sun,
+    GraphicsSection_Lights,
+    GraphicsSection_Weather,
+    GraphicsSection_Shadows,
+    GraphicsSection_HBAO,
+    GraphicsSection_Post,
+    GraphicsSection_DOF,
+    GraphicsSection_Fog,
+    GraphicsSection_Count
+};
+
 extern WindowState g_WindowState;
 extern RenderState g_RenderState;
 extern SDL_Window* g_SDLWindow;
@@ -276,23 +290,17 @@ static void WindowTestUI(void)
 }
 
 static u32 editorQualityIndex = 2u; // the startup defaults are High with msaa off
+static bool graphicsSectionOpen[GraphicsSection_Count] = { [GraphicsSection_Features] = true };
+
+static bool GraphicsSectionHeader(Clay_ElementId id, const char* label, u32 section)
+{
+    graphicsSectionOpen[section] ^= UICollapsingHeader(id, UIStr(label), graphicsSectionOpen[section]);
+    return graphicsSectionOpen[section];
+}
 
 static void DrawGraphicsWindow()
 {
     RenderSettings* settings = &g_RenderSettings;
-
-    Clay_ElementDeclaration EditorPanelBoxDeclaration =
-    {
-        .layout = {
-            .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) },
-            .padding = { 14, 14, 12, 12 },
-            .childGap = 10,
-            .layoutDirection = CLAY_TOP_TO_BOTTOM
-        },
-        .backgroundColor = { 36, 36, 36, 220 },
-        .cornerRadius = CLAY_CORNER_RADIUS(UIGetFloat(UIFloat_CornerRadius)),
-        .border = { .color = UIGetClayColor(UIColor_Border), .width = CLAY_BORDER_ALL(UIGetFloat(UIFloat_BorderWidth)) }
-    };
 
     Clay_ElementId windowID = (Clay_ElementId) { .id = StringToHash("Graphics Editor", 5381u) };
     if (UIBeginWindowId(windowID,"Graphics Editor", (float2){ 18.0f, 18.0f }, (float2){ 500.0f, 760.0f }, &editorOpen, 0u))
@@ -301,8 +309,7 @@ static void DrawGraphicsWindow()
         // reserve the buttons row (38) plus the content child gap (12)
         CLAY(CLAY_ID("GraphicsEditorScroll"), UIScrollPanelDeclaration(UIWindowRemainingHeight(windowID, CLAY_ID("GraphicsEditorScroll"), 50.0f), 12u)) {
             
-            CLAY(CLAY_ID("GraphicsEditorFeatureBox"), EditorPanelBoxDeclaration) {
-                UISectionHeader("Features");
+            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorFeatureHeader"), "Features", GraphicsSection_Features)) {
                 static const char* qualityOptions[] = { "Low", "Medium", "High", "Ultra" };
                 if (UIDropdown("Quality", qualityOptions, 4u, &editorQualityIndex))
                     ApplyQualityPreset(editorQualityIndex);
@@ -325,8 +332,7 @@ static void DrawGraphicsWindow()
                 // scene resolution multiplier, the ui stays at native resolution
                 UIEditFloat("Render scale", &settings->renderScale, 0.25f, 2.0f, 0.25, 3);
             }
-            CLAY(CLAY_ID("GraphicsEditorSunBox"), EditorPanelBoxDeclaration) {
-                UISectionHeader("Sun");
+            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorSunHeader"), "Sun", GraphicsSection_Sun)) {
                 UISliderFloatValue("Yaw"  , &settings->sunYaw  , -180.0f, 180.0f, 1);
                 UISliderFloatValue("Pitch", &settings->sunPitch, -10.0f, 89.0f, 1);
                 UICheckbox("Time of day", &settings->enableTimeOfDay);
@@ -336,9 +342,8 @@ static void DrawGraphicsWindow()
                     UISliderFloatValue("Day length (s)", &settings->dayLengthSeconds, 0.0f, 1200.0f, 0);
                 }
             }
-            CLAY(CLAY_ID("GraphicsEditorLightBox"), EditorPanelBoxDeclaration) {
+            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorLightHeader"), "Lights", GraphicsSection_Lights)) {
                 RenderLightDebugInfo lightInfo = RendererGetLightDebugInfo();
-                UISectionHeader("Lights");
                 UICheckbox("Local lights", &settings->enableLocalLights);
                 UICheckbox("Light frustum culling", &settings->enableLightFrustumCulling);
                 UICheckbox("Light occlusion culling", &settings->enableLightOcclusionCulling);
@@ -349,16 +354,14 @@ static void DrawGraphicsWindow()
                 UIEditInt("Point shadow maps", &settings->maxVisiblePointShadows, 0, POINT_SHADOW_MAX_LIGHTS);
                 UIEditInt("Spot shadow maps", &settings->maxVisibleSpotShadows, 0, SPOT_SHADOW_MAX_LIGHTS);
             }
-            CLAY(CLAY_ID("GraphicsEditorWeatherBox"), EditorPanelBoxDeclaration) {
-                UISectionHeader("Weather");
+            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorWeatherHeader"), "Weather", GraphicsSection_Weather)) {
                 UICheckbox("Weather cycle", &settings->enableWeather);
                 if (settings->enableWeather)
                     UISliderFloatValue("State length (s)", &settings->weatherSeconds, 10.0f, 600.0f, 0);
                 UISliderFloatValue("Cloud coverage", &settings->cloudCoverage, 0.0f, 1.0f, 2);
                 UISliderFloatValue("Fogginess"     , &settings->fogginess    , 0.0f, 1.0f, 2);
             }
-            CLAY(CLAY_ID("GraphicsEditorShadowBox"), EditorPanelBoxDeclaration) {
-                UISectionHeader("Shadows");
+            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorShadowHeader"), "Shadows", GraphicsSection_Shadows)) {
                 UISliderFloatValue("Max distance"   , &settings->shadowMaxDistance      , 25.0f, 1000.0f, 1);
                 UISliderFloatValue("Camera distance", &settings->shadowCameraDistance   , 10.0f,  500.0f, 1);
                 UISliderFloatValue("Caster margin"  , &settings->shadowCasterDepthMargin, 10.0f,  500.0f, 1);
@@ -370,16 +373,14 @@ static void DrawGraphicsWindow()
                 UISliderFloatValue("Contact contrast", &settings->SSSContrast, 1.0f, 8.0f, 2);
                 UISliderFloatValue("Contact intensity", &settings->SSSIntensity, 0.0f, 1.0f, 2);
             }
-            CLAY(CLAY_ID("GraphicsEditorHBAOBox"), EditorPanelBoxDeclaration) {
-                UISectionHeader("HBAO");
+            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorHBAOHeader"), "HBAO", GraphicsSection_HBAO)) {
                 UISliderFloatValue("Radius"   , &settings->hbaoRadius   , 0.05f, 5.0f, 2);
                 UISliderFloatValue("Bias"     , &settings->hbaoBias     ,  0.0f, 1.0f, 2);
                 UISliderFloatValue("Intensity", &settings->hbaoIntensity,  0.0f, 6.0f, 2);
                 UISliderFloatValue("Power"    , &settings->hbaoPower    , 0.25f, 6.0f, 2);
                 UIEditInt("Directions", &settings->hbaoDirections, 2, 16);
             }
-            CLAY(CLAY_ID("GraphicsEditorPostBox"), EditorPanelBoxDeclaration) {
-                UISectionHeader("Post / AA");
+            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorPostHeader"), "Post / AA", GraphicsSection_Post)) {
                 UISliderFloatValue("MLAA threshold", &settings->mlaaThreshold  , 0.01f, 0.25f, 3);
                 UISliderFloatValue("Bloom threshold", &settings->bloomThreshold, 0.00f, 8.00f, 2);
                 UISliderFloatValue("Bloom knee"     , &settings->bloomKnee     , 0.01f, 4.00f, 2);
@@ -397,9 +398,11 @@ static void DrawGraphicsWindow()
                 UISliderFloatValue("Gamma"         , &settings->gamma          , 1.00f, 3.20f, 2);
                 UISliderFloatValue("God rays"      , &settings->godRayIntensity, 0.00f, 8.00f, 2);
                 UIEditInt("God ray samples", &settings->godRaySamples, 0, 128);
+                UICheckbox("Chromatic aberration", &settings->enableChromaticAberration);
+                if (settings->enableChromaticAberration)
+                    UISliderFloatValue("Aberration (px)", &settings->chromaticAberration, 0.00f, 32.00f, 2);
             }
-            CLAY(CLAY_ID("GraphicsEditorDOFBox"), EditorPanelBoxDeclaration) {
-                UISectionHeader("Depth of field");
+            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorDOFHeader"), "Depth of field", GraphicsSection_DOF)) {
                 UICheckbox("Enable depth of field", &settings->enableDOF);
                 if (settings->enableDOF)
                 {
@@ -415,8 +418,7 @@ static void DrawGraphicsWindow()
                     UIDropdown("Quality", dofQualityOptions, 2u, &settings->dofQuality);
                 }
             }
-            CLAY(CLAY_ID("GraphicsEditorFogBox"), EditorPanelBoxDeclaration) {
-                UISectionHeader("Height fog");
+            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorFogHeader"), "Height fog", GraphicsSection_Fog)) {
                 UICheckbox("Enable height fog", &settings->enableHeightFog);
                 UISliderFloatValue("Density"    , &settings->fogDensity   , 0.00f,  1.00f, 2);
                 UISliderFloatValue("Base height", &settings->fogHeight    , -50.0f, 50.00f, 1);
@@ -428,7 +430,7 @@ static void DrawGraphicsWindow()
                 {
                     UISliderFloatValue("Anisotropy"    , &settings->volumetricAnisotropy, 0.00f, 0.95f, 2);
                     UISliderFloatValue("Sun shafts"    , &settings->volumetricSunScale  , 0.00f, 4.00f, 2);
-                    UISliderFloatValue("Light scatter" , &settings->volumetricLightScale, 0.00f, 4.00f, 2);
+                    UISliderFloatValue("Light scatter" , &settings->volumetricLightScale, 0.00f, 8.00f, 2);
                     UISliderFloatValue("Noise amount"  , &settings->volumetricNoiseAmount, 0.00f, 1.00f, 2);
                     UISliderFloatValue("Noise size"    , &settings->volumetricNoiseSize  , 0.50f, 50.0f, 1);
                     UISliderFloatValue("Noise speed"   , &settings->volumetricNoiseSpeed , 0.00f, 10.0f, 1);

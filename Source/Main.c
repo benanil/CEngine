@@ -64,6 +64,7 @@ static void BenchInit(int argc, char* argv[])
     for (int i = 1; i < argc; i++)
     {
         if (SDL_strcmp(argv[i], "--dof") == 0) g_RenderSettings.enableDOF = true;
+        if (SDL_strcmp(argv[i], "--ca") == 0) g_RenderSettings.enableChromaticAberration = true;
         if (SDL_strcmp(argv[i], "--bench") != 0) continue;
         s_Bench = true;
         if (i + 4 < argc)

@@ -661,7 +661,7 @@ purefn const char* GetFileName(const char* path)
 
 static inline bool IsMobilePlatform()
 {
-    #if defined(__ANDROID__)
+    #if defined(__ANDROID__) || defined(IS_MOBILE)
     return true;
     #else
     return false;
@@ -670,11 +670,11 @@ static inline bool IsMobilePlatform()
 
 static inline bool IsDebugMode()
 {
-	#if defined(_DEBUG) || defined(DEBUG) || defined(Debug)
-	return true; 
-	#else 
-	return false;
-	#endif
+    #if defined(_DEBUG) || defined(DEBUG) || defined(Debug)
+    return true; 
+    #else 
+    return false;
+    #endif
 }
 
 #ifndef PLATFORM_MACOSX
