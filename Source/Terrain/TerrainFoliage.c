@@ -504,6 +504,7 @@ static void Foliage_LoadTypes(void)
         Foliage_Load(sFoliagePendingParams);
         sFoliagePendingParams[0] = '\0';
     }
+    MemoryLogUsage("after foliage");
 }
 
 void Foliage_Destroy()

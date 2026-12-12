@@ -8,7 +8,7 @@
     python Web/BuildWeb.py --mobile                Build/WebMobile: IS_MOBILE engine and shaders, Low preset,
                                                    touch controls, published to <repo>/cenginemobile
     python Web/BuildWeb.py --both --publish ...    desktop and mobile, one after the other
-
+    python Web/BuildWeb.py --both --publish --push
 Steps: WGSL shader pack (Shaders/CompileShaders.py --format wgsl), staged assets, emcmake configure, cmake build,
 then the staged site.
 Assets: the Web/assets.txt paths are copied to Build/WebAssets with textures at half size: .basis files
@@ -306,7 +306,8 @@ def main() -> int:
     parser.add_argument("--skip-shaders", action="store_true", help="keep the current Shaders/shaders.wgsl.pack")
     parser.add_argument("--part-mb", type=int, default=45, help="data part size, GitHub warns over 50MB and rejects over 100MB")
     parser.add_argument("--serve", action="store_true", help="serve the staged site on localhost:8000")
-    parser.add_argument("--publish", type=Path, help="static site git repository to copy the build into")
+    parser.add_argument("--publish", type=Path, nargs="?", const=ROOT.parent / "benanil.github.io",
+                        help="static site git repository to copy the build into, default: benanil.github.io next to this repository")
     parser.add_argument("--mobile", action="store_true", help="IS_MOBILE build with touch controls (Build/WebMobile)")
     parser.add_argument("--both", action="store_true", help="build and publish the desktop and the mobile site")
     parser.add_argument("--folder", help="folder inside the site repository, default cengine or cenginemobile")

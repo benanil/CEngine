@@ -880,7 +880,7 @@ SceneBundle* GenerateTree(const TreeDesc* desc, const char* name)
         if (i != impostorPart) { SetBarkMaterial(bundle, desc, i); continue; }
 
         MaterialDesc material = MaterialDesc_Default();
-        material.baseColorTexture = SceneBundle_AddImageMemory(bundle, atlas, TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS, TREE_IMPOSTOR_SIZE);
+        material.baseColorTexture = SceneBundle_AddImageMemoryNamed(bundle, name, atlas, TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS, TREE_IMPOSTOR_SIZE);
         material.alphaMode   = AMaterialAlphaMode_MaskAllLods;
         material.alphaCutoff = 0.35f; // mips thin the coverage out
         material.doubleSided = true;

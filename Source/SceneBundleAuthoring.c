@@ -61,6 +61,23 @@ static bool SavePNG(const char* path, const void* rgba8Pixels, u32 width, u32 he
     return ok != 0;
 }
 
+// writes the png to path.tmp and renames it, a reader never sees a half written file
+static bool WriteRuntimeImage(const char* path, const void* rgba8Pixels, u32 width, u32 height)
+{
+    char tmpPath[272];
+    char* t = WStr(tmpPath, path);
+    t = WStr(t, ".tmp");
+    *t = '\0';
+    EnsurePath(path);
+
+    if (!SavePNG(tmpPath, rgba8Pixels, width, height) || RenameFile(tmpPath, path))
+    {
+        AX_WARN("runtime image write failed: %s", path);
+        return false;
+    }
+    return true;
+}
+
 static u16 TextureRefToIndex(TextureRef ref)
 {
     return ref == TEXTURE_REF_NONE ? (u16)0xFFFFu : (u16)(ref - 1u);
@@ -119,20 +136,47 @@ TextureRef SceneBundle_AddImageMemory(SceneBundle* bundle, const void* rgba8Pixe
     p = WStr(p, ".png");
     *p = '\0';
 
-    if (!FileExist(path))
-    {
-        char tmpPath[272];
-        char* t = WStr(tmpPath, path);
-        t = WStr(t, ".tmp");
-        *t = '\0';
-        EnsurePath(path);
+    if (!FileExist(path) && !WriteRuntimeImage(path, rgba8Pixels, width, height))
+        return TEXTURE_REF_NONE;
+    return SceneBundle_AddImageFile(bundle, path);
+}
 
-        if (!SavePNG(tmpPath, rgba8Pixels, width, height) || RenameFile(tmpPath, path))
-        {
-            AX_WARN("runtime image write failed: %s", path);
+TextureRef SceneBundle_AddImageMemoryNamed(SceneBundle* bundle, const char* name, const void* rgba8Pixels, u32 width, u32 height)
+{
+    if (!name || !rgba8Pixels || width == 0u || height == 0u) return TEXTURE_REF_NONE;
+
+    u64 key = XXH3_64bits_withSeed(name, (size_t)StringLength(name), MurmurHash(((u64)width << 32) | height));
+    char path[256];
+    char* p = WStr(path, RUNTIME_IMAGE_DIR "/named_");
+    p = WriteU63(p, key);
+    p = WStr(p, ".png");
+    *p = '\0';
+
+#ifndef AX_NO_BASIS_ENCODER
+    // <path>.hash holds the hash of the pixels the png was written from: rewritten only when they change, the
+    // newer png then makes BakeSharedBasisImages compress it again
+    u64 pixelHash = XXH3_64bits(rgba8Pixels, (size_t)width * height * 4u);
+    char hashPath[272];
+    char* h = WStr(hashPath, path);
+    h = WStr(h, ".hash");
+    *h = '\0';
+
+    u64 storedHash = 0;
+    bool current = FileExist(path) && FileSize(hashPath) == sizeof(storedHash) &&
+                   ReadAllFile(hashPath, (char*)&storedHash, sizeof(storedHash)) && storedHash == pixelHash;
+    if (!current)
+    {
+        if (!WriteRuntimeImage(path, rgba8Pixels, width, height))
             return TEXTURE_REF_NONE;
+        AFile file = AFileOpen(hashPath, AOpenFlag_WriteBinary);
+        if (AFileExist(file))
+        {
+            AFileWrite(&pixelHash, sizeof(pixelHash), file, 1);
+            AFileClose(file);
         }
     }
+#endif
+    // no encoder (web): nothing reads the png, the basis cache entry is found by this path
     return SceneBundle_AddImageFile(bundle, path);
 }
 

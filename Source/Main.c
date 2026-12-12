@@ -158,6 +158,7 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     CameraInit(&g_Camera, width, height);
     BenchInit(argc, argv);
 #ifdef IS_WEB
+    MemoryLogUsage("after load");
     WebSetLoading(false);
     WebStatus("");
 #endif

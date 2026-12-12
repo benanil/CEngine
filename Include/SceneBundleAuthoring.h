@@ -46,6 +46,10 @@ static inline MaterialDesc MaterialDesc_Default(void)
 
 TextureRef SceneBundle_AddImageFile(SceneBundle* bundle, const char* path);
 TextureRef SceneBundle_AddImageMemory(SceneBundle* bundle, const void* rgba8Pixels, u32 width, u32 height);
+// cached under a stable name instead of a hash of the pixels, for images computed at runtime whose pixels differ
+// per platform (tree impostors: web has halved sources and different float rounding). the web build has no
+// basis encoder, it finds the entry the desktop baked under the same name
+TextureRef SceneBundle_AddImageMemoryNamed(SceneBundle* bundle, const char* name, const void* rgba8Pixels, u32 width, u32 height);
 u32        SceneBundle_AddMaterial(SceneBundle* bundle, const MaterialDesc* desc);
 void       SceneBundle_SetPrimitiveMaterial(SceneBundle* bundle, u32 meshIdx, u32 primitiveIdx, u32 material);
 void       SceneBundle_SetMaterial(SceneBundle* bundle, u32 material);

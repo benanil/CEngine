@@ -4,6 +4,9 @@
 #include "Include/Platform.h"
 
 #include "Extern/tlsf.h"
+#ifdef __EMSCRIPTEN__
+    #include <malloc.h> // mallinfo, MemoryLogUsage
+#endif
 
 // quick A/B switch for hunting allocator related corruption,
 // 0 routes the global allocations through SDL's allocator instead of tlsf
@@ -411,6 +414,28 @@ void* AllocZeroTLSF(size_t count, size_t size)
         return NULL;
     MemsetZero(ptr, bytes);
     return ptr;
+}
+
+static void TLSFUsageWalker(void* ptr, size_t size, int used, void* user)
+{
+    (void)ptr;
+    u64* totals = (u64*)user;
+    totals[used ? 0 : 1] += size;
+}
+
+void MemoryLogUsage(const char* when)
+{
+    u64 totals[2] = { 0, 0 }; // used, free
+    TLSF_LOCK();
+    tlsf_walk_pool(tlsf_get_pool(GlobalTLSF), TLSFUsageWalker, totals);
+    TLSF_UNLOCK();
+#ifdef __EMSCRIPTEN__
+    struct mallinfo info = mallinfo();
+    AX_LOG("memory %s: tlsf used %llu MB free %llu MB, malloc in use %llu MB", when,
+           totals[0] >> 20, totals[1] >> 20, (u64)info.uordblks >> 20);
+#else
+    AX_LOG("memory %s: tlsf used %llu MB free %llu MB", when, totals[0] >> 20, totals[1] >> 20);
+#endif
 }
 
 void* AllocTLSF(size_t size)

@@ -4,6 +4,7 @@
 # validation errors still need a browser run (Web/BuildWeb.py --serve, then cengineLog in the console).
 # Baked assets (*.basis, *.abm, *.qoa) are not in git: Web/BuildWeb.py --publish mirrors the staged Web/assets.txt
 # files into the site repository (benanil.github.io/cengine-assets) and this job builds from that copy.
+# Pushes to master publish both web sites to benanil.github.io (needs the SITE_DEPLOY_TOKEN secret).
 name: build
 
 on:
@@ -27,6 +28,10 @@ jobs:
 
   web:
     runs-on: windows-latest
+    # one publish at a time, a second push to the site repository would be rejected as out of date
+    concurrency:
+      group: web-publish
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,24 +39,40 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Staged web assets (published by Web/BuildWeb.py --publish)
+      # the site repository: staged assets to build from (cengine-assets), and where both sites get published.
+      # SITE_DEPLOY_TOKEN (fine grained token, Contents read and write on benanil.github.io) lets this job push
+      - name: Site repository
         uses: actions/checkout@v4
         with:
           repository: benanil/benanil.github.io
           path: site-repo
-          sparse-checkout: cengine-assets
+          token: ${{ secrets.SITE_DEPLOY_TOKEN || github.token }}
       - name: Emscripten SDK
         shell: pwsh
         run: |
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git C:\emsdk
           C:\emsdk\emsdk.bat install 7.0.5
           C:\emsdk\emsdk.bat activate 7.0.5
-      - name: Web build (WGSL shaders, staged assets, wasm, site)
+      # pushes to master publish both sites (benanil.github.io/cengine and /cenginemobile), everything else only builds
+      - name: Web build, desktop and mobile sites
         env:
           EMSDK: C:/emsdk
-        run: python Web/BuildWeb.py --assets site-repo/cengine-assets
+          PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && secrets.SITE_DEPLOY_TOKEN != '' }}
+        shell: bash
+        run: |
+          args="--both --assets site-repo/cengine-assets"
+          if [ "$PUBLISH" = "true" ]; then
+            git -C site-repo config user.name "github-actions[bot]"
+            git -C site-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            args="$args --publish site-repo --push"
+          else
+            echo "not publishing: only pushes to master with the SITE_DEPLOY_TOKEN secret publish"
+          fi
+          python Web/BuildWeb.py $args
       - uses: actions/upload-artifact@v4
         with:
-          name: cengine-web-site
-          path: Build/Web/Site
+          name: cengine-web-sites
+          path: |
+            Build/Web/Site
+            Build/WebMobile/Site
           retention-days: 7

@@ -7,7 +7,8 @@
 
 #ifndef TLSF_MEMORY_SIZE
     #ifdef IS_WEB
-        #define TLSF_MEMORY_SIZE (1024ull * 1024ull * 1024ull) // 32 bit tlsf pools stop just above 1GB
+        // the web scene peaks at ~325MB (MemoryLogUsage), phones kill a tab well before the 1.9GB a 1GB pool gave
+        #define TLSF_MEMORY_SIZE (512ull * 1024ull * 1024ull)
     #else
         #define TLSF_MEMORY_SIZE (2048ull * 1024ull * 1024ull)
     #endif
@@ -138,6 +139,9 @@ int    OSFree(void *ptr, size_t size);
 #define ArenaStruct(arena, type)     ((type*)ArenaAllocAlign(arena, sizeof(type), _Alignof(type)))
 #define ArenaArray(arena, type, cnt) ((type*)ArenaAllocAlign(arena, sizeof(type) * (cnt), _Alignof(type)))
 #define ArenaAllocGlobal(cnt)        (ArenaAllocAlign(&GlobalArena, (cnt), DEFAULT_ALIGN))
+
+// logs how much of the TLSF pool is in use (and on web how much malloc holds), to size the memory budgets
+void  MemoryLogUsage(const char* when);
 
 void* AllocTLSF(size_t size);
 void* CAllocTLSF(size_t size);
