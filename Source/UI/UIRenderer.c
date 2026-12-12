@@ -1822,6 +1822,9 @@ static void UIColorPickRender(void)
             AX_ERROR("color pick pipeline creation failed");
             return;
         }
+    }
+    if (!g_UIColorPickTexture)
+    {
         g_UIColorPickTexture = CreateTexture2D(UIColorPickWidth, UIColorPickHeight, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
                                                SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE,
                                                SDL_GPU_SAMPLECOUNT_1, 1u, "UIColorPick");
@@ -1841,6 +1844,15 @@ static void UIColorPickRender(void)
     SDL_DispatchGPUCompute(pass, (UIColorPickWidth + 7u) / 8u, (UIColorPickHeight + 7u) / 8u, 1);
     SDL_EndGPUComputePass(pass);
     SDL_SubmitGPUCommandBuffer(cmd);
+}
+
+void UIReloadShaders(void)
+{
+    if (!g_UIColorPickPipeline) return; // not used yet, created with the new shader on first use
+
+    SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_UIColorPickPipeline);
+    g_UIColorPickPipeline = NULL;
+    UIColorPickRender();
 }
 
 // drag interaction over an element's last frame bounding box.

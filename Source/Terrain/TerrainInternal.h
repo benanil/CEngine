@@ -419,5 +419,6 @@ void TerrainGrass_AppendDraw(TerrainGrassState* tf, const TerrainGrassChunk* chu
 void TerrainGrass_EndFrame(TerrainGrassState* tf);
 void TerrainGrass_Clear(TerrainGrassState* tf);
 void TerrainGrass_Destroy(TerrainGrassState* tf);
+void TerrainGrass_ReloadShaders(void); // creates the pipelines again after a shader hot reload
 
 #endif // TERRAIN_INTERNAL_H

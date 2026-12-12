@@ -270,6 +270,16 @@ static void TerrainGrassResetSlots(TerrainGrassState* tg)
         tg->freeSlots[tg->freeCount++] = (u16)(T_GRASS_MAX_SLOTS - 1u - i);
 }
 
+void TerrainGrass_ReloadShaders(void)
+{
+    TerrainGrassState* tg = tgActive;
+    if (!tg || !tg->initialized) return;
+
+    if (tg->pipeline)      SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, tg->pipeline);
+    if (tg->depthPipeline) SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, tg->depthPipeline);
+    TerrainGrassCreatePipeline(tg);
+}
+
 bool TerrainGrass_Init(TerrainGrassState* tg)
 {
     if (!tg) return false;

@@ -59,6 +59,8 @@ static void InitComputePipelines(void)
 
 static void InitSamplers(void)
 {
+    if (g_RenderState.sampler) return; // nothing in them changes with the pipelines, which are created again on reload
+
     g_RenderState.sampler = SDL_CreateGPUSampler(g_GPUDevice, &(SDL_GPUSamplerCreateInfo){
         .min_filter      = SDL_GPU_FILTER_LINEAR,
         .mag_filter      = SDL_GPU_FILTER_LINEAR,

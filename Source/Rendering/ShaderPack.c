@@ -3,6 +3,8 @@
 #include "Include/FileSystem.h"
 #include "Include/Memory.h"
 #include "Include/Platform.h"
+#include <SDL3/SDL_process.h>
+#include <SDL3/SDL_properties.h>
 
 #if defined(__EMSCRIPTEN__)
     #define SHADER_PACK_FORMAT "wgsl"
@@ -48,14 +50,17 @@ extern SDL_GPUDevice* g_GPUDevice;
 static u8* g_ShaderPack;
 static u64 g_ShaderPackSize;
 
-void ShaderPackInit(void)
+static SDL_Process* g_Compiler;
+static char g_CompilerOutput[8192]; // the last part of what the compile script printed
+static u32 g_CompilerOutputSize;
+
+bool ShaderPackInit(void)
 {
-    ShaderPackDestroy();
     u64 size = FileExist(SHADER_PACK_PATH) ? FileSize(SHADER_PACK_PATH) : 0;
     if (size < sizeof(ShaderPackHeader))
     {
         AX_ERROR("%s is missing, run: python Shaders/CompileShaders.py", SHADER_PACK_PATH);
-        return;
+        return false;
     }
 
     u8* data = (u8*)AllocTLSF(size);
@@ -66,10 +71,12 @@ void ShaderPackInit(void)
     {
         AX_ERROR("%s is not a shader pack of this version, run: python Shaders/CompileShaders.py", SHADER_PACK_PATH);
         DeAllocTLSF(data);
-        return;
+        return false;
     }
+    if (g_ShaderPack) DeAllocTLSF(g_ShaderPack);
     g_ShaderPack = data;
     g_ShaderPackSize = size;
+    return true;
 }
 
 void ShaderPackDestroy(void)
@@ -77,6 +84,99 @@ void ShaderPackDestroy(void)
     if (g_ShaderPack) DeAllocTLSF(g_ShaderPack);
     g_ShaderPack = NULL;
     g_ShaderPackSize = 0;
+}
+
+void ShaderPackCompile(void)
+{
+    if (g_Compiler)
+        return;
+
+#if defined(PLATFORM_WINDOWS)
+    const char* python = "python";
+#else
+    const char* python = "python3";
+#endif
+    const char* args[] = {
+        python, "-u", "Shaders/CompileShaders.py",
+    #if defined(IS_MOBILE)
+        "--mobile",
+    #endif
+        NULL
+    };
+
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void*)args);
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
+    g_Compiler = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
+
+    g_CompilerOutputSize = 0;
+    if (!g_Compiler)
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "shader compile did not start: %s", SDL_GetError());
+    else
+        SDL_Log("compiling shaders...");
+}
+
+bool ShaderPackCompiling(void)
+{
+    return g_Compiler != NULL;
+}
+
+// the pipe is non blocking, it has to be emptied while the script runs or the script stalls on a full pipe
+static void ShaderPackReadCompilerOutput(void)
+{
+    SDL_IOStream* output = SDL_GetProcessOutput(g_Compiler);
+    char chunk[1024];
+    size_t count;
+
+    while (output && (count = SDL_ReadIO(output, chunk, sizeof(chunk))) > 0)
+    {
+        const u32 capacity = sizeof(g_CompilerOutput) - 1u;
+        if (g_CompilerOutputSize + (u32)count > capacity)
+        {
+            const u32 keep = capacity / 2u;
+            SDL_memmove(g_CompilerOutput, g_CompilerOutput + g_CompilerOutputSize - keep, keep);
+            g_CompilerOutputSize = keep;
+        }
+        SDL_memcpy(g_CompilerOutput + g_CompilerOutputSize, chunk, count);
+        g_CompilerOutputSize += (u32)count;
+    }
+}
+
+// one log per line, the editor console shows them as separate entries
+static void ShaderPackLogCompilerOutput(void)
+{
+    g_CompilerOutput[g_CompilerOutputSize] = '\0';
+    char* state = NULL;
+
+    for (char* line = SDL_strtok_r(g_CompilerOutput, "\r\n", &state); line; line = SDL_strtok_r(NULL, "\r\n", &state))
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", line);
+}
+
+bool ShaderPackUpdate(void)
+{
+    if (!g_Compiler)
+        return false;
+
+    ShaderPackReadCompilerOutput();
+
+    int exitCode = 0;
+    if (!SDL_WaitProcess(g_Compiler, false, &exitCode))
+        return false;
+
+    ShaderPackReadCompilerOutput();
+    SDL_DestroyProcess(g_Compiler);
+    g_Compiler = NULL;
+
+    if (exitCode != 0)
+    {
+        ShaderPackLogCompilerOutput();
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "shader compile failed, the old shaders stay");
+        return false;
+    }
+    SDL_Log("shaders compiled, reloading");
+    return ShaderPackInit();
 }
 
 static const ShaderPackEntry* ShaderPackFind(const char* name)

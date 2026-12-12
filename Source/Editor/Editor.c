@@ -5,6 +5,7 @@
 #include "Include/Camera.h"
 #include "Include/FileSystem.h"
 #include "Include/Graphics.h"
+#include "Include/ShaderPack.h"
 #include "Include/Random.h"
 #include "Include/Rendering.h"
 #include "Include/Algorithm.h"
@@ -830,6 +831,15 @@ void GraphicsEditorUI(void)
                 (const char*[]){ "Graphics", "Settings", "Assets", "Console", "Test", "View", "Audio", "Particles", "Trees" },
                 (bool*[]){ &editorOpen, &settingsOpen, &assetsOpen, &consoleOpen, &testOpen, &sceneViewOpen, &audioOpen, &particlesOpen, &treesOpen }, 9u);
 
+        #if !defined(IS_WEB)
+            CLAY(CLAY_ID("TabBarCompileShaders"), {0}) // the box the window drag hit test skips
+            {
+                const bool compiling = ShaderPackCompiling();
+                if (UIButtonFlags(compiling ? "Compiling..." : "Compile Shaders", (Clay_Dimensions){ UIGetFloat(UIFloat_ButtonSize), 25.0f }, compiling, UIButtonFlag_FitText))
+                    ShaderPackCompile();
+            }
+        #endif
+
             UIPopFloat(UIFloat_CornerRadius);
             UIPopFloat(UIFloat_TextScale);
         }
@@ -872,6 +882,7 @@ void GraphicsEditorUI(void)
     editorTabBarButtonBoxCount = 0u;
     EditorCacheTabBarButtonBox(CLAY_ID("Scene"));
     EditorCacheTabBarButtonBox(CLAY_ID("Windows"));
+    EditorCacheTabBarButtonBox(CLAY_ID("TabBarCompileShaders"));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarMinimizeProgram"));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarMaximizeProgram"));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarExitProgram"));

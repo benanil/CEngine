@@ -2,6 +2,7 @@
 #include "Include/Rendering.h"
 #include "RenderingInternal.h"
 #include "Include/Slug.h"
+#include "Include/ShaderPack.h"
 #include "Include/UIRenderer.h"
 
 // Tiled Forward+ opaque path. Set to 0 to fall back to the deferred renderer (the two
@@ -755,11 +756,21 @@ static SDL_GPUDepthStencilTargetInfo MakeForwardDepthTarget(WindowState* winstat
 
 static void ApplyRuntimeGraphicsSettings(WindowState* winstate) {
     GraphicsApplyVSync();
-    if (!GraphicsApplyMSAASettings()) return;
+    const bool shadersReloaded = ShaderPackUpdate();
+    const bool msaaChanged = GraphicsApplyMSAASettings();
+    if (!msaaChanged && !shadersReloaded) return;
 
     SDL_WaitForGPUIdle(g_GPUDevice);
     DestroyRenderPipelines();
     InitRenderPipelines();
+    if (shadersReloaded)
+    {
+        TextureSystem_DestroyDevice();
+        TextureSystem_InitDevice();
+        TerrainGrass_ReloadShaders();
+        UIReloadShaders();
+    }
+    if (!msaaChanged) return;
     ReleaseQueuedResizeTextures(true);
     QueueWindowFrameTexturesForRelease(winstate);
     CreateWindowBuffers();

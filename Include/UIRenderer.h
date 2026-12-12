@@ -101,6 +101,7 @@ typedef struct UITextAreaCustomData_
 } UITextAreaCustomData;
 
 void UIInit(void);
+void UIReloadShaders(void); // creates the UI compute pipelines again after a shader hot reload
 void UIDestroy(void);
 void UIBeginFrame(void);
 void UIEndFrame(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget);
