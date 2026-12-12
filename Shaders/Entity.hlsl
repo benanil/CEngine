@@ -1,4 +1,5 @@
 #include "Bitpack.hlsl"
+#include "../Include/GPUStructs.h"
 
 enum EntityFlags_
 {
@@ -21,13 +22,6 @@ typedef u32 EntityFlags;
 // closer than this to the camera a surface is fully dissolved, solid again from CAMERA_DITHER_END
 #define CAMERA_DITHER_START 0.2f
 #define CAMERA_DITHER_END   0.4f
-
-typedef struct Entity_
-{
-    float4 position;
-    uint2  rotation;
-    uint2  scale;
-} Entity;
 
 typedef u32 EntityID;
 

@@ -17,35 +17,12 @@ struct AnimNode {
     u16 numChildren;
 };
 
-struct AnimationInstance {
-    uint animJoints[9];
-    uint animRatio[2];  // unorm16x4
-    uint animWeights;   // unorm8x4
-    uint animIdx4;      // u8x4
-    uint neckSpineAngle;
-    uint armAngle;      // snorm8x4: shoulder pitch, shoulder yaw, unused, unused
-};
-
-struct AnimationClip {
-    uint  frameOffset;
-    uint  numFrames;
-    float invRotScale; // u16
-    uint  numJoints; // u16
-    uint  numNodes;  // u16
-    float duration;     
-    uint  jointOffset;  
-    uint  invBindOffset;
-    uint  hierarchyOffset;
-    uint  neckSpineNodes;
-    uint  shoulderNodes; // left | right << 16
-};
-
 StructuredBuffer<uint>               animPoses             : register(t0); // per bone * frame
 StructuredBuffer<uint>               animHierarchy         : register(t1); // per skin * bone
-StructuredBuffer<AnimationClip>      animData              : register(t2); // per animation
+StructuredBuffer<GPUAnimClip>      animData              : register(t2); // per animation
 StructuredBuffer<uint>               joints                : register(t3); // per instance * bone
 StructuredBuffer<mat4x4>             inverseBindMatrices   : register(t4); // per skin * bone
-StructuredBuffer<AnimationInstance>  animInstances         : register(t5); // per instance 
+StructuredBuffer<GPUAnimationInstance>  animInstances         : register(t5); // per instance 
 
 RWStructuredBuffer<uint> outBoneMtx : register(u0, space1); // per instance * bone
 
@@ -72,12 +49,12 @@ f16_4 GetHalf4(StructuredBuffer<uint> buffer, uint idx)
     return VecCombine(UnpackHalf2(buffer[idx]), UnpackHalf2(buffer[idx + 1]));
 }
 
-bool IsJointActive(in uint animJoints[9], uint animSlot, uint joint)
+bool IsJointActive(in uint activeBoneBitset[9], uint animSlot, uint joint)
 {
     if (animSlot == 0) return true;
     if (joint >= 96u) return false;
     uint idx = (animSlot - 1u) * 3u + (joint >> 5u);
-    return (animJoints[idx] >> (joint & 31u)) & 1u;
+    return (activeBoneBitset[idx] >> (joint & 31u)) & 1u;
 }
 
 mat4x4 LoadInvBind(uint idx, uint invBindOffset)
@@ -95,7 +72,7 @@ f16_2x4 LoadPose(uint i, uint frameOffset, uint frame)
     return result;
 }
 
-Pose SampleLocal(uint i, AnimationClip d, uint2 ab, f16 t)
+Pose SampleLocal(uint i, GPUAnimClip d, uint2 ab, f16 t)
 {
     f16_2x4 a = LoadPose(i, d.frameOffset, ab.x);
     f16_2x4 b = LoadPose(i, d.frameOffset, ab.y);
@@ -161,11 +138,11 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
     uint instanceIdx = GlobalInvocationID.x;
     if (instanceIdx >= numInstances) return;
     
-    AnimationInstance anim = animInstances[instanceIdx];
+    GPUAnimationInstance anim = animInstances[instanceIdx];
     Pose poses[MAX_BONES];
-    AnimationClip data = animData[anim.animIdx4 & 0xFFu];
+    GPUAnimClip data = animData[anim.Idx8x4 & 0xFFu];
 
-    uint ratio = anim.animRatio[0] & 0xFFFFu;
+    uint ratio = anim.ratioUnorm16x4[0] & 0xFFFFu;
     f32 animT = UnpackUnorm16(ratio) * float(data.numFrames);
     uint fa = min(uint(Floorf(animT)), data.numFrames - 1u);
     uint2 frameABIdx = uint2(fa, (fa + 1u) % data.numFrames);
@@ -176,11 +153,11 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
 
     for (uint a = 1; a < 4; a++)
     {
-        f32 weight = f32((anim.animWeights >> (a * 8u)) & 0xFFu) / 255.0f;
+        f32 weight = f32((anim.weightsUnorm8x4 >> (a * 8u)) & 0xFFu) / 255.0f;
         if (weight < 0.005f) continue;
 
-        AnimationClip layer = animData[(anim.animIdx4 >> (a * 8u)) & 0xFFu];
-        uint packed = (anim.animRatio[a >> 1u] >> ((a & 1u) * 16u)) & 0xFFFFu;
+        GPUAnimClip layer = animData[(anim.Idx8x4 >> (a * 8u)) & 0xFFu];
+        uint packed = (anim.ratioUnorm16x4[a >> 1u] >> ((a & 1u) * 16u)) & 0xFFFFu;
         animT = UnpackUnorm16(packed) * float(layer.numFrames);
 
         fa = min(uint(Floorf(animT)), layer.numFrames - 1u);
@@ -189,7 +166,7 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
 
         for (uint i = 0; i < min(data.numNodes, layer.numNodes); i++)
         {
-            if (!IsJointActive(anim.animJoints, a, i)) continue;
+            if (!IsJointActive(anim.activeBoneBitset, a, i)) continue;
             Pose pose = SampleLocal(i, layer, frameABIdx, progress);
             poses[i].translation = VecLerp(poses[i].translation, pose.translation, weight);
             poses[i].rotation = QNlerp(poses[i].rotation, pose.rotation, weight);
@@ -202,12 +179,12 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
     // procedural offsets, each packed value holds two bones: x = pitch, y = yaw
     u32 neckNode  =  data.neckSpineNodes & 0xFFFFu;
     u32 spineNode = (data.neckSpineNodes >> 16u) & 0xFFFFu;
-    float4 neckSpine = UnpackSnorm8x4Angles(anim.neckSpineAngle);
+    float4 neckSpine = UnpackSnorm8x4Angles(anim.neckSpineSnorm8x4);
     ApplyBoneAngles(poses, data.numNodes, neckNode,  neckSpine.xy);
     ApplyBoneAngles(poses, data.numNodes, spineNode, neckSpine.zw);
 
     // arm raise: rotate both shoulders around their parent's axes so the two sides move the same way
-    float2 arm = UnpackSnorm8x4Angles(anim.armAngle).xy;
+    float2 arm = UnpackSnorm8x4Angles(anim.armSnorm8x4).xy;
     ApplyParentBoneAngles(poses, data.numNodes,  data.shoulderNodes & 0xFFFFu, arm);
     ApplyParentBoneAngles(poses, data.numNodes, (data.shoulderNodes >> 16u) & 0xFFFFu, arm);
 

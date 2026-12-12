@@ -153,7 +153,7 @@ void RendererClearOutlineTarget(void);
 
 // world space line overlay drawn on top of everything (no depth), the editor gizmo
 // submits its lines every frame, count 0 hides it
-void RendererSetGizmoLines(const ALineVertex* vertices, u32 count);
+void RendererSetGizmoLines(const LineVertex* vertices, u32 count);
 
 // first visibleCount draws are camera visible, the rest only cast shadows
 void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 visibleCount, u32 count);

@@ -7,6 +7,7 @@
 #include "Math/Vector.h"
 #include "GLTFParser.h"
 #include "RenderLimits.h"
+#include "GPUStructs.h"
 #include "Texture.h"
 
 #define CHECK_CREATE(var, thing) { if (!(var)) { AX_ERROR("Failed to create %s: %s", thing, SDL_GetError()); /*Quit(2);*/ } }
@@ -149,13 +150,6 @@ typedef struct ASkinedVertex_
     u32 weights;  // rgb8u
 } ASkinedVertex;
 
-// for sizeof only
-typedef struct ALineVertex_
-{
-    f32 x, y, z;
-    u32 color;
-} ALineVertex;
-
 enum LightType_
 {
     LightType_Point = 0,
@@ -163,20 +157,6 @@ enum LightType_
     LightType_Rect  = 2,
 };
 typedef u32 LightType;
-
-typedef struct LightGPU_
-{
-    f32 positionRadius[4];
-    f16 directionCone[4];
-    u8 colorR;
-    u8 colorG;
-    u8 colorB;
-    u8 shadowIndex;
-    f16 intensity;
-    u8 type;
-    u8 flags;
-} LightGPU;
-STATIC_ASSERT(sizeof(LightGPU) == 32, "LightGPU CPU/GPU stride mismatch");
 
 static inline u8 LightGPU_ColorByte(f32 value)
 {
@@ -217,26 +197,6 @@ static inline void LightGPU_GetDirectionCone(const LightGPU* light, f32* directi
 {
     Half4ToFloat4(directionCone, light->directionCone);
 }
-
-typedef struct TextureDescriptor_
-{
-    float2 uvScale;
-    float2 uvBias;
-    u32 pageIndex;
-    u32 flags;
-    u32 padding[2];
-} TextureDescriptor;
-
-
-typedef struct MaterialGPU_
-{
-    u16 albedoDescriptor;
-    u16 normalDescriptor;
-    u16 metallicRoughnessDescriptor;
-    u16 flags;
-    u32 baseColorFactor;
-    u32 metallicRoughnessFactor;
-} MaterialGPU;
 
 typedef struct WindowState
 {

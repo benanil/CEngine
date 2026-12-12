@@ -3,45 +3,9 @@
 
 #include "Common.hlsl"
 #include "../Include/RenderLimits.h"
+#include "../Include/GPUStructs.h"
 
-typedef struct IndexedDrawCommand_
-{
-    uint numIndices;
-    uint numInstances;
-    uint firstIndex;
-    int  vertexOffset;
-    uint firstInstance;
-} IndexedDrawCommand;
-
-typedef struct IndirectDrawCommand_
-{
-    uint numVertices;  
-    uint numInstances; 
-    uint firstVertex;  
-    uint firstInstance;
-} IndirectDrawCommand;
-
-typedef struct IndirectDispatchCommand_
-{
-    uint groupCountX;
-    uint groupCountY;
-    uint groupCountZ;
-} IndirectDispatchCommand;
-
-
-typedef struct PrimitiveGroup_
-{
-    uint4 aabbMinEntity;
-    uint4 aabbMaxMaterial;
-} PrimitiveGroup;
-
-typedef struct PrimitiveGroupLOD_
-{
-    uint4 lodIndexOffset;
-    uint4 lodNumIndices;
-    uint4 lodVertexOffset;
-    uint4 lodNumVertices;
-} PrimitiveGroupLOD;
+typedef PrimitiveGroupGPU PrimitiveGroup;
 
 uint PrimitiveGroup_EntityOffset(PrimitiveGroup group)
 {
@@ -68,15 +32,6 @@ float3 PrimitiveGroup_AABBMax(PrimitiveGroup group)
     return asfloat(group.aabbMaxMaterial.xyz);
 }
 
-typedef struct TextureDescriptor_
-{
-    float2 uvScale;
-    float2 uvBias;
-    uint pageIndex;
-    uint flags;
-    uint2 padding;
-} TextureDescriptor;
-
 #define MATERIAL_FLAG_ALPHA_MASK       (1u << 0)
 #define MATERIAL_FLAG_ALPHA_ALL_LODS   (1u << 1)
 #define MATERIAL_ALPHA_CUTOFF_SHIFT    8u
@@ -102,26 +57,12 @@ float MaterialBaseAlpha(uint baseColorFactor)
     return float(baseColorFactor >> 24u) * (1.0f / 255.0f);
 }
 
-typedef struct MaterialGPU_
-{
-    uint AlbedoNormalDescriptor;
-    uint metallicRoughnessDescriptorAndFlags;
-    uint baseColorFactor;
-    uint metallicRoughnessFactor;
-} MaterialGPU;
-
 void AlphaClipMaterial(MaterialGPU material, float albedoAlpha)
 {
 	u16 flags = (u16)(material.metallicRoughnessDescriptorAndFlags >> 16);
     if (MaterialIsAlphaMasked(flags) && albedoAlpha * MaterialBaseAlpha(material.baseColorFactor) < MaterialAlphaCutoff(flags))
         discard;
 }
-
-typedef struct LineVertex_
-{
-    float x, y, z;
-    uint color;
-} LineVertex;
 
 #define LIGHT_TYPE_POINT 0u
 #define LIGHT_TYPE_SPOT  1u
@@ -131,18 +72,6 @@ typedef struct LineVertex_
 #define LIGHT_SHADOW_INDEX_INVALID 0xffu
 
 #define LIGHT_DRAW_FULLSCREEN 1u
-
-typedef struct LightGPU_
-{
-    float4 positionRadius;
-#ifdef IS_WEB
-    uint2 directionConePacked; // 4 halves like the C struct (f16 directionCone[4]), f16_4 would be a 16 byte float4 on web
-#else
-    f16_4 directionCone;
-#endif
-    uint colorShadow;        // r8 | g8 << 8 | b8 << 16 | shadowIndex << 24
-    uint intensityTypeFlags; // intensity f16 | type << 16 | flags << 24
-} LightGPU;
 
 #ifdef IS_WEB
 float4 LightGPU_UnpackDirectionCone(uint2 packed)

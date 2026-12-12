@@ -715,7 +715,7 @@ static void InitLinePipeline(void)
         },
         .vertex_input_state = (SDL_GPUVertexInputState){
             .vertex_buffer_descriptions = &(SDL_GPUVertexBufferDescription){
-                0, sizeof(ALineVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0
+                0, sizeof(LineVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0
             },
             .num_vertex_buffers    = 1,
             .vertex_attributes     = vertex_attributes,
@@ -754,7 +754,7 @@ static void InitGizmoLinePipeline(void)
         .multisample_state  = (SDL_GPUMultisampleState){ .sample_count = SDL_GPU_SAMPLECOUNT_1 },
         .vertex_input_state = (SDL_GPUVertexInputState){
             .vertex_buffer_descriptions = &(SDL_GPUVertexBufferDescription){
-                0, sizeof(ALineVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0
+                0, sizeof(LineVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0
             },
             .num_vertex_buffers    = 1,
             .vertex_attributes     = vertex_attributes,

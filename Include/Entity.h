@@ -3,6 +3,7 @@
 
 #include "Math/Bitpack.h"
 #include "Math/Matrix.h"
+#include "GPUStructs.h"
 
 #define INVALID_ENTITY  (0x00FFFFFFu)
 #define ENTITY_MAX_SCALE 10.0f
@@ -22,14 +23,6 @@ enum EntityFlags_
 typedef u8 EntityFlags;
 // sparseId | (generation << 24)
 typedef u32 EntityID;
-
-typedef struct Entity_
-{
-    // todo(anil) generation has to be in sparseID array
-    v128f position; // w 24bit sparse, 8bit flags
-    u64   rotation; 
-    u64   scale;    // xyz16 last 16 primitive idx
-} Entity;
 
 purefn u32 EntityGetSparseID(const Entity* e) {
     return VeciGetW(VecBitcastU32(e->position)) & 0x00FFFFFFu;

@@ -71,7 +71,7 @@ extern ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd);
 
 OutlineTarget g_OutlineTargets[MAX_OUTLINE_TARGETS];
 u32           g_NumOutlineTargets;
-ALineVertex   g_GizmoVertices[MAX_GIZMO_VERTICES];
+LineVertex   g_GizmoVertices[MAX_GIZMO_VERTICES];
 u32           g_NumGizmoVertices;
 
 typedef struct GeometryDirtyRange_ { u32 begin, end; } GeometryDirtyRange;
@@ -329,11 +329,11 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
     g_ResizeReleaseQueue[slot] = old;
 }
 
-void RendererSetGizmoLines(const ALineVertex* vertices, u32 count)
+void RendererSetGizmoLines(const LineVertex* vertices, u32 count)
 {
     count = Minu32(count, MAX_GIZMO_VERTICES);
     if (count > 0 && vertices)
-        MemCopy(g_GizmoVertices, vertices, count * sizeof(ALineVertex));
+        MemCopy(g_GizmoVertices, vertices, count * sizeof(LineVertex));
     g_NumGizmoVertices = vertices ? count : 0;
 }
 
@@ -622,9 +622,9 @@ void InitBuffers(void)
     g_RenderState.skinned.vertexBuffer     = CreateBuffer(NULL, MAX_SKINNED_SOURCE_VERTEX * sizeof(ASkinedVertex), BVertexBit | BReadCompute, "CPSkinnedVertexBuffer");
     g_RenderState.surface.vertexBuffer     = CreateBuffer(NULL, MAX_VERTEX * sizeof(AVertex), BVertexBit, "CPSurfaceVertexBuffer");
     g_RenderState.indexBuffer              = CreateBuffer(NULL, MAX_INDEX  * sizeof(int)    , SDL_GPU_BUFFERUSAGE_INDEX, "CPIndexBuffer");
-    g_RenderState.lineBuffer               = CreateBuffer(NULL, sizeof(ALineVertex) * MAX_LINE_COUNT   , BVertexBit     | BWriteComputeBit, "CPLineVertexBuffer");
+    g_RenderState.lineBuffer               = CreateBuffer(NULL, sizeof(LineVertex) * MAX_LINE_COUNT   , BVertexBit     | BWriteComputeBit, "CPLineVertexBuffer");
     g_RenderState.lineDrawArgsBuffer       = CreateBuffer(NULL, sizeof(u32) * 8                        , BIndirectBit   | BWriteComputeBit, "CPLinedrawArgsBuffer");
-    g_RenderState.gizmoLineBuffer          = CreateBuffer(NULL, sizeof(ALineVertex) * MAX_GIZMO_VERTICES, BVertexBit                      , "CPGizmoLineBuffer");
+    g_RenderState.gizmoLineBuffer          = CreateBuffer(NULL, sizeof(LineVertex) * MAX_GIZMO_VERTICES, BVertexBit                      , "CPGizmoLineBuffer");
     g_RenderState.terrainVertexBuffer      = CreateBuffer(NULL, sizeof(tVertex) * T_MAX_VERTICES    , BVertexBit, "CPTerrainChunkVertexBuffer");
     g_RenderState.terrainIndexBuffer       = CreateBuffer(NULL, sizeof(u16) * T_MAX_INDICES, SDL_GPU_BUFFERUSAGE_INDEX, "CPTerrainChunkIndexBuffer");
     g_RenderState.terrainDrawArgsBuffer    = CreateBuffer(NULL, sizeof(SDL_GPUIndexedIndirectDrawCommand) * MAX_TERRAIN_CHUNK_DRAWS, BIndirectBit, "CPTerrainDrawArgsBuffer");

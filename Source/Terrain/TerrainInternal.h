@@ -95,11 +95,6 @@ typedef struct GrassInstance_
 	u32 positionZChunkIndex; // fp16 z (low 16) | u16 terrain chunk slot index (high 16)
 } GrassInstance;
 
-typedef struct TerrainGrassChunkInfo_
-{
-    f32 origin[4];
-} TerrainGrassChunkInfo;
-
 typedef struct TerrainGrassChunk_
 {
     u32 slot;

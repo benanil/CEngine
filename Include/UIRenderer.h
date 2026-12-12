@@ -83,17 +83,6 @@ typedef enum UIShapeType_
     UIShapeType_Capsule
 } UIShapeType;
 
-typedef struct UIShape_
-{
-    f32 rect[4];   // x, y, width, height in framebuffer pixels.
-    f32 params[4]; // radius, border width, softness, unused.
-    u32 color;
-    u32 borderColor;
-    u32 shape;
-    u32 flags;
-    f32 clip[4];   // x0, y0, x1, y1 in framebuffer pixels.
-} UIShape;
-
 typedef struct UIImageData_
 {
     SDL_GPUTexture* texture;

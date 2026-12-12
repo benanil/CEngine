@@ -228,7 +228,6 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Rendering/RenderingDraw.c
     Source/Rendering/Particles.c
     Source/Rendering/Shadow.c
-    Source/Rendering/GPUStructChecks.c
 
     Source/UI/KBTextShape.c
     Source/UI/Slug.c

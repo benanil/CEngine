@@ -307,7 +307,7 @@ static bool GizmoRingHit(v128f rayOrigin, v128f rayDir, v128f center, v128f axis
 /*                                Drawing                                   */
 /*//////////////////////////////////////////////////////////////////////////*/
 
-static ALineVertex gizmoVerts[MAX_GIZMO_VERTICES];
+static LineVertex gizmoVerts[MAX_GIZMO_VERTICES];
 static OutlineTarget gizmoOutlines[GIZMO_MAX_MEMBERS];
 static u32 gizmoNumVerts;
 static v128f gizmoCamPos;
@@ -315,7 +315,7 @@ static f32 gizmoLineWidth;
 
 static void GizmoVertex(v128f p, u32 color)
 {
-    gizmoVerts[gizmoNumVerts++] = (ALineVertex){ VecGetX(p), VecGetY(p), VecGetZ(p), color };
+    gizmoVerts[gizmoNumVerts++] = (LineVertex){ VecGetX(p), VecGetY(p), VecGetZ(p), color };
 }
 
 void GizmoSetLineWidth(f32 width)

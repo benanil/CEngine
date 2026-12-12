@@ -117,7 +117,7 @@ extern SDL_GPUGraphicsPipeline* g_GizmoLinePipeline;
 extern SDL_GPUGraphicsPipeline* g_TerrainTrianglePipeline;
 extern SDL_GPUGraphicsPipeline* g_TerrainTriangleDepthPipeline;
 extern SDL_GPUGraphicsPipeline* g_TerrainTriangleShadowPipeline;
-extern ALineVertex g_GizmoVertices[MAX_GIZMO_VERTICES];
+extern LineVertex g_GizmoVertices[MAX_GIZMO_VERTICES];
 extern u32         g_NumGizmoVertices;
 extern TerrainChunkDraw g_TerrainChunkDraws[MAX_TERRAIN_CHUNK_DRAWS];
 extern u32              g_NumTerrainChunkDraws;  // camera visible, first in the draw list

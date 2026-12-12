@@ -1,15 +1,5 @@
 #include "../Bitpack.hlsl"
-
-struct UIShape
-{
-    float4 rect;
-    float4 params; // x: radius, y: border, z: softness, w: unused
-    uint color;
-    uint borderColor;
-    uint shape;
-    uint flags;
-    float4 clip;
-};
+#include "../../Include/GPUStructs.h"
 
 struct VSOutput
 {

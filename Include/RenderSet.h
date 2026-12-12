@@ -19,8 +19,6 @@ typedef struct Range_
 } Range;
 
 typedef struct PrimitiveGroup_ PrimitiveGroup;
-typedef struct PrimitiveGroupGPU_ PrimitiveGroupGPU;
-typedef struct PrimitiveGroupLOD_ PrimitiveGroupLOD;
 
 struct Scene_;
 
@@ -86,24 +84,6 @@ struct PrimitiveGroup_
 };
 
 STATIC_ASSERT(sizeof(PrimitiveGroup) == 96, "PrimitiveGroup CPU/GPU stride mismatch");
-
-struct PrimitiveGroupGPU_
-{
-    u32 aabbMinEntity[4]; // xyz float bits, w entityOffset 
-    u32 aabbMaxMaterial[4]; // xyz float bits, w materialIndex | (numEntities << 16)
-};
-
-STATIC_ASSERT(sizeof(PrimitiveGroupGPU) == 32, "PrimitiveGroupGPU must stay 32 bytes");
-
-struct PrimitiveGroupLOD_
-{
-    u32 lodIndexOffset[4];
-    u32 lodNumIndices[4];
-    u32 lodVertexOffset[4];
-    u32 lodNumVertices[4];
-};
-
-STATIC_ASSERT(sizeof(PrimitiveGroupLOD) == 64, "PrimitiveGroupLOD must stay 64 bytes");
 
 static inline void PrimitiveGroup_SetAABB(PrimitiveGroup* group, v128f aabbMin, v128f aabbMax)
 {

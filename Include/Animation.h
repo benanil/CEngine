@@ -27,42 +27,7 @@ typedef struct AnimNode_
     uint8_t childrenStartIndex;
 } AnimNode;
 
-// stores 4x animation information and blending data of them
-typedef struct GPUAnimationInstance_
-{
-    // first animation's all bones are considered active
-    // active bit means that bone will influance animation
-    u32 activeBoneBitset[9]; // bitset 96 joint * 3x animation  
-    u32 ratioUnorm16x4[2];  // unorm16x4
-    u32 weightsUnorm8x4;   // unorm8x4
-    u32 Idx8x4;           // u8x4
-    // snorm8x4: neck pitch, neck yaw, spine pitch, spine yaw. +-1 maps to +-BONE_ANGLE_MAX_DEG
-    u32 neckSpineSnorm8x4;
-    // snorm8x4: shoulder pitch, shoulder yaw, unused, unused. rotates both shoulders in their
-    // shared parent (Spine2) space, so arms move while neck and head stay put
-    u32 armSnorm8x4;
-} GPUAnimationInstance;
-
 #define BONE_ANGLE_MAX_DEG 45.0f
-
-STATIC_ASSERT(sizeof(GPUAnimationInstance) == (sizeof(u32) * 15), "gpu animation instance should be 15 u32");
-
-typedef struct GPUAnimationData_
-{
-    u32 frameOffset;
-    u32 numFrames; 
-    u32 rootNode;  // useless, 0 is root node
-    u32 numJoints; //u8
-    u32 numNodes;
-    f32 duration;
-    u32 jointOffset;
-    u32 invBindOffset;
-    u32 hierarchyOffset;
-    u16 neckNode;
-    u16 spineNode;
-    u16 leftShoulderNode;
-    u16 rightShoulderNode;
-} GPUAnimClip;
 
 typedef struct AnimationBundleAlloc_
 {

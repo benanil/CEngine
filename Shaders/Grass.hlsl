@@ -31,12 +31,10 @@ cbuffer vs_params : register(b0, space1)
     float4   uPushers[GRASS_MAX_PUSHERS]; // xyz world position, w radius
 };
 
-// one float4 per terrain chunk slot: world origin of the chunk in meters (w unused)
-struct GrassChunkInfo { float4 origin; };
 // vertex stage: sampled textures come first, storage buffers after them
 Texture2D<float> ShadowMap     : register(t0);
 SamplerState     ShadowSampler : register(s0);
-StructuredBuffer<GrassChunkInfo> Chunks : register(t1);
+StructuredBuffer<TerrainGrassChunkInfo> Chunks : register(t1);
 StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t2);
 StructuredBuffer<LightGPU> sLights : register(t3);
 
