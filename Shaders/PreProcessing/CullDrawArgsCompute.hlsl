@@ -4,7 +4,6 @@
 #include "../CommonStructs.hlsl"
 #include "../LOD.hlsl"
 
-#define DEBUG_CULLED_AABBS 0
 #define SMALL_OBJECT_CULL_ENABLED   1
 
 #define LOD_MODE_PROJECTION 0
@@ -42,20 +41,22 @@ StructuredBuffer<Entity>         entities              : register(t1);
 StructuredBuffer<PrimitiveGroup> primitiveGroups       : register(t2);
 StructuredBuffer<PrimitiveGroupLOD> primitiveGroupLODs : register(t3); 
 
+// 3 read only + 5 read write storage buffers: WebGPU guarantees 8 per stage (CULL_DEBUG_AABBS adds 2)
 RWStructuredBuffer<uint>                drawSparseIndices : register(u0, space1);
 RWStructuredBuffer<IndexedDrawCommand>  drawArgs          : register(u1, space1);
-RWStructuredBuffer<LineVertex>          lineVertices      : register(u2, space1);
-RWStructuredBuffer<IndirectDrawCommand> lineDrawCommand   : register(u3, space1);
-RWStructuredBuffer<uint>                visibleCount      : register(u4, space1); // one value not an array
+RWStructuredBuffer<uint>                visibleCount      : register(u2, space1); // one value not an array
 // two dispatch args
 // numVisible / 32 = dispatchArgs[0].groupCountX = dispatchArgs[1].groupCountY
 // maxVertexOfAnyMesh / 32 = dispatchArgs[1].groupCountZ 
-RWStructuredBuffer<IndirectDispatchCommand> dispatchArgs     : register(u5, space1); 
+RWStructuredBuffer<IndirectDispatchCommand> dispatchArgs     : register(u3, space1); 
 // two phase occlusion (see Rendering.c): the early cull appends Hi-Z rejected entities here, the late cull re-tests
-// them against the Hi-Z built from this frame's early prepass and draws the ones that became visible
-RWStructuredBuffer<uint>                    occludedList     : register(u6, space1); // see OCCLUDED_HEADER
-// the early reset also clears the late draw args (same layout as drawArgs), so the late cull is a single dispatch
-RWStructuredBuffer<IndexedDrawCommand>      lateDrawArgs     : register(u7, space1);
+// them against the Hi-Z built from this frame's early prepass and draws the ones that became visible.
+// the late draw args start as a copy of the early ones after the reset (RenderingCompute.c copies them)
+RWStructuredBuffer<uint>                    occludedList     : register(u4, space1); // see OCCLUDED_HEADER
+#if CULL_DEBUG_AABBS
+RWStructuredBuffer<LineVertex>          lineVertices      : register(u5, space1);
+RWStructuredBuffer<IndirectDrawCommand> lineDrawCommand   : register(u6, space1);
+#endif
 
 cbuffer params : register(b0, space2)
 {
@@ -81,6 +82,7 @@ uint WangHash(uint x) {
     return x ^ (x >> 16u);
 }
 
+#if CULL_DEBUG_AABBS
 void AddLine(float3 a, float3 b, uint idx, uint color)
 {
     lineVertices[idx].x = a.x;
@@ -136,6 +138,7 @@ void AddAABBLine(float3 worldMin, float3 worldMax)
     uint3 d = uint3(worldMin * 100.0f);
     AddAABBLineColored(worldMin, worldMax, WangHash(d.x + d.y + d.z));
 }
+#endif // CULL_DEBUG_AABBS
 
 bool AABBVisible(float3 center, float3 extent, uint flags, in float4 planes[6])
 {
@@ -331,21 +334,16 @@ void Initialize(uint idx, uint flags)
         // No per instance vertex buffer may be bound for these draws, firstInstance would offset it.
         // Terrain chunk draws (args written on the CPU) use the same idea: 1 instance, firstInstance = draw index.
         drawArgs[idx].firstInstance = (lod * sparseIndexLODStride + PrimitiveGroup_EntityOffset(group)) * max(instanceMultiplier, 1u);
-        if ((flags & CULL_DRAW_FLAG_OCCLUDED_OUTPUT) != 0u)
-            lateDrawArgs[idx] = drawArgs[idx];
     }
     const uint visibilityOutReset = CULL_DRAW_FLAG_VISIBILITY_OUTPUT | CULL_DRAW_FLAG_RESET_VISIBILITY;
     if (idx == 0)
     {
-        lineDrawCommand[0].numVertices   = 0;
-        lineDrawCommand[0].numInstances  = 1;
-        lineDrawCommand[0].firstVertex   = 1;
-        lineDrawCommand[0].firstInstance = 0;
-
+#if CULL_DEBUG_AABBS
         lineDrawCommand[1].numVertices   = 0;
         lineDrawCommand[1].numInstances  = 1;
         lineDrawCommand[1].firstVertex   = 0;
         lineDrawCommand[1].firstInstance = 0;
+#endif
 
         if ((flags & visibilityOutReset) == visibilityOutReset)
         {
@@ -422,7 +420,7 @@ void CullEntity(uint dense, uint flags, bool late)
         visible &= playerVisibleDist + shadowDistance > 0.0f;
     }
 
-#if DEBUG_CULLED_AABBS
+#if CULL_DEBUG_AABBS
     if (!frustumVisible) AddAABBLineColored(worldMin, worldMax, 0xFF0000FFu);
     else if (tooSmallFar) AddAABBLineColored(worldMin, worldMax, 0x00FFFFFFu);
     else if (hiZOccluded) AddAABBLineColored(worldMin, worldMax, 0xFFFF00FFu);
@@ -469,9 +467,6 @@ void CullEntity(uint dense, uint flags, bool late)
     uint localVisibleInstance;
     InterlockedAdd(drawArgs[drawIdx].numInstances, visibleInstanceCount, localVisibleInstance);
     uint localVisibleIdx = localVisibleInstance / visibleInstanceCount;
-
-    uint globalVisibleIdx;
-    InterlockedAdd(lineDrawCommand[0].firstInstance, 1, globalVisibleIdx);
 
     drawSparseIndices[lod * sparseIndexLODStride + PrimitiveGroup_EntityOffset(group) + localVisibleIdx] = dense;
 

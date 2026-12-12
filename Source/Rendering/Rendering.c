@@ -1192,7 +1192,9 @@ void Render(void)
 
     if (!scene) Particles_Update(passCmd, viewProj, false);
     SDL_PushGPUDebugGroup(passCmd, "postfx");
+#if CULL_DEBUG_AABBS
     RenderLines(passCmd, &color_load_target, &main_depth_target, viewProj);
+#endif
     // nested debug groups so GPU traces split postfx per pass
     // froxel fog needs this frame's shadow maps and light buffer, both only exist with a scene
     SDL_PushGPUDebugGroup(passCmd, "volumetric_fog");

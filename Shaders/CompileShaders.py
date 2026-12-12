@@ -35,6 +35,9 @@ PACK_MTIME = [0.0]
 # --format wgsl: WebGPU core has no 16-bit types, so -enable-16bit-types is dropped and IS_WEB is defined
 WEB_BUILD = [False]
 
+# maxStorageBuffersPerShaderStage every WebGPU adapter has (the spec default), see entry_counts
+WEB_MAX_STORAGE_BUFFERS_PER_STAGE = 8
+
 GRAPHICS_SHADERS = [
     ("SurfaceForward", "vert", "frag"),
     ("SkinnedForward", "vert", "frag"),
@@ -561,6 +564,14 @@ def entry_counts(dxc: Optional[str], shadercross: Optional[str], hlsl: Path, out
     threads = parse_spirv_local_size(spv_all) if stage == "compute" else (0, 0, 0)
     spv_all.unlink()
     uniforms = [m[1] for m in mapping.values() if m[2] == "uniform"]
+
+    # WebGPU guarantees 8 storage buffers per stage (read only and read write together). adapters may allow more,
+    # so a shader over 8 can work on one machine and leave the screen black on another: fail the build instead
+    storage_buffers = counts["storage_buffers"] + counts.get("rw_storage_buffers", 0)
+    if WEB_BUILD[0] and storage_buffers > WEB_MAX_STORAGE_BUFFERS_PER_STAGE:
+        print("[ERROR] {} binds {} storage buffers in its {} stage, WebGPU guarantees {}".format(
+            out_name, storage_buffers, stage, WEB_MAX_STORAGE_BUFFERS_PER_STAGE))
+        sys.exit(1)
 
     return (counts["samplers"], counts["storage_textures"], counts["storage_buffers"],
             max(uniforms) + 1 if uniforms else 0,

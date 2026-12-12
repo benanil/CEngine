@@ -63,12 +63,16 @@ static void FillCullDrawParams(CullDrawParams* params, RenderSet* renderSet, Fru
 
 // one dispatch per compute pass: SDL_GPU does not synchronize dispatches within a pass, so running reset
 // (mode 0) and cull (mode 1) together causes race conditions that zero out instance counts
+// read write buffers of CullDrawArgsCompute, in register order: sparse indices, draw args, visible count,
+// dispatch args, occluded list, then the debug lines (CULL_DEBUG_AABBS, Include/RenderLimits.h)
+#define CULL_RW_BUFFERS (5 + 2 * CULL_DEBUG_AABBS)
+
 static SDL_GPUComputePass* BeginCullPass(SDL_GPUCommandBuffer* cmd, RenderSetBuffers* buffers,
-                                         const SDL_GPUStorageBufferReadWriteBinding rwBindings[8],
+                                         const SDL_GPUStorageBufferReadWriteBinding rwBindings[CULL_RW_BUFFERS],
                                          const CullDrawParams* params)
 {
     SDL_GPUBuffer* roBuffers[3] = { buffers->entity, buffers->primitiveGroup, buffers->primitiveGroupLOD };
-    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, NULL, 0, rwBindings, 8);
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, NULL, 0, rwBindings, CULL_RW_BUFFERS);
     SDL_BindGPUComputePipeline(pass, g_CullDrawArgsComputePipeline);
     SDL_BindGPUComputeStorageBuffers(pass, 0, roBuffers, SDL_arraysize(roBuffers));
     if (g_WindowState.tex_hiz) CullBindHiZ(pass, g_WindowState.tex_hiz);
@@ -94,15 +98,16 @@ void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet
     CullDrawParams params;
     FillCullDrawParams(&params, renderSet, frustumPlanes, viewProj, flags, instanceMultiplier, cullSphere);
 
-    SDL_GPUStorageBufferReadWriteBinding rwBindings[8] = {
+    SDL_GPUStorageBufferReadWriteBinding rwBindings[CULL_RW_BUFFERS] = {
         { drawBuffers->sparseIndices },
         { drawBuffers->args },
-        { g_RenderState.lineBuffer },
-        { g_RenderState.lineDrawArgsBuffer },
         { buffers->visibleCount },
         { buffers->dispatchArgs },
         { twoPhase ? drawBuffers->occludedList : g_RenderState.cullDummyBuffers[0] },
-        { twoPhase ? drawBuffers->lateArgs     : g_RenderState.cullDummyBuffers[1] } // reset with the early args
+#if CULL_DEBUG_AABBS
+        { g_RenderState.lineBuffer },
+        { g_RenderState.lineDrawArgsBuffer },
+#endif
     };
 
     u32 resetCount = renderSet->numGroups * MESH_LOD_COUNT;
@@ -112,6 +117,16 @@ void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet
     SDL_GPUComputePass* pass = BeginCullPass(cmd, buffers, rwBindings, &params);
     SDL_DispatchGPUCompute(pass, (resetCount + 63) / 64, 1, 1);
     SDL_EndGPUComputePass(pass);
+
+    // the late draw args start as the freshly reset early args, the late cull only adds instances
+    if ((flags & CullDrawFlag_OccludedOutput) != 0u)
+    {
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_CopyGPUBufferToBuffer(copy, &(SDL_GPUBufferLocation){ drawBuffers->args, 0 },
+                                  &(SDL_GPUBufferLocation){ drawBuffers->lateArgs, 0 },
+                                  renderSet->numGroups * MESH_LOD_COUNT * (u32)sizeof(SDL_GPUIndexedIndirectDrawCommand), false);
+        SDL_EndGPUCopyPass(copy);
+    }
 
     if (renderSet->numEntities > 0)
     {
@@ -144,15 +159,16 @@ void DispatchCullDrawArgsLate(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet,
     FillCullDrawParams(&params, renderSet, frustumPlanes, viewProj, flags, 1u, NULL);
     params.modeAndFlags |= CULL_MODE_LATE;
 
-    SDL_GPUStorageBufferReadWriteBinding rwBindings[8] = {
+    SDL_GPUStorageBufferReadWriteBinding rwBindings[CULL_RW_BUFFERS] = {
         { lateDraw->sparseIndices },
         { lateDraw->args },
-        { g_RenderState.lineBuffer },
-        { g_RenderState.lineDrawArgsBuffer },
         { buffers->visibleCount },
         { buffers->dispatchArgs },
         { earlyDraw->occludedList },
-        { g_RenderState.cullDummyBuffers[1] }
+#if CULL_DEBUG_AABBS
+        { g_RenderState.lineBuffer },
+        { g_RenderState.lineDrawArgsBuffer },
+#endif
     };
 
     // the late pass reads the list length as storage, so it dispatches from a copy of the header (an indirect

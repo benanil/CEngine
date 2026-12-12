@@ -67,6 +67,9 @@
 
 
 #define MAX_LINE_COUNT (MAX_ENTITY * 100)
+// 1: CullDrawArgsCompute draws the AABBs it culls as lines (RenderLines). it binds two more storage buffers then,
+// 10 in its compute stage: past the 8 WebGPU guarantees, so keep it 0 for web builds
+#define CULL_DEBUG_AABBS 0
 #define MAX_LIGHT_COUNT 1024u
 
 // Clustered light culling (BuildLightGridCompute), shared by the forward shaders and the froxel fog. One cluster is
