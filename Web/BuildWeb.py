@@ -29,6 +29,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "Web"
 WEB_ASSETS = ROOT / "Build" / "WebAssets"
+# --publish mirrors WEB_ASSETS here in the site repository: the staged (half size, baked) Web/assets.txt files,
+# which git does not have. CI checks this folder out and builds from it with --assets
+SITE_ASSETS_FOLDER = "cengine-assets"
 WEB_SCENE = "Assets/Scenes/Terrain.scene" # the scene the web build opens, EditorInit in Source/Editor/Editor.c
 HALVE_TOOL = ROOT / "Build" / "WebTools" / ("HalveBasis.exe" if os.name == "nt" else "HalveBasis")
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
@@ -263,7 +266,14 @@ def Publish(site: Path, repo: Path, folder: str, push: bool) -> None:
         shutil.rmtree(target)
     shutil.copytree(site, target)
 
-    Run(["git", "-C", repo, "add", "-A", folder])
+    # built from the mirror itself (--assets), nothing to copy back
+    assets = repo / SITE_ASSETS_FOLDER
+    if assets.resolve() != WEB_ASSETS.resolve():
+        if assets.exists():
+            shutil.rmtree(assets)
+        shutil.copytree(WEB_ASSETS, assets)
+
+    Run(["git", "-C", repo, "add", "-A", folder, SITE_ASSETS_FOLDER])
     if subprocess.call(["git", "-C", str(repo), "diff", "--cached", "--quiet"]) == 0:
         print("[BuildWeb] {} is already up to date".format(target))
     else:
@@ -284,16 +294,24 @@ def main() -> int:
     parser.add_argument("--both", action="store_true", help="build and publish the desktop and the mobile site")
     parser.add_argument("--folder", help="folder inside the site repository, default cengine or cenginemobile")
     parser.add_argument("--push", action="store_true", help="git push the site repository after committing")
+    parser.add_argument("--assets", type=Path, help="build from already staged assets, e.g. <site repo>/" + SITE_ASSETS_FOLDER + " in CI, instead of staging Assets/")
     parser.add_argument("--allow-missing", action="store_true", help="skip Web/assets.txt entries that do not exist (CI, baked assets are not in git)")
     args = parser.parse_args()
     ALLOW_MISSING[0] = args.allow_missing
 
     env, tool = EmscriptenEnv()
     EnsureSdlPatch()
-    # broken references in the shipped scene only warn: the engine falls back to default textures and skips meshes
-    if subprocess.call([sys.executable, str(ROOT / "Build" / "AssetRefs.py"), WEB_SCENE]) != 0:
-        print("[BuildWeb] warning: {} references missing files, see above".format(WEB_SCENE))
-    StageAssets()
+    if args.assets:
+        global WEB_ASSETS
+        WEB_ASSETS = args.assets.resolve()
+        if not WEB_ASSETS.is_dir():
+            Fail("--assets folder does not exist: {}".format(WEB_ASSETS))
+        print("[BuildWeb] using staged assets from {}".format(WEB_ASSETS))
+    else:
+        # broken references in the shipped scene only warn: the engine falls back to default textures and skips meshes
+        if subprocess.call([sys.executable, str(ROOT / "Build" / "AssetRefs.py"), WEB_SCENE]) != 0:
+            print("[BuildWeb] warning: {} references missing files, see above".format(WEB_SCENE))
+        StageAssets()
     variants = [False, True] if args.both else [args.mobile]
     sites = []
     for mobile in variants:
