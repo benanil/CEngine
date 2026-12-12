@@ -1,4 +1,5 @@
 #include "Include/BasisCompressWrapper.h"
+#include "Include/BasisBinding.h"
 
 #include "Extern/basis_universal/encoder/basisu_comp.h"          // Main BasisU encoder API
 #include "Extern/basis_universal/encoder/basisu_enc.h"           // For image
@@ -212,14 +213,13 @@ static SDL_GPUTextureFormat choose_basis_array_format(basist::basis_tex_format b
     const bool two_channel = (flags & (BASIS_FLAG_NORMAL_MAP | BASIS_FLAG_METALLIC_ROUGHNESS | BASIS_FLAG_RED_ALPHA)) != 0;
     SDL_GPUTextureFormat preferred = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
-    if (basis_format == basist::basis_tex_format::cETC1S) {
-        preferred = has_alpha ? SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM : SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM;
-    } else if (basis_format == basist::basis_tex_format::cUASTC_LDR_4x4) {
-#ifdef __ANDROID__
+    GPUBlockCompression compression = GPUDeviceBlockCompression();
+    if (compression == GPUBlockCompression_ASTC) {
         preferred = SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM;
-#else
+    } else if (compression == GPUBlockCompression_BC && basis_format == basist::basis_tex_format::cETC1S) {
+        preferred = has_alpha ? SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM : SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM;
+    } else if (compression == GPUBlockCompression_BC && basis_format == basist::basis_tex_format::cUASTC_LDR_4x4) {
         preferred = two_channel ? SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM : SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM;
-#endif
     }
 
     if (texture_array_format_supported(preferred) && sdl_format_to_basis_format(preferred) != basist::transcoder_texture_format::cTFTotalTextureFormats) {

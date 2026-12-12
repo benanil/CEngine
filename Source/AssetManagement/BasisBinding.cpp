@@ -20,29 +20,20 @@ static basist::transcoder_texture_format SDLFormatToBasisTranscoderFormat(SDL_GP
 static basist::transcoder_texture_format BasisTexToTranscoderFormat(basist::basis_tex_format fmt, 
                                                                     bool hasAlpha, bool isNormal, bool isMetalicRoughness)
 {
+    GPUBlockCompression compression = GPUDeviceBlockCompression();
+    if (compression == GPUBlockCompression_ASTC)
+        return basist::transcoder_texture_format::cTFASTC_4x4_RGBA; // ETC1S and UASTC both transcode to ASTC
+    if (compression == GPUBlockCompression_None)
+        return basist::transcoder_texture_format::cTFRGBA32;
+
     if (fmt == basist::basis_tex_format::cETC1S)
-    {
-        #ifdef __ANDROID__
-        return hasAlpha ? basist::transcoder_texture_format::cTFETC2_RGBA : basist::transcoder_texture_format::cTFETC1_RGB;
-        #else
         return hasAlpha ? basist::transcoder_texture_format::cTFBC3_RGBA : basist::transcoder_texture_format::cTFBC1_RGB;
-        #endif
-    }
-    else if (fmt == basist::basis_tex_format::cUASTC_LDR_4x4)
-    {
-        #ifdef __ANDROID__
-        return basist::transcoder_texture_format::cTFASTC_4x4_RGBA;
-        #else
-        if (isNormal || isMetalicRoughness)
-            return basist::transcoder_texture_format::cTFBC5_RG;
-        return  basist::transcoder_texture_format::cTFBC7_RGBA;
-        #endif
-    }
-    else
-    {
-        assert(0);
-    }
-    return basist::transcoder_texture_format::cTFBC3_RGBA;
+
+    if (fmt != basist::basis_tex_format::cUASTC_LDR_4x4)
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "unexpected basis texture format %d, transcoding to BC7", (int)fmt);
+    if (isNormal || isMetalicRoughness)
+        return basist::transcoder_texture_format::cTFBC5_RG;
+    return basist::transcoder_texture_format::cTFBC7_RGBA;
 }
 
 static SDL_GPUTextureFormat BasisToSDLPixelFormat(basist::transcoder_texture_format fmt) 
@@ -85,6 +76,31 @@ static bool IsBlockCompressedSDLFormat(SDL_GPUTextureFormat format)
 extern "C"
 {
 extern SDL_GPUDevice* g_GPUDevice;
+
+static bool DeviceSamples2D(SDL_GPUTextureFormat format)
+{
+    return SDL_GPUTextureSupportsFormat(g_GPUDevice, format, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER) &&
+           SDL_GPUTextureSupportsFormat(g_GPUDevice, format, SDL_GPU_TEXTURETYPE_2D_ARRAY, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+}
+
+GPUBlockCompression GPUDeviceBlockCompression(void)
+{
+    // same answer for the whole run, worker threads may race on the first call and store the same value
+    static int compression = -1;
+    if (compression >= 0)
+        return (GPUBlockCompression)compression;
+
+    bool bc = DeviceSamples2D(SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM) && DeviceSamples2D(SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM) &&
+              DeviceSamples2D(SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM)   && DeviceSamples2D(SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM);
+    bool astc = DeviceSamples2D(SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM);
+    static const GPUBlockCompression kChoice[4] = { // index: bc | astc << 1, BC wins when both exist
+        GPUBlockCompression_None, GPUBlockCompression_BC, GPUBlockCompression_ASTC, GPUBlockCompression_BC
+    };
+    static const char* const kNames[3] = { "none (RGBA8)", "BC", "ASTC 4x4" };
+    compression = (int)kChoice[(bc ? 1 : 0) | (astc ? 2 : 0)];
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "texture compression: %s", kNames[compression]);
+    return (GPUBlockCompression)compression;
+}
 
 void BasisuSetup(void)
 {
@@ -269,12 +285,15 @@ SDL_GPUTexture* BasisuMakeImage(
     fmt = BasisTexToTranscoderFormat(basisTexFmt, img_info.m_alpha_flag, isNormal, isMetallicRoughness);
     bytes_per_block = basist::basis_get_bytes_per_block_or_pixel(fmt);
     
+    // uncompressed targets (RGBA32) are sized and transcoded in pixels, block formats in 4x4 blocks
+    bool uncompressed = basist::basis_transcoder_format_is_uncompressed(fmt);
     imageDataLength = 0;
     for (int i = 0; i < img_info.m_total_levels; i++)
     {
         levelDesc = &imageLevelDescriptions[i];
         transcoder.get_image_level_desc(basisu_data, (uint32_t)size, 0, i,
                                         levelDesc->width, levelDesc->height, levelDesc->blocks);
+        if (uncompressed) levelDesc->blocks = levelDesc->width * levelDesc->height;
         imageDataLength += levelDesc->blocks * bytes_per_block;
     }
     

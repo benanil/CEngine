@@ -99,26 +99,16 @@ static u32 CompressedMipBytes(SDL_GPUTextureFormat format, u32 width, u32 height
     return blocksX * blocksY * blockSize;
 }
 
+// pages are block compressed only with BC: the compressed page path writes BC4 default blocks and restores BC
+// atlases. ASTC devices keep uncompressed pages, the source textures themselves still transcode to ASTC
 static SDL_GPUTextureFormat SelectAlbedoPageFormat(void)
 {
-#if defined(__ANDROID__)
-    SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM;
-#else
-    SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM;
-#endif
-    return SDL_GPUTextureSupportsFormat(g_GPUDevice, format, SDL_GPU_TEXTURETYPE_2D_ARRAY, SDL_GPU_TEXTUREUSAGE_SAMPLER) ?
-           format : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    return GPUDeviceBlockCompression() == GPUBlockCompression_BC ? SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 }
 
 static SDL_GPUTextureFormat SelectRGPageFormat(void)
 {
-#if defined(__ANDROID__)
-    SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM;
-#else
-    SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM;
-#endif
-    return SDL_GPUTextureSupportsFormat(g_GPUDevice, format, SDL_GPU_TEXTURETYPE_2D_ARRAY, SDL_GPU_TEXTUREUSAGE_SAMPLER) ?
-           format : SDL_GPU_TEXTUREFORMAT_R8G8_UNORM;
+    return GPUDeviceBlockCompression() == GPUBlockCompression_BC ? SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM : SDL_GPU_TEXTUREFORMAT_R8G8_UNORM;
 }
 
 static TextureClassInfo GetTextureClassInfo(u32 textureClass)

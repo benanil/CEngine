@@ -37,6 +37,17 @@ extern "C" {
 void BasisuSetup(void);
 void BasisuShutdown(void);
 
+// block compression the GPU device can sample, decided from the device (not the platform: a phone browser
+// runs WebGPU without BC, Apple GPUs differ per model). every basis transcode picks its target from this
+typedef enum GPUBlockCompression_
+{
+    GPUBlockCompression_None, // RGBA8
+    GPUBlockCompression_BC,   // BC1/BC3/BC5/BC7, desktop GPUs
+    GPUBlockCompression_ASTC  // ASTC 4x4, mobile GPUs
+} GPUBlockCompression;
+
+GPUBlockCompression GPUDeviceBlockCompression(void);
+
 // many uploads in one command buffer and one fence wait, instead of a submit and wait per texture.
 // a batch belongs to one thread. transfer buffers are released when it ends, a full batch flushes itself
 #define GPU_UPLOAD_BATCH_MAX 64
