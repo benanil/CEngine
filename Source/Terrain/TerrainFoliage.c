@@ -505,6 +505,8 @@ static void Foliage_LoadTypes(void)
         sFoliagePendingParams[0] = '\0';
     }
     MemoryLogUsage("after foliage");
+    GeometryHeapLogUsage("after foliage");
+    AX_LOG("terrain chunks resident peak %u of %u", tPeakChunkCount(), T_MAX_CHUNKS);
 }
 
 void Foliage_Destroy()

@@ -159,6 +159,7 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     BenchInit(argc, argv);
 #ifdef IS_WEB
     MemoryLogUsage("after load");
+    GeometryHeapLogUsage("after load");
     WebSetLoading(false);
     WebStatus("");
 #endif

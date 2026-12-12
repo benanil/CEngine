@@ -351,6 +351,8 @@ void DestroyDrawBuffers(DrawBuffers* buffers);
 
 // out: element offset of count free elements, GEOMETRY_ALLOC_FAIL when full
 u32  GeometryHeapAlloc(GeometryBufferKind kind, u32 count, void** raw);
+// logs used / total MB of each CPU geometry heap (their GPU mirrors are the same size), to size the MAX_* limits
+void GeometryHeapLogUsage(const char* when);
 // shrinks an allocation in place down to newCount elements past offset
 void GeometryHeapShrink(GeometryBufferKind kind, void* raw, u32 offset, u32 newCount);
 void GeometryHeapFree(GeometryBufferKind kind, void* raw);

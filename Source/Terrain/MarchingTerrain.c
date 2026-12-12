@@ -10,6 +10,7 @@
 #include "Include/DataStructures/HashMap.h"
 #include "Include/Bitset.h"
 #include "Math/Noise.h"
+#include <SDL3/SDL_timer.h>
 #include "Math/Bitpack.h"
 
 #define T_MARCHING_DRAW_DISTANCE 400.0f
@@ -46,6 +47,7 @@ typedef struct tMarchingTerrainState_
     s8*     chunkDensity; // T_MAX_BUILD_JOBS * T_SAMPLES_TOTAL, one (T_CHUNK_CELLS+3)^3 slab per build-job slot
     u32     numChunkDraws;
     u32     chunkCount;
+    u32     peakChunkCount; // most chunks resident at once, sizes T_MAX_CHUNKS (MemoryLogUsage call sites)
     u32     builtThisFrame; // jobs scheduled this frame, capped by T_MAX_BUILDS_PER_FRAME
     u32     culledChunks;
     u32     emptyChunks;
@@ -772,6 +774,7 @@ static u32 tAllocChunkSlot(void)
 
     BitsetSet(gMarchingTerrain.occupiedChunksBitset, index);
     gMarchingTerrain.chunkCount++;
+    gMarchingTerrain.peakChunkCount = Maxu32(gMarchingTerrain.peakChunkCount, gMarchingTerrain.chunkCount);
     return (u32)index;
 }
 
@@ -1024,8 +1027,24 @@ static void tSubmitShadowCasters(void)
     }
 }
 
+u32 tPeakChunkCount(void)
+{
+    return gMarchingTerrain.peakChunkCount;
+}
+
 static void tLogStats(void)
 {
+#if defined(IS_WEB) && (defined(AX_ENABLE_LOGGING) || defined(_DEBUG) || defined(DEBUG))
+    // web debug builds: memory budgets while the terrain streams in, see MemoryLogUsage
+    static u64 lastMemoryTicks;
+    if (SDL_GetTicks() - lastMemoryTicks > 10000u)
+    {
+        lastMemoryTicks = SDL_GetTicks();
+        MemoryLogUsage("running");
+        GeometryHeapLogUsage("running");
+        AX_LOG("terrain chunks resident %u peak %u of %u", gMarchingTerrain.chunkCount, gMarchingTerrain.peakChunkCount, T_MAX_CHUNKS);
+    }
+#endif
     #if T_ENABLE_STATS
     u64 now = SDL_GetTicks();
     if (now - gMarchingTerrain.lastStatsTicks < 1000u)

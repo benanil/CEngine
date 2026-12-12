@@ -419,6 +419,8 @@ void TerrainGrass_AppendDraw(TerrainGrassState* tf, const TerrainGrassChunk* chu
 void TerrainGrass_EndFrame(TerrainGrassState* tf);
 void TerrainGrass_Clear(TerrainGrassState* tf);
 void TerrainGrass_Destroy(TerrainGrassState* tf);
+// most marching terrain chunks resident at once since startup, of T_MAX_CHUNKS
+u32  tPeakChunkCount(void);
 void TerrainGrass_ReloadShaders(void); // creates the pipelines again after a shader hot reload
 
 #endif // TERRAIN_INTERNAL_H

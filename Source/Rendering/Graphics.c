@@ -66,6 +66,7 @@ extern void Quit(int rc);
 // tlsf instances managing the cpu mega buffers directly, the headers live
 // inside the buffers between bundle ranges
 static tlsf_t g_GeometryTLSF[GeometryBuffer_Count];
+static pool_t g_GeometryPool[GeometryBuffer_Count]; // the buffer itself, not next to the tlsf control
 // editor mesh import allocates/shrinks geometry ranges from a worker thread, so serialize
 // heap mutations against main-thread bundle add/remove. one lock per kind (each kind owns
 // an independent tlsf_t) so terrain build-job workers don't serialize behind unrelated heaps
@@ -109,13 +110,42 @@ static void InitGeometryHeaps(void)
     {
         void* control = AllocTLSF(tlsf_size());
         tlsf_t tlsf = control ? tlsf_create(control) : NULL;
-        if (!tlsf || !tlsf_add_pool(tlsf, GeometryHeapBase((GeometryBufferKind)kind), poolBytes[kind]))
+        pool_t pool = tlsf ? tlsf_add_pool(tlsf, GeometryHeapBase((GeometryBufferKind)kind), poolBytes[kind]) : NULL;
+        if (!pool)
         {
             AX_ERROR("geometry heap init failed kind=%d", kind);
             if (!tlsf) DeAllocTLSF(control);
             continue;
         }
         g_GeometryTLSF[kind] = tlsf;
+        g_GeometryPool[kind] = pool;
+    }
+}
+
+static void GeometryUsageWalker(void* ptr, size_t size, int used, void* user)
+{
+    (void)ptr;
+    if (used) *(u64*)user += size;
+}
+
+void GeometryHeapLogUsage(const char* when)
+{
+    static const char* const kNames[GeometryBuffer_Count] = { "skinned", "surface", "index", "terrain vert", "terrain index" };
+    const size_t poolBytes[GeometryBuffer_Count] = {
+        sizeof(ASkinedVertex) * MAX_SKINNED_SOURCE_VERTEX,
+        sizeof(AVertex)       * MAX_SURFACE_VERTEX,
+        sizeof(u32)           * MAX_INDEX,
+        sizeof(tVertex)       * T_MAX_VERTICES,
+        sizeof(u16)           * T_MAX_INDICES
+    };
+    for (u32 kind = 0; kind < GeometryBuffer_Count; kind++)
+    {
+        if (!g_GeometryTLSF[kind]) continue;
+        u64 used = 0;
+        SDL_LockSpinlock(&g_GeometryHeapLock[kind]);
+        tlsf_walk_pool(g_GeometryPool[kind], GeometryUsageWalker, &used);
+        SDL_UnlockSpinlock(&g_GeometryHeapLock[kind]);
+        AX_LOG("geometry %s: %s used %llu of %llu MB", when, kNames[kind], used >> 20, (u64)poolBytes[kind] >> 20);
     }
 }
 
