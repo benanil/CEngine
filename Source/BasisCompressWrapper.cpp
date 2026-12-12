@@ -1,9 +1,9 @@
 #include "Include/BasisCompressWrapper.h"
 #include "Include/BasisBinding.h"
 
-// AX_NO_BASIS_ENCODER (CMake CENGINE_BASIS_ENCODER OFF, the web build): transcode and load only, the
+// BAKE_ASSETS (CMake CENGINE_BAKE_ASSETS, the web build): transcode and load only, the
 // basis_compress_* functions fail and callers fall back (prebaked .basis files, default textures)
-#ifndef AX_NO_BASIS_ENCODER
+#ifndef BAKE_ASSETS
 #include "Extern/basis_universal/encoder/basisu_comp.h"          // Main BasisU encoder API
 #include "Extern/basis_universal/encoder/basisu_enc.h"           // For image
 #endif
@@ -33,7 +33,7 @@ extern "C" SDL_GPUDevice* g_GPUDevice;
 // Internal helpers
 // -----------------------------------------------------------------------------
 
-#ifndef AX_NO_BASIS_ENCODER
+#ifndef BAKE_ASSETS
 static bool load_input_image(const char* input_filename, image& img) {
     if (FileHasExtension(input_filename, (int)SDL_strlen(input_filename), ".dds")) {
         DDSImage dds;
@@ -69,7 +69,7 @@ static uint32_t get_worker_count(void) {
     if (cores < 1) cores = 1;
     return (uint32_t)cores;
 }
-#endif // AX_NO_BASIS_ENCODER
+#endif // BAKE_ASSETS
 
 static uint32_t get_array_mip_count(uint32_t size) {
     uint32_t levels = 1;
@@ -157,7 +157,7 @@ static void pack_red_alpha(unsigned char* pixels, size_t num_pixels) {
     }
 }
 
-#ifndef AX_NO_BASIS_ENCODER
+#ifndef BAKE_ASSETS
 // fully transparent texels are usually black, they bleed into mips and show where alpha is not clipped.
 // give them the average visible color, alpha stays
 static void fill_transparent_color(image& img) {
@@ -184,7 +184,7 @@ static void fill_transparent_color(image& img) {
         }
     }
 }
-#endif // AX_NO_BASIS_ENCODER
+#endif // BAKE_ASSETS
 
 static basist::transcoder_texture_format sdl_format_to_basis_format(SDL_GPUTextureFormat format) {
     switch (format) {
@@ -444,7 +444,7 @@ static Texture create_rgba_texture_array_from_files(const char* const* paths,
     return texture;
 }
 
-#ifndef AX_NO_BASIS_ENCODER
+#ifndef BAKE_ASSETS
 int basis_encoder_init(void) {
     basisu_encoder_init(); // already mutex-guarded + one-shot internally
     return 0;
@@ -808,7 +808,7 @@ cleanup:
     SDL_free(layer_mips);
     return result;
 }
-#else // AX_NO_BASIS_ENCODER: every encoder entry point fails, nothing is written
+#else // BAKE_ASSETS: every encoder entry point fails, nothing is written
 
 static int basis_encoder_missing(const char* output_filename) {
     SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "basis encoder is not in this build, can't write %s",
@@ -837,7 +837,7 @@ int basis_compress_texture_array_files(const char* const* paths, unsigned int co
     (void)paths; (void)count; (void)size; (void)srgb; (void)flags; (void)quality_level; (void)effort_level;
     return basis_encoder_missing(output_filename);
 }
-#endif // AX_NO_BASIS_ENCODER
+#endif // BAKE_ASSETS
 
 Texture basis_load_texture_array(const char* input_filename,
                                  unsigned int flags,

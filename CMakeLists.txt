@@ -120,21 +120,17 @@ set(BASIS_ENCODER_SOURCES
     # Extern/basis_universal/encoder/3rdparty/tinyexr.h
 )
 
-# CENGINE_IMPORTERS OFF: runtime build without the FBX/OBJ importer (ufbx). meshes come from .abm caches and glTF.
+# CENGINE_BAKE_ASSETS (defines BAKE_ASSETS): the build loads assets the desktop engine already baked and never bakes,
+# imports or writes a cache itself: .abm meshes, .bdc/.basis images, the Cache/RuntimeImages basis cache, .qoa audio.
+# leaves out the FBX/OBJ importer (ufbx), the basis encoder and the audio converters. on for web
 if(EMSCRIPTEN)
-    set(CENGINE_IMPORTERS_DEFAULT OFF)
+    set(CENGINE_BAKE_ASSETS_DEFAULT ON)
 else()
-    set(CENGINE_IMPORTERS_DEFAULT ON)
+    set(CENGINE_BAKE_ASSETS_DEFAULT OFF)
 endif()
-option(CENGINE_IMPORTERS "Include the FBX/OBJ importer (ufbx)" ${CENGINE_IMPORTERS_DEFAULT})
-if(NOT CENGINE_IMPORTERS)
+option(CENGINE_BAKE_ASSETS "Load prebaked assets only, no runtime baking or caching" ${CENGINE_BAKE_ASSETS_DEFAULT})
+if(CENGINE_BAKE_ASSETS)
     list(REMOVE_ITEM BASIS_ENCODER_SOURCES Extern/ufbx.c)
-endif()
-
-# CENGINE_BASIS_ENCODER OFF: transcoder only, no .basis writing (the web build ships prebaked .basis files).
-# Source/BasisCompressWrapper.cpp keeps loading, its basis_compress_* functions fail and callers fall back
-option(CENGINE_BASIS_ENCODER "Include the basis universal encoder" ${CENGINE_IMPORTERS_DEFAULT})
-if(NOT CENGINE_BASIS_ENCODER)
     list(FILTER BASIS_ENCODER_SOURCES EXCLUDE REGEX "^Extern/basis_universal/encoder/")
 endif()
 
@@ -349,8 +345,9 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(${EXECUTABLE_NAME} PRIVATE -mavx2 -mf16c -mfma)
 elseif(MSVC)
     target_compile_options(${EXECUTABLE_NAME} PRIVATE /arch:AVX2)
-    # symbols for profilers, optimization stays on. /OPT is restated because /DEBUG turns it off
-    target_compile_options(${EXECUTABLE_NAME} PRIVATE $<$<CONFIG:Release>:/Zi>)
+    # symbols for profilers, optimization stays on. /OPT is restated because /DEBUG turns it off.
+    # /Z7 keeps them in the .obj (the linker still writes the pdb): compiler caches (sccache in CI) can't store /Zi
+    target_compile_options(${EXECUTABLE_NAME} PRIVATE $<$<CONFIG:Release>:/Z7>)
     target_link_options(${EXECUTABLE_NAME} PRIVATE $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
 endif()
 
@@ -363,11 +360,8 @@ endif()
 target_compile_definitions(${EXECUTABLE_NAME} PRIVATE
     BASISU_NO_ITERATOR_DEBUG_LEVEL
 )
-if(NOT CENGINE_BASIS_ENCODER)
-    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE AX_NO_BASIS_ENCODER=1)
-endif()
-if(NOT CENGINE_IMPORTERS)
-    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE AX_NO_IMPORTERS=1)
+if(CENGINE_BAKE_ASSETS)
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE BAKE_ASSETS=1)
 endif()
 
 if(MSVC)
@@ -393,10 +387,9 @@ target_link_libraries(${EXECUTABLE_NAME} PRIVATE box3d::box3d)
 
 # ---------------------------------------------------------------------------------------------
 # Audio
-# CENGINE_AUDIO_BAKE: wav/ogg/mp3 -> qoa conversion (stb_vorbis, dr_mp3). off: only .qoa files load
+# wav/ogg/mp3 -> qoa conversion (stb_vorbis, dr_mp3) unless CENGINE_BAKE_ASSETS: then only .qoa files load
 # CENGINE_STEAM_AUDIO: HRTF, physics driven occlusion and real time reflections. the sdk is downloaded
 #   once into Extern/steamaudio (gitignored). off: built-in panning/ITD/head shadow spatializer, no deps
-option(CENGINE_AUDIO_BAKE "Convert wav/ogg/mp3 audio to qoa at load time" ON)
 if(EMSCRIPTEN OR ANDROID OR IOS)
     set(CENGINE_STEAM_AUDIO_DEFAULT OFF)
 else()
@@ -404,9 +397,8 @@ else()
 endif()
 option(CENGINE_STEAM_AUDIO "Use Steam Audio for 3D sound (downloads the SDK)" ${CENGINE_STEAM_AUDIO_DEFAULT})
 
-if(CENGINE_AUDIO_BAKE)
+if(NOT CENGINE_BAKE_ASSETS)
     target_sources(${EXECUTABLE_NAME} PRIVATE Source/Audio/AudioVorbis.c)
-    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE AX_AUDIO_BAKE=1)
 endif()
 
 if(CENGINE_STEAM_AUDIO)
@@ -453,7 +445,7 @@ if(CENGINE_STEAM_AUDIO)
     add_custom_command(TARGET ${EXECUTABLE_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${STEAMAUDIO_RUNTIME}" "$<TARGET_FILE_DIR:${EXECUTABLE_NAME}>")
 endif()
-message(STATUS "CEngine audio: steam audio ${CENGINE_STEAM_AUDIO}, bake ${CENGINE_AUDIO_BAKE}")
+message(STATUS "CEngine audio: steam audio ${CENGINE_STEAM_AUDIO}, prebaked assets only ${CENGINE_BAKE_ASSETS}")
 
 # the engine loads one shader pack at startup, Shaders/shaders[.mobile].<format>.pack (Source/Rendering/ShaderPack.c).
 # CENGINE_MOBILE: define IS_MOBILE in C/C++ and compile the mobile pack before every build.

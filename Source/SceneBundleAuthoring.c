@@ -136,8 +136,10 @@ TextureRef SceneBundle_AddImageMemory(SceneBundle* bundle, const void* rgba8Pixe
     p = WStr(p, ".png");
     *p = '\0';
 
+#ifndef BAKE_ASSETS // prebaked assets (web): the png is never read, the basis cache entry is found by its path
     if (!FileExist(path) && !WriteRuntimeImage(path, rgba8Pixels, width, height))
         return TEXTURE_REF_NONE;
+#endif
     return SceneBundle_AddImageFile(bundle, path);
 }
 
@@ -152,7 +154,7 @@ TextureRef SceneBundle_AddImageMemoryNamed(SceneBundle* bundle, const char* name
     p = WStr(p, ".png");
     *p = '\0';
 
-#ifndef AX_NO_BASIS_ENCODER
+#ifndef BAKE_ASSETS
     // <path>.hash holds the hash of the pixels the png was written from: rewritten only when they change, the
     // newer png then makes BakeSharedBasisImages compress it again
     u64 pixelHash = XXH3_64bits(rgba8Pixels, (size_t)width * height * 4u);
@@ -176,7 +178,7 @@ TextureRef SceneBundle_AddImageMemoryNamed(SceneBundle* bundle, const char* name
         }
     }
 #endif
-    // no encoder (web): nothing reads the png, the basis cache entry is found by this path
+    // prebaked assets (web): nothing reads the png, the basis cache entry is found by this path
     return SceneBundle_AddImageFile(bundle, path);
 }
 

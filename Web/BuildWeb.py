@@ -36,6 +36,7 @@ SITE_ASSETS_FOLDER = "cengine-assets"
 WEB_SCENE = "Assets/Scenes/Terrain.scene" # the scene the web build opens, EditorInit in Source/Editor/Editor.c
 HALVE_TOOL = ROOT / "Build" / "WebTools" / ("HalveBasis.exe" if os.name == "nt" else "HalveBasis")
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
+AUDIO_SOURCE_EXTENSIONS = {".wav", ".ogg", ".mp3"}
 SKIP_EXTENSIONS = (".psd",)
 FULL_SIZE_FOLDERS = ("Assets/Icons/",)
 BASIS_SOURCES = [
@@ -153,6 +154,8 @@ def StageAssets() -> None:
         ext = src.suffix.lower()
         if ext in IMAGE_EXTENSIONS and src.with_suffix(".basis").exists():
             continue # the engine loads the .basis, the source image would only cost download
+        if ext in AUDIO_SOURCE_EXTENSIONS and src.with_suffix(".qoa").exists():
+            continue # BAKE_ASSETS: the web build loads the .qoa only
         dst = WEB_ASSETS / rel
         staged.add(dst)
         if dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime:

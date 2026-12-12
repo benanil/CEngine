@@ -5,6 +5,8 @@
 # Baked assets (*.basis, *.abm, *.qoa) are not in git: Web/BuildWeb.py --publish mirrors the staged Web/assets.txt
 # files into the site repository (benanil.github.io/cengine-assets) and this job builds from that copy.
 # Pushes to master publish both web sites to benanil.github.io (needs the SITE_DEPLOY_TOKEN secret).
+# Speed: submodules are fetched shallow, sccache caches compiled objects (MSVC and emcc) between runs, the emsdk
+# install and the shader packs are cached (packs keyed by a hash of the shader sources, so any edit rebuilds them).
 name: build
 
 on:
@@ -14,17 +16,27 @@ on:
 jobs:
   desktop:
     runs-on: windows-latest
+    env:
+      SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Submodules (shallow)
+        run: git submodule update --init --recursive --depth 1 --jobs 8
       - uses: ilammy/msvc-dev-cmd@v1
-      - name: Desktop shaders (spv) and struct layout check header
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Shader pack cache
+        uses: actions/cache@v4
+        with:
+          path: Shaders/shaders.spv.pack
+          key: shaders-spv-${{ hashFiles('Shaders/**/*.hlsl', 'Shaders/**/*.h', 'Shaders/**/*.py', 'Include/GPUStructs.h', 'Include/RenderLimits.h') }}
+      - name: Desktop shaders (spv)
         run: python Shaders/CompileShaders.py --format spv
       - name: Configure
-        run: cmake -S . -B Build/CI -G Ninja -DCMAKE_BUILD_TYPE=Release -DCENGINE_STEAM_AUDIO=OFF
+        run: cmake -S . -B Build/CI -G Ninja -DCMAKE_BUILD_TYPE=Release -DCENGINE_STEAM_AUDIO=OFF -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
       - name: Build
         run: cmake --build Build/CI --parallel
+      - name: Compiler cache stats
+        run: sccache --show-stats
 
   web:
     runs-on: windows-latest
@@ -32,13 +44,17 @@ jobs:
     concurrency:
       group: web-publish
       cancel-in-progress: false
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      EM_COMPILER_WRAPPER: sccache # emcc runs clang through sccache
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Submodules (shallow)
+        run: git submodule update --init --recursive --depth 1 --jobs 8
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: mozilla-actions/sccache-action@v0.0.9
       # the site repository: staged assets to build from (cengine-assets), and where both sites get published.
       # SITE_DEPLOY_TOKEN (fine grained token, Contents read and write on benanil.github.io) lets this job push
       - name: Site repository
@@ -47,12 +63,27 @@ jobs:
           repository: benanil/benanil.github.io
           path: site-repo
           token: ${{ secrets.SITE_DEPLOY_TOKEN || github.token }}
+      # the emsdk install with its cache (system libraries, the emdawnwebgpu port), saved after the first run
+      - name: Emscripten SDK cache
+        id: emsdk-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\emsdk
+          key: emsdk-7.0.5-${{ runner.os }}
       - name: Emscripten SDK
+        if: steps.emsdk-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git C:\emsdk
           C:\emsdk\emsdk.bat install 7.0.5
           C:\emsdk\emsdk.bat activate 7.0.5
+      - name: Shader pack cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            Shaders/shaders.wgsl.pack
+            Shaders/shaders.mobile.wgsl.pack
+          key: shaders-wgsl-${{ hashFiles('Shaders/**/*.hlsl', 'Shaders/**/*.h', 'Shaders/**/*.py', 'Include/GPUStructs.h', 'Include/RenderLimits.h') }}
       # pushes to master publish both sites (benanil.github.io/cengine and /cenginemobile), everything else only builds
       - name: Web build, desktop and mobile sites
         env:
@@ -69,6 +100,8 @@ jobs:
             echo "not publishing: only pushes to master with the SITE_DEPLOY_TOKEN secret publish"
           fi
           python Web/BuildWeb.py $args
+      - name: Compiler cache stats
+        run: sccache --show-stats
       - uses: actions/upload-artifact@v4
         with:
           name: cengine-web-sites

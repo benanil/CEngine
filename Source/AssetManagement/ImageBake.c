@@ -384,8 +384,14 @@ s32 LoadBundleImagesFromCache(const char* gltfPath, SceneBundle* bundle, Texture
     int pathLen = StringLength(gltfPath);
     MemCopy(path, gltfPath, pathLen + 1);
     ChangeExtension(path, pathLen, "bdc");
+#ifndef BAKE_ASSETS
     if (!FileExist(path)) SaveSceneImages(bundle, path, false);
-    if (!FileExist(path)) return 1; // not saved
+#endif
+    if (!FileExist(path))
+    {
+        AX_WARN("bundle has no baked images: %s", path);
+        return 1;
+    }
     return LoadSceneImages(path, staging, bundle->numImages);
 }
 /*//////////////////////////////////////////////////////////////////////////*/
@@ -454,8 +460,8 @@ void BakeSharedBasisImages(SceneBundle* bundle, const char* cacheDir)
 {
     u32 numImages = bundle->numImages > 0 ? (u32)bundle->numImages : 0u;
     if (numImages == 0u) return;
-#ifdef AX_NO_BASIS_ENCODER
-    (void)cacheDir; // no encoder (web): the cache ships prebaked, LoadSharedBasisImages warns about missing entries
+#ifdef BAKE_ASSETS
+    (void)cacheDir; // prebaked assets (web): the cache ships with the build, LoadSharedBasisImages warns about missing entries
     return;
 #endif
 

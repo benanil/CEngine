@@ -15,7 +15,7 @@
 #define QOA_FREE(p)    DeAllocTLSF(p)
 #include "Extern/qoa.h"
 
-#if AX_AUDIO_BAKE
+#ifndef BAKE_ASSETS
     #define STB_VORBIS_HEADER_ONLY
     #define STB_VORBIS_NO_STDIO
     #define STB_VORBIS_NO_PUSHDATA_API
@@ -32,7 +32,7 @@
 AudioClip g_AudioClips[AUDIO_MAX_CLIPS];
 u32       g_AudioNumClips;
 
-#if AX_AUDIO_BAKE
+#ifndef BAKE_ASSETS
 
 // out: interleaved s16 at AUDIO_SAMPLE_RATE with 1 or 2 channels (SDL_malloc'd), false on failure
 static bool ConvertToEngineFormat(const SDL_AudioSpec* srcSpec, const u8* src, s32 srcLen,
@@ -172,14 +172,6 @@ static u8* BakeClip(const char* source, const char* qoaPath, u32* outSize)
     AX_LOG("audio baked %s -> %s", source, qoaPath);
     return encoded;
 }
-#else
-static u8* BakeClip(const char* source, const char* qoaPath, u32* outSize)
-{
-    (void)qoaPath; (void)outSize;
-    AX_WARN("audio %s has no baked .qoa and conversion is compiled out (CENGINE_AUDIO_BAKE)", source);
-    return NULL;
-}
-#endif // AX_AUDIO_BAKE
 
 static bool IsSourceNewer(const char* source, const char* baked)
 {
@@ -188,6 +180,7 @@ static bool IsSourceNewer(const char* source, const char* baked)
     if (!SDL_GetPathInfo(source, &src)) return false; // only the baked file shipped
     return src.modify_time > dst.modify_time;
 }
+#endif // BAKE_ASSETS
 
 static bool SetupClip(AudioClip* clip, u8* data, u32 size)
 {
@@ -227,10 +220,14 @@ u32 AudioClip_Load(const char* path)
     u8* data = NULL;
     u32 size = 0;
     bool isQoa = FileHasExtension(path, len, ".qoa");
+#ifndef BAKE_ASSETS // prebaked assets (web): the .qoa ships, sources are never compared or converted
     if (!isQoa && IsSourceNewer(path, qoaPath))
     {
         data = BakeClip(path, qoaPath, &size);
     }
+#else
+    (void)isQoa;
+#endif
     if (!data && FileExist(qoaPath)) // a stale bake beats no sound
     {
         size = (u32)FileSize(qoaPath);

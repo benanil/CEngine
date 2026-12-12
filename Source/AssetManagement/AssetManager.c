@@ -64,6 +64,10 @@ s32 LoadBundleMeshCached(const char* path, SceneBundle* bundle, void** outVertex
         AX_LOG("asset cache hit: %s", buffer);
         return LoadSceneBundleBinary(buffer, bundle, outVertexHeapPtr, outIndexHeapPtr);
     }
+#ifdef BAKE_ASSETS // prebaked assets (web): no import, the desktop engine bakes the .abm
+    AX_WARN("asset has no baked .abm of this version: %s", buffer);
+    return 0;
+#endif
     // Import and bake do all their temporary work through ArenaPushGlobal. When this runs on an
     // async worker thread (editor mesh import), sharing the main thread's GlobalArena would corrupt
     // its LIFO bump pointer, so give this bake its own scratch arena for the duration. It's a small

@@ -1,5 +1,5 @@
-#if defined(AX_NO_IMPORTERS)
-// runtime builds (CENGINE_IMPORTERS OFF, the web): no ufbx. shipped meshes are pre-baked .abm or glTF
+#if defined(BAKE_ASSETS)
+// BAKE_ASSETS builds (the web): no ufbx. shipped meshes are pre-baked .abm or glTF
 #include "Include/Common.h"
 #include "Include/GLTFParser.h"
 #include "Include/Platform.h"
@@ -7,7 +7,7 @@
 s32 LoadFBX(const char* path, SceneBundle* fbxScene, f32 scale)
 {
     (void)fbxScene; (void)scale;
-    AX_WARN("FBX/OBJ import is not in this build (CENGINE_IMPORTERS OFF): %s", path);
+    AX_WARN("FBX/OBJ import is not in this build (BAKE_ASSETS): %s", path);
     return 0;
 }
 #else
@@ -598,4 +598,4 @@ s32 LoadFBX(const char* path, SceneBundle* fbxScene, f32 scale)
     #endif // android
     return 1;
 }
-#endif // AX_NO_IMPORTERS
+#endif // BAKE_ASSETS
