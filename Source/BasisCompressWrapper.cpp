@@ -1,8 +1,12 @@
 #include "Include/BasisCompressWrapper.h"
 #include "Include/BasisBinding.h"
 
+// AX_NO_BASIS_ENCODER (CMake CENGINE_BASIS_ENCODER OFF, the web build): transcode and load only, the
+// basis_compress_* functions fail and callers fall back (prebaked .basis files, default textures)
+#ifndef AX_NO_BASIS_ENCODER
 #include "Extern/basis_universal/encoder/basisu_comp.h"          // Main BasisU encoder API
 #include "Extern/basis_universal/encoder/basisu_enc.h"           // For image
+#endif
 #include "Extern/basis_universal/transcoder/basisu_file_headers.h"  // For basis_tex_format
 #include "Extern/basis_universal/transcoder/basisu_transcoder.h"
 #include "Include/DDSTexture.h"
@@ -29,6 +33,7 @@ extern "C" SDL_GPUDevice* g_GPUDevice;
 // Internal helpers
 // -----------------------------------------------------------------------------
 
+#ifndef AX_NO_BASIS_ENCODER
 static bool load_input_image(const char* input_filename, image& img) {
     if (FileHasExtension(input_filename, (int)SDL_strlen(input_filename), ".dds")) {
         DDSImage dds;
@@ -64,6 +69,7 @@ static uint32_t get_worker_count(void) {
     if (cores < 1) cores = 1;
     return (uint32_t)cores;
 }
+#endif // AX_NO_BASIS_ENCODER
 
 static uint32_t get_array_mip_count(uint32_t size) {
     uint32_t levels = 1;
@@ -151,6 +157,7 @@ static void pack_red_alpha(unsigned char* pixels, size_t num_pixels) {
     }
 }
 
+#ifndef AX_NO_BASIS_ENCODER
 // fully transparent texels are usually black, they bleed into mips and show where alpha is not clipped.
 // give them the average visible color, alpha stays
 static void fill_transparent_color(image& img) {
@@ -177,6 +184,7 @@ static void fill_transparent_color(image& img) {
         }
     }
 }
+#endif // AX_NO_BASIS_ENCODER
 
 static basist::transcoder_texture_format sdl_format_to_basis_format(SDL_GPUTextureFormat format) {
     switch (format) {
@@ -436,6 +444,7 @@ static Texture create_rgba_texture_array_from_files(const char* const* paths,
     return texture;
 }
 
+#ifndef AX_NO_BASIS_ENCODER
 int basis_encoder_init(void) {
     basisu_encoder_init(); // already mutex-guarded + one-shot internally
     return 0;
@@ -799,6 +808,36 @@ cleanup:
     SDL_free(layer_mips);
     return result;
 }
+#else // AX_NO_BASIS_ENCODER: every encoder entry point fails, nothing is written
+
+static int basis_encoder_missing(const char* output_filename) {
+    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "basis encoder is not in this build, can't write %s",
+                output_filename ? output_filename : "(memory)");
+    return -1;
+}
+
+int basis_encoder_init(void) {
+    return -1;
+}
+
+int basis_compress_file(const char* input_filename, const char* output_filename, unsigned int flags,
+                        int mip_smallest_dim, int quality_level, int effort_level, bool multithreaded) {
+    (void)input_filename; (void)flags; (void)mip_smallest_dim; (void)quality_level; (void)effort_level; (void)multithreaded;
+    return basis_encoder_missing(output_filename);
+}
+
+int basis_compress_array_memory(const unsigned char* const* layer_mips, int num_layers, int num_mips, int width, int height,
+                                unsigned int flags, int quality_level, int effort_level, const char* output_filename) {
+    (void)layer_mips; (void)num_layers; (void)num_mips; (void)width; (void)height; (void)flags; (void)quality_level; (void)effort_level;
+    return basis_encoder_missing(output_filename);
+}
+
+int basis_compress_texture_array_files(const char* const* paths, unsigned int count, int size, bool srgb,
+                                       unsigned int flags, int quality_level, int effort_level, const char* output_filename) {
+    (void)paths; (void)count; (void)size; (void)srgb; (void)flags; (void)quality_level; (void)effort_level;
+    return basis_encoder_missing(output_filename);
+}
+#endif // AX_NO_BASIS_ENCODER
 
 Texture basis_load_texture_array(const char* input_filename,
                                  unsigned int flags,

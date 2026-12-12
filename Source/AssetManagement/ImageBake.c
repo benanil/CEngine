@@ -392,9 +392,10 @@ s32 LoadBundleImagesFromCache(const char* gltfPath, SceneBundle* bundle, Texture
 /*                         Shared Per Image Basis Cache                     */
 /*//////////////////////////////////////////////////////////////////////////*/
 
-// cacheDir/<key>.basis, key = normalized source path (case and slash insensitive), file
-// size, write time and texture type. same source used by many bundles compresses once.
-// out: false for path-less images
+// cacheDir/<key>.basis, key = normalized source path (case and slash insensitive) and texture type.
+// same source used by many bundles compresses once. the key leaves out file size and time so the web build
+// finds the files the desktop baked (Web/assets.txt ships the cache, its sources are halved there):
+// BakeSharedBasisImages compresses again when the source is newer than its entry. out: false for path-less images
 static bool BuildSharedBasisPath(const char* src, s32 type, const char* cacheDir, char out[2048])
 {
     if (!src || src[0] == '\0') return false;
@@ -404,12 +405,6 @@ static bool BuildSharedBasisPath(const char* src, s32 type, const char* cacheDir
     {
         char c = *p == '\\' ? '/' : ToLower(*p);
         hash = (hash ^ (u64)(unsigned char)c) * 1099511628211ull;
-    }
-    SDL_PathInfo info;
-    if (SDL_GetPathInfo(src, &info))
-    {
-        hash = MurmurHash(hash ^ info.size);
-        hash = MurmurHash(hash ^ (u64)info.modify_time);
     }
     hash = MurmurHash(hash ^ (u64)type);
 
@@ -447,10 +442,22 @@ static void SharedBasisCompressRange(u32 begin, u32 end, void* userData)
     }
 }
 
+// a cache entry is current when it exists and is not older than its source
+static bool SharedBasisIsCurrent(const char* src, const char* basisPath)
+{
+    SDL_PathInfo srcInfo, basisInfo;
+    if (!SDL_GetPathInfo(basisPath, &basisInfo)) return false;
+    return !SDL_GetPathInfo(src, &srcInfo) || basisInfo.modify_time >= srcInfo.modify_time;
+}
+
 void BakeSharedBasisImages(SceneBundle* bundle, const char* cacheDir)
 {
     u32 numImages = bundle->numImages > 0 ? (u32)bundle->numImages : 0u;
     if (numImages == 0u) return;
+#ifdef AX_NO_BASIS_ENCODER
+    (void)cacheDir; // no encoder (web): the cache ships prebaked, LoadSharedBasisImages warns about missing entries
+    return;
+#endif
 
     // SDL_calloc, not arena: this can run on a worker thread
     SceneImageCompressJob* jobs = (SceneImageCompressJob*)SDL_calloc(numImages, sizeof(SceneImageCompressJob));
@@ -460,7 +467,7 @@ void BakeSharedBasisImages(SceneBundle* bundle, const char* cacheDir)
         SceneImageCompressJob* job = &jobs[numJobs];
         const char* src = bundle->images[i].path;
         job->type = SceneImageType(bundle, (s32)i);
-        if (!BuildSharedBasisPath(src, job->type, cacheDir, job->outPath) || FileExist(job->outPath))
+        if (!BuildSharedBasisPath(src, job->type, cacheDir, job->outPath) || SharedBasisIsCurrent(src, job->outPath))
             continue;
 
         s32 srcLen = StringLengthSafe(src, sizeof(job->srcPath) - 1);

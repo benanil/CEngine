@@ -121,7 +121,6 @@ set(BASIS_ENCODER_SOURCES
 )
 
 # CENGINE_IMPORTERS OFF: runtime build without the FBX/OBJ importer (ufbx). meshes come from .abm caches and glTF.
-# the basis encoder stays, procedural trees and props compress their textures at runtime
 if(EMSCRIPTEN)
     set(CENGINE_IMPORTERS_DEFAULT OFF)
 else()
@@ -130,6 +129,13 @@ endif()
 option(CENGINE_IMPORTERS "Include the FBX/OBJ importer (ufbx)" ${CENGINE_IMPORTERS_DEFAULT})
 if(NOT CENGINE_IMPORTERS)
     list(REMOVE_ITEM BASIS_ENCODER_SOURCES Extern/ufbx.c)
+endif()
+
+# CENGINE_BASIS_ENCODER OFF: transcoder only, no .basis writing (the web build ships prebaked .basis files).
+# Source/BasisCompressWrapper.cpp keeps loading, its basis_compress_* functions fail and callers fall back
+option(CENGINE_BASIS_ENCODER "Include the basis universal encoder" ${CENGINE_IMPORTERS_DEFAULT})
+if(NOT CENGINE_BASIS_ENCODER)
+    list(FILTER BASIS_ENCODER_SOURCES EXCLUDE REGEX "^Extern/basis_universal/encoder/")
 endif()
 
 foreach(src ${BASIS_ENCODER_SOURCES})
@@ -357,6 +363,9 @@ endif()
 target_compile_definitions(${EXECUTABLE_NAME} PRIVATE
     BASISU_NO_ITERATOR_DEBUG_LEVEL
 )
+if(NOT CENGINE_BASIS_ENCODER)
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE AX_NO_BASIS_ENCODER=1)
+endif()
 if(NOT CENGINE_IMPORTERS)
     target_compile_definitions(${EXECUTABLE_NAME} PRIVATE AX_NO_IMPORTERS=1)
 endif()

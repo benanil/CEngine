@@ -12,6 +12,8 @@ Assets/Meshes/Axe
 Assets/Meshes/Pickaxe
 Assets/Meshes/Shovel
 stream Assets/Foliage
+# procedural trees and rocks: their textures, baked by the desktop engine (no basis encoder on web)
+Cache/RuntimeImages/Basis
 Assets/Textures/Terrain/TerrainAlbedo.basis
 Assets/Textures/Terrain/TerrainNormal.basis
 Assets/Textures/Terrain/TerrainARM.basis
