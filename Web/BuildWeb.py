@@ -19,6 +19,7 @@ into parts under GitHub's 100MB file limit (Web/shell.html joins them in the bro
 Needs the Emscripten SDK, found through EMSDK or at C:/emsdk.
 """
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -258,6 +259,22 @@ def StageSite(outputDir: Path, partMB: int, mobile: bool) -> Path:
     return site
 
 
+def StampVersion(site: Path) -> None:
+    # Web/shell.html adds this as ?v= to every file it loads, see CENGINE_VERSION there
+    digest = hashlib.sha1()
+    for f in sorted(site.iterdir()):
+        if f.is_file() and f.name != "index.html":
+            digest.update(f.name.encode("utf-8"))
+            digest.update(f.read_bytes())
+    version = digest.hexdigest()[:12]
+    index = site / "index.html"
+    html = index.read_text(encoding="utf-8")
+    if html.count("__CENGINE_VERSION__") != 1:
+        Fail("index.html has no single __CENGINE_VERSION__ token, see Web/shell.html")
+    index.write_text(html.replace("__CENGINE_VERSION__", version), encoding="utf-8")
+    print("[BuildWeb] site version {}".format(version))
+
+
 def Publish(site: Path, repo: Path, folder: str, push: bool) -> None:
     if not (repo / ".git").exists():
         Fail("{} is not a git repository".format(repo))
@@ -318,6 +335,7 @@ def main() -> int:
         outputDir = Build(args.debug, mobile, args.skip_shaders, env, tool)
         site = StageSite(outputDir, args.part_mb, mobile)
         PackStream(site, env)
+        StampVersion(site)
         sites.append(site)
         if args.publish:
             folder = args.folder if args.folder and not args.both else ("cenginemobile" if mobile else "cengine")

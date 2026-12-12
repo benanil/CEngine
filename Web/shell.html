@@ -59,11 +59,18 @@
   })();
   const statusEl = document.getElementById('status');
 
+  // GitHub Pages caches every file for 10 minutes: right after a deploy a browser could mix the old CEngine.js or
+  // .wasm with new data. Web/BuildWeb.py replaces the token below with a hash of the site, and every file the page
+  // loads gets it as ?v=, so a page only ever loads one build. Not stamped (a raw emcc output): plain URLs
+  const CENGINE_VERSION = '__CENGINE_VERSION__';
+  const Q = CENGINE_VERSION.indexOf('CENGINE') >= 0 ? '' : '?v=' + CENGINE_VERSION;
+
   var Module = {
     canvas: document.getElementById('canvas'),
     print: (t) => { console.log(t); if (window.cengineOut.length < 20000) window.cengineOut.push(t); },
     printErr: (t) => console.error(t),
     setStatus: (t) => { statusEl.textContent = t; statusEl.style.display = t ? 'block' : 'none'; },
+    locateFile: (path) => path + Q, // CEngine.wasm, CEngine.stream.data
     totalDependencies: 0,
     monitorRunDependencies: function (left) {
       this.totalDependencies = Math.max(this.totalDependencies, left);
@@ -74,7 +81,7 @@
   // while the engine runs, the engine waits for them (Source/Terrain/TerrainFoliage.c). missing file: nothing streams
   Module.onRuntimeInitialized = () => {
     const script = document.createElement('script');
-    script.src = 'CEngine.stream.js';
+    script.src = 'CEngine.stream.js' + Q;
     document.body.appendChild(script);
   };
 
@@ -108,13 +115,13 @@
   // the build splits CEngine.data into parts under GitHub's 100MB file limit (Web/BuildWeb.py).
   // they are fetched into one buffer and handed to the preload code through getPreloadedPackage
   async function DownloadDataParts() {
-    const listResponse = await fetch('CEngine.data.parts.json', { cache: 'no-cache' });
+    const listResponse = await fetch('CEngine.data.parts.json' + Q, { cache: 'no-cache' });
     if (!listResponse.ok) return; // local build: the preload code fetches CEngine.data itself
     const list = await listResponse.json();
     const data = new Uint8Array(list.size);
     let offset = 0;
     for (const part of list.parts) {
-      const response = await fetch(part);
+      const response = await fetch(part + Q);
       if (!response.ok) throw new Error('failed to download ' + part);
       const reader = response.body.getReader();
       for (;;) {
@@ -126,13 +133,13 @@
       }
     }
     // only the startup package: CEngine.stream.js asks this hook too, it must download its own data
-    Module.getPreloadedPackage = (name) => (name.endsWith('CEngine.data') ? data.buffer : null);
+    Module.getPreloadedPackage = (name) => (name.split('?')[0].endsWith('CEngine.data') ? data.buffer : null);
   }
 
   function StartEngine() {
     const inert = document.getElementById('engine-script').content.querySelector('script');
     const script = document.createElement('script');
-    script.src = inert.getAttribute('src');
+    script.src = inert.getAttribute('src') + Q;
     document.body.appendChild(script);
   }
 
@@ -141,7 +148,7 @@
   function LoadTouchControls() {
     return new Promise((resolve) => {
       const script = document.createElement('script');
-      script.src = 'touch-controls.js';
+      script.src = 'touch-controls.js' + Q;
       script.onload = resolve;
       script.onerror = () => { console.error('touch-controls.js failed to load'); resolve(); };
       document.head.appendChild(script);
