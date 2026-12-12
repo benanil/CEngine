@@ -4,7 +4,7 @@
 // Structs C uploads into StructuredBuffers and the shaders read. C and HLSL both include this file,
 // so each struct is written once. u32, f32, v128f and float2 exist on both sides; the macros below
 // cover the few fields C keeps in another form (arrays, u64, smaller packed fields).
-// WARNING: If you change anything here recompile all shaders (CompileShaders.py does not track this header)
+// CompileShaders.py rebuilds every shader that includes this file when it changes
 
 #ifdef __HLSL_VERSION
     #include "../Shaders/Common.hlsl"

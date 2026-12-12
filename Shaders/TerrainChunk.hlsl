@@ -85,12 +85,14 @@ float3 DecodeTerrainPosition(uint packedPosition, uint drawID)
     return float3(chunkCoord) * (f32)T_CHUNK_CELLS + local;
 }
 
-// no DrawIndex: each terrain chunk draw is 1 instance with firstInstance = its draw index, and
-// SV_InstanceID includes firstInstance, so it is the draw id (see CullDrawArgsCompute.hlsl)
-VSOutput vert(VSInput i, uint drawID : SV_InstanceID)
+#include "DrawInstance.hlsl"
+
+// each terrain chunk draw is 1 instance with firstInstance = its draw index (TERRAIN_FIRST_INSTANCE), so web (no
+// DrawIndex) reads the chunk from SV_InstanceID, desktop from DrawIndex
+VSOutput vert(VSInput i, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
 {
     VSOutput o;
-    float3 worldPos = DecodeTerrainPosition(i.position, drawID);
+    float3 worldPos = DecodeTerrainPosition(i.position, DRAW_ID(instanceID));
     o.position = mul(uViewProj, float4(worldPos, 1.0));
     o.worldPos = worldPos;
     f16_3 normal = UnpackNormal(i.normal);

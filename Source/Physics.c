@@ -466,13 +466,11 @@ static b3MeshData* PhysicsEnsureGroupMesh(Scene* scene, u32 groupIdx)
     b3Vec3*  verts = (b3Vec3*)SDL_malloc(vertBytes);
     int32_t* idx   = (int32_t*)SDL_malloc(indexBytes);
     u32*     remap = (u32*)SDL_malloc((size_t)numVertices * sizeof(u32));
+    b3MeshData* mesh = NULL;
     if (!verts || !idx || !remap)
     {
         AX_WARN("physics collider temp allocation failed vertices=%u indices=%u", numVertices, numIndices);
-        if (verts) SDL_free(verts);
-        if (idx) SDL_free(idx);
-        if (remap) SDL_free(remap);
-        return NULL;
+        goto fail;
     }
     
     // static lods share lod 0's vertex range, only the vertices the chosen lod references are kept
@@ -488,10 +486,7 @@ static b3MeshData* PhysicsEnsureGroupMesh(Scene* scene, u32 groupIdx)
             AX_WARN("physics collider skipped: invalid index group=%u mesh=%u primitive=%u k=%u vertexRange=%u..%u index=%u indexOffset=%u numIndices=%u",
                     groupIdx, group->meshIndex, group->primitiveIndex, k, vertexOffset, vertexOffset + numVertices,
                     index, indexOffset, numIndices);
-            SDL_free(remap);
-            SDL_free(idx);
-            SDL_free(verts);
-            return NULL;
+            goto fail;
         }
         u32 local = index - vertexOffset; // mega-absolute -> group-local
         if (remap[local] == UINT32_MAX)
@@ -508,7 +503,8 @@ static b3MeshData* PhysicsEnsureGroupMesh(Scene* scene, u32 groupIdx)
     md.vertexCount    = (int)usedVertices;
     md.triangleCount  = (int)(numIndices / 3);
     md.identifyEdges  = true;
-    b3MeshData* mesh  = b3CreateMesh(&md, NULL, 0);
+    mesh  = b3CreateMesh(&md, NULL, 0);
+    fail:
     SDL_free(remap);
     SDL_free(idx);
     SDL_free(verts);

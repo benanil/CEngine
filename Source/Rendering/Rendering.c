@@ -460,22 +460,27 @@ void CreateDrawBuffers(DrawBuffers* draw, u32 maxEntities, u32 maxGroups, bool o
     draw->sparseIndices = CreateBuffer(NULL, maxEntities * MESH_LOD_COUNT * sizeof(u32), BReadRasterBit |  BWriteComputeBit, "CPDrawSparseIndices");
     draw->args          = CreateBuffer(NULL, maxGroups * MESH_LOD_COUNT * sizeof(SDL_GPUIndexedIndirectDrawCommand), BIndirectBit | BWriteComputeBit, "CPDrawArgs");
     draw->occludedList  = NULL;
-    draw->occludedArgs  = NULL;
+    draw->lateArgs      = NULL;
     draw->occludedDispatch = NULL;
     if (!occlusionLists) return;
-    draw->occludedList  = CreateBuffer(NULL, maxEntities * sizeof(u32), BWriteComputeBit, "CPOccludedList");
-    draw->occludedArgs  = CreateBuffer(NULL, sizeof(u32) * 4u, BIndirectBit | BWriteComputeBit, "CPOccludedArgs");
+    // 4 word header (late cull dispatch args + count) then the entities, see CullDrawArgsCompute.hlsl
+    draw->occludedList  = CreateBuffer(NULL, (maxEntities + 4u) * sizeof(u32), BWriteComputeBit, "CPOccludedList");
     draw->occludedDispatch = CreateBuffer(NULL, sizeof(u32) * 4u, BIndirectBit, "CPOccludedDispatch");
 }
 
-void CreateRenderSetBuffers(RenderSetBuffers* buffers, u32 maxEntities, u32 maxGroups)
+void CreateRenderSetBuffers(RenderSetBuffers* buffers, u32 maxEntities, u32 maxGroups, bool lateDraws)
 {
     size_t groupBytes  = maxGroups * sizeof(PrimitiveGroupGPU);
     size_t groupLODBytes = maxGroups * sizeof(PrimitiveGroupLOD);
     size_t entityBytes = maxEntities * sizeof(Entity);
     
-    CreateDrawBuffers(&buffers->draw, maxEntities, maxGroups, true);
-    CreateDrawBuffers(&buffers->drawLate, maxEntities, maxGroups, false);
+    CreateDrawBuffers(&buffers->draw, maxEntities, maxGroups, lateDraws);
+    MemsetZero(&buffers->drawLate, sizeof(buffers->drawLate));
+    if (lateDraws)
+    {
+        CreateDrawBuffers(&buffers->drawLate, maxEntities, maxGroups, false);
+        buffers->draw.lateArgs = buffers->drawLate.args;
+    }
     buffers->primitiveGroup    = CreateBuffer(NULL, groupBytes, BReadCompute, "CPPrimitiveGroups");
     buffers->primitiveGroupLOD = CreateBuffer(NULL, groupLODBytes, BReadCompute, "CPPrimitiveGroupLODs");
     buffers->sparseToDense     = CreateBuffer(NULL, maxEntities * sizeof(u32), BReadCompute, "CPSparseToDense");
@@ -631,6 +636,8 @@ void InitBuffers(void)
     g_RenderState.terrainShadowArgsBuffer  = CreateBuffer(NULL, sizeof(SDL_GPUIndexedIndirectDrawCommand) * MAX_TERRAIN_CHUNK_DRAWS * SHADOW_CASCADE_COUNT, BIndirectBit, "CPTerrainShadowArgsBuffer");
     g_RenderState.terrainChunkLocationBuffer = CreateBuffer(NULL, sizeof(u32) * 2u * MAX_TERRAIN_CHUNK_DRAWS, BReadRasterBit, "CPTerrainChunkLocationBuffer");
     g_RenderState.lightBuffer              = CreateBuffer(NULL, sizeof(LightGPU) * MAX_LIGHT_COUNT     , BReadRasterBit | BReadCompute    , "CPLightBuffer");
+    for (u32 i = 0; i < 2u; i++) // 64 bytes holds an occludedList header and one IndexedDrawCommand
+        g_RenderState.cullDummyBuffers[i] = CreateBuffer(NULL, 64u, BWriteComputeBit, "CPCullDummy");
     g_RenderState.lightVisibilityBuffer    = CreateBuffer(NULL, sizeof(u32) * MAX_LIGHT_COUNT          , BWriteComputeBit, "CPLightVisibilityBuffer");
     // clustered light lists (BuildLightGridCompute): lightGrid holds a {offset,count} per cluster, lightIndex
     // MAX_LIGHTS_PER_CLUSTER slots per cluster. read by the forward shaders and the froxel fog
@@ -779,9 +786,9 @@ bool g_LateDrawsActive;
 // two phase occlusion, second half of CullScene: re-tests what the early camera cull's Hi-Z (last frame's) rejected
 static void CullSceneLate(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags flags)
 {
+    // opaque surfaces and foliage only: skinned and transparent objects rarely hide behind them, they keep the one
+    // frame Hi-Z latency
     Scene* scene = GetActiveScene();
-    DispatchCullDrawArgsLate(cmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->skinnedBuffers.draw, &scene->skinnedBuffers.drawLate, planes, viewProj, flags);
-    DispatchCullDrawArgsLate(cmd, &scene->surfaceSet, &scene->surfaceBuffers, &scene->transparentDrawBuffers, &scene->transparentDrawBuffersLate, planes, viewProj, flags | CullDrawFlag_Transparent);
     DispatchCullDrawArgsLate(cmd, &scene->surfaceSet, &scene->surfaceBuffers, &scene->surfaceBuffers.draw, &scene->surfaceBuffers.drawLate, planes, viewProj, flags);
     Scene* foliageScene = Foliage_GetScene();
     if (foliageScene && foliageScene->surfaceSet.numGroups > 0)
@@ -799,9 +806,10 @@ static SDL_GPUColorTargetInfo MakeHiZDepthLoadTarget(WindowState* winstate) {
 void CullScene(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags flags)
 {
     Scene* scene = GetActiveScene();
-    DispatchCullDrawArgsCompute(cmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->skinnedBuffers.draw, planes, viewProj, flags, 1u, NULL);
+    CullDrawFlags noLate = flags & ~CullDrawFlag_OccludedOutput; // see CullSceneLate
+    DispatchCullDrawArgsCompute(cmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->skinnedBuffers.draw, planes, viewProj, noLate, 1u, NULL);
     if ((flags & CullDrawFlag_ExcludeTransparent) == 0) 
-        DispatchCullDrawArgsCompute(cmd, &scene->surfaceSet, &scene->surfaceBuffers, &scene->transparentDrawBuffers, planes, viewProj, flags | CullDrawFlag_Transparent, 1u, NULL);
+        DispatchCullDrawArgsCompute(cmd, &scene->surfaceSet, &scene->surfaceBuffers, &scene->transparentDrawBuffers, planes, viewProj, noLate | CullDrawFlag_Transparent, 1u, NULL);
     DispatchCullDrawArgsCompute(cmd, &scene->surfaceSet, &scene->surfaceBuffers, &scene->surfaceBuffers.draw, planes, viewProj, flags, 1u, NULL);
 }
 
@@ -1148,6 +1156,10 @@ void Render(void)
             .viewProj        = viewProj
         }, renderW, renderH, 0u, 0u); // the forward shaders find their light cluster from uv and view depth
         ProfilerGpuSplit(&passCmd, GpuZone_Particles);
+        SDL_PushGPUDebugGroup(passCmd, "grass_depth");
+        SDL_GPUColorTargetInfo grass_depth_target = MakeHiZDepthLoadTarget(winstate);
+        tRenderGrassDepth(passCmd, &grass_depth_target, &main_depth_target);
+        SDL_PopGPUDebugGroup(passCmd);
         SDL_PushGPUDebugGroup(passCmd, "light_visibility");
 
         // Per-light visibility readback (one frame of latency) for shadow assignment.
@@ -1283,7 +1295,6 @@ void DestroyDrawBuffers(DrawBuffers* draw)
     if (draw->sparseIndices)   SDL_ReleaseGPUBuffer(g_GPUDevice, draw->sparseIndices);
     if (draw->args)            SDL_ReleaseGPUBuffer(g_GPUDevice, draw->args);
     if (draw->occludedList)    SDL_ReleaseGPUBuffer(g_GPUDevice, draw->occludedList);
-    if (draw->occludedArgs)    SDL_ReleaseGPUBuffer(g_GPUDevice, draw->occludedArgs);
     if (draw->occludedDispatch) SDL_ReleaseGPUBuffer(g_GPUDevice, draw->occludedDispatch);
 }
 
@@ -1314,6 +1325,8 @@ void DestroyPipeline(void)
     if (g_RenderState.terrainChunkLocationBuffer) SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.terrainChunkLocationBuffer);
     if (g_RenderState.lightBuffer)                SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightBuffer);
     if (g_RenderState.lightVisibilityBuffer)      SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightVisibilityBuffer);
+    for (u32 i = 0; i < 2u; i++)
+        if (g_RenderState.cullDummyBuffers[i]) SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.cullDummyBuffers[i]);
     if (g_RenderState.lightGridBuffer)            SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightGridBuffer);
     if (g_RenderState.lightIndexBuffer)           SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.lightIndexBuffer);
     if (g_RenderState.exposureBuffer)             SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.exposureBuffer);

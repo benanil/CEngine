@@ -107,6 +107,7 @@ typedef struct TerrainGrassChunk_
 typedef struct TerrainFoliageState_
 {
     SDL_GPUGraphicsPipeline* pipeline;
+    SDL_GPUGraphicsPipeline* depthPipeline;
     SDL_GPUSampleCount sampleCount; // msaa count the pipeline was built with
     SDL_GPUBuffer* grassBuffer;
     SDL_GPUBuffer* chunkBuffer;

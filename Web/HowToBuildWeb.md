@@ -33,7 +33,7 @@ Then open <http://localhost:8000/>. Use `Web/serve.py`, never a plain `python -m
 | `--mobile` | `IS_MOBILE` engine and shaders, Low quality preset, touch controls. Builds in `Build/WebMobile`. |
 | `--both` | desktop and mobile, one after the other |
 | `--debug` | source maps and engine logging (`AX_LOG`/`AX_WARN`). Builds in `Build/WebDbg`. |
-| `--skip-shaders` | keeps the current `Shaders/wgsl` headers when no HLSL changed |
+| `--skip-shaders` | keeps the current `Shaders/shaders.wgsl.pack` when no HLSL changed |
 | `--part-mb N` | size of the split data files, default 45 (GitHub warns over 50 MB and rejects over 100 MB) |
 
 ## Publish to GitHub Pages

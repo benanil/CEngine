@@ -85,14 +85,16 @@ struct VSOutput
     nointerpolation uint   materialIndex : TEXCOORD8;
 };
 
-VSOutput vert(VSInput input, uint instanceID : SV_InstanceID)
+#include "DrawInstance.hlsl"
+
+VSOutput vert(VSInput input, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
 {
-    // no DrawIndex: instanceID is the sparse index slot (firstInstance contract in CullDrawArgsCompute.hlsl)
-    uint denseIdx = sDrawSparseIndices[instanceID];
-    Entity entity = sEntities[denseIdx];
-    uint primitiveIdx = EntityGetPrimitiveID(entity);
-    uint lod = instanceID / uint(MAX_ANIM_INSTANCES);
-    PrimitiveGroup group = sPrimitiveGroups[primitiveIdx];
+    DrawInstance draw = ResolveDrawInstance(sDrawSparseIndices, sEntities, sPrimitiveGroups, instanceID, uint(MAX_ANIM_INSTANCES), DRAW_ID(0u));
+    uint           denseIdx     = draw.denseIdx;
+    Entity         entity       = draw.entity;
+    uint           primitiveIdx = draw.primitiveIdx;
+    uint           lod          = draw.lod;
+    PrimitiveGroup group        = draw.group;
     f16_4  insRot   = EntityGetRotation(entity);
     f16_3  insScale = EntityGetScale(entity);
 

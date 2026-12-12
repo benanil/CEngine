@@ -87,14 +87,12 @@ void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet
 {
     if (renderSet->numGroups == 0) return;
     CHECK_CREATE(g_CullDrawArgsComputePipeline, "Cull Draw Args Compute Pipeline");
-    if (!drawBuffers->occludedList)
-    {
-        AX_WARN("cull draw args needs draw buffers with occlusion lists (the early ones)");
-        return;
-    }
+    // two phase occlusion needs the occluded list and the late args, other draw buffers bind placeholders
+    bool twoPhase = drawBuffers->occludedList && drawBuffers->lateArgs;
+    if (!twoPhase) flags &= ~CullDrawFlag_OccludedOutput;
 
     CullDrawParams params;
-    FillCullDrawParams(&params, renderSet, frustumPlanes, viewProj, flags & ~CullDrawFlag_Late, instanceMultiplier, cullSphere);
+    FillCullDrawParams(&params, renderSet, frustumPlanes, viewProj, flags, instanceMultiplier, cullSphere);
 
     SDL_GPUStorageBufferReadWriteBinding rwBindings[8] = {
         { drawBuffers->sparseIndices },
@@ -103,8 +101,8 @@ void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet
         { g_RenderState.lineDrawArgsBuffer },
         { buffers->visibleCount },
         { buffers->dispatchArgs },
-        { drawBuffers->occludedList },
-        { drawBuffers->occludedArgs }
+        { twoPhase ? drawBuffers->occludedList : g_RenderState.cullDummyBuffers[0] },
+        { twoPhase ? drawBuffers->lateArgs     : g_RenderState.cullDummyBuffers[1] } // reset with the early args
     };
 
     u32 resetCount = renderSet->numGroups * MESH_LOD_COUNT;
@@ -134,16 +132,17 @@ void DispatchCullDrawArgsLate(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet,
 {
     if (renderSet->numGroups == 0) return;
     CHECK_CREATE(g_CullDrawArgsComputePipeline, "Cull Draw Args Compute Pipeline");
-    if (!earlyDraw->occludedList)
+    if (!earlyDraw->occludedList || !lateDraw->args)
     {
-        AX_WARN("late cull needs the early draw buffers' occlusion lists");
+        AX_WARN("late cull needs draw buffers created with lateDraws");
         return;
     }
 
-    // the late draws are reset even without entities: the camera passes draw them this frame
+    // the early cull (CullDrawFlag_OccludedOutput) already reset the late args and filled the list
     CullDrawParams params;
-    flags = (flags & ~(CullDrawFlag_OccludedOutput | CullDrawFlag_VisibilityOutput | CullDrawFlag_ResetVisibility)) | CullDrawFlag_Late;
+    flags &= ~(CullDrawFlag_OccludedOutput | CullDrawFlag_VisibilityOutput | CullDrawFlag_ResetVisibility);
     FillCullDrawParams(&params, renderSet, frustumPlanes, viewProj, flags, 1u, NULL);
+    params.modeAndFlags |= CULL_MODE_LATE;
 
     SDL_GPUStorageBufferReadWriteBinding rwBindings[8] = {
         { lateDraw->sparseIndices },
@@ -153,21 +152,17 @@ void DispatchCullDrawArgsLate(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet,
         { buffers->visibleCount },
         { buffers->dispatchArgs },
         { earlyDraw->occludedList },
-        { earlyDraw->occludedArgs }
+        { g_RenderState.cullDummyBuffers[1] }
     };
 
-    SDL_GPUComputePass* pass = BeginCullPass(cmd, buffers, rwBindings, &params);
-    SDL_DispatchGPUCompute(pass, (renderSet->numGroups * MESH_LOD_COUNT + 63) / 64, 1, 1);
-    SDL_EndGPUComputePass(pass);
-
-    // the late pass still reads occludedArgs (list length) as storage, so it dispatches from a copy
+    // the late pass reads the list length as storage, so it dispatches from a copy of the header (an indirect
+    // source can't be a read-write binding of the same pass on webgpu)
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    SDL_CopyGPUBufferToBuffer(copy, &(SDL_GPUBufferLocation){ earlyDraw->occludedArgs, 0 },
+    SDL_CopyGPUBufferToBuffer(copy, &(SDL_GPUBufferLocation){ earlyDraw->occludedList, 0 },
                               &(SDL_GPUBufferLocation){ earlyDraw->occludedDispatch, 0 }, sizeof(u32) * 3u, false);
     SDL_EndGPUCopyPass(copy);
 
-    params.modeAndFlags |= CULL_MODE_LATE;
-    pass = BeginCullPass(cmd, buffers, rwBindings, &params);
+    SDL_GPUComputePass* pass = BeginCullPass(cmd, buffers, rwBindings, &params);
     SDL_DispatchGPUComputeIndirect(pass, earlyDraw->occludedDispatch, 0);
     SDL_EndGPUComputePass(pass);
 }

@@ -2,6 +2,7 @@
 #define _GRAPHICS_
 
 #include "Include/Graphics.h"
+#include "Include/ShaderPack.h"
 #include "Include/Rendering.h"
 #include "Include/FileSystem.h"
 #include "Include/Platform.h"
@@ -337,6 +338,7 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
     SDL_DestroyProperties(props);
 
     CHECK_CREATE(g_GPUDevice, "GPU device");
+    ShaderPackInit();
     if (!SDL_SetGPUAllowedFramesInFlight(g_GPUDevice, 3u))
     {
         AX_WARN("Failed to set GPU frames in flight: %s", SDL_GetError());
@@ -1089,6 +1091,7 @@ void GraphicsDestroy()
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_froxel_integrated);
     SDL_ReleaseWindowFromGPUDevice(g_GPUDevice, g_SDLWindow);
 
+    ShaderPackDestroy();
     SDL_DestroyGPUDevice(g_GPUDevice);
     DestroyGeometryHeaps();
     OSFreeAligned(gGFX.SkinnedVertexBuffer, sizeof(ASkinedVertex) * MAX_SKINNED_SOURCE_VERTEX);

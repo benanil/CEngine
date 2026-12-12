@@ -228,6 +228,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Rendering/RenderingDraw.c
     Source/Rendering/Particles.c
     Source/Rendering/Shadow.c
+    Source/Rendering/ShaderPack.c
 
     Source/UI/KBTextShape.c
     Source/UI/Slug.c
@@ -441,8 +442,9 @@ if(CENGINE_STEAM_AUDIO)
 endif()
 message(STATUS "CEngine audio: steam audio ${CENGINE_STEAM_AUDIO}, bake ${CENGINE_AUDIO_BAKE}")
 
-# CENGINE_MOBILE: define IS_MOBILE in C/C++ and compile the shaders with it before every build. they overwrite the same headers as the
-# desktop shaders. off: cmake leaves the shader headers as they are (Build/Compile.py compiles the desktop ones)
+# the engine loads one shader pack at startup, Shaders/shaders[.mobile].<format>.pack (Source/Rendering/ShaderPack.c).
+# CENGINE_MOBILE: define IS_MOBILE in C/C++ and compile the mobile pack before every build.
+# off: cmake leaves the packs as they are (Build/Compile.py compiles the desktop one)
 if(ANDROID OR IOS)
     set(CENGINE_MOBILE_DEFAULT ON)
 else()
@@ -450,38 +452,33 @@ else()
 endif()
 option(CENGINE_MOBILE "Compile the cheaper mobile shader variants" ${CENGINE_MOBILE_DEFAULT})
 
-if(CENGINE_MOBILE AND EMSCRIPTEN)
-    # mobile web: the wgsl headers go to their own root, first on the include path, so "Shaders/wgsl/X.h"
-    # resolves to the mobile variants and the desktop web headers in Shaders/wgsl stay as they are
+if(EMSCRIPTEN)
+    set(CENGINE_SHADER_FORMAT wgsl)
+elseif(APPLE)
+    set(CENGINE_SHADER_FORMAT msl)
+else()
+    set(CENGINE_SHADER_FORMAT spv)
+endif()
+set(CENGINE_SHADER_PACK "Shaders/shaders.${CENGINE_SHADER_FORMAT}.pack")
+
+if(CENGINE_MOBILE)
+    set(CENGINE_SHADER_PACK "Shaders/shaders.mobile.${CENGINE_SHADER_FORMAT}.pack")
     target_compile_definitions(${EXECUTABLE_NAME} PRIVATE IS_MOBILE=1)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
-    set(CENGINE_WEB_SHADER_ROOT "${CMAKE_BINARY_DIR}/MobileShaders")
-    target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE "${CENGINE_WEB_SHADER_ROOT}")
-    file(GLOB_RECURSE CENGINE_SHADER_HEADERS "${CENGINE_WEB_SHADER_ROOT}/Shaders/wgsl/*.h")
-    add_custom_target(MobileShaders
-        COMMAND ${Python3_EXECUTABLE} Shaders/CompileShaders.py --mobile --web --format wgsl --out-root "${CENGINE_WEB_SHADER_ROOT}"
-        BYPRODUCTS ${CENGINE_SHADER_HEADERS}
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        COMMENT "Compiling mobile web shaders"
-        VERBATIM)
-    add_dependencies(${EXECUTABLE_NAME} MobileShaders)
-elseif(CENGINE_MOBILE)
-    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE IS_MOBILE=1)
-    find_package(Python3 COMPONENTS Interpreter REQUIRED)
-    if(APPLE)
-        set(CENGINE_SHADER_FORMAT msl)
-    else()
-        set(CENGINE_SHADER_FORMAT spv)
-    endif()
-    # byproducts so the sources including them recompile in the same build
-    file(GLOB_RECURSE CENGINE_SHADER_HEADERS "${CMAKE_SOURCE_DIR}/Shaders/${CENGINE_SHADER_FORMAT}/*.h")
     add_custom_target(MobileShaders
         COMMAND ${Python3_EXECUTABLE} Shaders/CompileShaders.py --mobile --format ${CENGINE_SHADER_FORMAT}
-        BYPRODUCTS ${CENGINE_SHADER_HEADERS}
+        BYPRODUCTS "${CMAKE_SOURCE_DIR}/${CENGINE_SHADER_PACK}"
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
         COMMENT "Compiling mobile shaders"
         VERBATIM)
     add_dependencies(${EXECUTABLE_NAME} MobileShaders)
+endif()
+
+if(EMSCRIPTEN)
+    # only the pack of this build is downloaded, a changed pack relinks without compiling C
+    target_link_options(${EXECUTABLE_NAME} PRIVATE
+        "SHELL:--preload-file \"${CMAKE_SOURCE_DIR}/${CENGINE_SHADER_PACK}@/${CENGINE_SHADER_PACK}\"")
+    set_property(TARGET ${EXECUTABLE_NAME} APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/${CENGINE_SHADER_PACK}")
 endif()
 
 set_property(TARGET ${EXECUTABLE_NAME} PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

@@ -1,12 +1,5 @@
 #include "Include/Particles.h"
-// generated per shader slot counts, written by Shaders/CompileShaders.py with the shader headers
-#if defined(PLATFORM_MACOSX)
-#include "Shaders/msl/ShaderResources.h"
-#elif defined(IS_WEB)
-#include "Shaders/wgsl/ShaderResources.h"
-#else
-#include "Shaders/spv/ShaderResources.h"
-#endif
+#include "Include/ShaderPack.h"
 #include "Source/Rendering/RenderingInternal.h"
 #include "Include/Random.h"
 #include "Math/Color.h"
@@ -14,48 +7,6 @@
 #include "Extern/SmolAtlas.h"
 #include "Extern/stb/stb_image.h"
 #include <SDL3/SDL_timer.h>
-
-#if defined(PLATFORM_MACOSX)
-    #include "Shaders/msl/ParticleDrawVert.msl.h"
-    #include "Shaders/msl/ParticleDrawFrag.msl.h"
-    #include "Shaders/msl/Particles/ParticleEmitCompute.msl.h"
-    #include "Shaders/msl/Particles/ParticleSimCompute.msl.h"
-    #include "Shaders/msl/Particles/ParticleFinalizeCompute.msl.h"
-    #define Shaders_ParticleDrawVert_spv Shaders_ParticleDrawVert_msl
-    #define Shaders_ParticleDrawFrag_spv Shaders_ParticleDrawFrag_msl
-    #define Shaders_ParticleEmitCompute_spv Shaders_Particles_ParticleEmitCompute_msl
-    #define Shaders_ParticleSimCompute_spv Shaders_Particles_ParticleSimCompute_msl
-    #define Shaders_ParticleFinalizeCompute_spv Shaders_Particles_ParticleFinalizeCompute_msl
-#elif defined(IS_WEB)
-// generated from the spv block: wgsl headers, the code keeps using the _spv names
-    #include "Shaders/wgsl/ParticleDrawVert.wgsl.h"
-    #include "Shaders/wgsl/ParticleDrawFrag.wgsl.h"
-    #include "Shaders/wgsl/Particles/ParticleEmitCompute.wgsl.h"
-    #include "Shaders/wgsl/Particles/ParticleSimCompute.wgsl.h"
-    #include "Shaders/wgsl/Particles/ParticleFinalizeCompute.wgsl.h"
-    #define Shaders_ParticleEmitCompute_spv Shaders_Particles_ParticleEmitCompute_wgsl
-    #define Shaders_ParticleSimCompute_spv Shaders_Particles_ParticleSimCompute_wgsl
-    #define Shaders_ParticleFinalizeCompute_spv Shaders_Particles_ParticleFinalizeCompute_wgsl
-#define Shaders_ParticleDrawVert_spv Shaders_ParticleDrawVert_wgsl
-#define Shaders_ParticleDrawVert_spv_size Shaders_ParticleDrawVert_wgsl_size
-#define Shaders_ParticleDrawFrag_spv Shaders_ParticleDrawFrag_wgsl
-#define Shaders_ParticleDrawFrag_spv_size Shaders_ParticleDrawFrag_wgsl_size
-#define Shaders_Particles_ParticleEmitCompute_spv Shaders_Particles_ParticleEmitCompute_wgsl
-#define Shaders_Particles_ParticleEmitCompute_spv_size Shaders_Particles_ParticleEmitCompute_wgsl_size
-#define Shaders_Particles_ParticleSimCompute_spv Shaders_Particles_ParticleSimCompute_wgsl
-#define Shaders_Particles_ParticleSimCompute_spv_size Shaders_Particles_ParticleSimCompute_wgsl_size
-#define Shaders_Particles_ParticleFinalizeCompute_spv Shaders_Particles_ParticleFinalizeCompute_wgsl
-#define Shaders_Particles_ParticleFinalizeCompute_spv_size Shaders_Particles_ParticleFinalizeCompute_wgsl_size
-#elif defined(PLATFORM_WINDOWS)
-    #include "Shaders/spv/ParticleDrawVert.spv.h"
-    #include "Shaders/spv/ParticleDrawFrag.spv.h"
-    #include "Shaders/spv/Particles/ParticleEmitCompute.spv.h"
-    #include "Shaders/spv/Particles/ParticleSimCompute.spv.h"
-    #include "Shaders/spv/Particles/ParticleFinalizeCompute.spv.h"
-    #define Shaders_ParticleEmitCompute_spv Shaders_Particles_ParticleEmitCompute_spv
-    #define Shaders_ParticleSimCompute_spv Shaders_Particles_ParticleSimCompute_spv
-    #define Shaders_ParticleFinalizeCompute_spv Shaders_Particles_ParticleFinalizeCompute_spv
-#endif
 
 #define PARTICLE_STRIDE      48u
 #define PARTICLE_MAX_STEP    (1.0f / 20.0f)
@@ -584,34 +535,14 @@ static bool EnsureBuffers(void)
 
 void Particles_CreatePipelines(void)
 {
-    SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
+    gEmitPipeline = ShaderPackCreateCompute("Particles/ParticleEmitCompute"); CHECK_CREATE(gEmitPipeline, "Particle Emit Compute Pipeline");
 
-    gEmitPipeline = SDL_CreateGPUComputePipeline(g_GPUDevice, &(SDL_GPUComputePipelineCreateInfo){
-        .code = Shaders_ParticleEmitCompute_spv, SHADER_RESOURCES_Particles_ParticleEmitCompute, .code_size = sizeof(Shaders_ParticleEmitCompute_spv),
-        .entrypoint = AX_GPU_COMPUTE_ENTRYPOINT, .format = shaderformat,
-        .threadcount_x = PARTICLE_GROUP_SIZE, .threadcount_y = 1, .threadcount_z = 1
-    }); CHECK_CREATE(gEmitPipeline, "Particle Emit Compute Pipeline");
+    gSimPipeline = ShaderPackCreateCompute("Particles/ParticleSimCompute"); CHECK_CREATE(gSimPipeline, "Particle Sim Compute Pipeline");
 
-    gSimPipeline = SDL_CreateGPUComputePipeline(g_GPUDevice, &(SDL_GPUComputePipelineCreateInfo){
-        .code = Shaders_ParticleSimCompute_spv, SHADER_RESOURCES_Particles_ParticleSimCompute, .code_size = sizeof(Shaders_ParticleSimCompute_spv),
-        .entrypoint = AX_GPU_COMPUTE_ENTRYPOINT, .format = shaderformat,
-        .threadcount_x = PARTICLE_GROUP_SIZE, .threadcount_y = 1, .threadcount_z = 1
-    }); CHECK_CREATE(gSimPipeline, "Particle Sim Compute Pipeline");
+    gFinalizePipeline = ShaderPackCreateCompute("Particles/ParticleFinalizeCompute"); CHECK_CREATE(gFinalizePipeline, "Particle Finalize Compute Pipeline");
 
-    gFinalizePipeline = SDL_CreateGPUComputePipeline(g_GPUDevice, &(SDL_GPUComputePipelineCreateInfo){
-        .code = Shaders_ParticleFinalizeCompute_spv, SHADER_RESOURCES_Particles_ParticleFinalizeCompute, .code_size = sizeof(Shaders_ParticleFinalizeCompute_spv),
-        .entrypoint = AX_GPU_COMPUTE_ENTRYPOINT, .format = shaderformat,
-        .threadcount_x = 1, .threadcount_y = 1, .threadcount_z = 1
-    }); CHECK_CREATE(gFinalizePipeline, "Particle Finalize Compute Pipeline");
-
-    SDL_GPUShader* vert = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .code = Shaders_ParticleDrawVert_spv, SHADER_RESOURCES_ParticleDrawVert, .code_size = sizeof(Shaders_ParticleDrawVert_spv),
-        .format = shaderformat, .stage = SDL_GPU_SHADERSTAGE_VERTEX, .entrypoint = "vert",
-    });
-    SDL_GPUShader* frag = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .code = Shaders_ParticleDrawFrag_spv, SHADER_RESOURCES_ParticleDrawFrag, .code_size = sizeof(Shaders_ParticleDrawFrag_spv),
-        .format = shaderformat, .stage = SDL_GPU_SHADERSTAGE_FRAGMENT, .entrypoint = "frag",
-    });
+    SDL_GPUShader* vert = ShaderPackCreateVertex("ParticleDrawVert");
+    SDL_GPUShader* frag = ShaderPackCreateFragment("ParticleDrawFrag");
     CHECK_CREATE(vert, "Particle Vertex Shader");
     CHECK_CREATE(frag, "Particle Fragment Shader");
 

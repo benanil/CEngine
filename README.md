@@ -25,7 +25,7 @@
 - Directional cascaded + point and spot light shadows.
 - Animation compute shader
 - HBAO, MLAA, MSAA, tonemapping, god rays, procedural sky, height fog, Screen Space Shadows.
-- Precompiled shader outputs for SPIR-V and Metal (`spv/`, `msl/`).
+- Shaders ship as one pack file per format (`Shaders/shaders.spv.pack`), loaded at startup.
 
 ## Project Layout
 - `Source/Rendering/`: renderer, pipelines, compute passes, shadows, draw submission.
@@ -89,7 +89,7 @@ python 3.9 and above
 python Build/Compile.py
 ```
 
-If you compile without python script you might get missing shader compile errors to fix that compile shaders like below
+The engine loads its shaders from a pack file. If you build without the python script, create the pack like below
 ```bash
 python Shaders/CompileShaders.py
 ```

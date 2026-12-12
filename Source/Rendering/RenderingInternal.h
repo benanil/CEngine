@@ -59,8 +59,7 @@ typedef enum CullDrawFlags_
     CullDrawFlag_Transparent         = 1u << 5u,
     // will not draw transparent objects
     CullDrawFlag_ExcludeTransparent  = 1u << 6u, // not used in gpu
-    CullDrawFlag_OccludedOutput      = 1u << 7u, // two phase occlusion: early cull lists the Hi-Z rejected entities
-    CullDrawFlag_Late                = 1u << 8u  // set by DispatchCullDrawArgsLate
+    CullDrawFlag_OccludedOutput      = 1u << 7u  // two phase occlusion: early cull lists the Hi-Z rejected entities
 } CullDrawFlags;
 
 typedef struct ScenePassContext_

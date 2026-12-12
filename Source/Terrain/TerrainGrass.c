@@ -1,12 +1,5 @@
 #include "Include/Terrain.h"
-// generated per shader slot counts, written by Shaders/CompileShaders.py with the shader headers
-#if defined(PLATFORM_MACOSX)
-#include "Shaders/msl/ShaderResources.h"
-#elif defined(IS_WEB)
-#include "Shaders/wgsl/ShaderResources.h"
-#else
-#include "Shaders/spv/ShaderResources.h"
-#endif
+#include "Include/ShaderPack.h"
 #include "Source/Terrain/TerrainInternal.h"
 #include "Source/Rendering/RenderingInternal.h"
 #include "Include/Graphics.h"
@@ -14,24 +7,6 @@
 #include "Include/Random.h"
 #include "Math/Noise.h"
 #include "SDL3/SDL_timer.h"
-
-#if defined(PLATFORM_MACOSX)
-    #include "Shaders/msl/GrassVert.msl.h"
-    #include "Shaders/msl/GrassFrag.msl.h"
-    #define Shaders_GrassVert_spv Shaders_GrassVert_msl
-    #define Shaders_GrassFrag_spv Shaders_GrassFrag_msl
-#elif defined(IS_WEB)
-// generated from the spv block: wgsl headers, the code keeps using the _spv names
-    #include "Shaders/wgsl/GrassVert.wgsl.h"
-    #include "Shaders/wgsl/GrassFrag.wgsl.h"
-#define Shaders_GrassVert_spv Shaders_GrassVert_wgsl
-#define Shaders_GrassVert_spv_size Shaders_GrassVert_wgsl_size
-#define Shaders_GrassFrag_spv Shaders_GrassFrag_wgsl
-#define Shaders_GrassFrag_spv_size Shaders_GrassFrag_wgsl_size
-#elif defined(PLATFORM_WINDOWS)
-    #include "Shaders/spv/GrassVert.spv.h"
-    #include "Shaders/spv/GrassFrag.spv.h"
-#endif
 
 #define GRASS_MAX_DEPTH       6.0f   // below the generated surface, keeps caves and pits bare
 #define GRASS_ISLAND_MAX      0.02f
@@ -86,6 +61,7 @@ typedef struct GrassOutput_
 static TerrainGrassState* tgActive;
 static v128f tgPushers[TERRAIN_GRASS_MAX_PUSHERS];
 static u32 tgNumPushers;
+static f32 tgWindTime; // sampled once a frame, both grass passes must place the blades identically
 
 static const char* const grassPaths[2] = {
     "Assets/Textures/Grass0.png",
@@ -232,21 +208,8 @@ static void TerrainGrassCreatePipeline(TerrainGrassState* tf)
         .num_vertex_attributes = 1
     };
 
-    SDL_GPUShader* vert = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .code = Shaders_GrassVert_spv, SHADER_RESOURCES_GrassVert,
-        .code_size = sizeof(Shaders_GrassVert_spv),
-        .format = AX_GPU_SHADER_FORMAT,
-        .stage = SDL_GPU_SHADERSTAGE_VERTEX,
-        .entrypoint = "vert",
-
-    });
-    SDL_GPUShader* frag = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .code = Shaders_GrassFrag_spv, SHADER_RESOURCES_GrassFrag,
-        .code_size = sizeof(Shaders_GrassFrag_spv),
-        .format = AX_GPU_SHADER_FORMAT,
-        .stage = SDL_GPU_SHADERSTAGE_FRAGMENT,
-        .entrypoint = "frag",
-    });
+    SDL_GPUShader* vert = ShaderPackCreateVertex("GrassVert");
+    SDL_GPUShader* frag = ShaderPackCreateFragment("GrassFrag");
     CHECK_CREATE(vert, "Grass Vertex Shader");
     CHECK_CREATE(frag, "Grass Fragment Shader");
 
@@ -271,8 +234,33 @@ static void TerrainGrassCreatePipeline(TerrainGrassState* tf)
     });
     CHECK_CREATE(tf->pipeline, "Terrain Grass Pipeline");
     tf->sampleCount = g_RenderState.sceneSampleCount;
+
+    SDL_GPUShader* depthFrag = ShaderPackCreateShader("GrassDepthFrag", SDL_GPU_SHADERSTAGE_FRAGMENT, "depthFrag");
+    CHECK_CREATE(depthFrag, "Grass Depth Fragment Shader");
+
+    // always single sampled, it writes the prepass depth textures
+    tf->depthPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &(SDL_GPUGraphicsPipelineCreateInfo){
+        .vertex_shader = vert,
+        .fragment_shader = depthFrag,
+        .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        .target_info = (SDL_GPUGraphicsPipelineTargetInfo){
+            .num_color_targets = 1,
+            .color_target_descriptions = &(SDL_GPUColorTargetDescription){ .format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT },
+            .depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
+            .has_depth_stencil_target = true
+        },
+        .rasterizer_state = (SDL_GPURasterizerState){ .cull_mode = SDL_GPU_CULLMODE_NONE },
+        .depth_stencil_state = (SDL_GPUDepthStencilState){
+            .enable_depth_test = true,
+            .enable_depth_write = true,
+            .compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL
+        },
+        .vertex_input_state = grassInput
+    });
+    CHECK_CREATE(tf->depthPipeline, "Terrain Grass Depth Pipeline");
     SDL_ReleaseGPUShader(g_GPUDevice, vert);
     SDL_ReleaseGPUShader(g_GPUDevice, frag);
+    SDL_ReleaseGPUShader(g_GPUDevice, depthFrag);
 }
 
 static void TerrainGrassResetSlots(TerrainGrassState* tg)
@@ -319,6 +307,7 @@ void TerrainGrass_Destroy(TerrainGrassState* tg)
 {
     if (!tg || !tg->initialized) return;
     if (tg->pipeline)       SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, tg->pipeline);
+    if (tg->depthPipeline)  SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, tg->depthPipeline);
     if (tg->grassBuffer)    SDL_ReleaseGPUBuffer(g_GPUDevice, tg->grassBuffer);
     if (tg->chunkBuffer)    SDL_ReleaseGPUBuffer(g_GPUDevice, tg->chunkBuffer);
     if (tg->indirectBuffer) SDL_ReleaseGPUBuffer(g_GPUDevice, tg->indirectBuffer);
@@ -333,6 +322,7 @@ void TerrainGrass_BeginFrame(TerrainGrassState* tg, const FrustumPlanes* frustum
     if (!TerrainGrass_Init(tg)) return;
     tg->drawCount = 0u;
     tg->frustum = *frustum;
+    tgWindTime = (f32)SDL_GetTicks() * 0.001f;
 }
 
 static u8* TerrainGrassMap(TerrainGrassState* tg)
@@ -446,18 +436,9 @@ void tSetGrassPushers(const v128f* pushers, u32 count)
     MemCopy(tgPushers, pushers, tgNumPushers * sizeof(v128f));
 }
 
-void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
+static void TerrainGrassDraw(TerrainGrassState* tg, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipeline)
 {
-    TerrainGrassState* tg = tgActive;
-    if (!tg || !tg->initialized || tg->drawCount == 0u || !tg->pipeline || !tg->grassLayers.handle) return;
-
-    if (tg->sampleCount != g_RenderState.sceneSampleCount) // msaa setting changed
-    {
-        SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, tg->pipeline);
-        TerrainGrassCreatePipeline(tg);
-    }
-
-    SDL_BindGPUGraphicsPipeline(pass, tg->pipeline);
+    SDL_BindGPUGraphicsPipeline(pass, pipeline);
     SDL_GPUBufferBinding instanceBinding = { tg->grassBuffer, 0 };
     SDL_BindGPUVertexBuffers(pass, 0, &instanceBinding, 1);
     SDL_GPUTextureSamplerBinding shadowTex = { .texture = g_WindowState.tex_shadow_color, .sampler = g_RenderState.shadowSampler };
@@ -473,7 +454,7 @@ void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
     vs.cameraTime[0] = g_Camera.position.x;
     vs.cameraTime[1] = g_Camera.position.y;
     vs.cameraTime[2] = g_Camera.position.z;
-    vs.cameraTime[3] = (f32)SDL_GetTicks() * 0.001f;
+    vs.cameraTime[3] = tgWindTime;
     vs.grassParams[0] = Clampf32(g_RenderSettings.grassDistance, 0.0f, TERRAIN_GRASS_MAX_DISTANCE);
     vs.grassParams[1] = GRASS_SCALE_MIN;
     vs.grassParams[2] = GRASS_SCALE_MAX;
@@ -486,4 +467,33 @@ void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
     SDL_PushGPUVertexUniformData(cmd, 1, &lighting, sizeof(lighting));
 
     SDL_DrawGPUPrimitivesIndirect(pass, tg->indirectBuffer, 0, tg->drawCount);
+}
+
+static bool TerrainGrassVisible(const TerrainGrassState* tg)
+{
+    return tg && tg->initialized && tg->drawCount != 0u && tg->pipeline && tg->grassLayers.handle;
+}
+
+void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
+{
+    TerrainGrassState* tg = tgActive;
+    if (!TerrainGrassVisible(tg)) return;
+
+    if (tg->sampleCount != g_RenderState.sceneSampleCount) // msaa setting changed
+    {
+        SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, tg->pipeline);
+        SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, tg->depthPipeline);
+        TerrainGrassCreatePipeline(tg);
+    }
+    TerrainGrassDraw(tg, cmd, pass, tg->pipeline);
+}
+
+void tRenderGrassDepth(SDL_GPUCommandBuffer* cmd, const SDL_GPUColorTargetInfo* color, const SDL_GPUDepthStencilTargetInfo* depth)
+{
+    TerrainGrassState* tg = tgActive;
+    if (!TerrainGrassVisible(tg) || !tg->depthPipeline) return;
+
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, color, 1u, depth);
+    TerrainGrassDraw(tg, cmd, pass, tg->depthPipeline);
+    SDL_EndGPURenderPass(pass);
 }

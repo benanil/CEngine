@@ -234,6 +234,8 @@ TerrainStats tGetStats(void);
 // grass multidraw for the port terrain path, called inside the forward pass right
 // after the port terrain surface; no-op until the grass system is initialized
 void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
+// its own pass, after the forward one: adds the blades to the single sampled depth that fog and dof read
+void tRenderGrassDepth(SDL_GPUCommandBuffer* cmd, const SDL_GPUColorTargetInfo* color, const SDL_GPUDepthStencilTargetInfo* depth);
 
 #define TERRAIN_GRASS_MAX_DISTANCE 200.0f // more needs more grass slots
 #define TERRAIN_GRASS_MAX_PUSHERS  8u

@@ -1,12 +1,5 @@
 #include "Include/TextureSystem.h"
-// generated per shader slot counts, written by Shaders/CompileShaders.py with the shader headers
-#if defined(PLATFORM_MACOSX)
-#include "Shaders/msl/ShaderResources.h"
-#elif defined(IS_WEB)
-#include "Shaders/wgsl/ShaderResources.h"
-#else
-#include "Shaders/spv/ShaderResources.h"
-#endif
+#include "Include/ShaderPack.h"
 #include "Include/BasisBinding.h"
 #include "Include/Memory.h"
 #include "Include/Platform.h"
@@ -24,25 +17,6 @@
 #define SAAssert(cond) ASSERT(cond)
 #define SA_SMOL_ATLAS_IMPLEMENTATION
 #include "Extern/SmolAtlas.h"
-
-#if defined(PLATFORM_MACOSX)
-#include "Shaders/msl/TexturePageCopyRGBA.msl.h"
-#include "Shaders/msl/TexturePageCopyRG.msl.h"
-
-#define Shaders_TexturePageCopyRGBA_spv Shaders_TexturePageCopyRGBA_msl
-#define Shaders_TexturePageCopyRG_spv Shaders_TexturePageCopyRG_msl
-#elif defined(IS_WEB)
-// generated from the spv block: wgsl headers, the code keeps using the _spv names
-#include "Shaders/wgsl/TexturePageCopyRGBA.wgsl.h"
-#include "Shaders/wgsl/TexturePageCopyRG.wgsl.h"
-#define Shaders_TexturePageCopyRGBA_spv Shaders_TexturePageCopyRGBA_wgsl
-#define Shaders_TexturePageCopyRGBA_spv_size Shaders_TexturePageCopyRGBA_wgsl_size
-#define Shaders_TexturePageCopyRG_spv Shaders_TexturePageCopyRG_wgsl
-#define Shaders_TexturePageCopyRG_spv_size Shaders_TexturePageCopyRG_wgsl_size
-#elif defined(PLATFORM_WINDOWS)
-#include "Shaders/spv/TexturePageCopyRGBA.spv.h"
-#include "Shaders/spv/TexturePageCopyRG.spv.h"
-#endif
 
 enum { TextureType_Normal = 1u << 0, TextureType_MetallicRoughness = 1u << 1 };
 enum { TextureDesc_Invalid = 0u, TextureDesc_Albedo = 1u, TextureDesc_Normal = 2u, TextureDesc_MetallicRoughness = 3u };
@@ -182,28 +156,10 @@ static u32 PageMipCount(const TextureSystem* ts)
 
 static void InitCopyPipelines(void)
 {
-    gCopyRGBAPipeline = SDL_CreateGPUComputePipeline(g_GPUDevice, &(SDL_GPUComputePipelineCreateInfo){
-        .code = Shaders_TexturePageCopyRGBA_spv, SHADER_RESOURCES_TexturePageCopyRGBA,
-        .code_size = sizeof(Shaders_TexturePageCopyRGBA_spv),
-        .entrypoint = AX_GPU_COMPUTE_ENTRYPOINT,
-        .format = AX_GPU_SHADER_FORMAT,
-
-        .threadcount_x = 8,
-        .threadcount_y = 8,
-        .threadcount_z = 1,
-    });
+    gCopyRGBAPipeline = ShaderPackCreateCompute("TexturePageCopyRGBA");
     CHECK_CREATE(gCopyRGBAPipeline, "Texture Page Copy RGBA Pipeline");
 
-    gCopyRGPipeline = SDL_CreateGPUComputePipeline(g_GPUDevice, &(SDL_GPUComputePipelineCreateInfo){
-        .code = Shaders_TexturePageCopyRG_spv, SHADER_RESOURCES_TexturePageCopyRG,
-        .code_size = sizeof(Shaders_TexturePageCopyRG_spv),
-        .entrypoint = AX_GPU_COMPUTE_ENTRYPOINT,
-        .format = AX_GPU_SHADER_FORMAT,
-
-        .threadcount_x = 8,
-        .threadcount_y = 8,
-        .threadcount_z = 1,
-    });
+    gCopyRGPipeline = ShaderPackCreateCompute("TexturePageCopyRG");
     CHECK_CREATE(gCopyRGPipeline, "Texture Page Copy RG Pipeline");
 }
 

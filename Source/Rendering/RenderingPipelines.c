@@ -1,526 +1,7 @@
 #include "RenderingInternal.h"
-// generated per shader slot counts, written by Shaders/CompileShaders.py with the shader headers
-#if defined(PLATFORM_MACOSX)
-#include "Shaders/msl/ShaderResources.h"
-#elif defined(IS_WEB)
-#include "Shaders/wgsl/ShaderResources.h"
-#else
-#include "Shaders/spv/ShaderResources.h"
-#endif
+#include "Include/ShaderPack.h"
 #include "Source/Terrain/TerrainInternal.h"
 #include "Include/Slug.h"
-
-#if defined(PLATFORM_MACOSX)
-#include "Shaders/msl/SurfaceForwardFrag.msl.h"
-#include "Shaders/msl/SurfaceForwardVert.msl.h"
-#include "Shaders/msl/FoliageForwardVert.msl.h"
-#include "Shaders/msl/FoliageForwardFrag.msl.h"
-#include "Shaders/msl/FoliageDepthOnlyVert.msl.h"
-#include "Shaders/msl/Shadow/FoliageShadowDepthOnlyVert.msl.h"
-#define Shaders_FoliageForwardVert_spv Shaders_FoliageForwardVert_msl
-#define Shaders_FoliageForwardFrag_spv Shaders_FoliageForwardFrag_msl
-#define Shaders_FoliageDepthOnlyVert_spv Shaders_FoliageDepthOnlyVert_msl
-#define Shaders_Shadow_FoliageShadowDepthOnlyVert_spv Shaders_Shadow_FoliageShadowDepthOnlyVert_msl
-#include "Shaders/msl/SkinnedForwardFrag.msl.h"
-#include "Shaders/msl/SkinnedForwardVert.msl.h"
-#include "Shaders/msl/ReconstructNormalCompute.msl.h"
-#include "Shaders/msl/PreProcessing/BuildLightGridCompute.msl.h"
-#include "Shaders/msl/PreProcessing/CullDrawArgsCompute.msl.h"
-#include "Shaders/msl/Animation/AnimationCompute.msl.h"
-#include "Shaders/msl/LineDebugVert.msl.h"
-#include "Shaders/msl/LineDebugFrag.msl.h"
-#include "Shaders/msl/OutlineVert.msl.h"
-#include "Shaders/msl/OutlineFrag.msl.h"
-#include "Shaders/msl/UI/SlugVert.msl.h"
-#include "Shaders/msl/Slug2DVert.msl.h"
-#include "Shaders/msl/UI/SlugFrag.msl.h"
-#include "Shaders/msl/UI/UIShapeVert.msl.h"
-#include "Shaders/msl/UI/UIShapeFrag.msl.h"
-#include "Shaders/msl/UI/UIImageVert.msl.h"
-#include "Shaders/msl/UI/UIImageFrag.msl.h"
-#include "Shaders/msl/PostProcessing/TonemapCompute.msl.h"
-#include "Shaders/msl/PostProcessing/PostSPDCompute.msl.h"
-#include "Shaders/msl/PostProcessing/BloomUpsampleCompute.msl.h"
-#include "Shaders/msl/PostProcessing/DOFGatherCompute.msl.h"
-#include "Shaders/msl/PostProcessing/SkyCompositeCompute.msl.h"
-#include "Shaders/msl/PostProcessing/GodRayCompute.msl.h"
-#include "Shaders/msl/PostProcessing/FroxelInjectCompute.msl.h"
-#include "Shaders/msl/PostProcessing/FroxelIntegrateCompute.msl.h"
-#include "Shaders/msl/PostProcessing/AutoExposureAdaptCompute.msl.h"
-#include "Shaders/msl/PreProcessing/HiZBuildCompute.msl.h"
-#include "Shaders/msl/PreProcessing/HiZDownscaleSPDCompute.msl.h"
-#include "Shaders/msl/PostProcessing/HBAOCompute.msl.h"
-#include "Shaders/msl/PostProcessing/HBAOBlurCompute.msl.h"
-#include "Shaders/msl/PostProcessing/ContactShadowsCompute.msl.h"
-#include "Shaders/msl/PostProcessing/MLAAEdgeMaskCompute.msl.h"
-#include "Shaders/msl/PostProcessing/MLAALineLengthCompute.msl.h"
-#include "Shaders/msl/PostProcessing/MLAABlendCompute.msl.h"
-#include "Shaders/msl/SurfaceDepthOnlyVert.msl.h"
-#include "Shaders/msl/SurfaceDepthOnlyFrag.msl.h"
-#include "Shaders/msl/TerrainDepthOnlyFrag.msl.h"
-#include "Shaders/msl/TerrainShadowFrag.msl.h"
-#include "Shaders/msl/SkinnedDepthOnlyVert.msl.h"
-#include "Shaders/msl/SkinnedDepthOnlyFrag.msl.h"
-#include "Shaders/msl/Shadow/SurfaceShadowDepthOnlyVert.msl.h"
-#include "Shaders/msl/Shadow/SurfaceShadowDepthOnlyFrag.msl.h"
-#include "Shaders/msl/Shadow/SkinnedShadowDepthOnlyVert.msl.h"
-#include "Shaders/msl/Shadow/SkinnedShadowDepthOnlyFrag.msl.h"
-#include "Shaders/msl/Shadow/SurfacePointShadowDepthOnlyVert.msl.h"
-#include "Shaders/msl/Shadow/SurfacePointShadowDepthOnlyFrag.msl.h"
-#include "Shaders/msl/Shadow/SkinnedPointShadowDepthOnlyVert.msl.h"
-#include "Shaders/msl/Shadow/SkinnedPointShadowDepthOnlyFrag.msl.h"
-#include "Shaders/msl/Shadow/SurfaceSpotShadowDepthOnlyVert.msl.h"
-#include "Shaders/msl/Shadow/SkinnedSpotShadowDepthOnlyVert.msl.h"
-
-#define Shaders_AnimationCompute_spv Shaders_Animation_AnimationCompute_msl
-#define Shaders_CullDrawArgsCompute_spv Shaders_PreProcessing_CullDrawArgsCompute_msl
-#define Shaders_BuildLightGridCompute_spv Shaders_PreProcessing_BuildLightGridCompute_msl
-#define Shaders_TonemapCompute_spv Shaders_PostProcessing_TonemapCompute_msl
-#define Shaders_PostSPDCompute_spv Shaders_PostProcessing_PostSPDCompute_msl
-#define Shaders_BloomUpsampleCompute_spv Shaders_PostProcessing_BloomUpsampleCompute_msl
-#define Shaders_DOFGatherCompute_spv Shaders_PostProcessing_DOFGatherCompute_msl
-#define Shaders_SkyCompositeCompute_spv Shaders_PostProcessing_SkyCompositeCompute_msl
-#define Shaders_GodRayCompute_spv Shaders_PostProcessing_GodRayCompute_msl
-#define Shaders_FroxelInjectCompute_spv Shaders_PostProcessing_FroxelInjectCompute_msl
-#define Shaders_FroxelIntegrateCompute_spv Shaders_PostProcessing_FroxelIntegrateCompute_msl
-#define Shaders_AutoExposureAdaptCompute_spv Shaders_PostProcessing_AutoExposureAdaptCompute_msl
-#define Shaders_HiZBuildCompute_spv Shaders_PreProcessing_HiZBuildCompute_msl
-#define Shaders_HiZDownscaleSPDCompute_spv Shaders_PreProcessing_HiZDownscaleSPDCompute_msl
-#define Shaders_HBAOCompute_spv Shaders_PostProcessing_HBAOCompute_msl
-#define Shaders_HBAOBlurCompute_spv Shaders_PostProcessing_HBAOBlurCompute_msl
-#define Shaders_ContactShadowsCompute_spv Shaders_PostProcessing_ContactShadowsCompute_msl
-#define Shaders_MLAAEdgeMaskCompute_spv Shaders_PostProcessing_MLAAEdgeMaskCompute_msl
-#define Shaders_MLAALineLengthCompute_spv Shaders_PostProcessing_MLAALineLengthCompute_msl
-#define Shaders_MLAABlendCompute_spv Shaders_PostProcessing_MLAABlendCompute_msl
-#define Shaders_LineDebugVert_spv Shaders_LineDebugVert_msl
-#define Shaders_LineDebugFrag_spv Shaders_LineDebugFrag_msl
-#define Shaders_OutlineVert_spv Shaders_OutlineVert_msl
-#define Shaders_OutlineFrag_spv Shaders_OutlineFrag_msl
-#define Shaders_SlugVert_spv Shaders_UI_SlugVert_msl
-#define Shaders_Slug2DVert_spv Shaders_Slug2DVert_msl
-#define Shaders_SlugFrag_spv Shaders_UI_SlugFrag_msl
-#define Shaders_UIShapeVert_spv Shaders_UI_UIShapeVert_msl
-#define Shaders_UIShapeFrag_spv Shaders_UI_UIShapeFrag_msl
-#define Shaders_UIImageVert_spv Shaders_UI_UIImageVert_msl
-#define Shaders_UIImageFrag_spv Shaders_UI_UIImageFrag_msl
-#define Shaders_SurfaceDepthOnlyVert_spv Shaders_SurfaceDepthOnlyVert_msl
-#define Shaders_SurfaceDepthOnlyFrag_spv Shaders_SurfaceDepthOnlyFrag_msl
-#define Shaders_TerrainDepthOnlyFrag_spv Shaders_TerrainDepthOnlyFrag_msl
-#define Shaders_TerrainDepthOnlyFrag_spv_size Shaders_TerrainDepthOnlyFrag_msl_size
-extern const unsigned int Shaders_TerrainDepthOnlyFrag_msl_size;
-extern const unsigned char Shaders_TerrainDepthOnlyFrag_msl[];
-#define Shaders_TerrainShadowFrag_spv Shaders_TerrainShadowFrag_msl
-#define Shaders_TerrainShadowFrag_spv_size Shaders_TerrainShadowFrag_msl_size
-#define Shaders_SkinnedDepthOnlyVert_spv Shaders_SkinnedDepthOnlyVert_msl
-#define Shaders_SkinnedDepthOnlyFrag_spv Shaders_SkinnedDepthOnlyFrag_msl
-#define Shaders_SurfaceShadowDepthOnlyVert_spv Shaders_Shadow_SurfaceShadowDepthOnlyVert_msl
-#define Shaders_SurfaceShadowDepthOnlyFrag_spv Shaders_Shadow_SurfaceShadowDepthOnlyFrag_msl
-#define Shaders_SkinnedShadowDepthOnlyVert_spv Shaders_Shadow_SkinnedShadowDepthOnlyVert_msl
-#define Shaders_SkinnedShadowDepthOnlyFrag_spv Shaders_Shadow_SkinnedShadowDepthOnlyFrag_msl
-#define Shaders_SurfacePointShadowDepthOnlyVert_spv Shaders_Shadow_SurfacePointShadowDepthOnlyVert_msl
-#define Shaders_SurfacePointShadowDepthOnlyFrag_spv Shaders_Shadow_SurfacePointShadowDepthOnlyFrag_msl
-#define Shaders_SkinnedPointShadowDepthOnlyVert_spv Shaders_Shadow_SkinnedPointShadowDepthOnlyVert_msl
-#define Shaders_SkinnedPointShadowDepthOnlyFrag_spv Shaders_Shadow_SkinnedPointShadowDepthOnlyFrag_msl
-#define Shaders_Shadow_SurfaceSpotShadowDepthOnlyVert_spv Shaders_Shadow_SurfaceSpotShadowDepthOnlyVert_msl
-#define Shaders_Shadow_SkinnedSpotShadowDepthOnlyVert_spv Shaders_Shadow_SkinnedSpotShadowDepthOnlyVert_msl
-#elif defined(IS_WEB)
-// generated from the spv block: wgsl headers, the code keeps using the _spv names
-#include "Shaders/wgsl/SurfaceForwardFrag.wgsl.h"
-#include "Shaders/wgsl/SurfaceForwardVert.wgsl.h"
-#include "Shaders/wgsl/FoliageForwardVert.wgsl.h"
-#include "Shaders/wgsl/FoliageForwardFrag.wgsl.h"
-#include "Shaders/wgsl/FoliageDepthOnlyVert.wgsl.h"
-#include "Shaders/wgsl/Shadow/FoliageShadowDepthOnlyVert.wgsl.h"
-#include "Shaders/wgsl/SkinnedForwardFrag.wgsl.h"
-#include "Shaders/wgsl/SkinnedForwardVert.wgsl.h"
-#include "Shaders/wgsl/ReconstructNormalCompute.wgsl.h"
-#include "Shaders/wgsl/PreProcessing/BuildLightGridCompute.wgsl.h"
-#include "Shaders/wgsl/PreProcessing/CullDrawArgsCompute.wgsl.h"
-#include "Shaders/wgsl/Animation/AnimationCompute.wgsl.h"
-#include "Shaders/wgsl/LineDebugVert.wgsl.h"
-#include "Shaders/wgsl/LineDebugFrag.wgsl.h"
-#include "Shaders/wgsl/TerrainChunkVert.wgsl.h"
-#include "Shaders/wgsl/TerrainChunkFrag.wgsl.h"
-#include "Shaders/wgsl/OutlineVert.wgsl.h"
-#include "Shaders/wgsl/OutlineFrag.wgsl.h"
-#include "Shaders/wgsl/UI/SlugVert.wgsl.h"
-#include "Shaders/wgsl/Slug2DVert.wgsl.h"
-#include "Shaders/wgsl/UI/SlugFrag.wgsl.h"
-#include "Shaders/wgsl/UI/UIShapeVert.wgsl.h"
-#include "Shaders/wgsl/UI/UIShapeFrag.wgsl.h"
-#include "Shaders/wgsl/UI/UIImageVert.wgsl.h"
-#include "Shaders/wgsl/UI/UIImageFrag.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/TonemapCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/PostSPDCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/BloomUpsampleCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/DOFGatherCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/SkyCompositeCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/GodRayCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/FroxelInjectCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/FroxelIntegrateCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/AutoExposureAdaptCompute.wgsl.h"
-#include "Shaders/wgsl/PreProcessing/HiZBuildCompute.wgsl.h"
-#include "Shaders/wgsl/PreProcessing/HiZDownscaleSPDCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/HBAOCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/HBAOBlurCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/ContactShadowsCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/MLAAEdgeMaskCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/MLAALineLengthCompute.wgsl.h"
-#include "Shaders/wgsl/PostProcessing/MLAABlendCompute.wgsl.h"
-#include "Shaders/wgsl/SurfaceDepthOnlyVert.wgsl.h"
-#include "Shaders/wgsl/SurfaceDepthOnlyFrag.wgsl.h"
-#include "Shaders/wgsl/TerrainDepthOnlyFrag.wgsl.h"
-#include "Shaders/wgsl/TerrainShadowFrag.wgsl.h"
-#include "Shaders/wgsl/SkinnedDepthOnlyVert.wgsl.h"
-#include "Shaders/wgsl/SkinnedDepthOnlyFrag.wgsl.h"
-#include "Shaders/wgsl/Shadow/SurfaceShadowDepthOnlyVert.wgsl.h"
-#include "Shaders/wgsl/Shadow/SurfaceShadowDepthOnlyFrag.wgsl.h"
-#include "Shaders/wgsl/Shadow/SkinnedShadowDepthOnlyVert.wgsl.h"
-#include "Shaders/wgsl/Shadow/SkinnedShadowDepthOnlyFrag.wgsl.h"
-#include "Shaders/wgsl/Shadow/SurfacePointShadowDepthOnlyVert.wgsl.h"
-#include "Shaders/wgsl/Shadow/SurfacePointShadowDepthOnlyFrag.wgsl.h"
-#include "Shaders/wgsl/Shadow/SkinnedPointShadowDepthOnlyVert.wgsl.h"
-#include "Shaders/wgsl/Shadow/SkinnedPointShadowDepthOnlyFrag.wgsl.h"
-#include "Shaders/wgsl/Shadow/SurfaceSpotShadowDepthOnlyVert.wgsl.h"
-#include "Shaders/wgsl/Shadow/SkinnedSpotShadowDepthOnlyVert.wgsl.h"
-#define Shaders_AnimationCompute_spv Shaders_Animation_AnimationCompute_wgsl
-#define Shaders_AnimationCompute_spv_size Shaders_Animation_AnimationCompute_wgsl_size
-#define Shaders_CullDrawArgsCompute_spv Shaders_PreProcessing_CullDrawArgsCompute_wgsl
-#define Shaders_CullDrawArgsCompute_spv_size Shaders_PreProcessing_CullDrawArgsCompute_wgsl_size
-#define Shaders_BuildLightGridCompute_spv Shaders_PreProcessing_BuildLightGridCompute_wgsl
-#define Shaders_BuildLightGridCompute_spv_size Shaders_PreProcessing_BuildLightGridCompute_wgsl_size
-#define Shaders_TonemapCompute_spv Shaders_PostProcessing_TonemapCompute_wgsl
-#define Shaders_TonemapCompute_spv_size Shaders_PostProcessing_TonemapCompute_wgsl_size
-#define Shaders_PostSPDCompute_spv Shaders_PostProcessing_PostSPDCompute_wgsl
-#define Shaders_PostSPDCompute_spv_size Shaders_PostProcessing_PostSPDCompute_wgsl_size
-#define Shaders_BloomUpsampleCompute_spv Shaders_PostProcessing_BloomUpsampleCompute_wgsl
-#define Shaders_BloomUpsampleCompute_spv_size Shaders_PostProcessing_BloomUpsampleCompute_wgsl_size
-#define Shaders_SkyCompositeCompute_spv Shaders_PostProcessing_SkyCompositeCompute_wgsl
-#define Shaders_SkyCompositeCompute_spv_size Shaders_PostProcessing_SkyCompositeCompute_wgsl_size
-#define Shaders_GodRayCompute_spv Shaders_PostProcessing_GodRayCompute_wgsl
-#define Shaders_GodRayCompute_spv_size Shaders_PostProcessing_GodRayCompute_wgsl_size
-#define Shaders_FroxelInjectCompute_spv Shaders_PostProcessing_FroxelInjectCompute_wgsl
-#define Shaders_FroxelInjectCompute_spv_size Shaders_PostProcessing_FroxelInjectCompute_wgsl_size
-#define Shaders_FroxelIntegrateCompute_spv Shaders_PostProcessing_FroxelIntegrateCompute_wgsl
-#define Shaders_FroxelIntegrateCompute_spv_size Shaders_PostProcessing_FroxelIntegrateCompute_wgsl_size
-#define Shaders_DOFGatherCompute_spv Shaders_PostProcessing_DOFGatherCompute_wgsl
-#define Shaders_DOFGatherCompute_spv_size Shaders_PostProcessing_DOFGatherCompute_wgsl_size
-#define Shaders_AutoExposureAdaptCompute_spv Shaders_PostProcessing_AutoExposureAdaptCompute_wgsl
-#define Shaders_AutoExposureAdaptCompute_spv_size Shaders_PostProcessing_AutoExposureAdaptCompute_wgsl_size
-#define Shaders_HiZBuildCompute_spv Shaders_PreProcessing_HiZBuildCompute_wgsl
-#define Shaders_HiZBuildCompute_spv_size Shaders_PreProcessing_HiZBuildCompute_wgsl_size
-#define Shaders_HiZDownscaleSPDCompute_spv Shaders_PreProcessing_HiZDownscaleSPDCompute_wgsl
-#define Shaders_HiZDownscaleSPDCompute_spv_size Shaders_PreProcessing_HiZDownscaleSPDCompute_wgsl_size
-#define Shaders_HBAOCompute_spv Shaders_PostProcessing_HBAOCompute_wgsl
-#define Shaders_HBAOCompute_spv_size Shaders_PostProcessing_HBAOCompute_wgsl_size
-#define Shaders_HBAOBlurCompute_spv Shaders_PostProcessing_HBAOBlurCompute_wgsl
-#define Shaders_HBAOBlurCompute_spv_size Shaders_PostProcessing_HBAOBlurCompute_wgsl_size
-#define Shaders_ContactShadowsCompute_spv Shaders_PostProcessing_ContactShadowsCompute_wgsl
-#define Shaders_ContactShadowsCompute_spv_size Shaders_PostProcessing_ContactShadowsCompute_wgsl_size
-#define Shaders_MLAAEdgeMaskCompute_spv Shaders_PostProcessing_MLAAEdgeMaskCompute_wgsl
-#define Shaders_MLAAEdgeMaskCompute_spv_size Shaders_PostProcessing_MLAAEdgeMaskCompute_wgsl_size
-#define Shaders_MLAALineLengthCompute_spv Shaders_PostProcessing_MLAALineLengthCompute_wgsl
-#define Shaders_MLAALineLengthCompute_spv_size Shaders_PostProcessing_MLAALineLengthCompute_wgsl_size
-#define Shaders_MLAABlendCompute_spv Shaders_PostProcessing_MLAABlendCompute_wgsl
-#define Shaders_MLAABlendCompute_spv_size Shaders_PostProcessing_MLAABlendCompute_wgsl_size
-#define Shaders_SlugVert_spv Shaders_UI_SlugVert_wgsl
-#define Shaders_SlugVert_spv_size Shaders_UI_SlugVert_wgsl_size
-#define Shaders_SlugFrag_spv Shaders_UI_SlugFrag_wgsl
-#define Shaders_SlugFrag_spv_size Shaders_UI_SlugFrag_wgsl_size
-#define Shaders_UIShapeVert_spv Shaders_UI_UIShapeVert_wgsl
-#define Shaders_UIShapeVert_spv_size Shaders_UI_UIShapeVert_wgsl_size
-#define Shaders_UIShapeFrag_spv Shaders_UI_UIShapeFrag_wgsl
-#define Shaders_UIShapeFrag_spv_size Shaders_UI_UIShapeFrag_wgsl_size
-#define Shaders_UIImageVert_spv Shaders_UI_UIImageVert_wgsl
-#define Shaders_UIImageVert_spv_size Shaders_UI_UIImageVert_wgsl_size
-#define Shaders_UIImageFrag_spv Shaders_UI_UIImageFrag_wgsl
-#define Shaders_UIImageFrag_spv_size Shaders_UI_UIImageFrag_wgsl_size
-#define Shaders_SurfaceShadowDepthOnlyVert_spv Shaders_Shadow_SurfaceShadowDepthOnlyVert_wgsl
-#define Shaders_SurfaceShadowDepthOnlyVert_spv_size Shaders_Shadow_SurfaceShadowDepthOnlyVert_wgsl_size
-#define Shaders_SurfaceShadowDepthOnlyFrag_spv Shaders_Shadow_SurfaceShadowDepthOnlyFrag_wgsl
-#define Shaders_SurfaceShadowDepthOnlyFrag_spv_size Shaders_Shadow_SurfaceShadowDepthOnlyFrag_wgsl_size
-#define Shaders_SkinnedShadowDepthOnlyVert_spv Shaders_Shadow_SkinnedShadowDepthOnlyVert_wgsl
-#define Shaders_SkinnedShadowDepthOnlyVert_spv_size Shaders_Shadow_SkinnedShadowDepthOnlyVert_wgsl_size
-#define Shaders_SkinnedShadowDepthOnlyFrag_spv Shaders_Shadow_SkinnedShadowDepthOnlyFrag_wgsl
-#define Shaders_SkinnedShadowDepthOnlyFrag_spv_size Shaders_Shadow_SkinnedShadowDepthOnlyFrag_wgsl_size
-#define Shaders_SurfacePointShadowDepthOnlyVert_spv Shaders_Shadow_SurfacePointShadowDepthOnlyVert_wgsl
-#define Shaders_SurfacePointShadowDepthOnlyVert_spv_size Shaders_Shadow_SurfacePointShadowDepthOnlyVert_wgsl_size
-#define Shaders_SurfacePointShadowDepthOnlyFrag_spv Shaders_Shadow_SurfacePointShadowDepthOnlyFrag_wgsl
-#define Shaders_SurfacePointShadowDepthOnlyFrag_spv_size Shaders_Shadow_SurfacePointShadowDepthOnlyFrag_wgsl_size
-#define Shaders_SkinnedPointShadowDepthOnlyVert_spv Shaders_Shadow_SkinnedPointShadowDepthOnlyVert_wgsl
-#define Shaders_SkinnedPointShadowDepthOnlyVert_spv_size Shaders_Shadow_SkinnedPointShadowDepthOnlyVert_wgsl_size
-#define Shaders_SkinnedPointShadowDepthOnlyFrag_spv Shaders_Shadow_SkinnedPointShadowDepthOnlyFrag_wgsl
-#define Shaders_SkinnedPointShadowDepthOnlyFrag_spv_size Shaders_Shadow_SkinnedPointShadowDepthOnlyFrag_wgsl_size
-extern const unsigned int Shaders_TerrainDepthOnlyFrag_wgsl_size;
-extern const unsigned char Shaders_TerrainDepthOnlyFrag_wgsl[];
-#define Shaders_SurfaceForwardFrag_spv Shaders_SurfaceForwardFrag_wgsl
-#define Shaders_SurfaceForwardFrag_spv_size Shaders_SurfaceForwardFrag_wgsl_size
-#define Shaders_SurfaceForwardVert_spv Shaders_SurfaceForwardVert_wgsl
-#define Shaders_SurfaceForwardVert_spv_size Shaders_SurfaceForwardVert_wgsl_size
-#define Shaders_FoliageForwardVert_spv Shaders_FoliageForwardVert_wgsl
-#define Shaders_FoliageForwardVert_spv_size Shaders_FoliageForwardVert_wgsl_size
-#define Shaders_FoliageForwardFrag_spv Shaders_FoliageForwardFrag_wgsl
-#define Shaders_FoliageForwardFrag_spv_size Shaders_FoliageForwardFrag_wgsl_size
-#define Shaders_FoliageDepthOnlyVert_spv Shaders_FoliageDepthOnlyVert_wgsl
-#define Shaders_FoliageDepthOnlyVert_spv_size Shaders_FoliageDepthOnlyVert_wgsl_size
-#define Shaders_Shadow_FoliageShadowDepthOnlyVert_spv Shaders_Shadow_FoliageShadowDepthOnlyVert_wgsl
-#define Shaders_Shadow_FoliageShadowDepthOnlyVert_spv_size Shaders_Shadow_FoliageShadowDepthOnlyVert_wgsl_size
-#define Shaders_SkinnedForwardFrag_spv Shaders_SkinnedForwardFrag_wgsl
-#define Shaders_SkinnedForwardFrag_spv_size Shaders_SkinnedForwardFrag_wgsl_size
-#define Shaders_SkinnedForwardVert_spv Shaders_SkinnedForwardVert_wgsl
-#define Shaders_SkinnedForwardVert_spv_size Shaders_SkinnedForwardVert_wgsl_size
-#define Shaders_ReconstructNormalCompute_spv Shaders_ReconstructNormalCompute_wgsl
-#define Shaders_ReconstructNormalCompute_spv_size Shaders_ReconstructNormalCompute_wgsl_size
-#define Shaders_PreProcessing_BuildLightGridCompute_spv Shaders_PreProcessing_BuildLightGridCompute_wgsl
-#define Shaders_PreProcessing_BuildLightGridCompute_spv_size Shaders_PreProcessing_BuildLightGridCompute_wgsl_size
-#define Shaders_PreProcessing_CullDrawArgsCompute_spv Shaders_PreProcessing_CullDrawArgsCompute_wgsl
-#define Shaders_PreProcessing_CullDrawArgsCompute_spv_size Shaders_PreProcessing_CullDrawArgsCompute_wgsl_size
-#define Shaders_Animation_AnimationCompute_spv Shaders_Animation_AnimationCompute_wgsl
-#define Shaders_Animation_AnimationCompute_spv_size Shaders_Animation_AnimationCompute_wgsl_size
-#define Shaders_LineDebugVert_spv Shaders_LineDebugVert_wgsl
-#define Shaders_LineDebugVert_spv_size Shaders_LineDebugVert_wgsl_size
-#define Shaders_LineDebugFrag_spv Shaders_LineDebugFrag_wgsl
-#define Shaders_LineDebugFrag_spv_size Shaders_LineDebugFrag_wgsl_size
-#define Shaders_TerrainChunkVert_spv Shaders_TerrainChunkVert_wgsl
-#define Shaders_TerrainChunkVert_spv_size Shaders_TerrainChunkVert_wgsl_size
-#define Shaders_TerrainChunkFrag_spv Shaders_TerrainChunkFrag_wgsl
-#define Shaders_TerrainChunkFrag_spv_size Shaders_TerrainChunkFrag_wgsl_size
-#define Shaders_OutlineVert_spv Shaders_OutlineVert_wgsl
-#define Shaders_OutlineVert_spv_size Shaders_OutlineVert_wgsl_size
-#define Shaders_OutlineFrag_spv Shaders_OutlineFrag_wgsl
-#define Shaders_OutlineFrag_spv_size Shaders_OutlineFrag_wgsl_size
-#define Shaders_UI_SlugVert_spv Shaders_UI_SlugVert_wgsl
-#define Shaders_UI_SlugVert_spv_size Shaders_UI_SlugVert_wgsl_size
-#define Shaders_Slug2DVert_spv Shaders_Slug2DVert_wgsl
-#define Shaders_Slug2DVert_spv_size Shaders_Slug2DVert_wgsl_size
-#define Shaders_UI_SlugFrag_spv Shaders_UI_SlugFrag_wgsl
-#define Shaders_UI_SlugFrag_spv_size Shaders_UI_SlugFrag_wgsl_size
-#define Shaders_UI_UIShapeVert_spv Shaders_UI_UIShapeVert_wgsl
-#define Shaders_UI_UIShapeVert_spv_size Shaders_UI_UIShapeVert_wgsl_size
-#define Shaders_UI_UIShapeFrag_spv Shaders_UI_UIShapeFrag_wgsl
-#define Shaders_UI_UIShapeFrag_spv_size Shaders_UI_UIShapeFrag_wgsl_size
-#define Shaders_UI_UIImageVert_spv Shaders_UI_UIImageVert_wgsl
-#define Shaders_UI_UIImageVert_spv_size Shaders_UI_UIImageVert_wgsl_size
-#define Shaders_UI_UIImageFrag_spv Shaders_UI_UIImageFrag_wgsl
-#define Shaders_UI_UIImageFrag_spv_size Shaders_UI_UIImageFrag_wgsl_size
-#define Shaders_PostProcessing_TonemapCompute_spv Shaders_PostProcessing_TonemapCompute_wgsl
-#define Shaders_PostProcessing_TonemapCompute_spv_size Shaders_PostProcessing_TonemapCompute_wgsl_size
-#define Shaders_PostProcessing_PostSPDCompute_spv Shaders_PostProcessing_PostSPDCompute_wgsl
-#define Shaders_PostProcessing_PostSPDCompute_spv_size Shaders_PostProcessing_PostSPDCompute_wgsl_size
-#define Shaders_PostProcessing_BloomUpsampleCompute_spv Shaders_PostProcessing_BloomUpsampleCompute_wgsl
-#define Shaders_PostProcessing_BloomUpsampleCompute_spv_size Shaders_PostProcessing_BloomUpsampleCompute_wgsl_size
-#define Shaders_PostProcessing_DOFGatherCompute_spv Shaders_PostProcessing_DOFGatherCompute_wgsl
-#define Shaders_PostProcessing_DOFGatherCompute_spv_size Shaders_PostProcessing_DOFGatherCompute_wgsl_size
-#define Shaders_PostProcessing_SkyCompositeCompute_spv Shaders_PostProcessing_SkyCompositeCompute_wgsl
-#define Shaders_PostProcessing_SkyCompositeCompute_spv_size Shaders_PostProcessing_SkyCompositeCompute_wgsl_size
-#define Shaders_PostProcessing_GodRayCompute_spv Shaders_PostProcessing_GodRayCompute_wgsl
-#define Shaders_PostProcessing_GodRayCompute_spv_size Shaders_PostProcessing_GodRayCompute_wgsl_size
-#define Shaders_PostProcessing_FroxelInjectCompute_spv Shaders_PostProcessing_FroxelInjectCompute_wgsl
-#define Shaders_PostProcessing_FroxelInjectCompute_spv_size Shaders_PostProcessing_FroxelInjectCompute_wgsl_size
-#define Shaders_PostProcessing_FroxelIntegrateCompute_spv Shaders_PostProcessing_FroxelIntegrateCompute_wgsl
-#define Shaders_PostProcessing_FroxelIntegrateCompute_spv_size Shaders_PostProcessing_FroxelIntegrateCompute_wgsl_size
-#define Shaders_PostProcessing_AutoExposureAdaptCompute_spv Shaders_PostProcessing_AutoExposureAdaptCompute_wgsl
-#define Shaders_PostProcessing_AutoExposureAdaptCompute_spv_size Shaders_PostProcessing_AutoExposureAdaptCompute_wgsl_size
-#define Shaders_PreProcessing_HiZBuildCompute_spv Shaders_PreProcessing_HiZBuildCompute_wgsl
-#define Shaders_PreProcessing_HiZBuildCompute_spv_size Shaders_PreProcessing_HiZBuildCompute_wgsl_size
-#define Shaders_PreProcessing_HiZDownscaleSPDCompute_spv Shaders_PreProcessing_HiZDownscaleSPDCompute_wgsl
-#define Shaders_PreProcessing_HiZDownscaleSPDCompute_spv_size Shaders_PreProcessing_HiZDownscaleSPDCompute_wgsl_size
-#define Shaders_PostProcessing_HBAOCompute_spv Shaders_PostProcessing_HBAOCompute_wgsl
-#define Shaders_PostProcessing_HBAOCompute_spv_size Shaders_PostProcessing_HBAOCompute_wgsl_size
-#define Shaders_PostProcessing_HBAOBlurCompute_spv Shaders_PostProcessing_HBAOBlurCompute_wgsl
-#define Shaders_PostProcessing_HBAOBlurCompute_spv_size Shaders_PostProcessing_HBAOBlurCompute_wgsl_size
-#define Shaders_PostProcessing_ContactShadowsCompute_spv Shaders_PostProcessing_ContactShadowsCompute_wgsl
-#define Shaders_PostProcessing_ContactShadowsCompute_spv_size Shaders_PostProcessing_ContactShadowsCompute_wgsl_size
-#define Shaders_PostProcessing_MLAAEdgeMaskCompute_spv Shaders_PostProcessing_MLAAEdgeMaskCompute_wgsl
-#define Shaders_PostProcessing_MLAAEdgeMaskCompute_spv_size Shaders_PostProcessing_MLAAEdgeMaskCompute_wgsl_size
-#define Shaders_PostProcessing_MLAALineLengthCompute_spv Shaders_PostProcessing_MLAALineLengthCompute_wgsl
-#define Shaders_PostProcessing_MLAALineLengthCompute_spv_size Shaders_PostProcessing_MLAALineLengthCompute_wgsl_size
-#define Shaders_PostProcessing_MLAABlendCompute_spv Shaders_PostProcessing_MLAABlendCompute_wgsl
-#define Shaders_PostProcessing_MLAABlendCompute_spv_size Shaders_PostProcessing_MLAABlendCompute_wgsl_size
-#define Shaders_SurfaceDepthOnlyVert_spv Shaders_SurfaceDepthOnlyVert_wgsl
-#define Shaders_SurfaceDepthOnlyVert_spv_size Shaders_SurfaceDepthOnlyVert_wgsl_size
-#define Shaders_SurfaceDepthOnlyFrag_spv Shaders_SurfaceDepthOnlyFrag_wgsl
-#define Shaders_SurfaceDepthOnlyFrag_spv_size Shaders_SurfaceDepthOnlyFrag_wgsl_size
-#define Shaders_TerrainDepthOnlyFrag_spv Shaders_TerrainDepthOnlyFrag_wgsl
-#define Shaders_TerrainDepthOnlyFrag_spv_size Shaders_TerrainDepthOnlyFrag_wgsl_size
-#define Shaders_TerrainShadowFrag_spv Shaders_TerrainShadowFrag_wgsl
-#define Shaders_TerrainShadowFrag_spv_size Shaders_TerrainShadowFrag_wgsl_size
-#define Shaders_SkinnedDepthOnlyVert_spv Shaders_SkinnedDepthOnlyVert_wgsl
-#define Shaders_SkinnedDepthOnlyVert_spv_size Shaders_SkinnedDepthOnlyVert_wgsl_size
-#define Shaders_SkinnedDepthOnlyFrag_spv Shaders_SkinnedDepthOnlyFrag_wgsl
-#define Shaders_SkinnedDepthOnlyFrag_spv_size Shaders_SkinnedDepthOnlyFrag_wgsl_size
-#define Shaders_Shadow_SurfaceShadowDepthOnlyVert_spv Shaders_Shadow_SurfaceShadowDepthOnlyVert_wgsl
-#define Shaders_Shadow_SurfaceShadowDepthOnlyVert_spv_size Shaders_Shadow_SurfaceShadowDepthOnlyVert_wgsl_size
-#define Shaders_Shadow_SurfaceShadowDepthOnlyFrag_spv Shaders_Shadow_SurfaceShadowDepthOnlyFrag_wgsl
-#define Shaders_Shadow_SurfaceShadowDepthOnlyFrag_spv_size Shaders_Shadow_SurfaceShadowDepthOnlyFrag_wgsl_size
-#define Shaders_Shadow_SkinnedShadowDepthOnlyVert_spv Shaders_Shadow_SkinnedShadowDepthOnlyVert_wgsl
-#define Shaders_Shadow_SkinnedShadowDepthOnlyVert_spv_size Shaders_Shadow_SkinnedShadowDepthOnlyVert_wgsl_size
-#define Shaders_Shadow_SkinnedShadowDepthOnlyFrag_spv Shaders_Shadow_SkinnedShadowDepthOnlyFrag_wgsl
-#define Shaders_Shadow_SkinnedShadowDepthOnlyFrag_spv_size Shaders_Shadow_SkinnedShadowDepthOnlyFrag_wgsl_size
-#define Shaders_Shadow_SurfacePointShadowDepthOnlyVert_spv Shaders_Shadow_SurfacePointShadowDepthOnlyVert_wgsl
-#define Shaders_Shadow_SurfacePointShadowDepthOnlyVert_spv_size Shaders_Shadow_SurfacePointShadowDepthOnlyVert_wgsl_size
-#define Shaders_Shadow_SurfacePointShadowDepthOnlyFrag_spv Shaders_Shadow_SurfacePointShadowDepthOnlyFrag_wgsl
-#define Shaders_Shadow_SurfacePointShadowDepthOnlyFrag_spv_size Shaders_Shadow_SurfacePointShadowDepthOnlyFrag_wgsl_size
-#define Shaders_Shadow_SkinnedPointShadowDepthOnlyVert_spv Shaders_Shadow_SkinnedPointShadowDepthOnlyVert_wgsl
-#define Shaders_Shadow_SkinnedPointShadowDepthOnlyVert_spv_size Shaders_Shadow_SkinnedPointShadowDepthOnlyVert_wgsl_size
-#define Shaders_Shadow_SkinnedPointShadowDepthOnlyFrag_spv Shaders_Shadow_SkinnedPointShadowDepthOnlyFrag_wgsl
-#define Shaders_Shadow_SkinnedPointShadowDepthOnlyFrag_spv_size Shaders_Shadow_SkinnedPointShadowDepthOnlyFrag_wgsl_size
-#define Shaders_Shadow_SurfaceSpotShadowDepthOnlyVert_spv Shaders_Shadow_SurfaceSpotShadowDepthOnlyVert_wgsl
-#define Shaders_Shadow_SurfaceSpotShadowDepthOnlyVert_spv_size Shaders_Shadow_SurfaceSpotShadowDepthOnlyVert_wgsl_size
-#define Shaders_Shadow_SkinnedSpotShadowDepthOnlyVert_spv Shaders_Shadow_SkinnedSpotShadowDepthOnlyVert_wgsl
-#define Shaders_Shadow_SkinnedSpotShadowDepthOnlyVert_spv_size Shaders_Shadow_SkinnedSpotShadowDepthOnlyVert_wgsl_size
-#elif defined(PLATFORM_WINDOWS)
-#include "Shaders/spv/SurfaceForwardFrag.spv.h"
-#include "Shaders/spv/SurfaceForwardVert.spv.h"
-#include "Shaders/spv/FoliageForwardVert.spv.h"
-#include "Shaders/spv/FoliageForwardFrag.spv.h"
-#include "Shaders/spv/FoliageDepthOnlyVert.spv.h"
-#include "Shaders/spv/Shadow/FoliageShadowDepthOnlyVert.spv.h"
-#include "Shaders/spv/SkinnedForwardFrag.spv.h"
-#include "Shaders/spv/SkinnedForwardVert.spv.h"
-#include "Shaders/spv/ReconstructNormalCompute.spv.h"
-#include "Shaders/spv/PreProcessing/BuildLightGridCompute.spv.h"
-#include "Shaders/spv/PreProcessing/CullDrawArgsCompute.spv.h"
-#include "Shaders/spv/Animation/AnimationCompute.spv.h"
-#include "Shaders/spv/LineDebugVert.spv.h"
-#include "Shaders/spv/LineDebugFrag.spv.h"
-#include "Shaders/spv/TerrainChunkVert.spv.h"
-#include "Shaders/spv/TerrainChunkFrag.spv.h"
-#include "Shaders/spv/OutlineVert.spv.h"
-#include "Shaders/spv/OutlineFrag.spv.h"
-#include "Shaders/spv/UI/SlugVert.spv.h"
-#include "Shaders/spv/Slug2DVert.spv.h"
-#include "Shaders/spv/UI/SlugFrag.spv.h"
-#include "Shaders/spv/UI/UIShapeVert.spv.h"
-#include "Shaders/spv/UI/UIShapeFrag.spv.h"
-#include "Shaders/spv/UI/UIImageVert.spv.h"
-#include "Shaders/spv/UI/UIImageFrag.spv.h"
-#include "Shaders/spv/PostProcessing/TonemapCompute.spv.h"
-#include "Shaders/spv/PostProcessing/PostSPDCompute.spv.h"
-#include "Shaders/spv/PostProcessing/BloomUpsampleCompute.spv.h"
-#include "Shaders/spv/PostProcessing/DOFGatherCompute.spv.h"
-#include "Shaders/spv/PostProcessing/SkyCompositeCompute.spv.h"
-#include "Shaders/spv/PostProcessing/GodRayCompute.spv.h"
-#include "Shaders/spv/PostProcessing/FroxelInjectCompute.spv.h"
-#include "Shaders/spv/PostProcessing/FroxelIntegrateCompute.spv.h"
-#include "Shaders/spv/PostProcessing/AutoExposureAdaptCompute.spv.h"
-#include "Shaders/spv/PreProcessing/HiZBuildCompute.spv.h"
-#include "Shaders/spv/PreProcessing/HiZDownscaleSPDCompute.spv.h"
-#include "Shaders/spv/PostProcessing/HBAOCompute.spv.h"
-#include "Shaders/spv/PostProcessing/HBAOBlurCompute.spv.h"
-#include "Shaders/spv/PostProcessing/ContactShadowsCompute.spv.h"
-#include "Shaders/spv/PostProcessing/MLAAEdgeMaskCompute.spv.h"
-#include "Shaders/spv/PostProcessing/MLAALineLengthCompute.spv.h"
-#include "Shaders/spv/PostProcessing/MLAABlendCompute.spv.h"
-#include "Shaders/spv/SurfaceDepthOnlyVert.spv.h"
-#include "Shaders/spv/SurfaceDepthOnlyFrag.spv.h"
-#include "Shaders/spv/TerrainDepthOnlyFrag.spv.h"
-#include "Shaders/spv/TerrainShadowFrag.spv.h"
-#include "Shaders/spv/SkinnedDepthOnlyVert.spv.h"
-#include "Shaders/spv/SkinnedDepthOnlyFrag.spv.h"
-#include "Shaders/spv/Shadow/SurfaceShadowDepthOnlyVert.spv.h"
-#include "Shaders/spv/Shadow/SurfaceShadowDepthOnlyFrag.spv.h"
-#include "Shaders/spv/Shadow/SkinnedShadowDepthOnlyVert.spv.h"
-#include "Shaders/spv/Shadow/SkinnedShadowDepthOnlyFrag.spv.h"
-#include "Shaders/spv/Shadow/SurfacePointShadowDepthOnlyVert.spv.h"
-#include "Shaders/spv/Shadow/SurfacePointShadowDepthOnlyFrag.spv.h"
-#include "Shaders/spv/Shadow/SkinnedPointShadowDepthOnlyVert.spv.h"
-#include "Shaders/spv/Shadow/SkinnedPointShadowDepthOnlyFrag.spv.h"
-#include "Shaders/spv/Shadow/SurfaceSpotShadowDepthOnlyVert.spv.h"
-#include "Shaders/spv/Shadow/SkinnedSpotShadowDepthOnlyVert.spv.h"
-#define Shaders_AnimationCompute_spv Shaders_Animation_AnimationCompute_spv
-#define Shaders_AnimationCompute_spv_size Shaders_Animation_AnimationCompute_spv_size
-#define Shaders_CullDrawArgsCompute_spv Shaders_PreProcessing_CullDrawArgsCompute_spv
-#define Shaders_CullDrawArgsCompute_spv_size Shaders_PreProcessing_CullDrawArgsCompute_spv_size
-#define Shaders_BuildLightGridCompute_spv Shaders_PreProcessing_BuildLightGridCompute_spv
-#define Shaders_BuildLightGridCompute_spv_size Shaders_PreProcessing_BuildLightGridCompute_spv_size
-#define Shaders_TonemapCompute_spv Shaders_PostProcessing_TonemapCompute_spv
-#define Shaders_TonemapCompute_spv_size Shaders_PostProcessing_TonemapCompute_spv_size
-#define Shaders_PostSPDCompute_spv Shaders_PostProcessing_PostSPDCompute_spv
-#define Shaders_PostSPDCompute_spv_size Shaders_PostProcessing_PostSPDCompute_spv_size
-#define Shaders_BloomUpsampleCompute_spv Shaders_PostProcessing_BloomUpsampleCompute_spv
-#define Shaders_BloomUpsampleCompute_spv_size Shaders_PostProcessing_BloomUpsampleCompute_spv_size
-#define Shaders_SkyCompositeCompute_spv Shaders_PostProcessing_SkyCompositeCompute_spv
-#define Shaders_SkyCompositeCompute_spv_size Shaders_PostProcessing_SkyCompositeCompute_spv_size
-#define Shaders_GodRayCompute_spv Shaders_PostProcessing_GodRayCompute_spv
-#define Shaders_GodRayCompute_spv_size Shaders_PostProcessing_GodRayCompute_spv_size
-#define Shaders_FroxelInjectCompute_spv Shaders_PostProcessing_FroxelInjectCompute_spv
-#define Shaders_FroxelInjectCompute_spv_size Shaders_PostProcessing_FroxelInjectCompute_spv_size
-#define Shaders_FroxelIntegrateCompute_spv Shaders_PostProcessing_FroxelIntegrateCompute_spv
-#define Shaders_FroxelIntegrateCompute_spv_size Shaders_PostProcessing_FroxelIntegrateCompute_spv_size
-#define Shaders_DOFGatherCompute_spv Shaders_PostProcessing_DOFGatherCompute_spv
-#define Shaders_DOFGatherCompute_spv_size Shaders_PostProcessing_DOFGatherCompute_spv_size
-#define Shaders_AutoExposureAdaptCompute_spv Shaders_PostProcessing_AutoExposureAdaptCompute_spv
-#define Shaders_AutoExposureAdaptCompute_spv_size Shaders_PostProcessing_AutoExposureAdaptCompute_spv_size
-#define Shaders_HiZBuildCompute_spv Shaders_PreProcessing_HiZBuildCompute_spv
-#define Shaders_HiZBuildCompute_spv_size Shaders_PreProcessing_HiZBuildCompute_spv_size
-#define Shaders_HiZDownscaleSPDCompute_spv Shaders_PreProcessing_HiZDownscaleSPDCompute_spv
-#define Shaders_HiZDownscaleSPDCompute_spv_size Shaders_PreProcessing_HiZDownscaleSPDCompute_spv_size
-#define Shaders_HBAOCompute_spv Shaders_PostProcessing_HBAOCompute_spv
-#define Shaders_HBAOCompute_spv_size Shaders_PostProcessing_HBAOCompute_spv_size
-#define Shaders_HBAOBlurCompute_spv Shaders_PostProcessing_HBAOBlurCompute_spv
-#define Shaders_HBAOBlurCompute_spv_size Shaders_PostProcessing_HBAOBlurCompute_spv_size
-#define Shaders_ContactShadowsCompute_spv Shaders_PostProcessing_ContactShadowsCompute_spv
-#define Shaders_ContactShadowsCompute_spv_size Shaders_PostProcessing_ContactShadowsCompute_spv_size
-#define Shaders_MLAAEdgeMaskCompute_spv Shaders_PostProcessing_MLAAEdgeMaskCompute_spv
-#define Shaders_MLAAEdgeMaskCompute_spv_size Shaders_PostProcessing_MLAAEdgeMaskCompute_spv_size
-#define Shaders_MLAALineLengthCompute_spv Shaders_PostProcessing_MLAALineLengthCompute_spv
-#define Shaders_MLAALineLengthCompute_spv_size Shaders_PostProcessing_MLAALineLengthCompute_spv_size
-#define Shaders_MLAABlendCompute_spv Shaders_PostProcessing_MLAABlendCompute_spv
-#define Shaders_MLAABlendCompute_spv_size Shaders_PostProcessing_MLAABlendCompute_spv_size
-#define Shaders_SlugVert_spv Shaders_UI_SlugVert_spv
-#define Shaders_SlugVert_spv_size Shaders_UI_SlugVert_spv_size
-#define Shaders_SlugFrag_spv Shaders_UI_SlugFrag_spv
-#define Shaders_SlugFrag_spv_size Shaders_UI_SlugFrag_spv_size
-#define Shaders_UIShapeVert_spv Shaders_UI_UIShapeVert_spv
-#define Shaders_UIShapeVert_spv_size Shaders_UI_UIShapeVert_spv_size
-#define Shaders_UIShapeFrag_spv Shaders_UI_UIShapeFrag_spv
-#define Shaders_UIShapeFrag_spv_size Shaders_UI_UIShapeFrag_spv_size
-#define Shaders_UIImageVert_spv Shaders_UI_UIImageVert_spv
-#define Shaders_UIImageVert_spv_size Shaders_UI_UIImageVert_spv_size
-#define Shaders_UIImageFrag_spv Shaders_UI_UIImageFrag_spv
-#define Shaders_UIImageFrag_spv_size Shaders_UI_UIImageFrag_spv_size
-#define Shaders_SurfaceShadowDepthOnlyVert_spv Shaders_Shadow_SurfaceShadowDepthOnlyVert_spv
-#define Shaders_SurfaceShadowDepthOnlyVert_spv_size Shaders_Shadow_SurfaceShadowDepthOnlyVert_spv_size
-#define Shaders_SurfaceShadowDepthOnlyFrag_spv Shaders_Shadow_SurfaceShadowDepthOnlyFrag_spv
-#define Shaders_SurfaceShadowDepthOnlyFrag_spv_size Shaders_Shadow_SurfaceShadowDepthOnlyFrag_spv_size
-#define Shaders_SkinnedShadowDepthOnlyVert_spv Shaders_Shadow_SkinnedShadowDepthOnlyVert_spv
-#define Shaders_SkinnedShadowDepthOnlyVert_spv_size Shaders_Shadow_SkinnedShadowDepthOnlyVert_spv_size
-#define Shaders_SkinnedShadowDepthOnlyFrag_spv Shaders_Shadow_SkinnedShadowDepthOnlyFrag_spv
-#define Shaders_SkinnedShadowDepthOnlyFrag_spv_size Shaders_Shadow_SkinnedShadowDepthOnlyFrag_spv_size
-#define Shaders_SurfacePointShadowDepthOnlyVert_spv Shaders_Shadow_SurfacePointShadowDepthOnlyVert_spv
-#define Shaders_SurfacePointShadowDepthOnlyVert_spv_size Shaders_Shadow_SurfacePointShadowDepthOnlyVert_spv_size
-#define Shaders_SurfacePointShadowDepthOnlyFrag_spv Shaders_Shadow_SurfacePointShadowDepthOnlyFrag_spv
-#define Shaders_SurfacePointShadowDepthOnlyFrag_spv_size Shaders_Shadow_SurfacePointShadowDepthOnlyFrag_spv_size
-#define Shaders_SkinnedPointShadowDepthOnlyVert_spv Shaders_Shadow_SkinnedPointShadowDepthOnlyVert_spv
-#define Shaders_SkinnedPointShadowDepthOnlyVert_spv_size Shaders_Shadow_SkinnedPointShadowDepthOnlyVert_spv_size
-#define Shaders_SkinnedPointShadowDepthOnlyFrag_spv Shaders_Shadow_SkinnedPointShadowDepthOnlyFrag_spv
-#define Shaders_SkinnedPointShadowDepthOnlyFrag_spv_size Shaders_Shadow_SkinnedPointShadowDepthOnlyFrag_spv_size
-extern const unsigned int Shaders_TerrainDepthOnlyFrag_spv_size;
-extern const unsigned char Shaders_TerrainDepthOnlyFrag_spv[];
-#endif
-
-#define PIPELINE_VERT_DEF(xbuffer) \
-SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){\
-.code = xbuffer, .code_size = sizeof(xbuffer),\
-.format              = shaderformat,\
-.stage               = SDL_GPU_SHADERSTAGE_VERTEX,\
-.entrypoint          = "vert"
-
-#define PIPELINE_FRAG_DEF(xbuffer) \
-SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){\
-.code = xbuffer, .code_size = sizeof(xbuffer),\
-.format              = shaderformat,\
-.stage               = SDL_GPU_SHADERSTAGE_FRAGMENT,\
-.entrypoint          = "frag"
-
-#define COMPUTE_DEF(xbuffer) SDL_CreateGPUComputePipeline(g_GPUDevice, &(SDL_GPUComputePipelineCreateInfo){ \
-.code = xbuffer, .code_size = sizeof(xbuffer), .entrypoint = AX_GPU_COMPUTE_ENTRYPOINT, .format = shaderformat
-
-#define THREAD_COUNT_XYZ(_X, _Y, _Z)\
-.threadcount_x                 = _X,\
-.threadcount_y                 = _Y,\
-.threadcount_z                 = _Z
 
 SDL_GPUComputePipeline* g_AnimComputePipeline            = NULL;
 SDL_GPUComputePipeline* g_CullDrawArgsComputePipeline    = NULL;
@@ -546,97 +27,34 @@ SDL_GPUComputePipeline* g_MLAABlendComputePipeline       = NULL;
 
 static void InitComputePipelines(void)
 {
-    SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    g_AnimComputePipeline = COMPUTE_DEF(Shaders_AnimationCompute_spv), SHADER_RESOURCES_Animation_AnimationCompute,
-        THREAD_COUNT_XYZ(32, 1, 1)
-    }); CHECK_CREATE(g_AnimComputePipeline, "Animation Compute Pipeline");
-
-    g_CullDrawArgsComputePipeline = COMPUTE_DEF(Shaders_CullDrawArgsCompute_spv), SHADER_RESOURCES_PreProcessing_CullDrawArgsCompute,
-        THREAD_COUNT_XYZ(64, 1, 1)
-    }); CHECK_CREATE(g_CullDrawArgsComputePipeline, "Cull Draw Args Compute Pipeline");
-
+    g_AnimComputePipeline              = ShaderPackCreateCompute("Animation/AnimationCompute");
+    g_CullDrawArgsComputePipeline      = ShaderPackCreateCompute("PreProcessing/CullDrawArgsCompute");
     // clustered light culling for the forward shaders and the froxel fog: one workgroup per cluster column
-    g_BuildLightGridComputePipeline = COMPUTE_DEF(Shaders_BuildLightGridCompute_spv), SHADER_RESOURCES_PreProcessing_BuildLightGridCompute,
-        THREAD_COUNT_XYZ(64, 1, 1)
-    }); CHECK_CREATE(g_BuildLightGridComputePipeline, "Build Light Grid Compute Pipeline");
-
+    g_BuildLightGridComputePipeline    = ShaderPackCreateCompute("PreProcessing/BuildLightGridCompute");
     // Forward+ AO helper: reconstructs world normals from the prepass depth for HBAO.
-    g_ReconstructNormalComputePipeline = COMPUTE_DEF(Shaders_ReconstructNormalCompute_spv), SHADER_RESOURCES_ReconstructNormalCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_ReconstructNormalComputePipeline, "Reconstruct Normal Compute Pipeline");
-
-    g_HiZBuildComputePipeline = COMPUTE_DEF(Shaders_HiZBuildCompute_spv), SHADER_RESOURCES_PreProcessing_HiZBuildCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_HiZBuildComputePipeline, "Hi-Z Build Compute Pipeline");
-    
+    g_ReconstructNormalComputePipeline = ShaderPackCreateCompute("ReconstructNormalCompute");
+    g_HiZBuildComputePipeline          = ShaderPackCreateCompute("PreProcessing/HiZBuildCompute");
     // AMD FFX SPD: whole reduction chain (tex_hiz mip1..mipN) in one dispatch, wave/LDS min-reduction instead of a per-mip loop.
-    g_HiZDownscaleSPDComputePipeline = COMPUTE_DEF(Shaders_HiZDownscaleSPDCompute_spv), SHADER_RESOURCES_PreProcessing_HiZDownscaleSPDCompute,
-        THREAD_COUNT_XYZ(256, 1, 1)
-    }); CHECK_CREATE(g_HiZDownscaleSPDComputePipeline, "Hi-Z Downscale SPD Compute Pipeline");
-
-    g_TonemapComputePipeline = COMPUTE_DEF(Shaders_TonemapCompute_spv), SHADER_RESOURCES_PostProcessing_TonemapCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_TonemapComputePipeline, "Tonemap Compute Pipeline");
-
+    g_HiZDownscaleSPDComputePipeline   = ShaderPackCreateCompute("PreProcessing/HiZDownscaleSPDCompute");
+    g_TonemapComputePipeline           = ShaderPackCreateCompute("PostProcessing/TonemapCompute");
     // AMD FFX SPD: one read of the scene builds the bloom mip chain, the luminance sums and the DOF half res prefilter.
-    g_PostSPDComputePipeline = COMPUTE_DEF(Shaders_PostSPDCompute_spv), SHADER_RESOURCES_PostProcessing_PostSPDCompute,
-        THREAD_COUNT_XYZ(256, 1, 1)
-    }); CHECK_CREATE(g_PostSPDComputePipeline, "Post SPD Compute Pipeline");
-
-    g_DOFGatherComputePipeline = COMPUTE_DEF(Shaders_DOFGatherCompute_spv), SHADER_RESOURCES_PostProcessing_DOFGatherCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_DOFGatherComputePipeline, "DOF Gather Compute Pipeline");
-
-    g_BloomUpsampleComputePipeline = COMPUTE_DEF(Shaders_BloomUpsampleCompute_spv), SHADER_RESOURCES_PostProcessing_BloomUpsampleCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_BloomUpsampleComputePipeline, "Bloom Upsample Compute Pipeline");
-
+    g_PostSPDComputePipeline           = ShaderPackCreateCompute("PostProcessing/PostSPDCompute");
+    g_DOFGatherComputePipeline         = ShaderPackCreateCompute("PostProcessing/DOFGatherCompute");
+    g_BloomUpsampleComputePipeline     = ShaderPackCreateCompute("PostProcessing/BloomUpsampleCompute");
     // Sky is shaded here (not in the tonemap) so bloom and auto exposure can see it.
-    g_SkyCompositeComputePipeline = COMPUTE_DEF(Shaders_SkyCompositeCompute_spv), SHADER_RESOURCES_PostProcessing_SkyCompositeCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_SkyCompositeComputePipeline, "Sky Composite Compute Pipeline");
-
-    g_GodRayComputePipeline = COMPUTE_DEF(Shaders_GodRayCompute_spv), SHADER_RESOURCES_PostProcessing_GodRayCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_GodRayComputePipeline, "God Ray Compute Pipeline");
-
+    g_SkyCompositeComputePipeline      = ShaderPackCreateCompute("PostProcessing/SkyCompositeCompute");
+    g_GodRayComputePipeline            = ShaderPackCreateCompute("PostProcessing/GodRayCompute");
     // froxel fog: cascade, point, spot shadow maps, history volume, density noise in, lights / shadow matrices / cascades as buffers
-    g_FroxelInjectComputePipeline = COMPUTE_DEF(Shaders_FroxelInjectCompute_spv), SHADER_RESOURCES_PostProcessing_FroxelInjectCompute,
-        THREAD_COUNT_XYZ(FROXEL_GROUP_SIZE, FROXEL_GROUP_SIZE, FROXEL_GROUP_SIZE)
-    }); CHECK_CREATE(g_FroxelInjectComputePipeline, "Froxel Inject Compute Pipeline");
-
-    g_FroxelIntegrateComputePipeline = COMPUTE_DEF(Shaders_FroxelIntegrateCompute_spv), SHADER_RESOURCES_PostProcessing_FroxelIntegrateCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_FroxelIntegrateComputePipeline, "Froxel Integrate Compute Pipeline");
-
+    g_FroxelInjectComputePipeline      = ShaderPackCreateCompute("PostProcessing/FroxelInjectCompute");
+    g_FroxelIntegrateComputePipeline   = ShaderPackCreateCompute("PostProcessing/FroxelIntegrateCompute");
     // Auto exposure adaptation from PostSPD's luminance sums + DOF focus, owns the persistent exposure buffer.
-    g_AutoExposureAdaptComputePipeline = COMPUTE_DEF(Shaders_AutoExposureAdaptCompute_spv), SHADER_RESOURCES_PostProcessing_AutoExposureAdaptCompute,
-        THREAD_COUNT_XYZ(64, 1, 1)
-    }); CHECK_CREATE(g_AutoExposureAdaptComputePipeline, "Auto Exposure Adapt Compute Pipeline");
-
-    g_HBAOComputePipeline = COMPUTE_DEF(Shaders_HBAOCompute_spv), SHADER_RESOURCES_PostProcessing_HBAOCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_HBAOComputePipeline, "HBAO Compute Pipeline");
-
-    g_HBAOBlurComputePipeline = COMPUTE_DEF(Shaders_HBAOBlurCompute_spv), SHADER_RESOURCES_PostProcessing_HBAOBlurCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_HBAOBlurComputePipeline, "HBAO Blur Compute Pipeline");
-
-    g_ContactShadowsComputePipeline = COMPUTE_DEF(Shaders_ContactShadowsCompute_spv), SHADER_RESOURCES_PostProcessing_ContactShadowsCompute,
-        THREAD_COUNT_XYZ(64, 1, 1)
-    }); CHECK_CREATE(g_ContactShadowsComputePipeline, "Contact Shadows Compute Pipeline");
-
-    g_MLAAEdgeMaskComputePipeline = COMPUTE_DEF(Shaders_MLAAEdgeMaskCompute_spv), SHADER_RESOURCES_PostProcessing_MLAAEdgeMaskCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_MLAAEdgeMaskComputePipeline, "MLAA Edge Mask Compute Pipeline");
-
-    g_MLAALineLengthComputePipeline = COMPUTE_DEF(Shaders_MLAALineLengthCompute_spv), SHADER_RESOURCES_PostProcessing_MLAALineLengthCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_MLAALineLengthComputePipeline, "MLAA Line Length Compute Pipeline");
-
-    g_MLAABlendComputePipeline = COMPUTE_DEF(Shaders_MLAABlendCompute_spv), SHADER_RESOURCES_PostProcessing_MLAABlendCompute,
-        THREAD_COUNT_XYZ(8, 8, 1)
-    }); CHECK_CREATE(g_MLAABlendComputePipeline, "MLAA Blend Compute Pipeline");
+    g_AutoExposureAdaptComputePipeline = ShaderPackCreateCompute("PostProcessing/AutoExposureAdaptCompute");
+    g_HBAOComputePipeline              = ShaderPackCreateCompute("PostProcessing/HBAOCompute");
+    g_HBAOBlurComputePipeline          = ShaderPackCreateCompute("PostProcessing/HBAOBlurCompute");
+    g_ContactShadowsComputePipeline    = ShaderPackCreateCompute("PostProcessing/ContactShadowsCompute");
+    g_MLAAEdgeMaskComputePipeline      = ShaderPackCreateCompute("PostProcessing/MLAAEdgeMaskCompute");
+    g_MLAALineLengthComputePipeline    = ShaderPackCreateCompute("PostProcessing/MLAALineLengthCompute");
+    g_MLAABlendComputePipeline         = ShaderPackCreateCompute("PostProcessing/MLAABlendCompute");
 }
 
 static void InitSamplers(void)
@@ -650,7 +68,7 @@ static void InitSamplers(void)
         .address_mode_w  = SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
         .min_lod         = 0.0f,
         .max_lod         = 12.0f
-    }); CHECK_CREATE(g_RenderState.sampler, "Linear Sampler")
+    });
 
     g_RenderState.hiZSampler = SDL_CreateGPUSampler(g_GPUDevice, &(SDL_GPUSamplerCreateInfo){
         .min_filter      = SDL_GPU_FILTER_NEAREST,
@@ -671,7 +89,7 @@ static void InitSamplers(void)
         .address_mode_w  = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
         .min_lod         = 0.0f,
         .max_lod         = 0.0f
-    }); CHECK_CREATE(g_RenderState.hiZSampler, "Hi-Z Sampler")
+    });
 
     g_RenderState.shadowSampler = SDL_CreateGPUSampler(g_GPUDevice, &(SDL_GPUSamplerCreateInfo){
         .min_filter      = SDL_GPU_FILTER_NEAREST,
@@ -682,14 +100,13 @@ static void InitSamplers(void)
         .address_mode_w  = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
         .min_lod         = 0.0f,
         .max_lod         = SHADOW_CASCADE_COUNT
-    }); CHECK_CREATE(g_RenderState.shadowSampler, "Shadow Sampler")
+    });
 }
 
 static void InitLinePipeline(void)
 {
-    SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_LineDebugVert_spv), SHADER_RESOURCES_LineDebugVert,}); CHECK_CREATE(vertex_shader, "Vertex Shader")
-    SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_LineDebugFrag_spv)});                            CHECK_CREATE(fragment_shader, "Fragment Shader")
+    SDL_GPUShader* vertex_shader   = ShaderPackCreateVertex("LineDebugVert");
+    SDL_GPUShader* fragment_shader = ShaderPackCreateFragment("LineDebugFrag");
 
     const SDL_GPUVertexAttribute vertex_attributes[2] = {
         { .location = 0, .buffer_slot = 0, .format = VFORMAT_FLOAT3, .offset = 0 },
@@ -724,7 +141,6 @@ static void InitLinePipeline(void)
     };
 
     g_RenderState.linePipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &pipelinedesc);
-    CHECK_CREATE(g_RenderState.linePipeline, "Render Pipeline")
     SDL_ReleaseGPUShader(g_GPUDevice, vertex_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, fragment_shader);
 }
@@ -734,9 +150,8 @@ static void InitLinePipeline(void)
 // always draws on top
 static void InitGizmoLinePipeline(void)
 {
-    SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_LineDebugVert_spv), SHADER_RESOURCES_LineDebugVert,}); CHECK_CREATE(vertex_shader, "Gizmo Vertex Shader")
-    SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_LineDebugFrag_spv)});                            CHECK_CREATE(fragment_shader, "Gizmo Fragment Shader")
+    SDL_GPUShader* vertex_shader   = ShaderPackCreateVertex("LineDebugVert");
+    SDL_GPUShader* fragment_shader = ShaderPackCreateFragment("LineDebugFrag");
 
     const SDL_GPUVertexAttribute vertex_attributes[2] = {
         { .location = 0, .buffer_slot = 0, .format = VFORMAT_FLOAT3, .offset = 0 },
@@ -761,7 +176,6 @@ static void InitGizmoLinePipeline(void)
             .num_vertex_attributes = ARRAY_SIZE(vertex_attributes)
         }
     });
-    CHECK_CREATE(g_GizmoLinePipeline, "Gizmo Line Pipeline")
     SDL_ReleaseGPUShader(g_GPUDevice, vertex_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, fragment_shader);
 }
@@ -774,9 +188,8 @@ SDL_GPUGraphicsPipeline* g_TerrainTriangleShadowPipeline;
 
 static void InitTerrainTrianglePipeline(void)
 {
-    SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_TerrainChunkVert_spv), SHADER_RESOURCES_TerrainChunkVert,}); CHECK_CREATE(vertex_shader, "Terrain Triangle Vertex Shader")
-    SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_TerrainChunkFrag_spv), SHADER_RESOURCES_TerrainChunkFrag,}); CHECK_CREATE(fragment_shader, "Terrain Triangle Fragment Shader")
+    SDL_GPUShader* vertex_shader   = ShaderPackCreateVertex("TerrainChunkVert");
+    SDL_GPUShader* fragment_shader = ShaderPackCreateFragment("TerrainChunkFrag");
 
     const SDL_GPUVertexAttribute vertex_attributes[3] = {
         { .location = 0, .buffer_slot = 0, .format = VFORMAT_UINT,  .offset = offsetof(tVertex, position) },
@@ -810,16 +223,8 @@ static void InitTerrainTrianglePipeline(void)
             .num_vertex_attributes = ARRAY_SIZE(vertex_attributes)
         }
     });
-    CHECK_CREATE(g_TerrainTrianglePipeline, "Terrain Triangle Pipeline")
 
-    SDL_GPUShader* depth_fragment_shader = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .code = Shaders_TerrainDepthOnlyFrag_spv, SHADER_RESOURCES_TerrainDepthOnlyFrag,
-        .code_size = Shaders_TerrainDepthOnlyFrag_spv_size,
-        .format = shaderformat,
-        .stage = SDL_GPU_SHADERSTAGE_FRAGMENT,
-        .entrypoint = "frag",
-    });
-    CHECK_CREATE(depth_fragment_shader, "Terrain Triangle Depth Fragment Shader")
+    SDL_GPUShader* depth_fragment_shader = ShaderPackCreateFragment("TerrainDepthOnlyFrag");
     SDL_GPUGraphicsPipelineCreateInfo depthDesc = {
         .vertex_shader   = vertex_shader,
         .fragment_shader = depth_fragment_shader,
@@ -847,20 +252,11 @@ static void InitTerrainTrianglePipeline(void)
         }
     };
     g_TerrainTriangleDepthPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &depthDesc);
-    CHECK_CREATE(g_TerrainTriangleDepthPipeline, "Terrain Triangle Depth Pipeline")
     // shadow maps are standard-Z, unlike the reversed-Z camera depth
     depthDesc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
-    SDL_GPUShader* shadow_fragment_shader = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .code = Shaders_TerrainShadowFrag_spv, SHADER_RESOURCES_TerrainShadowFrag,
-        .code_size = Shaders_TerrainShadowFrag_spv_size,
-        .format = shaderformat,
-        .stage = SDL_GPU_SHADERSTAGE_FRAGMENT,
-        .entrypoint = "shadowFrag"
-    });
-    CHECK_CREATE(shadow_fragment_shader, "Terrain Triangle Shadow Fragment Shader")
+    SDL_GPUShader* shadow_fragment_shader = ShaderPackCreateShader("TerrainShadowFrag", SDL_GPU_SHADERSTAGE_FRAGMENT, "shadowFrag");
     depthDesc.fragment_shader = shadow_fragment_shader;
     g_TerrainTriangleShadowPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &depthDesc);
-    CHECK_CREATE(g_TerrainTriangleShadowPipeline, "Terrain Triangle Shadow Pipeline")
     SDL_ReleaseGPUShader(g_GPUDevice, shadow_fragment_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, vertex_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, fragment_shader);
@@ -871,9 +267,8 @@ static void InitTerrainTrianglePipeline(void)
 // vertex shader grows it along the normals (ported from the old engine's outline)
 static void InitOutlinePipeline(void)
 {
-    SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_OutlineVert_spv), SHADER_RESOURCES_OutlineVert,}); CHECK_CREATE(vertex_shader, "Outline Vertex Shader")
-    SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_OutlineFrag_spv)});                            CHECK_CREATE(fragment_shader, "Outline Fragment Shader")
+    SDL_GPUShader* vertex_shader   = ShaderPackCreateVertex("OutlineVert");
+    SDL_GPUShader* fragment_shader = ShaderPackCreateFragment("OutlineFrag");
 
     const SDL_GPUVertexAttribute vertex_attributes[3] = {
         { .location = 0, .buffer_slot = 0, .format = VFORMAT_UINT2,  .offset = offsetof(AVertex, position) },
@@ -912,25 +307,16 @@ static void InitOutlinePipeline(void)
             .num_vertex_attributes = ARRAY_SIZE(vertex_attributes)
         }
     });
-    CHECK_CREATE(g_OutlinePipeline, "Outline Pipeline")
     SDL_ReleaseGPUShader(g_GPUDevice, vertex_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, fragment_shader);
 }
 
 static void InitSlugPipeline(void)
 {
-    SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader     = PIPELINE_VERT_DEF(Shaders_SlugVert_spv), SHADER_RESOURCES_UI_SlugVert,}); CHECK_CREATE(vertex_shader, "Slug Vertex Shader");
-    SDL_GPUShader* fragment_shader   = PIPELINE_FRAG_DEF(Shaders_SlugFrag_spv), SHADER_RESOURCES_UI_SlugFrag,}); CHECK_CREATE(fragment_shader, "Slug Fragment Shader");
+    SDL_GPUShader* vertex_shader     = ShaderPackCreateVertex("UI/SlugVert");
+    SDL_GPUShader* fragment_shader   = ShaderPackCreateFragment("UI/SlugFrag");
     
-    SDL_GPUShader* vertex_2d_shader = SDL_CreateGPUShader(g_GPUDevice, &(SDL_GPUShaderCreateInfo){
-        .format              = AX_GPU_SHADER_FORMAT,
-        .code                = Shaders_Slug2DVert_spv, SHADER_RESOURCES_Slug2DVert,
-        .code_size           = sizeof(Shaders_Slug2DVert_spv),
-
-        .stage               = SDL_GPU_SHADERSTAGE_VERTEX,
-        .entrypoint          = "vert2d"
-    }); CHECK_CREATE(vertex_2d_shader, "Slug 2D Vertex Shader")
+    SDL_GPUShader* vertex_2d_shader = ShaderPackCreateShader("Slug2DVert", SDL_GPU_SHADERSTAGE_VERTEX, "vert2d");
 
     const SDL_GPUVertexAttribute vertex_attributes[6] = {
         { .location = 0, .buffer_slot = 0, .format = VFORMAT_FLOAT4, .offset = offsetof(SlugVertex, pos)   },
@@ -971,11 +357,11 @@ static void InitSlugPipeline(void)
         }
     };
 
-    g_RenderState.slugPipeline   = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &pipelinedesc); CHECK_CREATE(g_RenderState.slugPipeline, "Slug Render Pipeline")
+    g_RenderState.slugPipeline   = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &pipelinedesc);
     // 2d text draws over the swapchain after the scene upscale blit
     colorTarget.format           = SDL_GetGPUSwapchainTextureFormat(g_GPUDevice, g_SDLWindow);
     pipelinedesc.vertex_shader   = vertex_2d_shader;
-    g_RenderState.slug2DPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &pipelinedesc); CHECK_CREATE(g_RenderState.slug2DPipeline, "Slug 2D Render Pipeline")
+    g_RenderState.slug2DPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &pipelinedesc);
     colorTarget.format           = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     pipelinedesc.vertex_shader   = vertex_shader;
 
@@ -987,7 +373,6 @@ static void InitSlugPipeline(void)
         .compare_op         = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL
     };
     g_RenderState.slugDepthPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &pipelinedesc);
-    CHECK_CREATE(g_RenderState.slugDepthPipeline, "Slug Depth Render Pipeline")
     SDL_ReleaseGPUShader(g_GPUDevice, vertex_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, vertex_2d_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, fragment_shader);
@@ -995,9 +380,8 @@ static void InitSlugPipeline(void)
 
 static void InitUIShapePipeline(void)
 {
-    SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_UIShapeVert_spv), SHADER_RESOURCES_UI_UIShapeVert,}); CHECK_CREATE(vertex_shader, "UI Shape Vertex Shader")
-    SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_UIShapeFrag_spv), SHADER_RESOURCES_UI_UIShapeFrag,});                           CHECK_CREATE(fragment_shader, "UI Shape Fragment Shader")
+    SDL_GPUShader* vertex_shader   = ShaderPackCreateVertex("UI/UIShapeVert");
+    SDL_GPUShader* fragment_shader = ShaderPackCreateFragment("UI/UIShapeFrag");
 
     SDL_GPUColorTargetDescription colorTarget = {
         .format = SDL_GetGPUSwapchainTextureFormat(g_GPUDevice, g_SDLWindow), // ui renders to the swapchain at native resolution
@@ -1025,16 +409,14 @@ static void InitUIShapePipeline(void)
     };
 
     g_RenderState.uiShapePipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &pipelinedesc);
-    CHECK_CREATE(g_RenderState.uiShapePipeline, "UI Shape Render Pipeline")
     SDL_ReleaseGPUShader(g_GPUDevice, vertex_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, fragment_shader);
 }
 
 static void InitUIImagePipeline(void)
 {
-    SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* vertex_shader   = PIPELINE_VERT_DEF(Shaders_UIImageVert_spv), SHADER_RESOURCES_UI_UIImageVert,});                    CHECK_CREATE(vertex_shader, "UI Image Vertex Shader")
-    SDL_GPUShader* fragment_shader = PIPELINE_FRAG_DEF(Shaders_UIImageFrag_spv), SHADER_RESOURCES_UI_UIImageFrag,}); CHECK_CREATE(fragment_shader, "UI Image Fragment Shader")
+    SDL_GPUShader* vertex_shader   = ShaderPackCreateVertex("UI/UIImageVert");
+    SDL_GPUShader* fragment_shader = ShaderPackCreateFragment("UI/UIImageFrag");
 
     SDL_GPUColorTargetDescription colorTarget = {
         .format = SDL_GetGPUSwapchainTextureFormat(g_GPUDevice, g_SDLWindow), // ui renders to the swapchain at native resolution
@@ -1060,7 +442,6 @@ static void InitUIImagePipeline(void)
         },
         .multisample_state = (SDL_GPUMultisampleState){ .sample_count = SDL_GPU_SAMPLECOUNT_1 }
     });
-    CHECK_CREATE(g_RenderState.uiImagePipeline, "UI Image Render Pipeline")
     SDL_ReleaseGPUShader(g_GPUDevice, vertex_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, fragment_shader);
 }
@@ -1072,11 +453,10 @@ static void InitUIImagePipeline(void)
 // the surface shader an 8th one with the shadow cascades.
 static void InitForwardPipelines(void)
 {
-    SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* sur_vert = PIPELINE_VERT_DEF(Shaders_SurfaceForwardVert_spv), SHADER_RESOURCES_SurfaceForwardVert,}); CHECK_CREATE(sur_vert, "Surface Forward Vertex Shader")
-    SDL_GPUShader* sur_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceForwardFrag_spv), SHADER_RESOURCES_SurfaceForwardFrag,}); CHECK_CREATE(sur_frag, "Surface Forward Fragment Shader")
-    SDL_GPUShader* ski_vert = PIPELINE_VERT_DEF(Shaders_SkinnedForwardVert_spv), SHADER_RESOURCES_SkinnedForwardVert,}); CHECK_CREATE(ski_vert, "Skinned Forward Vertex Shader")
-    SDL_GPUShader* ski_frag = PIPELINE_FRAG_DEF(Shaders_SkinnedForwardFrag_spv), SHADER_RESOURCES_SkinnedForwardFrag,}); CHECK_CREATE(ski_frag, "Skinned Forward Fragment Shader")
+    SDL_GPUShader* sur_vert = ShaderPackCreateVertex("SurfaceForwardVert");
+    SDL_GPUShader* sur_frag = ShaderPackCreateFragment("SurfaceForwardFrag");
+    SDL_GPUShader* ski_vert = ShaderPackCreateVertex("SkinnedForwardVert");
+    SDL_GPUShader* ski_frag = ShaderPackCreateFragment("SkinnedForwardFrag");
 
     const SDL_GPUVertexAttribute sur_attributes[3] = {
         { .location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_UINT2, .offset = offsetof(AVertex, position) },
@@ -1119,14 +499,12 @@ static void InitForwardPipelines(void)
     desc.vertex_shader   = sur_vert;
     desc.fragment_shader = sur_frag;
     g_RenderState.surface.forwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
-    CHECK_CREATE(g_RenderState.surface.forwardPipeline, "Surface Forward Pipeline")
 
-    SDL_GPUShader* leaf_vert = PIPELINE_VERT_DEF(Shaders_FoliageForwardVert_spv), SHADER_RESOURCES_FoliageForwardVert,}); CHECK_CREATE(leaf_vert, "Foliage Forward Vertex Shader")
-    SDL_GPUShader* leaf_frag = PIPELINE_FRAG_DEF(Shaders_FoliageForwardFrag_spv), SHADER_RESOURCES_FoliageForwardFrag,}); CHECK_CREATE(leaf_frag, "Foliage Forward Fragment Shader")
+    SDL_GPUShader* leaf_vert = ShaderPackCreateVertex("FoliageForwardVert");
+    SDL_GPUShader* leaf_frag = ShaderPackCreateFragment("FoliageForwardFrag");
     desc.vertex_shader   = leaf_vert;
     desc.fragment_shader = leaf_frag;
     g_RenderState.leafForwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
-    CHECK_CREATE(g_RenderState.leafForwardPipeline, "Leaf Forward Pipeline")
     desc.vertex_shader   = sur_vert;
     desc.fragment_shader = sur_frag;
 
@@ -1147,7 +525,6 @@ static void InitForwardPipelines(void)
     desc.depth_stencil_state.enable_depth_write = false;
     desc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
     g_RenderState.transparentForwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
-    CHECK_CREATE(g_RenderState.transparentForwardPipeline, "Transparent Surface Forward Pipeline")
 
     // with msaa the forward pass cannot reuse the 1 sample prepass depth, and a shader that discards
     // and writes depth is shaded before it is depth tested. foliage overlaps so much that it pays to
@@ -1160,10 +537,9 @@ static void InitForwardPipelines(void)
         desc.vertex_shader   = leaf_vert;
         desc.fragment_shader = leaf_frag;
         g_RenderState.foliageForwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
-        CHECK_CREATE(g_RenderState.foliageForwardPipeline, "Foliage Forward Pipeline")
 
-        SDL_GPUShader* depth_vert = PIPELINE_VERT_DEF(Shaders_FoliageDepthOnlyVert_spv), SHADER_RESOURCES_FoliageDepthOnlyVert,}); CHECK_CREATE(depth_vert, "Foliage Depth Vertex Shader")
-        SDL_GPUShader* depth_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceDepthOnlyFrag_spv), SHADER_RESOURCES_SurfaceDepthOnlyFrag,}); CHECK_CREATE(depth_frag, "Foliage Depth Fragment Shader")
+        SDL_GPUShader* depth_vert = ShaderPackCreateVertex("FoliageDepthOnlyVert");
+        SDL_GPUShader* depth_frag = ShaderPackCreateFragment("SurfaceDepthOnlyFrag");
         desc.vertex_shader   = depth_vert;
         desc.fragment_shader = depth_frag;
         desc.target_info.color_target_descriptions = &(SDL_GPUColorTargetDescription){
@@ -1173,7 +549,6 @@ static void InitForwardPipelines(void)
         desc.depth_stencil_state.enable_depth_write = true;
         desc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
         g_RenderState.foliageDepthPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
-        CHECK_CREATE(g_RenderState.foliageDepthPipeline, "Foliage Depth Pipeline")
         SDL_ReleaseGPUShader(g_GPUDevice, depth_vert); SDL_ReleaseGPUShader(g_GPUDevice, depth_frag);
     }
 
@@ -1189,7 +564,6 @@ static void InitForwardPipelines(void)
         .num_vertex_attributes = ARRAY_SIZE(ski_attributes)
     };
     g_RenderState.skinned.forwardPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &desc);
-    CHECK_CREATE(g_RenderState.skinned.forwardPipeline, "Skinned Forward Pipeline")
 
     SDL_ReleaseGPUShader(g_GPUDevice, leaf_vert); SDL_ReleaseGPUShader(g_GPUDevice, leaf_frag);
     SDL_ReleaseGPUShader(g_GPUDevice, sur_vert); SDL_ReleaseGPUShader(g_GPUDevice, sur_frag);
@@ -1214,7 +588,6 @@ static void CreatePipelineWithDesc(RenderSetShared* buffers, SDL_GPUGraphicsPipe
     buffers->pointShadowPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, desc);
     desc->vertex_shader     = spotShadowVertex; desc->fragment_shader = spotShadowFragment;
     buffers->spotShadowPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, desc);
-    CHECK_CREATE(buffers->depthPipeline, "Depth Pipeline") CHECK_CREATE(buffers->shadowPipeline, "Shadow Pipeline") CHECK_CREATE(buffers->pointShadowPipeline, "Point Shadow Pipeline") CHECK_CREATE(buffers->spotShadowPipeline, "Spot Shadow Pipeline")
     SDL_ReleaseGPUShader(g_GPUDevice, vertexDepth);       SDL_ReleaseGPUShader(g_GPUDevice, fragmentDepth);
     SDL_ReleaseGPUShader(g_GPUDevice, vertexShadow);      SDL_ReleaseGPUShader(g_GPUDevice, fragmentShadow);
     SDL_ReleaseGPUShader(g_GPUDevice, pointShadowVertex); SDL_ReleaseGPUShader(g_GPUDevice, pointShadowFragment);
@@ -1223,25 +596,22 @@ static void CreatePipelineWithDesc(RenderSetShared* buffers, SDL_GPUGraphicsPipe
 
 static void InitDepthOnlyPipelines(void)
 {
-    SDL_GPUShaderFormat shaderformat = AX_GPU_SHADER_FORMAT;
-    SDL_GPUShader* sur_ver  = PIPELINE_VERT_DEF(Shaders_SurfaceDepthOnlyVert_spv), SHADER_RESOURCES_SurfaceDepthOnlyVert,});
-    SDL_GPUShader* ski_ver  = PIPELINE_VERT_DEF(Shaders_SkinnedDepthOnlyVert_spv), SHADER_RESOURCES_SkinnedDepthOnlyVert,});
-    SDL_GPUShader* sur_frag = PIPELINE_FRAG_DEF(Shaders_SurfaceDepthOnlyFrag_spv), SHADER_RESOURCES_SurfaceDepthOnlyFrag,});
-    SDL_GPUShader* ski_frag = PIPELINE_FRAG_DEF(Shaders_SkinnedDepthOnlyFrag_spv), SHADER_RESOURCES_SkinnedDepthOnlyFrag,});
-    SDL_GPUShader* sur_shadow_ver        = PIPELINE_VERT_DEF(Shaders_SurfaceShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_SurfaceShadowDepthOnlyVert,});
-    SDL_GPUShader* ski_shadow_ver        = PIPELINE_VERT_DEF(Shaders_SkinnedShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_SkinnedShadowDepthOnlyVert,});
-    SDL_GPUShader* sur_shadow_frag       = PIPELINE_FRAG_DEF(Shaders_SurfaceShadowDepthOnlyFrag_spv) });
-    SDL_GPUShader* ski_shadow_frag       = PIPELINE_FRAG_DEF(Shaders_SkinnedShadowDepthOnlyFrag_spv) });
-    SDL_GPUShader* sur_point_shadow_ver  = PIPELINE_VERT_DEF(Shaders_SurfacePointShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_SurfacePointShadowDepthOnlyVert,});
-    SDL_GPUShader* ski_point_shadow_ver  = PIPELINE_VERT_DEF(Shaders_SkinnedPointShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_SkinnedPointShadowDepthOnlyVert,});
-    SDL_GPUShader* sur_spot_shadow_ver   = PIPELINE_VERT_DEF(Shaders_Shadow_SurfaceSpotShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_SurfaceSpotShadowDepthOnlyVert,});
-    SDL_GPUShader* ski_spot_shadow_ver   = PIPELINE_VERT_DEF(Shaders_Shadow_SkinnedSpotShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_SkinnedSpotShadowDepthOnlyVert,});
-    SDL_GPUShader* sur_point_shadow_frag = PIPELINE_FRAG_DEF(Shaders_SurfacePointShadowDepthOnlyFrag_spv) });
-    SDL_GPUShader* ski_point_shadow_frag = PIPELINE_FRAG_DEF(Shaders_SkinnedPointShadowDepthOnlyFrag_spv) });
-    SDL_GPUShader* sur_spot_shadow_frag  = PIPELINE_FRAG_DEF(Shaders_SurfacePointShadowDepthOnlyFrag_spv) });
-    SDL_GPUShader* ski_spot_shadow_frag  = PIPELINE_FRAG_DEF(Shaders_SkinnedPointShadowDepthOnlyFrag_spv) });
-    CHECK_CREATE(sur_ver, "Surface Depth Vertex Shader") CHECK_CREATE(sur_frag, "Surface Depth Fragment Shader") CHECK_CREATE(ski_ver, "Skinned Depth Vertex Shader") CHECK_CREATE(ski_frag, "Skinned Depth Fragment Shader") CHECK_CREATE(sur_shadow_ver, "Surface Shadow Vertex Shader") CHECK_CREATE(sur_shadow_frag, "Surface Shadow Fragment Shader") CHECK_CREATE(ski_shadow_ver, "Skinned Shadow Vertex Shader") CHECK_CREATE(ski_shadow_frag, "Skinned Shadow Fragment Shader") CHECK_CREATE(sur_point_shadow_ver, "Surface Point Shadow Vertex Shader")
-    CHECK_CREATE(sur_point_shadow_frag , "Surface Point Shadow Fragment Shader") CHECK_CREATE(ski_point_shadow_ver, "Skinned Point Shadow Vertex Shader") CHECK_CREATE(ski_point_shadow_frag, "Skinned Point Shadow Fragment Shader") CHECK_CREATE(sur_spot_shadow_ver, "Surface Spot Shadow Vertex Shader") CHECK_CREATE(ski_spot_shadow_ver, "Skinned Spot Shadow Vertex Shader") CHECK_CREATE(sur_spot_shadow_frag, "Surface Spot Shadow Fragment Shader") CHECK_CREATE(ski_spot_shadow_frag, "Skinned Spot Shadow Fragment Shader")
+    SDL_GPUShader* sur_ver               = ShaderPackCreateVertex("SurfaceDepthOnlyVert");
+    SDL_GPUShader* ski_ver               = ShaderPackCreateVertex("SkinnedDepthOnlyVert");
+    SDL_GPUShader* sur_frag              = ShaderPackCreateFragment("SurfaceDepthOnlyFrag");
+    SDL_GPUShader* ski_frag              = ShaderPackCreateFragment("SkinnedDepthOnlyFrag");
+    SDL_GPUShader* sur_shadow_ver        = ShaderPackCreateVertex("Shadow/SurfaceShadowDepthOnlyVert");
+    SDL_GPUShader* ski_shadow_ver        = ShaderPackCreateVertex("Shadow/SkinnedShadowDepthOnlyVert");
+    SDL_GPUShader* sur_shadow_frag       = ShaderPackCreateFragment("Shadow/SurfaceShadowDepthOnlyFrag");
+    SDL_GPUShader* ski_shadow_frag       = ShaderPackCreateFragment("Shadow/SkinnedShadowDepthOnlyFrag");
+    SDL_GPUShader* sur_point_shadow_ver  = ShaderPackCreateVertex("Shadow/SurfacePointShadowDepthOnlyVert");
+    SDL_GPUShader* ski_point_shadow_ver  = ShaderPackCreateVertex("Shadow/SkinnedPointShadowDepthOnlyVert");
+    SDL_GPUShader* sur_spot_shadow_ver   = ShaderPackCreateVertex("Shadow/SurfaceSpotShadowDepthOnlyVert");
+    SDL_GPUShader* ski_spot_shadow_ver   = ShaderPackCreateVertex("Shadow/SkinnedSpotShadowDepthOnlyVert");
+    SDL_GPUShader* sur_point_shadow_frag = ShaderPackCreateFragment("Shadow/SurfacePointShadowDepthOnlyFrag");
+    SDL_GPUShader* ski_point_shadow_frag = ShaderPackCreateFragment("Shadow/SkinnedPointShadowDepthOnlyFrag");
+    SDL_GPUShader* sur_spot_shadow_frag  = ShaderPackCreateFragment("Shadow/SurfacePointShadowDepthOnlyFrag");
+    SDL_GPUShader* ski_spot_shadow_frag  = ShaderPackCreateFragment("Shadow/SkinnedPointShadowDepthOnlyFrag");
 
     const SDL_GPUVertexAttribute sur_attributes[3] = {
         { .location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_UINT2,  .offset = offsetof(AVertex, position) },
@@ -1285,9 +655,8 @@ static void InitDepthOnlyPipelines(void)
         .num_vertex_attributes = ARRAY_SIZE(ski_attributes)
     };
 
-    SDL_GPUShader* leaf_ver        = PIPELINE_VERT_DEF(Shaders_FoliageDepthOnlyVert_spv), SHADER_RESOURCES_FoliageDepthOnlyVert,});
-    SDL_GPUShader* leaf_shadow_ver = PIPELINE_VERT_DEF(Shaders_Shadow_FoliageShadowDepthOnlyVert_spv), SHADER_RESOURCES_Shadow_FoliageShadowDepthOnlyVert,});
-    CHECK_CREATE(leaf_ver, "Foliage Depth Vertex Shader") CHECK_CREATE(leaf_shadow_ver, "Foliage Shadow Vertex Shader")
+    SDL_GPUShader* leaf_ver        = ShaderPackCreateVertex("FoliageDepthOnlyVert");
+    SDL_GPUShader* leaf_shadow_ver = ShaderPackCreateVertex("Shadow/FoliageShadowDepthOnlyVert");
     SDL_GPUGraphicsPipelineCreateInfo leaf_desc = sur_desc;
     leaf_desc.vertex_shader   = leaf_ver;
     leaf_desc.fragment_shader = sur_frag;
@@ -1297,7 +666,6 @@ static void InitDepthOnlyPipelines(void)
     leaf_desc.fragment_shader = sur_shadow_frag;
     leaf_desc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
     g_RenderState.leafShadowPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &leaf_desc);
-    CHECK_CREATE(g_RenderState.leafDepthPipeline, "Leaf Depth Pipeline") CHECK_CREATE(g_RenderState.leafShadowPipeline, "Leaf Shadow Pipeline")
     SDL_ReleaseGPUShader(g_GPUDevice, leaf_ver); SDL_ReleaseGPUShader(g_GPUDevice, leaf_shadow_ver);
 
     CreatePipelineWithDesc(&g_RenderState.surface, &sur_desc, sur_ver, sur_frag, sur_shadow_ver, sur_shadow_frag, sur_point_shadow_ver, sur_point_shadow_frag, sur_spot_shadow_ver, sur_spot_shadow_frag);

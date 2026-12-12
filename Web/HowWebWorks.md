@@ -11,18 +11,18 @@ The same C code and HLSL shaders as the desktop engine, compiled to WebAssembly 
 | Local server | `Web/serve.py` |
 | Texture halving | `Web/Tools/HalveBasis.cpp` |
 | SDL WebGPU fixes | `Extern/patches/SDL3-webgpu.patch` |
-| WGSL shaders | `Shaders/CompileShaders.py --web --format wgsl`, output `Shaders/wgsl/*.wgsl.h` |
+| WGSL shaders | `Shaders/CompileShaders.py --format wgsl`, output `Shaders/shaders.wgsl.pack` |
 
 ## GPU
 
-`GraphicsInit` creates the `"webgpu"` device with WGSL shaders. Each shader include block has an `IS_WEB` branch that includes `Shaders/wgsl/*.wgsl.h` and maps the `_spv` symbol names onto them, so the rest of the renderer is unchanged.
+`GraphicsInit` creates the `"webgpu"` device with WGSL shaders. It loads `Shaders/shaders.wgsl.pack` (blobs and resource counts, `Source/Rendering/ShaderPack.c`), the only pack the page downloads.
 
 **Shaders:** HLSL goes through dxc to SPIR-V (with `-DIS_WEB`, without 16-bit types), then through Tint to WGSL. A post-process then fixes the output:
 - renumbers bindings to SDL's WebGPU layout: each sampled texture slot is a texture/sampler pair at bindings 2i and 2i+1, followed by storage textures, then storage buffers, in slot order;
 - marks every position `@invariant`, so the depth prepass and the EQUAL forward pass agree;
 - makes storage textures write-only unless they are r32.
 
-Each `.wgsl.h` header starts with its slot table. Under `IS_WEB` the HLSL also:
+Each WGSL blob in the pack starts with its slot table as comments. Under `IS_WEB` the HLSL also:
 - uses 32-bit types instead of 16-bit ones;
 - replaces wave ops with groupshared reductions;
 - gets the draw id from `firstInstance` instead of DrawIndex;
@@ -63,7 +63,7 @@ Asyncify is on, which the SDL backend needs anyway. While the scene loads, `WebL
 
 `--mobile` builds with `CENGINE_MOBILE=ON`:
 - `IS_MOBILE` C code and shaders;
-- the shaders compile into `Build/WebMobile/MobileShaders`, which sits first on the include path, so the desktop `Shaders/wgsl` headers are left alone;
+- the shaders compile into `Shaders/shaders.mobile.wgsl.pack`, so the desktop web pack is left alone;
 - the Low quality preset is applied at startup.
 
 Touch controls pose as a standard gamepad: `touch-controls.js` replaces `navigator.getGamepads()` before the engine starts, and the gameplay code reads them through its existing gamepad input.

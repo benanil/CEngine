@@ -15,12 +15,10 @@ Use functions (Maxf32, etc.) instead of macros
 don't null check on minimal allocations
 
 #Code Order
-Includes > defines > enums > structs
-Externs > globals > statics > public functions
-Init at start, cleanup at end of functions
+Init and destroy/cleanup at end of files
 
 #Notes
-Force recompile when editing shader helpers (commonstructs.hlsl, math.hlsl) — Python won't auto-detect changes
+CompileShaders.py writes Shaders/shaders[.mobile].<format>.pack (loaded at startup by ShaderPack.c, no C rebuild on shader edits) and rebuilds a shader when it, anything it #includes (helpers, GPUStructs.h, RenderLimits.h), or the script change; GPU buffer structs live in Include/GPUStructs.h, shared by C and HLSL
 leave visual confirmation to me, so don't use renderdoc output png's.
 SDL StructuredBuffer limt is 8 RWStructuredBuffer limit is also 8
 ternary operator for more than one ? is forbiden use lookup instead

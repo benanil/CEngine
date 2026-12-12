@@ -28,8 +28,7 @@
 /Release
 /Cache
 /vsbuild
-/Shaders/spv
-/Shaders/msl
+/Shaders/*.pack
 /Assets/Test
 /Assets/Meshes/GroveStreet
 

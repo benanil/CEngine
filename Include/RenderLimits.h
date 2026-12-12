@@ -1,7 +1,7 @@
 #ifndef RENDER_LIMITS_H
 #define RENDER_LIMITS_H
 
-// WARNING: If you change anything here recompile all shaders
+// shared by C and HLSL, CompileShaders.py rebuilds every shader that includes this file when it changes
 
 #define MAX_ENTITY              (65535*8) /* 65k*2 */
 #define MAX_GROUP               (MAX_ENTITY >> 1)

@@ -103,10 +103,10 @@ void Scene_Init(Scene* scene)
     RenderSet_InitSet(&scene->surfaceSet, MAX_ENTITY, MAX_GROUP, MAX_BUNDLES, false);
     RenderSet_SetHookScene(&scene->skinnedSet, scene);
     RenderSet_SetHookScene(&scene->surfaceSet, scene);
-    CreateRenderSetBuffers(&scene->skinnedBuffers, MAX_ANIM_INSTANCES, MAX_GROUP);
-    CreateRenderSetBuffers(&scene->surfaceBuffers, MAX_ENTITY, MAX_GROUP);
-    CreateDrawBuffers(&scene->transparentDrawBuffers, MAX_ENTITY, MAX_GROUP, true);
-    CreateDrawBuffers(&scene->transparentDrawBuffersLate, MAX_ENTITY, MAX_GROUP, false);
+    // two phase occlusion only re-tests opaque surfaces, skinned and transparent objects rarely hide behind them
+    CreateRenderSetBuffers(&scene->skinnedBuffers, MAX_ANIM_INSTANCES, MAX_GROUP, false);
+    CreateRenderSetBuffers(&scene->surfaceBuffers, MAX_ENTITY, MAX_GROUP, true);
+    CreateDrawBuffers(&scene->transparentDrawBuffers, MAX_ENTITY, MAX_GROUP, false);
 
     TextureSystem_Init(&scene->textureSystem);
     AnimationSystem_Init(&scene->animSystem);
@@ -133,7 +133,6 @@ void Scene_Destroy(Scene* scene)
     DestroyRenderSetBuffers(&scene->skinnedBuffers);
     DestroyRenderSetBuffers(&scene->surfaceBuffers);
     DestroyDrawBuffers(&scene->transparentDrawBuffers);
-    DestroyDrawBuffers(&scene->transparentDrawBuffersLate);
     TextureSystem_Destroy(&scene->textureSystem);
     AnimationSystem_Destroy(&scene->animSystem);
     RenderSet_Destroy(&scene->skinnedSet);

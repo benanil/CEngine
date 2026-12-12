@@ -49,7 +49,6 @@ typedef struct Scene_
     RenderSetBuffers skinnedBuffers;
     RenderSetBuffers surfaceBuffers;
     DrawBuffers      transparentDrawBuffers;
-    DrawBuffers      transparentDrawBuffersLate;
 
     TextureSystem    textureSystem;
     AnimationSystem  animSystem;

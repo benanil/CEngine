@@ -201,7 +201,7 @@ static void DrawRenderBufferDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* 
     const RenderSet*         renderSet = isSkinned ? &scene->skinnedSet     : &scene->surfaceSet;
     SDL_GPUGraphicsPipeline* pipeline  = isSkinned ? ctx->skinnedPipeline   : ctx->surfacePipeline;
     const DrawBuffers*       draw      = (ctx->flags & DepthPassFlag_Late) ? &buffers->drawLate : &buffers->draw;
-    if (renderSet->numGroups <= 1) return;
+    if (renderSet->numGroups <= 1 || !draw->args) return; // no late draws for skinned sets
     if (!isSkinned && scene->leafShading) // point and spot shadows stay still
     {
         if (pipeline == g_RenderState.surface.depthPipeline)       pipeline = g_RenderState.leafDepthPipeline;
@@ -451,10 +451,6 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     DrawRenderBufferForward(cmd, pass, true, scene, &scene->skinnedSet, &scene->skinnedBuffers, &scene->skinnedBuffers.draw,
                             g_RenderState.skinned.forwardPipeline, skinnedVertex, fragmentSamplers, fragmentBuffers,
                             &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
-    if (g_LateDrawsActive)
-        DrawRenderBufferForward(cmd, pass, true, scene, &scene->skinnedSet, &scene->skinnedBuffers, &scene->skinnedBuffers.drawLate,
-                                g_RenderState.skinned.forwardPipeline, skinnedVertex, fragmentSamplers, fragmentBuffers,
-                                &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
 
     SDL_PopGPUDebugGroup(cmd);
     SplitForwardPass(&cmd, &pass, &color, &depth, GpuZone_Skinned);
@@ -528,10 +524,6 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     DrawRenderBufferForward(cmd, pass, false, scene, &scene->surfaceSet, &scene->surfaceBuffers, &scene->transparentDrawBuffers,
                             g_RenderState.transparentForwardPipeline, surfaceVertex, fragmentSamplers, fragmentBuffers,
                             &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
-    if (g_LateDrawsActive)
-        DrawRenderBufferForward(cmd, pass, false, scene, &scene->surfaceSet, &scene->surfaceBuffers, &scene->transparentDrawBuffersLate,
-                                g_RenderState.transparentForwardPipeline, surfaceVertex, fragmentSamplers, fragmentBuffers,
-                                &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
 
     SDL_PopGPUDebugGroup(cmd);
 

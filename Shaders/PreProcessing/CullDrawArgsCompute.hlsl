@@ -27,22 +27,15 @@
 #define CULL_DRAW_FLAG_CULL_SPHERE         (1u << 3u)
 #define CULL_DRAW_FLAG_SHADOW              (1u << 4u)
 #define CULL_DRAW_FLAG_TRANSPARENT         (1u << 5u)
-#define CULL_DRAW_FLAG_OCCLUDED_OUTPUT     (1u << 7u) // early pass: entities rejected only by the Hi-Z go to occludedList
-#define CULL_DRAW_FLAG_LATE                (1u << 8u) // late pass reset: leave the occluded list alone
+#define CULL_DRAW_FLAG_OCCLUDED_OUTPUT     (1u << 7u) // early pass: list the Hi-Z rejected entities, reset lateDrawArgs
 
 // modeAndFlags & 0xF
 #define CULL_MODE_RESET 0u
 #define CULL_MODE_CULL  1u
 #define CULL_MODE_LATE  2u // two phase occlusion: re-test occludedList against this frame's Hi-Z
 
-// occludedArgs[0]: indirect dispatch args of the late pass + the list length
-struct OccludedArgs
-{
-    uint groupCountX;
-    uint groupCountY;
-    uint groupCountZ;
-    uint count;
-};
+// occludedList layout: [0..2] indirect dispatch args of the late pass, [3] list length, [4..] dense entity indices
+#define OCCLUDED_HEADER 4u
 
 Texture2D<float>                 hiZTexture            : register(t0);
 StructuredBuffer<Entity>         entities              : register(t1);
@@ -60,8 +53,9 @@ RWStructuredBuffer<uint>                visibleCount      : register(u4, space1)
 RWStructuredBuffer<IndirectDispatchCommand> dispatchArgs     : register(u5, space1); 
 // two phase occlusion (see Rendering.c): the early cull appends Hi-Z rejected entities here, the late cull re-tests
 // them against the Hi-Z built from this frame's early prepass and draws the ones that became visible
-RWStructuredBuffer<uint>                    occludedList     : register(u6, space1); // dense entity indices
-RWStructuredBuffer<OccludedArgs>            occludedArgs     : register(u7, space1); // one value
+RWStructuredBuffer<uint>                    occludedList     : register(u6, space1); // see OCCLUDED_HEADER
+// the early reset also clears the late draw args (same layout as drawArgs), so the late cull is a single dispatch
+RWStructuredBuffer<IndexedDrawCommand>      lateDrawArgs     : register(u7, space1);
 
 cbuffer params : register(b0, space2)
 {
@@ -337,6 +331,8 @@ void Initialize(uint idx, uint flags)
         // No per instance vertex buffer may be bound for these draws, firstInstance would offset it.
         // Terrain chunk draws (args written on the CPU) use the same idea: 1 instance, firstInstance = draw index.
         drawArgs[idx].firstInstance = (lod * sparseIndexLODStride + PrimitiveGroup_EntityOffset(group)) * max(instanceMultiplier, 1u);
+        if ((flags & CULL_DRAW_FLAG_OCCLUDED_OUTPUT) != 0u)
+            lateDrawArgs[idx] = drawArgs[idx];
     }
     const uint visibilityOutReset = CULL_DRAW_FLAG_VISIBILITY_OUTPUT | CULL_DRAW_FLAG_RESET_VISIBILITY;
     if (idx == 0)
@@ -359,12 +355,12 @@ void Initialize(uint idx, uint flags)
             dispatchArgs[0].groupCountZ = 1;
         }
 
-        if ((flags & CULL_DRAW_FLAG_LATE) == 0u)
+        if ((flags & CULL_DRAW_FLAG_OCCLUDED_OUTPUT) != 0u)
         {
-            occludedArgs[0].groupCountX = 0;
-            occludedArgs[0].groupCountY = 1;
-            occludedArgs[0].groupCountZ = 1;
-            occludedArgs[0].count       = 0;
+            occludedList[0] = 0; // dispatch x
+            occludedList[1] = 1;
+            occludedList[2] = 1;
+            occludedList[3] = 0; // count
         }
     }
 }
@@ -436,9 +432,9 @@ void CullEntity(uint dense, uint flags, bool late)
     if (!late && hiZOccluded && (flags & CULL_DRAW_FLAG_OCCLUDED_OUTPUT) != 0u)
     {
         uint occludedSlot;
-        InterlockedAdd(occludedArgs[0].count, 1u, occludedSlot);
-        occludedList[occludedSlot] = dense;
-        InterlockedMax(occludedArgs[0].groupCountX, (occludedSlot + 64u) / 64u);
+        InterlockedAdd(occludedList[3], 1u, occludedSlot);
+        occludedList[OCCLUDED_HEADER + occludedSlot] = dense;
+        InterlockedMax(occludedList[0], (occludedSlot + 64u) / 64u);
     }
 
     if (!visible)
@@ -502,9 +498,9 @@ void main(uint3 tid : SV_DispatchThreadID)
 
     if (mode == CULL_MODE_LATE)
     {
-        if (idx >= occludedArgs[0].count)
+        if (idx >= occludedList[3])
             return;
-        CullEntity(occludedList[idx], flags, true);
+        CullEntity(occludedList[OCCLUDED_HEADER + idx], flags, true);
         return;
     }
 

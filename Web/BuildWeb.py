@@ -9,7 +9,7 @@
                                                    touch controls, published to <repo>/cenginemobile
     python Web/BuildWeb.py --both --publish ...    desktop and mobile, one after the other
 
-Steps: WGSL shaders (Shaders/CompileShaders.py --web), staged assets, emcmake configure, cmake build,
+Steps: WGSL shader pack (Shaders/CompileShaders.py --format wgsl), staged assets, emcmake configure, cmake build,
 then the staged site.
 Assets: the Web/assets.txt paths are copied to Build/WebAssets with textures at half size: .basis files
 go through Web/Tools/HalveBasis.cpp (built here with clang++), png/jpg through Pillow, and an image next
@@ -181,7 +181,7 @@ def StageAssets() -> None:
 def Build(debug: bool, mobile: bool, skipShaders: bool, env, tool) -> Path:
     # the mobile build compiles its own wgsl variants through cmake (CENGINE_MOBILE, MobileShaders target)
     if not skipShaders and not mobile:
-        Run([sys.executable, "Shaders/CompileShaders.py", "--web", "--format", "wgsl"])
+        Run([sys.executable, "Shaders/CompileShaders.py", "--format", "wgsl"])
 
     buildDir = ROOT / "Build" / ("Web" + ("Mobile" if mobile else "") + ("Dbg" if debug else ""))
     if not (buildDir / "build.ninja").exists():
@@ -272,7 +272,7 @@ def Publish(site: Path, repo: Path, folder: str, push: bool) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build and publish the CEngine web build")
     parser.add_argument("--debug", action="store_true", help="source maps and engine logging (Build/WebDbg)")
-    parser.add_argument("--skip-shaders", action="store_true", help="keep the current Shaders/wgsl headers")
+    parser.add_argument("--skip-shaders", action="store_true", help="keep the current Shaders/shaders.wgsl.pack")
     parser.add_argument("--part-mb", type=int, default=45, help="data part size, GitHub warns over 50MB and rejects over 100MB")
     parser.add_argument("--serve", action="store_true", help="serve the staged site on localhost:8000")
     parser.add_argument("--publish", type=Path, help="static site git repository to copy the build into")

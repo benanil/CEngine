@@ -140,3 +140,10 @@ float4 frag(VSOutput i) : SV_Target0
 
     return float4(lit, 1.0);
 }
+
+// depth only redraw after the forward pass: fog, sky composite and dof read this color target, not the depth buffer
+float depthFrag(VSOutput i) : SV_Target0
+{
+    clip(GrassTex.Sample(GrassSampler, float3(i.uv, float(i.layer))).g - 0.5);
+    return i.position.z;
+}

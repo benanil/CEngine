@@ -243,9 +243,9 @@ typedef struct DrawBuffers_
 {
     SDL_GPUBuffer* sparseIndices;
     SDL_GPUBuffer* args;
-    SDL_GPUBuffer* occludedList; // early camera cull only: Hi-Z rejected entities, re-tested by the late cull
-    SDL_GPUBuffer* occludedArgs; // indirect dispatch args of the late cull + list length
-    SDL_GPUBuffer* occludedDispatch; // copy of occludedArgs the late pass dispatches from: an indirect source
+    SDL_GPUBuffer* occludedList; // two phase occlusion: [0..2] late cull dispatch args, [3] count, then Hi-Z rejected entities
+    SDL_GPUBuffer* lateArgs;     // args of the late twin (RenderSetBuffers.drawLate), the early reset clears them
+    SDL_GPUBuffer* occludedDispatch; // copy of the occludedList header the late pass dispatches from: an indirect source
                                      // can't be a read-write storage binding of the same pass (webgpu rejects it)
 } DrawBuffers;
 
@@ -306,6 +306,7 @@ typedef struct RenderState
     SDL_GPUBuffer*           lightBuffer;
     SDL_GPUBuffer*           pointShadowMatrixBuffer;
     SDL_GPUBuffer*           spotShadowMatrixBuffer;
+    SDL_GPUBuffer*           cullDummyBuffers[2]; // CullDrawArgs occlusion slots of draw buffers without two phase occlusion
     SDL_GPUBuffer*           lightVisibilityBuffer;
     SDL_GPUBuffer*           lightGridBuffer;     // Forward+: per-tile {offset,count}
     SDL_GPUBuffer*           lightIndexBuffer;    // Forward+: flat per-tile light index list
@@ -343,7 +344,7 @@ static inline s32 GetRootNodeIdx(SceneBundle* bundle)
 }
 
 // per scene render set gpu buffers, implemented in Rendering.c
-void CreateRenderSetBuffers(RenderSetBuffers* buffers, u32 maxEntities, u32 maxGroups);
+void CreateRenderSetBuffers(RenderSetBuffers* buffers, u32 maxEntities, u32 maxGroups, bool lateDraws);
 void CreateDrawBuffers(DrawBuffers* draw, u32 maxEntities, u32 maxGroups, bool occlusionLists);
 void DestroyRenderSetBuffers(RenderSetBuffers* buffers);
 void DestroyDrawBuffers(DrawBuffers* buffers);

@@ -50,17 +50,19 @@ VSOutput MakeAtlasOutput(float4 clip, uint face)
     return output;
 }
 
+#include "../DrawInstance.hlsl"
+
 VSOutput vert(VSInput input,
-              uint instanceID : SV_InstanceID)
+              uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
 {
     uint entityInstanceID = instanceID / POINT_SHADOW_FACE_COUNT;
     uint face         = instanceID % POINT_SHADOW_FACE_COUNT;
-    // no DrawIndex: entityInstanceID is the sparse index slot (firstInstance contract in CullDrawArgsCompute.hlsl)
-    uint denseIdx = sDrawSparseIndices[entityInstanceID];
-    Entity entity = sEntities[denseIdx];
-    uint primitiveIdx = EntityGetPrimitiveID(entity);
-    uint lod = entityInstanceID / uint(MAX_ANIM_INSTANCES);
-    PrimitiveGroup group = sPrimitiveGroups[primitiveIdx];
+    DrawInstance draw = ResolveDrawInstance(sDrawSparseIndices, sEntities, sPrimitiveGroups, entityInstanceID, uint(MAX_ANIM_INSTANCES), DRAW_ID(0u));
+    uint           denseIdx     = draw.denseIdx;
+    Entity         entity       = draw.entity;
+    uint           primitiveIdx = draw.primitiveIdx;
+    uint           lod          = draw.lod;
+    PrimitiveGroup group        = draw.group;
 
     f16_4 insRot = EntityGetRotation(entity);
     f16_3 insScale = EntityGetScale(entity);

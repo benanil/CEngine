@@ -1,3 +1,5 @@
+#ifndef ENTITY_HLSL
+#define ENTITY_HLSL
 #include "Bitpack.hlsl"
 #include "../Include/GPUStructs.h"
 
@@ -145,3 +147,5 @@ void EntitySetPositionV(inout Entity e, v128f v) {
 void EntitySetPosition(inout Entity e, float3 pos) {
     e.position.xyz = pos;
 }
+
+#endif // ENTITY_HLSL
