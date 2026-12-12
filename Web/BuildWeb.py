@@ -97,6 +97,8 @@ def BuildHalveTool() -> None:
          "-Wno-everything", source, *[basis / s for s in BASIS_SOURCES], "-o", HALVE_TOOL])
 
 
+# --allow-missing: manifest entries that do not exist only warn (CI: baked *.basis, *.abm, *.qoa are not in git)
+ALLOW_MISSING = [False]
 STREAM_MARKER = "web_stream.ready" # written into every streamed folder, Source/Terrain/TerrainFoliage.c waits for it
 
 
@@ -120,6 +122,8 @@ def ManifestFiles():
             files += [p for p in sorted(path.rglob("*")) if p.is_file()]
         elif path.is_file():
             files.append(path)
+        elif ALLOW_MISSING[0]:
+            print("[BuildWeb] warning: Web/assets.txt entry does not exist, skipped: " + entry)
         else:
             Fail("Web/assets.txt entry does not exist: " + entry)
     return [f for f in files if f.suffix.lower() not in SKIP_EXTENSIONS]
@@ -280,7 +284,9 @@ def main() -> int:
     parser.add_argument("--both", action="store_true", help="build and publish the desktop and the mobile site")
     parser.add_argument("--folder", help="folder inside the site repository, default cengine or cenginemobile")
     parser.add_argument("--push", action="store_true", help="git push the site repository after committing")
+    parser.add_argument("--allow-missing", action="store_true", help="skip Web/assets.txt entries that do not exist (CI, baked assets are not in git)")
     args = parser.parse_args()
+    ALLOW_MISSING[0] = args.allow_missing
 
     env, tool = EmscriptenEnv()
     EnsureSdlPatch()

@@ -2,6 +2,7 @@
 # The web build doubles as a strict checker: wasm32 (4 byte pointers) and WebGPU validation catch bugs that
 # x64 + Vulkan let through (see Web/HowWebWorks.md, "32-bit pitfalls"). It compiles and links here; GPU
 # validation errors still need a browser run (Web/BuildWeb.py --serve, then cengineLog in the console).
+# Baked assets (*.basis, *.abm, *.qoa) are not in git, so the CI site is incomplete: --allow-missing.
 name: build
 
 on:
@@ -43,7 +44,7 @@ jobs:
       - name: Web build (WGSL shaders, staged assets, wasm, site)
         env:
           EMSDK: C:/emsdk
-        run: python Web/BuildWeb.py
+        run: python Web/BuildWeb.py --allow-missing
       - uses: actions/upload-artifact@v4
         with:
           name: cengine-web-site

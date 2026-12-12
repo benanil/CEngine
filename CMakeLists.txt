@@ -294,6 +294,10 @@ if(EMSCRIPTEN)
         if(asset STREQUAL "" OR asset MATCHES "^#" OR asset MATCHES "^stream ")
             continue() # "stream" entries are packed after the build (Web/BuildWeb.py) and fetched after startup
         endif()
+        if(NOT EXISTS "${CENGINE_WEB_ASSET_ROOT}/${asset}")
+            message(WARNING "Web/assets.txt entry is missing, not packed: ${asset}") # CI: baked assets are not in git
+            continue()
+        endif()
         # SHELL: keeps each flag with its path, cmake de-duplicates repeated bare "--preload-file" options
         list(APPEND CENGINE_WEB_PRELOAD "SHELL:--preload-file \"${CENGINE_WEB_ASSET_ROOT}/${asset}@/${asset}\"")
     endforeach()
