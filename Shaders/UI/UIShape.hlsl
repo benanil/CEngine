@@ -55,13 +55,16 @@ VSOutput vert(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
     o.color = shape.color;
     o.borderColor = shape.borderColor;
     o.shape = shape.shape;
-    o.clip = shape.clip;
+    // clip rects are in ui units, SV_Position is in swapchain pixels, ui_screen_scale.z is the dpi scale.
+    // scaled here: the web build binds the cbuffer to the vertex stage only
+    o.clip = shape.clip * ui_screen_scale.z;
     return o;
 }
 
 float4 frag(VSOutput input) : SV_Target0
 {
-    if (input.position.x < input.clip.x || input.position.y < input.clip.y || input.position.x > input.clip.z || input.position.y > input.clip.w) discard;
+    float4 clipPixels = input.clip; // already in swapchain pixels
+    if (input.position.x < clipPixels.x || input.position.y < clipPixels.y || input.position.x > clipPixels.z || input.position.y > clipPixels.w) discard;
 
     float radius = input.params.x;
     float border = input.params.y;

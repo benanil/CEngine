@@ -40,11 +40,7 @@
 #define Half2SetX(v, x) (v &= 0xFFFF0000u, v |= x;)
 #define Half2SetY(v, y) (v &= 0x0000FFFFu, v |= y;)
 
-#ifdef AX_SUPPORT_NEON
-typedef float16_t f16;
-#else
-typedef uint16_t f16;
-#endif
+typedef uint16_t f16; // raw half bits on every platform, neon converts through vreinterpret
 
 // todo better check for half support
 purefn float HalfToFloat(f16 x) 
@@ -52,7 +48,7 @@ purefn float HalfToFloat(f16 x)
     #if defined(AX_SUPPORT_AVX2) 
     return _mm_cvtss_f32(_mm_cvtph_ps(_mm_set1_epi16(x))); 
     #elif defined(AX_SUPPORT_NEON)
-    return vgetq_lane_f32(vcvt_f32_f16(vdup_n_f16(x)), 0);
+    return vgetq_lane_f32(vcvt_f32_f16(vreinterpret_f16_u16(vdup_n_u16(x))), 0);
     #else
     u32 h = x;
     u32 h_e = h & 0x00007c00u;
@@ -72,7 +68,7 @@ purefn f16 FloatToHalf(float Value)
     #if defined(AX_SUPPORT_AVX2)
     return _mm_extract_epi16(_mm_cvtps_ph(_mm_set_ss(Value), 0), 0);
     #elif defined(AX_SUPPORT_NEON)
-    return vget_lane_f16(vcvt_f16_f32(vdupq_n_f32(Value)), 0);
+    return vget_lane_u16(vreinterpret_u16_f16(vcvt_f16_f32(vdupq_n_f32(Value))), 0);
     #else
     u32 Result; // branch removed version of DirectxMath function
     u32 IValue = BitCast(u32, Value);
@@ -194,7 +190,7 @@ static inline void Float4ToHalf4(void* result, const f32* f4)
     #ifdef AX_SUPPORT_AVX2
     _mm_storel_pi((__m64*)result, _mm_castsi128_ps(_mm_cvtps_ph(_mm_loadu_ps(f4), _MM_FROUND_TO_NEAREST_INT)));
     #elif defined(AX_SUPPORT_NEON)
-    vst1_f16((f16*)result, vcvt_f16_f32(vld1q_f32(f4)));
+    vst1_f16((float16_t*)result, vcvt_f16_f32(vld1q_f32(f4)));
     #elif defined(AX_SUPPORT_SSE) || defined(AX_SUPPORT_NEON)
 
     v128u IValue = VeciLoad((const unsigned int*)f4);

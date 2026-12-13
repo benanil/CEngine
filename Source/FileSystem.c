@@ -34,10 +34,9 @@
 #endif
 
 #ifdef __ANDROID__
-#include <android/asset_manager.h>
-#include <game-activity/native_app_glue/android_native_app_glue.h>
-
-extern "C" android_app* g_android_app;
+// SDL_IOFromFile reads relative paths from the APK assets first, then from the app's internal storage.
+// writes go to internal storage
+#include <SDL3/SDL_iostream.h>
 #endif
 
 
@@ -182,13 +181,12 @@ int CopyFilename(char* out, uint64_t outLen, const char* path, int end)
 bool FileExist(const char* file)
 {
 #ifdef __ANDROID__
-    AAsset* asset = AAssetManager_open(g_android_app->activity->assetManager, file, 0);
-    if (asset == NULL) {
-        return false;
-    } else {
-        AAsset_close(asset);
+    SDL_IOStream* io = SDL_IOFromFile(file, "rb");
+    if (io) {
+        SDL_CloseIO(io);
         return true;
     }
+    return access(file, F_OK) == 0; // folders and files in internal storage
 #elif defined(_WIN32)
     DWORD attr = GetFileAttributesA(file);
     return (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY));
@@ -200,11 +198,11 @@ bool FileExist(const char* file)
 uint64_t FileSize(const char* file)
 {
     #ifdef __ANDROID__
-    AAsset* asset = AAssetManager_open(g_android_app->activity->assetManager, file, 0);
-    if (asset) {
-        off64_t sz = AAsset_getLength64(asset);
-        AAsset_close(asset);
-        return (uint64_t)sz;
+    SDL_IOStream* io = SDL_IOFromFile(file, "rb");
+    if (io) {
+        Sint64 sz = SDL_GetIOSize(io);
+        SDL_CloseIO(io);
+        return sz < 0 ? 0 : (uint64_t)sz;
     }
     return 0;
 
@@ -264,66 +262,15 @@ bool IsSymLink(const char* path)
     return stat(path, &file_info) == 0 && (S_ISLNK(file_info.st_mode));
 }
 
-#ifdef __ANDROID__
-struct AFile {
-    AAsset* asset;
-};
-
-AFile AFileOpen(const char* fileName, AOpenFlag flag) {
-    return { AAssetManager_open(g_android_app->activity->assetManager, fileName, 0) };
-}
-
-void AFileRead(void* dst, uint64_t size, AFile file, int alignment = 0) {
-    AAsset_read(file.asset, dst, size);
-}
-
-void AFileSeekBegin(AFile file) {
-    AAsset_seek(file.asset, 0, SEEK_SET);
-}
-
-void AFileSeek(long offset, AFile file) {
-    AAsset_seek(file.asset, offset, SEEK_CUR);
-}
-
-void AFileWrite(const void* src, uint64_t size, AFile file, int alignment = 0)
-{ }
-
-void AFileClose(AFile file) {
-    AAsset_close(file.asset);
-}
-
-bool AFileExist(AFile file) {
-    return file.asset != NULL;
-}
-
-uint64_t AFileSize(AFile file) {
-    return AAsset_getLength(file.asset);
-}
-
-int AFileReadLine(char* dst, int maxLen, AFile file) {
-    if (maxLen <= 0 || !dst || !file.asset) return 0;
-    
-    int i = 0;
-    char c;
-    
-    while (i < maxLen - 1) {
-        if (AAsset_read(file.asset, &c, 1) != 1)
-            break;
-        dst[i++] = c;
-        if (c == '\n') break;
-    }
-    
-    dst[i] = '\0';
-    return i;
-}
-
-#else
-
 AFile AFileOpen(const char* fileName, AOpenFlag flag)
 {
     AFile afile = {0};
 
-    #ifdef _MSC_VER
+    #ifdef __ANDROID__
+    const char* modes[4] = { "rb", "wb", "r", "w" };
+    afile.io = SDL_IOFromFile(fileName, modes[flag]);
+
+    #elif defined(_MSC_VER)
     DWORD access = GENERIC_READ, creation = OPEN_EXISTING;
 
     switch (flag) {
@@ -360,7 +307,9 @@ AFile AFileOpen(const char* fileName, AOpenFlag flag)
 }
 
 void AFileRead(void* dst, uint64_t size, AFile file, int alignment) {
-    #ifndef _MSC_VER
+    #ifdef __ANDROID__
+    SDL_ReadIO(file.io, dst, size * alignment);
+    #elif !defined(_MSC_VER)
     fread(dst, alignment, size, file.file);
     #else
     ReadFile(file.file, dst, (DWORD)(size * alignment), NULL, NULL);
@@ -368,7 +317,9 @@ void AFileRead(void* dst, uint64_t size, AFile file, int alignment) {
 }
 
 void AFileWrite(const void* src, uint64_t size, AFile file, int alignment) {
-    #ifndef _MSC_VER
+    #ifdef __ANDROID__
+    SDL_WriteIO(file.io, src, size * alignment);
+    #elif !defined(_MSC_VER)
     fwrite(src, alignment, size, file.file);
     #else
     WriteFile(file.file, src, (DWORD)(size * alignment), NULL, NULL);
@@ -384,7 +335,9 @@ void AFileWriteInt(AFile file, s64 val, bool newLine)
 }
 
 void AFileSeekBegin(AFile file) {
-    #ifndef _MSC_VER
+    #ifdef __ANDROID__
+    SDL_SeekIO(file.io, 0, SDL_IO_SEEK_SET);
+    #elif !defined(_MSC_VER)
     fseek(file.file, 0, SEEK_SET);
     #else
     LARGE_INTEGER pos;
@@ -394,7 +347,9 @@ void AFileSeekBegin(AFile file) {
 }
 
 void AFileSeek(long offset, AFile file) {
-    #ifndef _MSC_VER
+    #ifdef __ANDROID__
+    SDL_SeekIO(file.io, offset, SDL_IO_SEEK_CUR);
+    #elif !defined(_MSC_VER)
     fseek(file.file, offset, SEEK_CUR);
     #else
     LARGE_INTEGER pos;
@@ -404,7 +359,9 @@ void AFileSeek(long offset, AFile file) {
 }
 
 void AFileClose(AFile file) {
-    #ifndef _MSC_VER
+    #ifdef __ANDROID__
+    SDL_CloseIO(file.io);
+    #elif !defined(_MSC_VER)
     fclose(file.file);
     #else
     CloseHandle(file.file);
@@ -412,7 +369,9 @@ void AFileClose(AFile file) {
 }
 
 bool AFileExist(AFile file) {
-    #ifndef _MSC_VER
+    #ifdef __ANDROID__
+    return file.io != NULL;
+    #elif !defined(_MSC_VER)
     return file.file != NULL;
     #else
     return file.file && file.file != INVALID_HANDLE_VALUE;
@@ -427,7 +386,14 @@ int AFileReadLine(char* dst, int maxLen, AFile file)
     int i = 0;
     char c;
     
-    #ifdef _MSC_VER
+    #ifdef __ANDROID__
+    while (i < maxLen - 1) {
+        if (SDL_ReadIO(file.io, &c, 1) != 1)
+            break;
+        dst[i++] = c;
+        if (c == '\n') break;
+    }
+    #elif defined(_MSC_VER)
     DWORD bytesRead;
     while (i < maxLen - 1) {
         if (!ReadFile(file.file, &c, 1, &bytesRead, NULL) || bytesRead == 0)
@@ -490,8 +456,9 @@ uint64_t AFileSize(AFile file)
         return 0;
     return (uint64_t)size.QuadPart;
     #elif defined(__ANDROID__)
-    if (file.asset == NULL) return 0;
-    return AAsset_getLength(file.asset);
+    if (file.io == NULL) return 0;
+    Sint64 sz = SDL_GetIOSize(file.io);
+    return sz < 0 ? 0 : (uint64_t)sz;
     #else
     if (!file.file)
         return 0;
@@ -502,8 +469,6 @@ uint64_t AFileSize(AFile file)
     return (uint64_t)sb.st_size;
     #endif  
 }
-
-#endif
 
 char* ReadAllFile(const char* fileName, char* buffer, uint64_t bufferSize)
 {

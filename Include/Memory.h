@@ -6,7 +6,10 @@
 #include <stdbool.h>
 
 #ifndef TLSF_MEMORY_SIZE
-    #ifdef IS_WEB
+    #if defined(__ANDROID__)
+        // phones kill the app well below desktop budgets, the gameplay scene stays under 1GB
+        #define TLSF_MEMORY_SIZE (1024ull * 1024ull * 1024ull)
+    #elif defined(IS_WEB)
         // the web scene peaks at ~325MB (MemoryLogUsage), phones kill a tab well before the 1.9GB a 1GB pool gave
         #define TLSF_MEMORY_SIZE (512ull * 1024ull * 1024ull)
     #else

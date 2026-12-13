@@ -55,6 +55,27 @@ extern WindowState    g_WindowState;
 extern RenderState    g_RenderState;
 extern SDL_Window*    g_SDLWindow;
 
+f32 g_UIDpiScale = 1.0f;
+
+void GraphicsLogTexture(const SDL_GPUTextureCreateInfo* info, const char* label)
+{
+#ifdef __ANDROID__
+    static u64 total = 0u;
+    u64 bytes = SDL_CalculateGPUTextureFormatSize(info->format, info->width, info->height, info->layer_count_or_depth);
+    total += bytes;
+    if (bytes >= (4u << 20)) AX_LOG("gpu texture %s %ux%ux%u fmt %d mips %u: %llu MB (total %llu MB)", label, info->width, info->height, info->layer_count_or_depth, (int)info->format, info->num_levels, bytes >> 20, total >> 20);
+#else
+    (void)info; (void)label;
+#endif
+}
+
+void GraphicsUpdateUIScale(void)
+{
+    f32 scale = g_SDLWindow ? SDL_GetWindowDisplayScale(g_SDLWindow) : 1.0f;
+    if (!(scale >= 1.0f)) scale = 1.0f; // 0 on failure
+    g_UIDpiScale = Minf32(scale, 4.0f);
+}
+
 Graphics gGFX = {0};
 
 extern void Quit(int rc);
@@ -362,6 +383,11 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
     SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &options);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, gpuDebug);
+#ifdef __ANDROID__
+    // Mali reports shaderClipDistance = 0, SDL rejects the device when it is requested. the point shadow shaders
+    // interpolate the clip distances and discard in the fragment shader on IS_MOBILE (same path as web)
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+#endif
     SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
 #endif
     g_GPUDevice = SDL_CreateGPUDeviceWithProperties(props);
@@ -390,6 +416,10 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
     GraphicsApplyVSync();
 
     g_RenderState.skyNoise3D = CreateNoise3DTexture(64u);
+#ifdef IS_MOBILE
+    g_RenderState.skyPanorama = CreateTexture2D(SKY_PANORAMA_WIDTH, SKY_PANORAMA_HEIGHT, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE,
+                                                SDL_GPU_SAMPLECOUNT_1, 1u, "Sky Panorama");
+#endif
     // fixed size froxel grid, independent of the render resolution so it survives resizes
     winstate->tex_froxel_scatter[0] = CreateTexture3D(FROXEL_X, FROXEL_Y, FROXEL_Z, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, "Froxel Scatter Texture 0");
     winstate->tex_froxel_scatter[1] = CreateTexture3D(FROXEL_X, FROXEL_Y, FROXEL_Z, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, "Froxel Scatter Texture 1");
@@ -544,6 +574,11 @@ SDL_GPUBuffer* CreateBuffer(
     SDL_SetStringProperty(buffer_desc.props, SDL_PROP_GPU_BUFFER_CREATE_NAME_STRING, debugName);
     SDL_GPUBuffer* gpu_buffer = SDL_CreateGPUBuffer(g_GPUDevice, &buffer_desc);
     CHECK_CREATE(gpu_buffer, debugName);
+#ifdef __ANDROID__
+    static u64 totalBufferBytes = 0u;
+    totalBufferBytes += bufferSize;
+    if (bufferSize >= (8u << 20)) AX_LOG("gpu buffer %s: %llu MB (total %llu MB)", debugName, (u64)bufferSize >> 20, totalBufferBytes >> 20);
+#endif
     SDL_DestroyProperties(buffer_desc.props);
 
     // If no initial data was provided, we're done
@@ -560,9 +595,17 @@ SDL_GPUBuffer* CreateBuffer(
     SDL_GPUTransferBuffer* upload_buf = SDL_CreateGPUTransferBuffer(g_GPUDevice, &transfer_desc);
     CHECK_CREATE(upload_buf, "Transfer buffer");
     SDL_DestroyProperties(transfer_desc.props);
+    if (!upload_buf)
+        return gpu_buffer;
 
     // Map and copy data
     void* map = SDL_MapGPUTransferBuffer(g_GPUDevice, upload_buf, false);
+    if (!map)
+    {
+        AX_WARN("mapping the transfer buffer of %s failed: %s", debugName, SDL_GetError());
+        SDL_ReleaseGPUTransferBuffer(g_GPUDevice, upload_buf);
+        return gpu_buffer;
+    }
     MemCopy(map, buffer, bufferSize);
     SDL_UnmapGPUTransferBuffer(g_GPUDevice, upload_buf);
 
@@ -667,6 +710,7 @@ SDL_GPUTexture* CreateTexture2D(u32 width, u32 height, SDL_GPUTextureFormat form
 
     SDL_GPUTexture* result = SDL_CreateGPUTexture(g_GPUDevice, &createinfo);
     CHECK_CREATE(result, label)
+    GraphicsLogTexture(&createinfo, label);
     return result;
 }
 
@@ -684,6 +728,7 @@ SDL_GPUTexture* CreateTexture2DArray(u32 width, u32 height, u32 layers, SDL_GPUT
 
     SDL_GPUTexture* result = SDL_CreateGPUTexture(g_GPUDevice, &createinfo);
     CHECK_CREATE(result, label)
+    GraphicsLogTexture(&createinfo, label);
     return result;
 }
 
@@ -701,6 +746,7 @@ SDL_GPUTexture* CreateTexture3D(u32 width, u32 height, u32 depth, SDL_GPUTexture
 
     SDL_GPUTexture* result = SDL_CreateGPUTexture(g_GPUDevice, &createinfo);
     CHECK_CREATE(result, label)
+    GraphicsLogTexture(&createinfo, label);
     return result;
 }
 
@@ -1116,6 +1162,7 @@ void GraphicsDestroy()
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_spot_shadow_depth);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_spot_shadow_color);
     SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.skyNoise3D);
+    if (g_RenderState.skyPanorama) SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.skyPanorama);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_froxel_scatter[0]);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_froxel_scatter[1]);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_froxel_integrated);

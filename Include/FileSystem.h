@@ -7,10 +7,6 @@
 #ifndef FILE_SYSTEM_INCLUDED
 #define FILE_SYSTEM_INCLUDED
 
-#ifdef __ANDROID__
-    typedef struct AAsset AAsset; // forward declare Android asset
-#endif
-
 #include "Common.h"
 
 #if defined(PLATFORM_WINDOWS) || defined(__ANDROID__) || defined(__EMSCRIPTEN__)
@@ -34,7 +30,7 @@ typedef struct AFile_ {
 #ifdef PLATFORM_WINDOWS
     void* file;
 #elif defined(__ANDROID__)
-    AAsset* asset;
+    struct SDL_IOStream* io; // APK assets and internal storage
 #else
     FILE* file;
 #endif

@@ -14,8 +14,13 @@
 #define T_MAX_GRASS      (1u << 21)
 #define T_GRASS_MAX_SLOTS (T_MAX_GRASS / GRASS_PER_CHUNK)
 #define T_GRASS_MAX_DRAWS 4096u
+#ifdef IS_MOBILE
+#define T_GRASS_NEAR_DISTANCE   22.0f  // all blades, phones are vertex and fill bound on the blades
+#define T_GRASS_MID_DISTANCE    40.0f  // half of the blades, a quarter past this
+#else
 #define T_GRASS_NEAR_DISTANCE   40.0f  // all blades
 #define T_GRASS_MID_DISTANCE    80.0f  // half of the blades, a quarter past this
+#endif
 #define T_GRASS_KEEP_MARGIN     15.0f  // hysteresis, slots are freed past view distance + this
 #define T_GRASS_MAX_JOBS        4u     // also the most chunk uploads a frame can hold
 // one staged chunk: its blades followed by its TerrainGrassChunkInfo
@@ -57,8 +62,8 @@
 // bigger T_CHUNK_CELLS means fewer resident chunks short-circuit as fully empty
 // (each spans more height), so real occupancy per view volume goes up - rescale
 // this budget when T_CHUNK_CELLS changes, don't just watch the eviction warning.
-#ifdef IS_WEB
-#define T_MAX_VERTICES        (6u << 20)  // wasm32 address space, see RenderLimits.h
+#if defined(IS_WEB) || defined(IS_MOBILE)
+#define T_MAX_VERTICES        (6u << 20)  // wasm32 address space and phone memory, see RenderLimits.h
 #else
 #define T_MAX_VERTICES        (21u << 20) // 252MB at 12B/vertex
 #endif

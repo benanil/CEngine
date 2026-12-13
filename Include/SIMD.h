@@ -573,7 +573,7 @@ typedef uint32x4_t v128u;
 /* sign-extend variants */
 #define VeciUnpackLo32S(x)           vreinterpretq_u32_s32(vmovl_s16(vget_low_s16(vreinterpretq_s16_u32(x))))
 #define VeciUnpackHi32S(x)           vreinterpretq_u32_s32(vmovl_s16(vget_high_s16(vreinterpretq_s16_u32(x))))
-#define VecStoreLo64(p, v)          vst1_u32((u32*)(p), vget_low_u32(v))  /* store lower 64 bits */
+#define VecStoreLo64(p, v)          vst1_u32((uint32_t*)(p), vget_low_u32(v))  /* store lower 64 bits */
 #define VecStoreHi64(p, v)          vst1_u32((u32*)(p), vget_high_u32(v)) /* store higher 64 bits */
 #define VecLoadLo64(p, v)           vcombine_f32(vld1_f32((float*)(p)), vget_high_f32(v)) /* load lower 64 bits */
 #define VecLoadHi64(p, v)           vcombine_f32(vget_low_f32(v), vld1_f32((float*)(p))) /* load higher 64 bits */
@@ -742,9 +742,9 @@ VecSetR( \
 #define VeciSetW(v, w)       ((v) = vsetq_lane_u32(w, v, 3))
 
 #define VeciAdd(a, b)               vaddq_u32(a, b)
-#define VeciAddi(a, b)              vaddq_n_u32(a, b)
+#define VeciAddi(a, b)              vaddq_u32(a, vdupq_n_u32(b))
 #define VeciSub(a, b)               vsubq_u32(a, b)
-#define VeciSub(a, b)               vsubq_n_u32(a, b)
+#define VeciSubi(a, b)              vsubq_u32(a, vdupq_n_u32(b))
 #define VeciMul(a, b)               vmulq_u32(a, b)
 #define VeciMuli(a, b)              vmulq_n_u32(a, b)
 #define VeciAdd8(a, b)              vreinterpretq_u32_u8(vaddq_u8(vreinterpretq_u8_u32(a), vreinterpretq_u8_u32(b)))

@@ -89,6 +89,7 @@ COMPUTE_SHADERS = [
     ("PostProcessing/PostSPDCompute", "main"),
     ("PostProcessing/BloomUpsampleCompute", "main"),
     ("PostProcessing/SkyCompositeCompute", "main"),
+    ("PostProcessing/SkyPanoramaCompute", "main"), # mobile only: the composite reads the sky from it
     ("PostProcessing/GodRayCompute", "main"),
     ("PostProcessing/FroxelInjectCompute", "main"),
     ("PostProcessing/FroxelIntegrateCompute", "main"),

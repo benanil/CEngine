@@ -1281,6 +1281,21 @@ bool UIWindowPointVisible(Clay_ElementId id, float2 point)
     return !UIWindowOnTopOf(index, point);
 }
 
+// point in window coordinates (touch), true when a window or the top bar is under it
+bool UIPointOverUI(float2 windowPoint)
+{
+    f32 sx = PlatformCtx.WindowWidth  > 0 ? UIScreenW() / (f32)PlatformCtx.WindowWidth  : 1.0f;
+    f32 sy = PlatformCtx.WindowHeight > 0 ? UIScreenH() / (f32)PlatformCtx.WindowHeight : 1.0f;
+    float2 p = { windowPoint.x * sx, windowPoint.y * sy };
+    if (p.y < g_UIWindowTopInset) return true;
+    for (u32 i = 0u; i < g_UIWindowCount; i++)
+    {
+        UIWindow* window = &g_UIWindows[i];
+        if (UIWindowIsVisible(window) && UIHitRect(window->position, UIWindowScale(window), p)) return true;
+    }
+    return false;
+}
+
 bool UIAnyWindowHovered(void)
 {
     for (u32 i = 0u; i < g_UIWindowCount; i++)

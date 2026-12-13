@@ -99,6 +99,7 @@ extern SDL_GPUComputePipeline* g_BloomUpsampleComputePipeline;
 extern SDL_GPUComputePipeline* g_DOFGatherComputePipeline;
 extern SDL_GPUComputePipeline* g_AutoExposureAdaptComputePipeline;
 extern SDL_GPUComputePipeline* g_SkyCompositeComputePipeline;
+extern SDL_GPUComputePipeline* g_SkyPanoramaComputePipeline;
 extern SDL_GPUComputePipeline* g_GodRayComputePipeline;
 extern SDL_GPUComputePipeline* g_FroxelInjectComputePipeline;
 extern SDL_GPUComputePipeline* g_FroxelIntegrateComputePipeline;

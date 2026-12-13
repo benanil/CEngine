@@ -188,7 +188,8 @@ static inline void CameraUpdateFly(Camera* camera, f32 dt, float2 mousePos)
 {
     if (!camera) return;
     
-    bool pressing = GetMouseDown(MouseButton_Right);
+    bool touch = TouchControlsActive(); // the move stick or look drag flies the camera without a right button
+    bool pressing = GetMouseDown(MouseButton_Right) || touch;
     f32 speed = dt * (1.0f + GetKeyDown(SDLK_LSHIFT) * 16.0f) * camera->speed;
 
     if (!pressing)
@@ -201,19 +202,8 @@ static inline void CameraUpdateFly(Camera* camera, f32 dt, float2 mousePos)
   
     wSetCursor(wCursor_Move);
          
-    // if platform is android left side is for movement, right side is for rotating camera
-    #ifdef __ANDROID__
-    wGetMonitorSize(&camera->monitorSize.x, &camera->monitorSize.y);
-    if (mousePos.x > (camera->monitorSize.x / 2.0f))
-    #endif
-    {
-        CameraHandleYawPitch(camera);
-    }
-    #ifdef __ANDROID__
-    else if (camera->wasPressing && F2LenSq(camera->mouseDiff) < 130.0f * 130.0f)
-        camera->position += (camera->right * camera->mouseDiff.x * 0.02f) + 
-                            (camera->front * -camera->mouseDiff.y * 0.02f);
-    #endif  
+    if (touch) camera->mouseDiff = GetLookAxis(); // look drag, there is no cursor position to diff
+    CameraHandleYawPitch(camera);
 
     camera->wasPressing = true;
     float2 moveAxis = GetMovementAxis();
@@ -227,7 +217,7 @@ static inline void CameraUpdateFly(Camera* camera, f32 dt, float2 mousePos)
     {
         AX_LOG("cam pos: %f, %f, %f", camera->position.x, camera->position.y, camera->position.z);
     }
-    camera->mouseOld = InfiniteMouse(mousePos);
+    camera->mouseOld = touch ? mousePos : InfiniteMouse(mousePos);
 }
 
 static inline int2 MoveMouseToCenter(int2 monitorSize)

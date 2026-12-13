@@ -20,7 +20,7 @@ extern void EditorSaveActiveScene(void);
 void SceneSavePopup(void)
 {
     if (!sceneSavePopupOpen) return;
-    float2 center = { g_WindowState.prev_width * 0.5f - 190.0f, g_WindowState.prev_height * 0.5f - 90.0f };
+    float2 center = { UIScreenW() * 0.5f - 190.0f, UIScreenH() * 0.5f - 90.0f };
     if (!UIBeginWindow("Save Scene", center, (float2){ 380.0f, 190.0f }, &sceneSavePopupOpen, UIWindowFlags_NoResize)) return;
 
     CLAY_TEXT(CLAY_STRING("Name:"), CLAY_TEXT_CONFIG({
@@ -66,7 +66,7 @@ void SceneSaveConfirmPopup(void)
         return;
     }
 
-    float2 center = { g_WindowState.prev_width * 0.5f - 230.0f, g_WindowState.prev_height * 0.5f - 85.0f };
+    float2 center = { UIScreenW() * 0.5f - 230.0f, UIScreenH() * 0.5f - 85.0f };
     if (!UIBeginWindow("Save Scene?", center, (float2){ 460.0f, 180.0f }, &sceneSaveConfirmOpen, UIWindowFlags_NoResize)) return;
 
     CLAY_TEXT(CLAY_STRING("Overwrite the active scene?"), CLAY_TEXT_CONFIG({
@@ -113,7 +113,7 @@ void SceneDeletePopup(void)
         return;
     }
 
-    float2 center = { g_WindowState.prev_width * 0.5f - 240.0f, g_WindowState.prev_height * 0.5f - 95.0f };
+    float2 center = { UIScreenW() * 0.5f - 240.0f, UIScreenH() * 0.5f - 95.0f };
     if (!UIBeginWindow("Delete Scene?", center, (float2){ 480.0f, 200.0f }, &sceneDeletePopupOpen, UIWindowFlags_NoResize)) return;
 
     CLAY_TEXT(CLAY_STRING("Delete this scene and baked texture sidecars?"), CLAY_TEXT_CONFIG({

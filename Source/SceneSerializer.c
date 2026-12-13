@@ -909,7 +909,7 @@ s32 SceneSerializer_Load(Scene* scene, const char* path, SceneFileData* data)
             PrimitiveGroup* group = &set->primitiveGroups[groupIdx];
             u32 denseIdx = group->entityOffset + group->numEntities;
             Entity* entity = &set->entities[denseIdx];
-            MemsetZero(entity, sizeof(entity));
+            MemsetZero(entity, sizeof(Entity));
             group->numEntities++;
             entity->position  = Vec3Load(record->position);
             entity->rotation  = record->rotation;

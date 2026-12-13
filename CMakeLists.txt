@@ -72,9 +72,14 @@ set(EXECUTABLE_NAME ${PROJECT_NAME})
 
 include_directories(${CMAKE_SOURCE_DIR})
 
-add_executable(${EXECUTABLE_NAME})
+if(ANDROID)
+    # SDLActivity loads libCEngine.so and calls SDL_main (SDL_main.h renames main)
+    add_library(${EXECUTABLE_NAME} SHARED)
+else()
+    add_executable(${EXECUTABLE_NAME})
+endif()
 
-if(NOT EMSCRIPTEN)
+if(NOT EMSCRIPTEN AND NOT ANDROID)
     find_package(OpenMP)
 endif()
 if (OPENMP_FOUND)
@@ -122,8 +127,8 @@ set(BASIS_ENCODER_SOURCES
 
 # CENGINE_BAKE_ASSETS (defines BAKE_ASSETS): the build loads assets the desktop engine already baked and never bakes,
 # imports or writes a cache itself: .abm meshes, .bdc/.basis images, the Cache/RuntimeImages basis cache, .qoa audio.
-# leaves out the FBX/OBJ importer (ufbx), the basis encoder and the audio converters. on for web
-if(EMSCRIPTEN)
+# leaves out the FBX/OBJ importer (ufbx), the basis encoder and the audio converters. on for web and android
+if(EMSCRIPTEN OR ANDROID)
     set(CENGINE_BAKE_ASSETS_DEFAULT ON)
 else()
     set(CENGINE_BAKE_ASSETS_DEFAULT OFF)
@@ -237,6 +242,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/UI/UIRenderer.c
     Source/UI/UIText.c
     Source/UI/UIWindow.c
+    Source/UI/TouchControls.c
 
     Source/AssetManagement/GLTFParser.c
     Source/AssetManagement/FBX.c
@@ -341,6 +347,11 @@ if(EMSCRIPTEN)
     # wasm simd128, emscripten maps SSE up to 4.2 onto it. no f16c on wasm so the AVX2 paths stay off
     target_compile_options(${EXECUTABLE_NAME} PRIVATE -msimd128 -msse4.2 -pthread
         -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-incompatible-function-pointer-types)
+elseif(ANDROID)
+    # arm64-v8a only: NEON is baseline, no x86 flags. build with -DANDROID_ABI=arm64-v8a
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE AX_ENABLE_LOGGING=1) # AX_WARN/AX_ERROR to logcat (tag SDL/APP)
+    target_compile_options(${EXECUTABLE_NAME} PRIVATE -march=armv8-a+fp16
+        -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-incompatible-function-pointer-types)
 elseif(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(${EXECUTABLE_NAME} PRIVATE -mavx2 -mf16c -mfma)
 elseif(MSVC)
@@ -351,7 +362,7 @@ elseif(MSVC)
     target_link_options(${EXECUTABLE_NAME} PRIVATE $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
 endif()
 
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm" AND NOT ANDROID AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
     target_compile_options(${EXECUTABLE_NAME} PRIVATE -mfpu=neon)
 endif()
 
@@ -376,6 +387,10 @@ endif()
 # Link SDL to our executable. This also makes its include directory available to us. 
 if(WIN32)
     target_link_libraries(${EXECUTABLE_NAME} PUBLIC Dbghelp dwmapi) # crash handler stack walk
+endif()
+
+if(ANDROID)
+    target_link_libraries(${EXECUTABLE_NAME} PUBLIC log android vulkan)
 endif()
 
 target_link_libraries(${EXECUTABLE_NAME} PUBLIC SDL3::SDL3) # If using satelite libraries, SDL must be the last item in the list.

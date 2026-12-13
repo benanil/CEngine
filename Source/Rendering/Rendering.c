@@ -92,7 +92,7 @@ RenderSettings RenderSettingsDefaults()
         .enableMLAA                  = true,
         .enableBloom                 = true,
         .enableAutoExposure          = true,
-        .enableDOF                   = true,
+        .enableDOF                   = !IsMobilePlatform(),
         .dofAutoFocus                = true,
         .autoExposureKey             = 0.18f,
         .autoExposureSpeed           = 1.5f,
@@ -1121,7 +1121,8 @@ void Render(void)
         // Hi-Z of this frame's early prepass: the late cull tests against it, the next frame's early cull reuses it
         // (with this viewProj). Objects drawn late are missing from it, which only makes the next cull less strict.
         SDL_PushGPUDebugGroup(passCmd, "hiz");
-        DispatchHiZBuildCompute(passCmd);
+        // the mip chain only feeds occlusion culling, the resolved depth the other passes read is already written
+        if (g_RenderSettings.enableOcclusion) DispatchHiZBuildCompute(passCmd);
         winstate->hiz_view_proj = viewProj;
         winstate->hiz_valid = true;
         if (enableHiZ)
@@ -1152,6 +1153,7 @@ void Render(void)
 
         SDL_PushGPUDebugGroup(passCmd, "screen_space");
         DispatchReconstructNormalCompute(passCmd, viewProj, renderW, renderH);
+        ProfilerGpuSplit(&passCmd, GpuZone_Normals);
         Particles_Update(passCmd, viewProj, true);
         DispatchHBAOCompute(passCmd, g_RenderSettings.enableHBAO, renderW, renderH);
         DispatchContactShadowsCompute(passCmd, g_RenderSettings.enableContactShadows, viewProj, renderW, renderH);
@@ -1201,9 +1203,11 @@ void Render(void)
     bool volumetricFog = scene && DispatchVolumetricFogCompute(passCmd, viewProj);
     if (!scene) g_WindowState.froxel_history_valid = false;
     SDL_PopGPUDebugGroup(passCmd);
+    ProfilerGpuSplit(&passCmd, GpuZone_Fog);
     SDL_PushGPUDebugGroup(passCmd, "sky_composite");
     DispatchSkyCompositeCompute(passCmd, renderW, renderH, viewProj); // before bloom and auto exposure so both see the sky
     SDL_PopGPUDebugGroup(passCmd);
+    ProfilerGpuSplit(&passCmd, GpuZone_Sky);
     SDL_PushGPUDebugGroup(passCmd, "post_spd");
     DispatchAutoExposureAdaptCompute(passCmd, renderW, renderH);       // exposure from last frame's luminance, this frame's dof focus
     DispatchPostSPDCompute(passCmd, renderW, renderH);                 // one scene read: bloom mips, luminance sums, dof half res
@@ -1214,6 +1218,7 @@ void Render(void)
     SDL_PushGPUDebugGroup(passCmd, "dof_gather");
     DispatchDOFCompute(passCmd);
     SDL_PopGPUDebugGroup(passCmd);
+    ProfilerGpuSplit(&passCmd, GpuZone_PostSPD);
     SDL_PushGPUDebugGroup(passCmd, "godrays_tonemap");
     // the froxel fog already has shadowed sun shafts, the screen space god rays are its fallback
     bool godRays = !volumetricFog && DispatchGodRaysCompute(passCmd, viewProj);

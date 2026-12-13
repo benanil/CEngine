@@ -216,7 +216,7 @@ static void TerrainGrassCreatePipeline(TerrainGrassState* tf)
     tf->pipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &(SDL_GPUGraphicsPipelineCreateInfo){
         .vertex_shader = vert,
         .fragment_shader = frag,
-        .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP, // 4 corners per blade, Grass.hlsl kCorners
         .target_info = (SDL_GPUGraphicsPipelineTargetInfo){
             .num_color_targets = 1,
             .color_target_descriptions = &(SDL_GPUColorTargetDescription){ .format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT },
@@ -242,7 +242,7 @@ static void TerrainGrassCreatePipeline(TerrainGrassState* tf)
     tf->depthPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &(SDL_GPUGraphicsPipelineCreateInfo){
         .vertex_shader = vert,
         .fragment_shader = depthFrag,
-        .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP, // 4 corners per blade, Grass.hlsl kCorners
         .target_info = (SDL_GPUGraphicsPipelineTargetInfo){
             .num_color_targets = 1,
             .color_target_descriptions = &(SDL_GPUColorTargetDescription){ .format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT },
@@ -398,7 +398,7 @@ void TerrainGrass_AppendDraw(TerrainGrassState* tg, const TerrainGrassChunk* chu
     if (tg->drawCount >= T_GRASS_MAX_DRAWS) return;
     u32 instances = TerrainGrassLodCount(chunk);
     if (instances == 0u) return;
-    tg->draws[tg->drawCount++] = (SDL_GPUIndirectDrawCommand){ 6u, instances, 0u, chunk->slot * GRASS_PER_CHUNK };
+    tg->draws[tg->drawCount++] = (SDL_GPUIndirectDrawCommand){ 4u, instances, 0u, chunk->slot * GRASS_PER_CHUNK };
 }
 
 // one copy pass for the staged chunks and the draw commands, no fence wait: the queue
@@ -502,6 +502,13 @@ void tRenderGrassDepth(SDL_GPUCommandBuffer* cmd, const SDL_GPUColorTargetInfo* 
 {
     TerrainGrassState* tg = tgActive;
     if (!TerrainGrassVisible(tg) || !tg->depthPipeline) return;
+#ifdef IS_MOBILE
+    // a second draw of every blade plus a render pass that loads and stores depth and the r32 target on a tile
+    // gpu. there is no dof on mobile, and the blades only miss the height fog of the ground right behind them.
+    // the sky composite keeps them anyway: they write alpha 1 into the forward target
+    (void)cmd; (void)color; (void)depth;
+    return;
+#endif
 
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, color, 1u, depth);
     TerrainGrassDraw(tg, cmd, pass, tg->depthPipeline);

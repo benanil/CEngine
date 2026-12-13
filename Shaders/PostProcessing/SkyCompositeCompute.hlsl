@@ -16,13 +16,21 @@ cbuffer SkyParams : register(b0, space2)
 
 Texture2D<float4> SourceTexture : register(t0, space0);
 Texture2D<float> DepthTexture   : register(t1, space0);
+#ifdef IS_MOBILE
+Texture2D<float4> SkyPanorama   : register(t2, space0); // SkyPanoramaCompute.hlsl: sky and clouds, a = cloud coverage
+#else
 Texture2DArray<float> Noise3DTexture : register(t2, space0);
+#endif
 SamplerState SourceSampler : register(s0, space0);
 SamplerState DepthSampler  : register(s1, space0);
-SamplerState NoiseSampler  : register(s2, space0);
+SamplerState NoiseSampler  : register(s2, space0); // repeat, wraps the panorama around the azimuth seam
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> OutputTexture : register(u0, space1);
 
+#ifdef IS_MOBILE
+#include "SkyCommon.hlsl" // SkyRayDirection, SkyBodies, SkyPanoramaUV
+#else
 #include "Sky.hlsl"       // ComputeSky(float3 rd), SkyRayDirection(float2 uv)
+#endif
 #include "FogCommon.hlsl" // FogSunTint
 
 [numthreads(8, 8, 1)]
@@ -37,7 +45,16 @@ void main(uint3 tid : SV_DispatchThreadID)
     if (depth <= 0.0001f)
     {
         float3 skyDir = SkyRayDirection(uv);
+#ifdef IS_MOBILE
+        uint panoW, panoH;
+        SkyPanorama.GetDimensions(panoW, panoH);
+        float2 panoUV = SkyPanoramaUV(skyDir);
+        panoUV.y = clamp(panoUV.y, 0.5f / float(panoH), 1.0f - 0.5f / float(panoH)); // no wrap over the poles
+        float4 pano = SkyPanorama.SampleLevel(NoiseSampler, panoUV, 0.0f);
+        float3 sky = pano.rgb + SkyBodies(skyDir, pano.a);
+#else
         float3 sky = ComputeSky(skyDir);
+#endif
         if (fogParams.w > 0.5f)
         {
             // fade the sky toward fog color near the horizon

@@ -41,16 +41,19 @@ VSOutput vert(uint vertexID : SV_VertexID)
     VSOutput o;
     o.position = float4(clip, 0.0f, 1.0f);
     o.uv = ui_image_uv.xy + ui_image_uv.zw * quadUV;
-    o.rect = ui_image_rect;
-    o.clip = ui_image_clip;
+    // rect and clip are in ui units, the fragment compares them with SV_Position in swapchain pixels:
+    // scaled by the dpi scale here, the web build binds the cbuffer to the vertex stage only
+    o.rect = ui_image_rect * ui_screen_scale.z;
+    o.clip = ui_image_clip * ui_screen_scale.z;
     o.tintColor = ui_image_tint;
-    o.radius = ui_image_radius;
+    o.radius = ui_image_radius * ui_screen_scale.z;
     return o;
 }
 
 float4 frag(VSOutput input) : SV_Target0
 {
-    if (input.position.x < input.clip.x || input.position.y < input.clip.y || input.position.x > input.clip.z || input.position.y > input.clip.w) discard;
+    float4 clipPixels = input.clip; // already in swapchain pixels
+    if (input.position.x < clipPixels.x || input.position.y < clipPixels.y || input.position.x > clipPixels.z || input.position.y > clipPixels.w) discard;
 
     float2 halfSize = input.rect.zw * 0.5f;
     float2 local = input.position.xy - (input.rect.xy + halfSize);

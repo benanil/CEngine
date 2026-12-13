@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+// SDL's java glue (SDLActivity...) is compiled straight from the SDL submodule
+def sdlJava = file('../../Extern/SDL3/android-project/app/src/main/java')
+
+android {
+    namespace = "com.cengine.game"
+    compileSdkVersion 36
+    ndkVersion = "28.2.13676358" // same as the SDL android-project
+    defaultConfig {
+        applicationId "com.cengine.game"
+        minSdkVersion 29 // vulkan 1.1 is guaranteed from android 10
+        targetSdkVersion 36
+        versionCode 1
+        versionName "1.0"
+        externalNativeBuild {
+            cmake {
+                arguments "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release"
+                abiFilters 'arm64-v8a'
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    sourceSets.main {
+        java.srcDirs += sdlJava
+        // staged by Android/BuildAndroid.py: shader pack + baked assets, read through SDL_IOFromFile
+        assets.srcDirs = ['../assets']
+    }
+    externalNativeBuild {
+        cmake {
+            path '../../CMakeLists.txt'
+        }
+    }
+    androidResources {
+        noCompress 'pack', 'scene', 'abm', 'basis', 'qoa', 'bdc', 'ctex' // stored, not deflated: faster reads
+    }
+    lint {
+        abortOnError = false
+    }
+}

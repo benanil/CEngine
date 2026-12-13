@@ -109,10 +109,21 @@ VSOutput vert(VSInput i, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
 
 float4 SampleTriplanarLayer(Texture2DArray<float4> tex, float layer, float3 wpos, float3 blend)
 {
+#ifdef IS_MOBILE
+    // texture bound on phones: planes that carry almost no weight are skipped (flat ground samples one plane)
+    float3 b = float3(blend.x > 0.04 ? blend.x : 0.0, blend.y > 0.04 ? blend.y : 0.0, blend.z > 0.04 ? blend.z : 0.0);
+    b /= max(b.x + b.y + b.z, 1.0e-4);
+    float4 result = 0.0;
+    if (b.x > 0.0) result += tex.Sample(Sampler, float3(wpos.zy * TERRAIN_UV_SCALE, layer)) * b.x;
+    if (b.y > 0.0) result += tex.Sample(Sampler, float3(wpos.xz * TERRAIN_UV_SCALE, layer)) * b.y;
+    if (b.z > 0.0) result += tex.Sample(Sampler, float3(wpos.xy * TERRAIN_UV_SCALE, layer)) * b.z;
+    return result;
+#else
     float4 sx = tex.Sample(Sampler, float3(wpos.zy * TERRAIN_UV_SCALE, layer));
     float4 sy = tex.Sample(Sampler, float3(wpos.xz * TERRAIN_UV_SCALE, layer));
     float4 sz = tex.Sample(Sampler, float3(wpos.xy * TERRAIN_UV_SCALE, layer));
     return sx * blend.x + sy * blend.y + sz * blend.z;
+#endif
 }
 /*
 // https://bgolus.medium.com/normal-mapping-for-a-triplanar-shader-10bf39dca05a
@@ -155,8 +166,17 @@ float4 frag(VSOutput i) : SV_Target0
     float wA = float((i.materials >> 16) & 0xFFu) * (1.0 / 255.0);
     float wB = 1.0 - wA;
 
+#ifdef IS_MOBILE
+    // a layer with almost no weight is not sampled at all, most of the ground is one material
+    float4 albedoSample = 0.0;
+    float wSum = 0.0;
+    if (wA > 0.03) { albedoSample += SampleTriplanarLayer(AlbedoLayers, layerA, i.worldPos, triBlend) * wA; wSum += wA; }
+    if (wB > 0.03) { albedoSample += SampleTriplanarLayer(AlbedoLayers, layerB, i.worldPos, triBlend) * wB; wSum += wB; }
+    albedoSample /= max(wSum, 1.0e-4);
+#else
     float4 albedoSample = SampleTriplanarLayer(AlbedoLayers, layerA, i.worldPos, triBlend) * wA
                         + SampleTriplanarLayer(AlbedoLayers, layerB, i.worldPos, triBlend) * wB;
+#endif
 #ifdef IS_MOBILE
     float4 armSample = SampleTriplanarLayer(ArmLayers, wA >= wB ? layerA : layerB, i.worldPos, triBlend);
 #else

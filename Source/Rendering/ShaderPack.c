@@ -91,6 +91,11 @@ void ShaderPackCompile(void)
     if (g_Compiler)
         return;
 
+#if defined(__ANDROID__)
+    AX_WARN("shader hot compile is not available on android, rebuild the shader pack on the desktop");
+    return;
+#endif
+
 #if defined(PLATFORM_WINDOWS)
     const char* python = "python";
 #else

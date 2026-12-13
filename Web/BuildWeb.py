@@ -242,11 +242,10 @@ def StageSite(outputDir: Path, partMB: int, mobile: bool) -> Path:
             Fail("missing build output " + name)
         shutil.copy2(outputDir / name, site / name)
     html = (outputDir / "CEngine.html").read_text(encoding="utf-8")
-    if mobile: # shell.html loads the touch controls when this is set
+    if mobile: # shell.html hides the keyboard help panel when this is set, the engine draws the touch controls
         html = html.replace("</head>", "<script>window.CENGINE_MOBILE=1</script></head>", 1)
     (site / "index.html").write_text(html, encoding="utf-8")
     shutil.copy2(WEB / "coi-serviceworker.js", site / "coi-serviceworker.js")
-    shutil.copy2(WEB / "touch-controls.js", site / "touch-controls.js")
 
     data = (outputDir / "CEngine.data").read_bytes()
     partSize = partMB * 1024 * 1024

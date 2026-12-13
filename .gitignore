@@ -54,3 +54,10 @@ Assets/Meshes/Bistro/Bistro.glbTests/Audio/bin/
 # web build (Web/BuildWeb.py): build dirs, staged assets, the HalveBasis tool
 /Build/Web*/
 __pycache__/
+
+# IDE state (JetBrains / Android Studio), at the root and in Android/
+.idea/
+
+# baked texture page dumps (TextureSystem_SaveBakedClass): per platform editor cache, regenerated on load.
+# big scenes reach 500+ MB, past the GitHub file limit. the ones already in the repo stay tracked
+*.ctex

@@ -268,8 +268,8 @@ void SceneImportDetailPopup(void)
 
     float2 windowSize = importDetailInfo.animBoundsWarning ? (float2){ 720.0f, 780.0f } : (float2){ 620.0f, 680.0f };
     float2 center = {
-        Maxf32(10.0f, g_WindowState.prev_width * 0.5f - windowSize.x * 0.5f),
-        Maxf32(10.0f, g_WindowState.prev_height * 0.5f - windowSize.y * 0.5f)
+        Maxf32(10.0f, UIScreenW() * 0.5f - windowSize.x * 0.5f),
+        Maxf32(10.0f, UIScreenH() * 0.5f - windowSize.y * 0.5f)
     };
     if (!UIBeginWindow("Import Mesh", center, windowSize, &importDetailOpen, 0)) return;
 

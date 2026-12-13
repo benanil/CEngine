@@ -239,6 +239,14 @@ typedef struct WindowState
     bool froxel_history_valid;
 } WindowState;
 
+// ui layout space is the swapchain size divided by this (window display scale, phones are 2-3). set every frame by UIBeginFrame
+extern f32 g_UIDpiScale;
+void GraphicsUpdateUIScale(void);
+void GraphicsLogTexture(const SDL_GPUTextureCreateInfo* info, const char* label); // android: logs big gpu textures with a running total
+extern WindowState g_WindowState;
+static inline f32 UIScreenW(void) { return (f32)(g_WindowState.prev_width  > 0u ? g_WindowState.prev_width  : 1u) / g_UIDpiScale; }
+static inline f32 UIScreenH(void) { return (f32)(g_WindowState.prev_height > 0u ? g_WindowState.prev_height : 1u) / g_UIDpiScale; }
+
 typedef struct DrawBuffers_
 {
     SDL_GPUBuffer* sparseIndices;
@@ -316,6 +324,7 @@ typedef struct RenderState
     RenderSetShared          skinned;
     RenderSetShared          surface;
     SDL_GPUTexture*          skyNoise3D;
+    SDL_GPUTexture*          skyPanorama; // IS_MOBILE: sky and clouds per direction, the composite reads it
     SDL_GPUSampleCount       sceneSampleCount;
     u32                      numLights;
 } RenderState;

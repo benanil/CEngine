@@ -72,6 +72,7 @@ bool UIBeginWindowId(Clay_ElementId id, const char* title, float2 position, floa
 bool UIBeginWindow(const char* title, float2 position, float2 scale, bool* open, u32 flags);
 void UIEndWindow(void);
 bool UIAnyWindowHovered(void);
+bool UIPointOverUI(float2 windowPoint); // touch hit test in window coordinates
 UIWindow* UIGetWindow(Clay_ElementId id);
 
 // true when point hits this window and no other window covers it there

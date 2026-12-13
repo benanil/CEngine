@@ -115,6 +115,8 @@ void wSetCursor(wCursor cursor);
 float2 GetMovementAxis();
 float2 GetLookAxis();
 f32 GetGamepadAxis(SDL_GamepadAxis axis);
+bool TouchControlsActive(void);  // a finger drives the move stick or the look drag (Include/TouchControls.h)
+bool TouchControlsEnabled(void); // the on screen touch controls are in use
 
 u8 GetGamepadButtonUp(SDL_GamepadButton button);
 u8 GetGamepadButtonPressed(SDL_GamepadButton button);

@@ -1,0 +1,7 @@
+local.properties
+.gradle/
+build/
+app/build/
+app/.cxx/
+assets/
+*.apk

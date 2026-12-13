@@ -61,10 +61,10 @@ struct VSOutput
 
 float EaseOutCubic(float x) { float f = 1.0 - x; return 1.0 - f * f * f; }
 
-// the six quad corners (two triangles), local x in [-0.5,0.5], y in [0,1]
-static const float2 kCorners[6] = {
-    float2(-0.5, 0.0), float2(0.5, 0.0), float2(-0.5, 1.0),
-    float2( 0.5, 0.0), float2(0.5, 1.0), float2(-0.5, 1.0)
+// the four quad corners as a triangle strip (each instance restarts the strip), local x in [-0.5,0.5], y in [0,1].
+// 4 vertex invocations per blade instead of 6, the whole per vertex lighting runs in each
+static const float2 kCorners[4] = {
+    float2(-0.5, 0.0), float2(0.5, 0.0), float2(-0.5, 1.0), float2(0.5, 1.0)
 };
 
 // tip offset from nearby characters and objects

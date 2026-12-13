@@ -838,8 +838,8 @@ bool SlugAppendText3D(SlugFont* font, const char* text, float3 pos, Quaternion r
     const f32 clip[4] = {
         0.0f,
         0.0f,
-        (f32)Maxu32(g_WindowState.prev_width, 1u),
-        (f32)Maxu32(g_WindowState.prev_height, 1u)
+        UIScreenW(),
+        UIScreenH()
     };
     u32 batchIndex = SlugBeginBatch(font, clip);
 
@@ -1092,10 +1092,11 @@ void SlugRender(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, 
     {
         const SlugBatch* batch = &font->batches[i];
         if (batch->vertexCount == 0u) continue;
-        int x = (int)Maxf32(batch->clip[0], 0.0f);
-        int y = (int)Maxf32(batch->clip[1], 0.0f);
-        int x1 = (int)Minf32(Ceilf(batch->clip[2]), targetW);
-        int y1 = (int)Minf32(Ceilf(batch->clip[3]), targetH);
+        f32 dpi = depthTarget ? 1.0f : g_UIDpiScale; // 2d batches are clipped in ui units
+        int x = (int)Maxf32(batch->clip[0] * dpi, 0.0f);
+        int y = (int)Maxf32(batch->clip[1] * dpi, 0.0f);
+        int x1 = (int)Minf32(Ceilf(batch->clip[2] * dpi), targetW);
+        int y1 = (int)Minf32(Ceilf(batch->clip[3] * dpi), targetH);
         if (x1 <= x || y1 <= y) continue;
         SDL_SetGPUScissor(pass, &(SDL_Rect){ x, y, x1 - x, y1 - y });
         SDL_DrawGPUPrimitives(pass, batch->vertexCount, 1, batch->firstVertex, 0);
@@ -1106,8 +1107,8 @@ void SlugRender(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, 
 
 void SlugRender2D(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, SlugFont* font)
 {
-    f32 w = (f32)Maxu32(g_WindowState.prev_width, 1u);
-    f32 h = (f32)Maxu32(g_WindowState.prev_height, 1u);
+    f32 w = UIScreenW();
+    f32 h = UIScreenH();
     mat4x4 screen = M44Identity();
     screen.r[0] = VecSetR(2.0f / w, 0.0f, 0.0f, 0.0f);
     screen.r[1] = VecSetR(0.0f, -2.0f / h, 0.0f, 0.0f);
@@ -1140,17 +1141,19 @@ void SlugBind2D(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SlugFont* fo
     if (font == NULL) font = &g_SlugDemoFont;
     if (!pass || !font->vertexBuffer || !font->curveBuffer || !font->bandBuffer || !g_RenderState.slugPipeline) return;
 
-    f32 w = (f32)Maxu32(g_WindowState.prev_width, 1u);
-    f32 h = (f32)Maxu32(g_WindowState.prev_height, 1u);
+    f32 w = UIScreenW();
+    f32 h = UIScreenH();
+    f32 physW = (f32)Maxu32(g_WindowState.prev_width, 1u); // coverage antialiasing works in physical pixels
+    f32 physH = (f32)Maxu32(g_WindowState.prev_height, 1u);
     SlugVertexParams params = {0};
     params.matrix = M44Identity();
     params.matrix.r[0] = VecSetR(2.0f / w, 0.0f, 0.0f, 0.0f);
     params.matrix.r[1] = VecSetR(0.0f, -2.0f / h, 0.0f, 0.0f);
     params.matrix.r[2] = VecSetR(0.0f, 0.0f, 1.0f, 0.0f);
     params.matrix.r[3] = VecSetR(-1.0f, 1.0f, 0.0f, 1.0f);
-    params.viewport[0] = w;
-    params.viewport[1] = h;
-    params.viewport[2] = 2.0f / w;
+    params.viewport[0] = physW;
+    params.viewport[1] = physH;
+    params.viewport[2] = 2.0f / w; // positions are ui units, so ndc per unit uses the ui size
     params.viewport[3] = 2.0f / h;
 
     SDL_GPUBuffer* storageBuffers[2] = { font->curveBuffer, font->bandBuffer };
@@ -1168,16 +1171,17 @@ void SlugDraw2DBatches(SDL_GPURenderPass* pass, SlugFont* font, u32 firstBatch, 
 
     f32 w = (f32)Maxu32(g_WindowState.prev_width, 1u);
     f32 h = (f32)Maxu32(g_WindowState.prev_height, 1u);
+    f32 dpi = g_UIDpiScale; // batch clips are in ui units, scissors in swapchain pixels
 
     u32 endBatch = Minu32(firstBatch + batchCount, font->numBatches);
     for (u32 i = firstBatch; i < endBatch; i++)
     {
         SlugBatch* batch = &font->batches[i];
         if (batch->vertexCount == 0u) continue;
-        int x = (int)Maxf32(batch->clip[0], 0.0f);
-        int y = (int)Maxf32(batch->clip[1], 0.0f);
-        int x1 = (int)Minf32(Ceilf(batch->clip[2]), w);
-        int y1 = (int)Minf32(Ceilf(batch->clip[3]), h);
+        int x = (int)Maxf32(batch->clip[0] * dpi, 0.0f);
+        int y = (int)Maxf32(batch->clip[1] * dpi, 0.0f);
+        int x1 = (int)Minf32(Ceilf(batch->clip[2] * dpi), w);
+        int y1 = (int)Minf32(Ceilf(batch->clip[3] * dpi), h);
         if (x1 <= x || y1 <= y) continue;
         SDL_SetGPUScissor(pass, &(SDL_Rect){ x, y, x1 - x, y1 - y });
         SDL_DrawGPUPrimitives(pass, batch->vertexCount, 1, batch->firstVertex, 0);

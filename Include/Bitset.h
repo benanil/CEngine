@@ -99,7 +99,7 @@ purefn v128u VCALL PopCount128(v128u x)
     // 2. Pairwise add the 8-bit counts into 16-bit lanes, then 32-bit lanes
     uint16x8_t sum16 = vpaddlq_u8(cnt);
     uint32x4_t sum32 = vpaddlq_u16(sum16);
-    return vreinterpretq_u32_u32(sum32);
+    return sum32;
 }
 #else
 purefn v128u VCALL PopCount128(v128u x)

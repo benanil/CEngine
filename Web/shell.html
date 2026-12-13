@@ -143,24 +143,15 @@
     document.body.appendChild(script);
   }
 
-  // mobile build (Web/BuildWeb.py --mobile sets window.CENGINE_MOBILE) or ?touch: on screen controls that
-  // pose as a gamepad, they must be in place before the engine starts so SDL finds the pad at init
-  function LoadTouchControls() {
-    return new Promise((resolve) => {
-      const script = document.createElement('script');
-      script.src = 'touch-controls.js' + Q;
-      script.onload = resolve;
-      script.onerror = () => { console.error('touch-controls.js failed to load'); resolve(); };
-      document.head.appendChild(script);
-    });
-  }
-
+  // the engine draws its own touch controls (Include/TouchControls.h) once a finger touches the canvas.
+  // the page only stops the browser from scrolling or zooming under the fingers, and the mobile build
+  // (Web/BuildWeb.py --mobile sets window.CENGINE_MOBILE) or ?touch hides the keyboard help panel
   (async function () {
     if (!navigator.gpu) { Module.setStatus('WebGPU is not available in this browser (try a recent Chrome or Edge).'); return; }
-    if (window.CENGINE_MOBILE || new URLSearchParams(location.search).has('touch')) {
-      controlsEl.style.display = 'none';
-      await LoadTouchControls();
-    }
+    if (window.CENGINE_MOBILE || new URLSearchParams(location.search).has('touch')) controlsEl.style.display = 'none';
+    const noTouchScroll = document.createElement('style');
+    noTouchScroll.textContent = 'html, body, canvas { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }';
+    document.head.appendChild(noTouchScroll);
     const isolated = await EnsureCrossOriginIsolated();
     if (isolated === null) return;
     if (!isolated) { Module.setStatus('This page needs cross origin isolation for threads and could not get it.'); return; }

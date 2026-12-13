@@ -12,6 +12,7 @@ SDL_GPUComputePipeline* g_PostSPDComputePipeline          = NULL;
 SDL_GPUComputePipeline* g_BloomUpsampleComputePipeline   = NULL;
 SDL_GPUComputePipeline* g_DOFGatherComputePipeline        = NULL;
 SDL_GPUComputePipeline* g_SkyCompositeComputePipeline = NULL;
+SDL_GPUComputePipeline* g_SkyPanoramaComputePipeline  = NULL;
 SDL_GPUComputePipeline* g_GodRayComputePipeline       = NULL;
 SDL_GPUComputePipeline* g_FroxelInjectComputePipeline    = NULL;
 SDL_GPUComputePipeline* g_FroxelIntegrateComputePipeline = NULL;
@@ -43,6 +44,9 @@ static void InitComputePipelines(void)
     g_BloomUpsampleComputePipeline     = ShaderPackCreateCompute("PostProcessing/BloomUpsampleCompute");
     // Sky is shaded here (not in the tonemap) so bloom and auto exposure can see it.
     g_SkyCompositeComputePipeline      = ShaderPackCreateCompute("PostProcessing/SkyCompositeCompute");
+#ifdef IS_MOBILE
+    g_SkyPanoramaComputePipeline       = ShaderPackCreateCompute("PostProcessing/SkyPanoramaCompute");
+#endif
     g_GodRayComputePipeline            = ShaderPackCreateCompute("PostProcessing/GodRayCompute");
     // froxel fog: cascade, point, spot shadow maps, history volume, density noise in, lights / shadow matrices / cascades as buffers
     g_FroxelInjectComputePipeline      = ShaderPackCreateCompute("PostProcessing/FroxelInjectCompute");
@@ -739,6 +743,7 @@ void DestroyRenderPipelines(void)
     if (g_DOFGatherComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_DOFGatherComputePipeline);
     if (g_AutoExposureAdaptComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_AutoExposureAdaptComputePipeline);
     if (g_SkyCompositeComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyCompositeComputePipeline);
+    if (g_SkyPanoramaComputePipeline)         SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyPanoramaComputePipeline);
     if (g_GodRayComputePipeline)              SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_GodRayComputePipeline);
     if (g_FroxelInjectComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_FroxelInjectComputePipeline);
     if (g_FroxelIntegrateComputePipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_FroxelIntegrateComputePipeline);

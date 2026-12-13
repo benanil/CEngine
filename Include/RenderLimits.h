@@ -3,13 +3,24 @@
 
 // shared by C and HLSL, CompileShaders.py rebuilds every shader that includes this file when it changes
 
+#ifdef IS_MOBILE
+// phones share ram with the gpu: these fixed size buffers are all committed at startup (the gameplay scene stays far below)
+#define MAX_ENTITY              (65535)
+#else
 #define MAX_ENTITY              (65535*8) /* 65k*2 */
+#endif
 #define MAX_GROUP               (MAX_ENTITY >> 1)
 #define MAX_BUNDLES             (MAX_ENTITY >> 2)
 #define MESH_LOD_COUNT          3u
 
+#ifdef IS_MOBILE
+#define SHADOW_MAP_SIZE            1024u /* cascades are mips of one texture: 1024, 512, 256 */
+#else
 #define SHADOW_MAP_SIZE            (1024u * 2u)
+#endif
 #define SHADOW_CASCADE_COUNT       3u
+#define SKY_PANORAMA_WIDTH         512u /* IS_MOBILE sky panorama (SkyPanoramaCompute.hlsl), 1 MB of rgba16f */
+#define SKY_PANORAMA_HEIGHT        256u
 #define SHADOW_MAX_DISTANCE        90.0f
 #define SHADOW_CASCADE_BLEND       0.1f /* fraction of the split distance cross faded into the next cascade */
 #define SHADOW_CAMERA_DISTANCE     200.0f
@@ -66,7 +77,11 @@
 #define ANIMATION_MAX_METERS    (4095.0f * ANIMATION_PRECISION)
 
 
+#ifdef IS_MOBILE
+#define MAX_LINE_COUNT (65536 * 8) /* 8 MB */
+#else
 #define MAX_LINE_COUNT (MAX_ENTITY * 100)
+#endif
 // 1: CullDrawArgsCompute draws the AABBs it culls as lines (RenderLines). it binds two more storage buffers then,
 // 10 in its compute stage: past the 8 WebGPU guarantees, so keep it 0 for web builds
 #define CULL_DEBUG_AABBS 0
@@ -89,7 +104,7 @@
 #define PARTICLE_MAX_TEXTURES 255u
 
 // max animation bounds is ANIMATION_MAX_METERS because we use ANIMATION_PRECISION bit precision
-#ifdef IS_WEB
+#if defined(IS_WEB) || defined(IS_MOBILE)
 // wasm32 has a 4GB address space shared by the CPU mirrors, TLSF and the emscripten heap
 #define MAX_SURFACE_VERTEX                   4000000ull
 #define MAX_INDEX                            12000000ull

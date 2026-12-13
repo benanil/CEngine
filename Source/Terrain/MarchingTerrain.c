@@ -13,7 +13,10 @@
 #include <SDL3/SDL_timer.h>
 #include "Math/Bitpack.h"
 
-#define T_MARCHING_DRAW_DISTANCE 400.0f
+// residency and draw radius in meters, phones lower it at startup (tSetDrawDistance): every chunk is lod 0
+static f32 gTerrainDrawDistance = 400.0f;
+#define T_MARCHING_DRAW_DISTANCE gTerrainDrawDistance
+void tSetDrawDistance(f32 meters) { gTerrainDrawDistance = meters; }
 // off screen chunks within shadowMaxDistance * this can cast shadows
 #define T_SHADOW_CASTER_RADIUS_SCALE 2.0f
 // box3d's collider build (b3CreateMesh, BVH) runs synchronously on the main thread; terrain

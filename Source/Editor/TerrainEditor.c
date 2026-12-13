@@ -436,7 +436,7 @@ static void TerrainStatsUI(void)
 static void TerrainDeletePopup(void)
 {
     if (!terrainUI.deleteConfirmOpen) return;
-    float2 center = { g_WindowState.prev_width * 0.5f - 220.0f, g_WindowState.prev_height * 0.5f - 85.0f };
+    float2 center = { UIScreenW() * 0.5f - 220.0f, UIScreenH() * 0.5f - 85.0f };
     if (!UIBeginWindow("Delete Terrain?", center, (float2){ 440.0f, 170.0f }, &terrainUI.deleteConfirmOpen, UIWindowFlags_NoResize)) return;
 
     CLAY_TEXT(CLAY_STRING("Delete the active terrain from the scene?"), CLAY_TEXT_CONFIG({

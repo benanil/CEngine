@@ -30,7 +30,7 @@ Then open <http://localhost:8000/>. Use `Web/serve.py`, never a plain `python -m
 
 | Option | What it does |
 |---|---|
-| `--mobile` | `IS_MOBILE` engine and shaders, Low quality preset, touch controls. Builds in `Build/WebMobile`. |
+| `--mobile` | `IS_MOBILE` engine and shaders, Low quality preset, keyboard help panel hidden (touch controls are in every build, they appear on the first touch). Builds in `Build/WebMobile`. |
 | `--both` | desktop and mobile, one after the other |
 | `--debug` | source maps and engine logging (`AX_LOG`/`AX_WARN`). Builds in `Build/WebDbg`. |
 | `--skip-shaders` | keeps the current `Shaders/shaders.wgsl.pack` when no HLSL changed |

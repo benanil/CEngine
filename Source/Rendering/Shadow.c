@@ -102,9 +102,16 @@ ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
     static ShadowCascadeData cachedShadowCascades;
     static u32 shadowFrameIndex = 0;
     static bool shadowCacheValid = false;
+#ifdef IS_MOBILE
+    // one bit per frame of an 8 frame loop: cascade 0 every 2nd frame, 1 every 4th, 2 every 8th.
+    // exactly one cascade redraws per frame, the shadow pass cost is flat. sampling uses the cached
+    // matrix of each cascade so a stale cascade stays consistent, it only lags moving casters a frame
+    static const u8 cascadeCadance[] = { 0x55, 0x22, 0x88 };
+#else
     // one bit per frame of an 8 frame loop: cascade 0 every frame, 1 every 2nd, 2 every 4th.
     // the two far cascades never redraw in the same frame
     static const u8 cascadeCadance[] = { 0xFF, 0x55, 0x22 };
+#endif
     ShadowCascadeData shadowCascades = GetShadowCascades();
     bool updateCascades[SHADOW_CASCADE_COUNT];
     u32 shadowFrame = (shadowFrameIndex++) & 7;

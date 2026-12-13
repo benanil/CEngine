@@ -41,7 +41,8 @@ enum {
     GpuZone_LocalShadows,
     GpuZone_CascadeShadows,
     GpuZone_CullDepth,
-    GpuZone_ScreenSpace, // normals, particles, HBAO, contact shadows, light grid
+    GpuZone_Normals,     // reconstruct normals
+    GpuZone_ScreenSpace, // particles, HBAO, contact shadows, light grid
     // parts of the forward pass, in draw order
     GpuZone_Terrain,
     GpuZone_Grass,
@@ -51,7 +52,10 @@ enum {
     GpuZone_Transparent,
     GpuZone_Particles,   // includes the MSAA resolve
     GpuZone_HiZ,
-    GpuZone_PostFX,      // sky, bloom, exposure, god rays, tonemap
+    GpuZone_Fog,         // volumetric fog, first part of postfx
+    GpuZone_Sky,         // sky composite
+    GpuZone_PostSPD,     // auto exposure, bloom, dof
+    GpuZone_PostFX,      // god rays, tonemap
     GpuZone_Overlays,    // MLAA, outline, gizmos
     GpuZone_BlitUI,
     GpuZone_EmptySubmit, // cost of the measurement itself, subtract it from the others

@@ -5,6 +5,7 @@
 #include "Include/Bitset.h"
 #include "Include/Camera.h"
 #include "Include/Memory.h"
+#include "Include/TouchControls.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_dialog.h>
@@ -37,6 +38,164 @@ static ALIGNAS(SIMD_NUM_BYTES) u64 PressedKeys[8];
 static ALIGNAS(SIMD_NUM_BYTES) u64 ReleasedKeys[8];
 static u64 GamepadDown, GamepadLast, GamepadPressed, GamepadReleased;
 
+#ifdef TOUCH_CONTROLS
+bool UIPointOverUI(float2 windowPoint); // UIWindow.c
+// fingers become the virtual gamepad (Include/TouchControls.h): buttons first, then ui windows (a finger there
+// is the left mouse button), then the left half move stick and the right half look drag
+static TouchControlsState g_Touch;
+static SDL_FingerID g_TouchMoveId, g_TouchLookId, g_TouchUIId;
+static SDL_FingerID g_TouchButtonId[TouchButton_Count];
+static bool g_TouchLookActive;
+// a tap shorter than a frame is held until one frame saw it down, so presses are not lost
+static bool g_TouchUIActive, g_TouchUIFresh, g_TouchUIReleasePending;
+static u32 g_TouchButtonFresh, g_TouchButtonReleasePending;
+#define TOUCH_LOOK_SENSITIVITY 0.45f
+
+static void TouchReset(void)
+{
+    g_Touch.moveActive = g_TouchLookActive = false;
+    g_Touch.buttonsDown = 0u;
+    g_TouchButtonFresh = g_TouchButtonReleasePending = 0u;
+    g_TouchUIActive = g_TouchUIFresh = g_TouchUIReleasePending = false;
+}
+
+static void TouchReleaseButton(const TouchButtonLayout* layout, u32 index)
+{
+    g_Touch.buttonsDown &= ~(1u << index);
+    if (layout[index].gamepadButton != TOUCH_NO_GAMEPAD_BUTTON) BitsetReset(&GamepadDown, layout[index].gamepadButton);
+}
+
+static bool TouchHitButton(const TouchButtonLayout* b, float2 p)
+{
+    f32 dx = Maxf32(Absf32(p.x - b->center.x) - (b->halfWidth - b->radius), 0.0f);
+    f32 dy = p.y - b->center.y;
+    f32 r = b->radius * 1.2f; // fingers are blunt, the hit area is a little bigger than the circle
+    return dx * dx + dy * dy <= r * r;
+}
+
+static void TouchHandle(const SDL_Event* event)
+{
+    f32 w = (f32)(PlatformCtx.WindowWidth > 0 ? PlatformCtx.WindowWidth : 1);
+    f32 h = (f32)(PlatformCtx.WindowHeight > 0 ? PlatformCtx.WindowHeight : 1);
+    float2 p = { event->tfinger.x * w, event->tfinger.y * h };
+    SDL_FingerID id = event->tfinger.fingerID;
+    TouchButtonLayout layout[TouchButton_Count];
+    TouchControlsLayout(layout, w, h);
+    g_Touch.enabled = true;
+
+    switch (event->type) {
+        case SDL_EVENT_FINGER_DOWN: {
+            for (u32 i = 0u; i < TouchButton_Count; i++)
+            {
+                if (layout[i].gameplayOnly && !g_Touch.playing) continue;
+                if ((g_Touch.buttonsDown & (1u << i)) || !TouchHitButton(&layout[i], p)) continue;
+                if (g_TouchButtonReleasePending & (1u << i)) g_TouchButtonReleasePending &= ~(1u << i);
+                g_Touch.buttonsDown |= 1u << i;
+                g_TouchButtonFresh |= 1u << i;
+                g_TouchButtonId[i] = id;
+                if (layout[i].gamepadButton != TOUCH_NO_GAMEPAD_BUTTON) BitsetSet(&GamepadDown, layout[i].gamepadButton);
+                return;
+            }
+            if (!g_TouchUIActive && UIPointOverUI(p)) {
+                if (g_TouchUIReleasePending) { PlatformCtx.MouseDown &= ~MouseButton_Left; g_TouchUIReleasePending = false; }
+                g_TouchUIActive = true; g_TouchUIFresh = true; g_TouchUIId = id;
+                PlatformCtx.MousePosX = p.x; PlatformCtx.MousePosY = p.y;
+                PlatformCtx.MouseDown |= MouseButton_Left;
+            }
+            else if (p.x < w * 0.5f) {
+                if (!g_Touch.moveActive) { g_Touch.moveActive = true; g_TouchMoveId = id; g_Touch.moveOrigin = g_Touch.movePos = p; }
+            }
+            else if (!g_TouchLookActive) { g_TouchLookActive = true; g_TouchLookId = id; }
+            break;
+        }
+        case SDL_EVENT_FINGER_MOTION:
+            if (g_TouchUIActive && g_TouchUIId == id) {
+                PlatformCtx.MouseMotionX += event->tfinger.dx * w;
+                PlatformCtx.MouseMotionY += event->tfinger.dy * h;
+                PlatformCtx.MousePosX = p.x; PlatformCtx.MousePosY = p.y;
+            }
+            else if (g_Touch.moveActive && g_TouchMoveId == id) g_Touch.movePos = p;
+            else if (g_TouchLookActive && g_TouchLookId == id) {
+                PlatformCtx.MouseMotionX += event->tfinger.dx * w * TOUCH_LOOK_SENSITIVITY;
+                PlatformCtx.MouseMotionY += event->tfinger.dy * h * TOUCH_LOOK_SENSITIVITY;
+            }
+            break;
+        case SDL_EVENT_FINGER_UP:
+        case SDL_EVENT_FINGER_CANCELED:
+            if (g_TouchUIActive && g_TouchUIId == id) {
+                PlatformCtx.MousePosX = p.x; PlatformCtx.MousePosY = p.y;
+                g_TouchUIActive = false;
+                if (g_TouchUIFresh) g_TouchUIReleasePending = true; // let one frame see the press
+                else PlatformCtx.MouseDown &= ~MouseButton_Left;
+            }
+            if (g_Touch.moveActive && g_TouchMoveId == id) g_Touch.moveActive = false;
+            if (g_TouchLookActive && g_TouchLookId == id) g_TouchLookActive = false;
+            for (u32 i = 0u; i < TouchButton_Count; i++)
+            {
+                if (!(g_Touch.buttonsDown & (1u << i)) || g_TouchButtonId[i] != id) continue;
+                if (g_TouchButtonFresh & (1u << i)) g_TouchButtonReleasePending |= 1u << i;
+                else TouchReleaseButton(layout, i);
+            }
+            break;
+    }
+}
+
+// releases taps that one frame saw down, before the pressed and released bits are computed
+static void TouchBeginFrame(void)
+{
+    if (g_TouchUIReleasePending && !g_TouchUIFresh)
+    {
+        PlatformCtx.MouseDown &= ~MouseButton_Left;
+        g_TouchUIReleasePending = false;
+    }
+    u32 release = g_TouchButtonReleasePending & ~g_TouchButtonFresh;
+    if (release)
+    {
+        TouchButtonLayout layout[TouchButton_Count];
+        TouchControlsLayout(layout, (f32)PlatformCtx.WindowWidth, (f32)PlatformCtx.WindowHeight);
+        for (u32 i = 0u; i < TouchButton_Count; i++)
+            if (release & (1u << i)) TouchReleaseButton(layout, i);
+        g_TouchButtonReleasePending &= ~release;
+    }
+}
+
+static float2 TouchMoveAxis(void)
+{
+    if (!g_Touch.moveActive) return F2Zero();
+    f32 radius = TouchControlsMoveRadius((f32)PlatformCtx.WindowWidth, (f32)PlatformCtx.WindowHeight);
+    if (radius < 1.0f) return F2Zero();
+    float2 d = { (g_Touch.movePos.x - g_Touch.moveOrigin.x) / radius, -(g_Touch.movePos.y - g_Touch.moveOrigin.y) / radius };
+    f32 len = F2LenSq(d);
+    if (len > 1.0f) d = F2MulF(d, 1.0f / SDL_sqrtf(len));
+    return d;
+}
+
+const TouchControlsState* TouchControlsGetState(void)
+{
+    g_Touch.moveRadius = TouchControlsMoveRadius((f32)PlatformCtx.WindowWidth, (f32)PlatformCtx.WindowHeight);
+    return &g_Touch;
+}
+
+void TouchControlsSetPlaying(bool playing)
+{
+    if (g_Touch.playing == playing) return;
+    g_Touch.playing = playing;
+    // buttons that disappear are released, a held run or swing must not stick
+    TouchButtonLayout layout[TouchButton_Count];
+    TouchControlsLayout(layout, (f32)PlatformCtx.WindowWidth, (f32)PlatformCtx.WindowHeight);
+    for (u32 i = 0u; i < TouchButton_Count; i++)
+        if (layout[i].gameplayOnly && (g_Touch.buttonsDown & (1u << i))) TouchReleaseButton(layout, i);
+}
+
+bool TouchControlsActive(void) { return g_Touch.moveActive || g_TouchLookActive; }
+bool TouchControlsEnabled(void) { return g_Touch.enabled; }
+#else
+const TouchControlsState* TouchControlsGetState(void) { static TouchControlsState off; return &off; }
+void TouchControlsSetPlaying(bool playing) { (void)playing; }
+bool TouchControlsActive(void) { return false; }
+bool TouchControlsEnabled(void) { return false; }
+#endif
+
 static SDL_Cursor* g_Cursors[wCursor_Count];
 static wCursor g_CurrentCursor = wCursor_Count;
 
@@ -47,6 +206,9 @@ static void PlatformClearInputState(void)
     MemsetZero(PressedKeys, sizeof(PressedKeys));
     MemsetZero(ReleasedKeys, sizeof(ReleasedKeys));
     GamepadDown = GamepadLast = GamepadPressed = GamepadReleased = 0ull;
+    #ifdef TOUCH_CONTROLS
+    TouchReset();
+    #endif
     PlatformCtx.MouseDown = 0;
     PlatformCtx.MouseLast = 0;
     PlatformCtx.MousePressed = 0;
@@ -105,6 +267,10 @@ void EventCallback(const SDL_Event* event)
             break;
         }
         case SDL_EVENT_MOUSE_MOTION:
+        #if defined(TOUCH_CONTROLS) && !defined(__ANDROID__)
+            // a real mouse on a touch laptop hides the touch controls again, the next finger brings them back
+            if (event->motion.which != SDL_TOUCH_MOUSEID && g_Touch.enabled) { g_Touch.enabled = false; TouchReset(); }
+        #endif
             PlatformCtx.MousePosX = event->motion.x;
             PlatformCtx.MousePosY = event->motion.y;
             PlatformCtx.MouseMotionX = event->motion.xrel;
@@ -188,6 +354,23 @@ void EventCallback(const SDL_Event* event)
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
             BitsetReset(&GamepadDown, event->gbutton.button);
             break;
+    #ifdef TOUCH_CONTROLS
+        case SDL_EVENT_FINGER_DOWN:
+        case SDL_EVENT_FINGER_MOTION:
+        case SDL_EVENT_FINGER_UP:
+        case SDL_EVENT_FINGER_CANCELED:
+            TouchHandle(event);
+            break;
+    #endif
+    #ifdef __ANDROID__
+        case SDL_EVENT_WILL_ENTER_BACKGROUND:
+            PlatformCtx.WindowFocused = false;
+            PlatformClearInputState();
+            break;
+        case SDL_EVENT_DID_ENTER_FOREGROUND:
+            PlatformCtx.WindowFocused = true;
+            break;
+    #endif
         case SDL_EVENT_QUIT:
             
             break;
@@ -209,7 +392,13 @@ const char* ConcatWithTempPath(const char* added, size_t addedLen)
     return path;
 }
 
-void GetMousePos(f32* x, f32* y) { SDL_GetMouseState(x, y); }
+void GetMousePos(f32* x, f32* y)
+{
+#ifdef TOUCH_CONTROLS
+    if (g_Touch.enabled) { *x = PlatformCtx.MousePosX; *y = PlatformCtx.MousePosY; return; } // last ui touch
+#endif
+    SDL_GetMouseState(x, y);
+}
 
 void SetMousePos(f32 x, f32 y) {  SDL_WarpMouseGlobal(x, y); }
 
@@ -254,6 +443,9 @@ u8 GetGamepadButton(SDL_GamepadButton button) {
 
 f32 GetGamepadAxis(SDL_GamepadAxis axis)
 {
+#ifdef TOUCH_CONTROLS
+    if (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER && (g_Touch.buttonsDown & (1u << TouchButton_Run))) return 1.0f;
+#endif
     s32 val = SDL_GetGamepadAxis(PlatformCtx.gamepad, axis);
     s32 mag = val < 0 ? -val : val;
     if (mag <= 2400) return 0.0f;
@@ -268,6 +460,9 @@ float2 GetMovementAxis()
         g.x =  GetGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX);
         g.y = -GetGamepadAxis(SDL_GAMEPAD_AXIS_LEFTY);
     }
+    #ifdef TOUCH_CONTROLS
+    if (g_Touch.moveActive) g = TouchMoveAxis();
+    #endif
     float2 k = {
         GetKeyDown(SDLK_D) ? 1.0f : GetKeyDown(SDLK_A) ? -1.0f : 0.0f,
         GetKeyDown(SDLK_W) ? 1.0f : GetKeyDown(SDLK_S) ? -1.0f : 0.0f
@@ -337,6 +532,9 @@ u32 PlatformConsumeTextKeyEvents(PlatformTextKeyEvent* dst, u32 capacity)
 
 void SetPressedAndReleasedKeys()
 {
+    #ifdef TOUCH_CONTROLS
+    TouchBeginFrame();
+    #endif
     AndNot512(ReleasedKeys, LastKeys, DownKeys);
     AndNot512(PressedKeys , DownKeys, LastKeys);
 
@@ -350,6 +548,12 @@ void SetPressedAndReleasedKeys()
 void RecordLastKeys()
 {
     MemCopy(LastKeys, DownKeys, sizeof(u64) * 8);
+    #ifdef TOUCH_CONTROLS
+    // this frame saw the touches down. here, not in SetPressedAndReleasedKeys: that runs twice a frame
+    // (MainLoopTick and PlatformUpdate) and the second run would release a tap before it was seen
+    g_TouchUIFresh = false;
+    g_TouchButtonFresh = 0u;
+    #endif
     // PlatformCtx.LastKeys  = PlatformCtx.DownKeys;
     PlatformCtx.MouseLast = PlatformCtx.MouseDown;
     GamepadLast = GamepadDown;

@@ -1,6 +1,7 @@
 #include "Include/Slug.h"
 #include "Include/UIRenderer.h"
 #include "Include/UIWindow.h"
+#include "Include/TouchControls.h"
 #include "Include/Platform.h"
 #include "Include/Camera.h"
 #include "Include/FileSystem.h"
@@ -31,6 +32,11 @@ extern WindowState g_WindowState;
 extern RenderState g_RenderState;
 extern SDL_Window* g_SDLWindow;
 extern Camera g_Camera;
+#ifdef __ANDROID__
+extern TerrainChunkDraw g_TerrainChunkDraws[]; // perf log below
+extern u32 g_NumTerrainChunkDraws;
+int AndroidProp(const char* name, int fallback); // Main.c, adb shell setprop debug.cengine.<name>
+#endif
 
 static bool editorOpen    = true;
 static bool sceneOpen     = false;
@@ -183,12 +189,23 @@ static void ShowFps(void)
         fpsText[4 + fpsLen] = '\0';
         msLen = FloatToString(msText + 3, ms, 2);
         msText[3 + msLen] = '\0';
+    #ifdef __ANDROID__
+        static f32 logTime = 0.0f;
+        logTime += accumulatedTime;
+        if (logTime >= 2.0f)
+        {
+            logTime = 0.0f;
+            u64 terrainIndices = 0u;
+            for (u32 i = 0; i < g_NumTerrainChunkDraws; i++) terrainIndices += g_TerrainChunkDraws[i].indexCount;
+            SDL_Log("perf: %d fps %.2f ms, terrain draws %u triangles %llu", fps, ms, g_NumTerrainChunkDraws, terrainIndices / 3u); // adb logcat -s SDL/APP
+        }
+    #endif
         accumulatedTime = 0.0f;
         accumulatedFrames = 0u;
         initialized = true;
     }
 
-    u32 w = g_WindowState.prev_width;
+    f32 w = UIScreenW();
     float2 fpsSize = SlugCalcTextSizeN(NULL, fpsText, fpsLen + 4, 32.0f);
     float2 msSize = SlugCalcTextSizeN(NULL, msText, msLen + 3, 32.0f);
     SlugAppendText2DN(NULL, fpsText, fpsLen + 4, (float2){ w - fpsSize.x - 12.0f, 52.0f }, 32.0f, 0xFFCCCCFF);
@@ -573,12 +590,30 @@ float2 EditorSceneViewOrigin(void)
     return sceneViewVisible ? sceneViewContentPos : (float2){ 0.0f, 0.0f };
 }
 
-float2 EditorSceneMouse(void)
+// mouse in ui units (window coordinates divided by the dpi scale)
+static float2 EditorUIMouse(void)
 {
     f32 mx, my;
     GetMousePos(&mx, &my);
-    float2 origin = EditorSceneViewOrigin();
-    return (float2){ mx - origin.x, my - origin.y };
+    if (PlatformCtx.WindowWidth > 0 && PlatformCtx.WindowHeight > 0)
+    {
+        mx *= UIScreenW() / (f32)PlatformCtx.WindowWidth;
+        my *= UIScreenH() / (f32)PlatformCtx.WindowHeight;
+    }
+    return (float2){ mx, my };
+}
+
+float2 EditorSceneMouse(void)
+{
+    if (!sceneViewVisible)
+    {
+        f32 mx, my;
+        GetMousePos(&mx, &my);
+        return (float2){ mx, my };
+    }
+    // the view texture is rendered in swapchain pixels, the window in ui units
+    float2 mouse = EditorUIMouse(), origin = EditorSceneViewOrigin();
+    return (float2){ (mouse.x - origin.x) * g_UIDpiScale, (mouse.y - origin.y) * g_UIDpiScale };
 }
 
 bool EditorSceneViewPointVisible(float2 point)
@@ -593,8 +628,8 @@ bool EditorSceneViewPointVisible(float2 point)
 
 bool EditorSceneInteractAllowed(void)
 {
-    f32 mx, my;
-    GetMousePos(&mx, &my);
+    float2 uiMouse = EditorUIMouse();
+    f32 mx = uiMouse.x, my = uiMouse.y;
     if (sceneViewVisible) return EditorSceneViewPointVisible((float2){ mx, my });
     if (my < 42.0f) return false; // editor tab bar
     return !UIAnyWindowHovered();
@@ -765,8 +800,12 @@ bool EditorInit()
             ArenaPopGlobal(4096);
         }
     }
-#ifdef IS_WEB
-    // the web build ships the gameplay scene only: terrain, foliage, character and tools (Web/assets.txt)
+#ifdef __ANDROID__
+    // adb shell setprop debug.cengine.scene 1: empty scene, measures the fixed render cost without terrain streaming
+    if (AndroidProp("debug.cengine.scene", 0) == 1) return false;
+#endif
+#if defined(IS_WEB) || defined(__ANDROID__)
+    // the web and android builds ship the gameplay scene only: terrain, foliage, character and tools (Web/assets.txt)
     return Scene_OpenActive("Assets/Scenes/Terrain.scene", NULL) != NULL;
 #else
     if (editorOpenLastScene && editorLastScene[0])
@@ -783,9 +822,13 @@ void GraphicsEditorUI(void)
     // UITextArea("Text Area", (float2){ 56.0f, 292.0f }, textArea, (u32)sizeof(textArea), (float2){ 520.0f, 160.0f });
       
     if (GetKeyPressed(SDLK_F7)) showFps = !showFps;
+#ifdef __ANDROID__
+    static bool fpsDefaultApplied = false;
+    if (!fpsDefaultApplied) { showFps = true; fpsDefaultApplied = true; } // no F7 on a phone
+#endif
 
-    int screenWidth, screenHeight;
-    SDL_GetWindowSize(g_SDLWindow, &screenWidth, &screenHeight);
+    int screenWidth = (int)UIScreenW(); // ui units, not window pixels
+    int screenHeight = (int)UIScreenH();
     u16 borderWidth = (u16)UIGetFloat(UIFloat_BorderWidth);
 
     UIWindowSetTopInset(tabBarHeight);
@@ -920,9 +963,11 @@ void GraphicsEditorUI(void)
     }
 
     // the renderer sizes the scene to the view content (0 0 = fullscreen like before)
-    if (sceneViewVisible) SetSceneViewSize((u32)(sceneViewContentSize.x + 0.5f), (u32)(sceneViewContentSize.y + 0.5f));
+    if (sceneViewVisible) SetSceneViewSize((u32)(sceneViewContentSize.x * g_UIDpiScale + 0.5f), (u32)(sceneViewContentSize.y * g_UIDpiScale + 0.5f));
     else SetSceneViewSize(0u, 0u);
 
     // appear on top of the scene image, filtered to spots where the view is unobstructed
     if (sceneViewVisible) DrawSceneLightGizmos(&g_Camera);
+
+    TouchControlsDraw(); // on top of everything, no-op until a finger touched the screen
 }

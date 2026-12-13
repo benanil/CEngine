@@ -665,7 +665,7 @@ bool EditorGizmoUpdate(Camera* camera)
     if (transientTime > 0.0f)
     {
         transientTime -= GetDeltaTime() * 0.5f;
-        u32 w = g_WindowState.prev_width, h = g_WindowState.prev_height;
+        f32 w = UIScreenW(), h = UIScreenH();
         s32 textLen = StringLength(transientText);
         float2 txtSz = SlugCalcTextSizeN(NULL, transientText, textLen, 32.0f);
         u32 color = MultiplyU32Colors(gizmo.localSpace ? UCOLOR_LIME : UCOLOR_BLUE,

@@ -99,7 +99,7 @@ float ShadowCompareBilinear(Texture2D<float> shadowMap, SamplerState samp, float
 uint ShadowTapCount(uint cascadeIndex)
 {
 #ifdef IS_MOBILE
-    return cascadeIndex == 0u ? 3u : 1u;
+    return 1u; // each tap is 4 texture fetches, the tile gpus are texture bound
 #else
     return 8u - cascadeIndex * 2u;
 #endif

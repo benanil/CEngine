@@ -99,16 +99,42 @@ static u32 CompressedMipBytes(SDL_GPUTextureFormat format, u32 width, u32 height
     return blocksX * blocksY * blockSize;
 }
 
-// pages are block compressed only with BC: the compressed page path writes BC4 default blocks and restores BC
-// atlases. ASTC devices keep uncompressed pages, the source textures themselves still transcode to ASTC
+// pages are block compressed with BC (BC7 albedo, BC5 normal / metallic roughness) or ASTC 4x4 (phones).
+// ASTC has no two channel format: the RG classes use RGBA ASTC, the basis encoder keeps the second channel
+// in G and A so .rg sampling matches BC5 (BasisCompressWrapper.cpp). both are 16 byte 4x4 blocks, the
+// compressed page path is shared. a page is 4x smaller than RGBA8, and the gpu reads a quarter of the bytes
 static SDL_GPUTextureFormat SelectAlbedoPageFormat(void)
 {
-    return GPUDeviceBlockCompression() == GPUBlockCompression_BC ? SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    static const SDL_GPUTextureFormat formats[3] = { // indexed by GPUBlockCompression
+        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM, SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM
+    };
+    return formats[GPUDeviceBlockCompression()];
 }
 
 static SDL_GPUTextureFormat SelectRGPageFormat(void)
 {
-    return GPUDeviceBlockCompression() == GPUBlockCompression_BC ? SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM : SDL_GPU_TEXTUREFORMAT_R8G8_UNORM;
+    static const SDL_GPUTextureFormat formats[3] = { // indexed by GPUBlockCompression
+        SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM, SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM
+    };
+    return formats[GPUDeviceBlockCompression()];
+}
+
+// ASTC LDR void extent block: one constant color for the whole block, 16 bit unorm channels
+static void WriteASTCConstantBlock(u8* dst, u8 r, u8 g, u8 b, u8 a)
+{
+    static const u8 header[8] = { 0xFC, 0xFD, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+    MemCopy(dst, header, 8);
+    const u8 rgba[4] = { r, g, b, a };
+    for (u32 c = 0; c < 4; c++) dst[8 + c * 2] = dst[9 + c * 2] = rgba[c]; // v * 257 in little endian
+}
+
+// empty page blocks: all zero bytes decode to transparent black in BC, ASTC reads them as a reserved
+// block mode and shows the error color, so ASTC pages get constant (0,0,0,0) blocks instead
+static void FillEmptyBlocks(SDL_GPUTextureFormat format, u8* dst, u32 byteCount)
+{
+    if (format != SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM) { SmallMemSet(dst, 0, byteCount); return; }
+    for (u32 offset = 0; offset + 16u <= byteCount; offset += 16u)
+        WriteASTCConstantBlock(dst + offset, 0, 0, 0, 0);
 }
 
 static TextureClassInfo GetTextureClassInfo(u32 textureClass)
@@ -410,6 +436,7 @@ static Texture CreatePageTexture(const TextureSystem* ts, u32 textureClass, u32 
     texture.handle = SDL_CreateGPUTexture(g_GPUDevice, &texDesc);
     SDL_DestroyProperties(texDesc.props);
     CHECK_CREATE(texture.handle, GetTextureClassInfo(textureClass).label);
+    GraphicsLogTexture(&texDesc, GetTextureClassInfo(textureClass).label);
     return texture;
 }
 
@@ -427,7 +454,7 @@ static void ZeroFillCompressedLayers(const TextureSystem* ts, u32 textureClass, 
         .size = mip0Bytes
     });
     void* map = SDL_MapGPUTransferBuffer(g_GPUDevice, zeroBuffer, false);
-    SmallMemSet(map, 0, mip0Bytes);
+    FillEmptyBlocks(format, (u8*)map, mip0Bytes);
     SDL_UnmapGPUTransferBuffer(g_GPUDevice, zeroBuffer);
 
     for (u32 layer = firstLayer; layer < endLayer; layer++)
@@ -461,7 +488,9 @@ static void OpenPage(TextureSystem* ts, u32 textureClass)
         for (u32 t = 0; t < TEXTURE_PAGE_TAIL_MIPS; t++)
         {
             u32 mipSize = Maxu32(TEXTURE_PAGE_SIZE >> (CompressedDirectMips + t), 1u);
-            cls->tailMips[page][t] = (u8*)AllocZeroTLSF(1, CompressedMipBytes(format, mipSize, mipSize));
+            u32 byteCount = CompressedMipBytes(format, mipSize, mipSize);
+            cls->tailMips[page][t] = (u8*)AllocZeroTLSF(1, byteCount);
+            FillEmptyBlocks(format, cls->tailMips[page][t], byteCount);
         }
     }
 
@@ -503,10 +532,18 @@ static void UploadDefaultRegion(TextureSystem* ts, u32 textureClass)
     }
 
     SDL_GPUTextureFormat format = ClassPageFormat(ts, textureClass);
-    if (format != SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM) return; // albedo default stays zero filled
+    if (textureClass == TextureClass_Albedo) return; // albedo default stays zero filled
+    bool astc = format == SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM;
 
     u8 x = textureClass == TextureClass_Normal ? 128 : 0;
     u8 y = textureClass == TextureClass_Normal ? 128 : 255;
+    u8 block[16];
+    if (astc) WriteASTCConstantBlock(block, x, y, 0, y); // second channel in G and A, like the encoder writes it
+    else
+    {
+        WriteBC4ConstantBlock(block, x);
+        WriteBC4ConstantBlock(block + 8u, y);
+    }
 
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
     SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
@@ -523,10 +560,7 @@ static void UploadDefaultRegion(TextureSystem* ts, u32 textureClass)
             .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = byteCount });
         u8* map = (u8*)SDL_MapGPUTransferBuffer(g_GPUDevice, tb, false);
         for (u32 b = 0; b < blocks * blocks; b++)
-        {
-            WriteBC4ConstantBlock(map + b * 16u, x);
-            WriteBC4ConstantBlock(map + b * 16u + 8u, y);
-        }
+            MemCopy(map + b * 16u, block, 16u);
         SDL_UnmapGPUTransferBuffer(g_GPUDevice, tb);
 
         SDL_GPUTextureRegion region = {
@@ -539,10 +573,7 @@ static void UploadDefaultRegion(TextureSystem* ts, u32 textureClass)
 
     // tail shadows: one neutral block at the origin, uploaded with the whole tail mips
     for (u32 t = 0; t < TEXTURE_PAGE_TAIL_MIPS; t++)
-    {
-        WriteBC4ConstantBlock(cls->tailMips[0][t], x);
-        WriteBC4ConstantBlock(cls->tailMips[0][t] + 8u, y);
-    }
+        MemCopy(cls->tailMips[0][t], block, 16u);
     SDL_EndGPUCopyPass(copyPass);
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
     SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
@@ -1336,6 +1367,25 @@ s32 TextureSystem_SaveBakedClass(TextureSystem* ts, u32 textureClass, const char
 // also copied into the cpu shadows. out: 0 on failure (missing file, format mismatch)
 static s32 RestoreBakedClass(TextureSystem* ts, u32 textureClass, const char* atlasPath)
 {
+    // a dump of another platform's format (BC from the desktop on an ASTC phone) is rejected from the header,
+    // before the whole file is read into memory
+    {
+        BakedPageHeader peek = {0};
+        AFile file = AFileOpen(atlasPath, AOpenFlag_ReadBinary);
+        if (!AFileExist(file))
+        {
+            AX_WARN("baked page dump missing: %s", atlasPath);
+            return 0;
+        }
+        AFileRead(&peek, sizeof(peek), file, 1);
+        AFileClose(file);
+        if (peek.magic != BAKED_PAGE_MAGIC || peek.format != (u32)ClassPageFormat(ts, textureClass))
+        {
+            AX_WARN("baked page dump of another format, repack needed: %s", atlasPath);
+            return 0;
+        }
+    }
+
     u64 size = FileSize(atlasPath);
     u8* data = size > sizeof(BakedPageHeader) ? (u8*)SDL_malloc(size) : NULL;
     if (!data)

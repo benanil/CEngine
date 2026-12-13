@@ -4,6 +4,7 @@
 #endif
 
 #include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_main.h>
 #include <box3d/box3d.h>
 
@@ -90,6 +91,36 @@ static void BenchInit(int argc, char* argv[])
     }
 }
 
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+int AndroidProp(const char* name, int fallback)
+{
+    char value[PROP_VALUE_MAX] = {0};
+    return __system_property_get(name, value) > 0 ? SDL_atoi(value) : fallback;
+}
+
+// tuning without a rebuild: adb shell setprop debug.cengine.<name> <value>, read at startup
+//   quality 0-3, scale percent, occlusion 0/1, msaa 1/2/4, shadow percent (distance), grass percent, fog 0/1, bloom 0/1, lights 0/1
+static void AndroidApplyTuning(void)
+{
+    RenderSettings* s = &g_RenderSettings;
+    ApplyQualityPreset((u32)AndroidProp("debug.cengine.quality", 0));
+    int v;
+    if ((v = AndroidProp("debug.cengine.scale", 0)) > 0)     s->renderScale = (f32)v * 0.01f;
+    s->enableOcclusion = AndroidProp("debug.cengine.occlusion", 0) != 0; // the hi-z chain costs ~20 ms on a mid phone gpu
+    if ((v = AndroidProp("debug.cengine.msaa", 0)) > 0)      s->msaaSamples = (u32)v;
+    if ((v = AndroidProp("debug.cengine.shadow", 0)) > 0)    s->shadowMaxDistance = SHADOW_MAX_DISTANCE * (f32)v * 0.01f;
+    if ((v = AndroidProp("debug.cengine.grass", -1)) >= 0)   s->grassDensity = (f32)v * 0.01f;
+    if ((v = AndroidProp("debug.cengine.fog", -1)) >= 0)     s->enableHeightFog = v != 0;
+    if ((v = AndroidProp("debug.cengine.bloom", -1)) >= 0)   s->enableBloom = v != 0;
+    if ((v = AndroidProp("debug.cengine.lights", -1)) >= 0)  s->enableLocalLights = v != 0;
+    if ((v = AndroidProp("debug.cengine.lod", 0)) > 0)       s->lodDistanceModifier = (f32)v * 0.01f;
+    tSetDrawDistance((f32)AndroidProp("debug.cengine.terrain", 150)); // meters
+    SDL_Log("tuning: scale %.2f msaa %u occlusion %d shadow %.1f grass %.2f bloom %d lights %d", s->renderScale, s->msaaSamples,
+            (int)s->enableOcclusion, s->shadowMaxDistance, s->grassDensity, (int)s->enableBloom, (int)s->enableLocalLights);
+}
+#endif
+
 static void BenchApplyView(void)
 {
     BVHHit hit;
@@ -114,14 +145,26 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     s32 msaa = 1;
     done = 0;
 
+#if defined(__ANDROID__) || defined(IS_WEB)
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0"); // fingers drive the touch controls (Include/TouchControls.h), not the mouse
+#endif
+#ifdef __ANDROID__
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
         return SDL_APP_FAILURE;
 
+#ifdef __ANDROID__
+    const SDL_WindowFlags windowFlags = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#else
     const SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_BORDERLESS;
+#endif
     s32 width, height;
     wGetMonitorSize(&width, &height);
+#ifndef __ANDROID__
     width -= width >> 3;
     height -= height >> 3;
+#endif
     SDL_Window* window = SDL_CreateWindow("C Engine", width, height, windowFlags);
     g_SDLWindow = window;
     if (!window) {
@@ -133,7 +176,10 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     GraphicsInit(msaa, window, width, height);
     TextureSystem_InitDevice();
     RendererInit();
-#ifdef IS_MOBILE
+#ifdef __ANDROID__
+    AndroidApplyTuning();
+    GraphicsApplyMSAASettings();
+#elif defined(IS_MOBILE)
     ApplyQualityPreset(0u); // Low: mobile gpus and the mobile web build, after RendererInit set the defaults
     GraphicsApplyMSAASettings();
 #endif

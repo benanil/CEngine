@@ -1,4 +1,5 @@
 #include "../NoiseHash.hlsl"
+#include "SkyCommon.hlsl" // Sqr, SkyRayDirection, SunDisk, SkyBodies
 
 float EaseOut(float x)
 {
@@ -6,13 +7,11 @@ float EaseOut(float x)
     return 1.0f - r * r;
 }
 
-float Sqr(float x) { return x * x; }
-
 // value noise with one tap, the smoothed fraction drives the hardware bilinear filter (repeat sampler)
 // cloud quality, IS_MOBILE comes from CompileShaders.py --mobile
 #ifdef IS_MOBILE
-    #define CLOUD_DETAIL_OCTAVES 5
-    #define CLOUD_SHAPE_OCTAVES  3
+    #define CLOUD_DETAIL_OCTAVES 4
+    #define CLOUD_SHAPE_OCTAVES  2
 #else
     #define CLOUD_DETAIL_OCTAVES 7
     #define CLOUD_SHAPE_OCTAVES  4
@@ -80,14 +79,6 @@ float CloudFBM(float2 uv, int octaves)
         uv = uv * 2.0f + float2(17.3f, 9.1f);
     }
     return value;
-}
-
-float3 SkyRayDirection(float2 uv)
-{
-    float4 clip = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, 1.0f, 1.0f);
-    float4 world = mul(invViewProj, clip);
-    world.xyz /= max(abs(world.w), 0.00001f);
-    return normalize(world.xyz - cameraPosition.xyz);
 }
 
 float GetStars(float3 rd)
@@ -180,18 +171,6 @@ CloudSample Cloud(float3 ro, float3 rd, float3 lightDir, float coverage)
     return result;
 }
 
-// Sun / moon: sharp soft-edged disc plus smooth halos. All terms are smooth in the angle so the
-// bloom and god ray passes get no hard edges to ring on.
-float3 SunDisk(float3 rd, float3 dir, float3 col, float radius, float discIntensity, float haloIntensity)
-{
-    float cosAngle = saturate(dot(rd, dir));
-    float ang = sqrt(max(2.0f * (1.0f - cosAngle), 0.0f)); // small angle approximation, only the disc needs accuracy
-    float limb = lerp(0.7f, 1.0f, sqrt(saturate(1.0f - Sqr(ang / radius)))); // limb darkening
-    float disc = (1.0f - smoothstep(radius * 0.75f, radius, ang)) * limb;
-    float halo = pow(cosAngle, 600.0f) * 1.2f + pow(cosAngle, 50.0f) * 0.2f + pow(cosAngle, 6.0f) * 0.04f;
-    return col * (disc * discIntensity + halo * haloIntensity);
-}
-
 float3 DaySky(float3 rd, float effective)
 {
     float3 skyCol = float3(0.23f, 0.4f, 0.75f);
@@ -201,7 +180,8 @@ float3 DaySky(float3 rd, float effective)
 
 // sunDirection.xyz is the true sun direction (up is +y). Everything below follows its elevation,
 // the day / night / twilight blend is continuous in the elevation, no separate clock.
-float3 ComputeSky(float3 rd)
+// rgb: sky and clouds without the sun and moon discs, a: cloud coverage (SkyBodies hides the discs behind it)
+float4 ComputeSkyNoBodies(float3 rd)
 {
     float3 sunDir = normalize(sunDirection.xyz);
     float sunElev = sunDir.y;
@@ -213,7 +193,8 @@ float3 ComputeSky(float3 rd)
     float coverage    = weather.x;
     float overcast    = smoothstep(0.5f, 1.0f, coverage);
     float3 day   = DaySky(rd, effective) * lerp(0.004f, 1.0f, dayFactor);
-    float3 night = NightSky(rd) * nightFactor;
+    float3 night = 0.0f;
+    if (nightFactor > 0.001f) night = NightSky(rd) * nightFactor; // stars and galaxy cost 4 fetches, nothing to see by day
 
     // warm band along the horizon, strongest toward the sun's azimuth
     float2 sunAz = normalize(sunDir.xz + 1e-5f);
@@ -240,15 +221,11 @@ float3 ComputeSky(float3 rd)
     float3 rimColor = sunElev < 0.0f ? float3(0.08f, 0.11f, 0.18f) : float3(1.0f, 0.8f, 0.55f) * cloudDay;
     cloudColor = cloudColor * cloudDay + rimColor * towardBody * (1.0f - cloud.thick) * (1.0f - overcast);
     skyCol = lerp(skyCol, cloudColor, cloud.alpha);
+    return float4(max(skyCol, 0.0f), cloud.alpha);
+}
 
-    // sun and moon sit behind the clouds
-    float horizonFade = smoothstep(-0.03f, 0.02f, rd.y);
-    float sunVisible  = smoothstep(-0.12f, 0.0f, sunElev);
-    float moonVisible = 1.0f - smoothstep(-0.05f, 0.12f, sunElev);
-    float3 sunColor  = float3(1.0f, 0.92f, 0.75f);
-    float3 moonColor = float3(0.75f, 0.85f, 1.0f);
-    float3 bodies = SunDisk(rd, sunDir, sunColor, 0.028f, 30.0f, 1.0f) * sunVisible
-                  + SunDisk(rd, -sunDir, moonColor, 0.023f, 3.0f, 0.3f) * moonVisible;
-    skyCol += bodies * horizonFade * (1.0f - cloud.alpha * 0.9f) * (1.0f - overcast * 0.9f);
-    return max(skyCol, 0.0f);
+float3 ComputeSky(float3 rd)
+{
+    float4 sky = ComputeSkyNoBodies(rd);
+    return sky.rgb + SkyBodies(rd, sky.a);
 }

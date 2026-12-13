@@ -7,7 +7,7 @@ The same C code and HLSL shaders as the desktop engine, compiled to WebAssembly 
 | Part | Where |
 |---|---|
 | Build, assets, site, publish | `Web/BuildWeb.py`, the `if(EMSCRIPTEN)` block of `CMakeLists.txt`, `Web/assets.txt` |
-| Page | `Web/shell.html` (loader, console capture, controls panel), `Web/touch-controls.js`, `Web/coi-serviceworker.js` |
+| Page | `Web/shell.html` (loader, console capture, controls panel), `Web/coi-serviceworker.js` |
 | Local server | `Web/serve.py` |
 | Texture halving | `Web/Tools/HalveBasis.cpp` |
 | SDL WebGPU fixes | `Extern/patches/SDL3-webgpu.patch` |
@@ -66,7 +66,7 @@ Asyncify is on, which the SDL backend needs anyway. While the scene loads, `WebL
 - the shaders compile into `Shaders/shaders.mobile.wgsl.pack`, so the desktop web pack is left alone;
 - the Low quality preset is applied at startup.
 
-Touch controls pose as a standard gamepad: `touch-controls.js` replaces `navigator.getGamepads()` before the engine starts, and the gameplay code reads them through its existing gamepad input.
+Touch controls are native and shared with Android: the engine draws them (`Source/UI/TouchControls.c`) once a finger touches the canvas, and `Source/Platform.c` turns SDL finger events into the virtual gamepad the gameplay already reads (`Include/TouchControls.h` holds the layout). A real mouse hides them again. The page only sets `touch-action: none` so the browser does not scroll or zoom.
 
 ## 32-bit pitfalls found during the port
 

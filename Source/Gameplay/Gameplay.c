@@ -1,5 +1,6 @@
 
 #include "Gameplay.h"
+#include "Include/TouchControls.h"
 #include "Harvest.h"
 #include "HitShake.h"
 
@@ -184,7 +185,10 @@ static void HandleInputs(Character* ch, Gameplay* gp)
 {
     f32 shift = GetKeyDown(SDLK_LSHIFT) ? -1.0f : 1.0f;
     bool playing = ch->active;
-    bool mouseLocked = SDL_GetWindowRelativeMouseMode(g_SDLWindow);
+    bool touch = TouchControlsEnabled();
+    // touch has no cursor to lock, a finger on the screen is never a stray ui click
+    bool mouseLocked = SDL_GetWindowRelativeMouseMode(g_SDLWindow) || touch;
+    TouchControlsSetPlaying(playing);
     bool rightShoulder = GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     bool rightShoulderHeld = GetGamepadButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     bool leftShoulder = GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
@@ -195,7 +199,7 @@ static void HandleInputs(Character* ch, Gameplay* gp)
     // the torch is carried, there is nothing to swing it at. holding the button keeps swinging,
     // a swing still running ignores the request so the next one starts when it ends
     if (playing && gp->currentTool != ToolTorch &&
-        (GetMouseDown(MouseButton_Left) || rightShoulderHeld))
+        ((!touch && GetMouseDown(MouseButton_Left)) || rightShoulderHeld)) // a touch left click is a ui tap
         Harvest_Swing(ch, gp->currentTool, Tools_GetAnim(gp->currentTool, &ch->anim));
 
     if (GetGamepadButtonPressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT))
@@ -241,7 +245,7 @@ static void HandleInputs(Character* ch, Gameplay* gp)
         CameraSwitchMode(&g_Camera, GetKeyPressed(SDLK_F) ? CameraMode_FPS : CameraMode_TPS);
     }
 
-    if (GetKeyPressed(SDLK_LALT)) // toggle mouse visibility and lock
+    if (!touch && GetKeyPressed(SDLK_LALT)) // toggle mouse visibility and lock
     {
         SDL_SetWindowRelativeMouseMode(g_SDLWindow, !mouseLocked);
     }

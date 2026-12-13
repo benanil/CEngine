@@ -561,7 +561,7 @@ static void AssetTreeDividerDrag(void)
 static void AssetCreatePopup(void)
 {
     if (!assetCreatePopupOpen) return;
-    float2 center = { g_WindowState.prev_width * 0.5f - 190.0f, g_WindowState.prev_height * 0.5f - 90.0f };
+    float2 center = { UIScreenW() * 0.5f - 190.0f, UIScreenH() * 0.5f - 90.0f };
     const char* title = assetCreateIsFile ? "Create File" : "Create Folder";
     if (!UIBeginWindow(title, center, (float2){ 380.0f, 190.0f }, &assetCreatePopupOpen, UIWindowFlags_NoResize)) return;
 
@@ -622,7 +622,7 @@ static void AssetDeletePopup(void)
         return;
     }
 
-    float2 center = { g_WindowState.prev_width * 0.5f - 210.0f, g_WindowState.prev_height * 0.5f - 85.0f };
+    float2 center = { UIScreenW() * 0.5f - 210.0f, UIScreenH() * 0.5f - 85.0f };
     if (!UIBeginWindow("Delete?", center, (float2){ 420.0f, 180.0f }, &assetDeletePopupOpen, UIWindowFlags_NoResize)) return;
 
     CLAY_TEXT(CLAY_STRING("Delete this resource?"), CLAY_TEXT_CONFIG({

@@ -28,7 +28,7 @@ struct VSInput {
 
 struct VSOutput {
     float4 position     : SV_Position;
-#ifdef IS_WEB
+#if defined(IS_WEB) || defined(IS_MOBILE) // mobile gpus (Mali) lack shaderClipDistance
     // clip distances are an optional WebGPU feature: interpolate them and discard per face tile in frag instead
     float4 clipDistance : TEXCOORD1;
 #else
@@ -75,7 +75,7 @@ VSOutput vert(VSInput input,
     return MakeAtlasOutput(clip, face);
 }
 
-#ifdef IS_WEB
+#if defined(IS_WEB) || defined(IS_MOBILE) // mobile gpus (Mali) lack shaderClipDistance
 float frag(float4 position : SV_Position, float4 clipDistance : TEXCOORD1) : SV_Target0
 {
     if (any(clipDistance < 0.0f)) discard;

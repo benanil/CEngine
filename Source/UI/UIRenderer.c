@@ -72,7 +72,7 @@ static void UILayoutInit(void)
     g_UILayout.memorySize = memorySize;
     g_UILayout.memory = g_UILayoutMemory;
     Clay_Arena arena = Clay_CreateArenaWithCapacityAndMemory(sizeof(g_UILayoutMemory), g_UILayout.memory);
-    Clay_Initialize(arena, (Clay_Dimensions){ (f32)Maxu32(g_WindowState.prev_width, 1u), (f32)Maxu32(g_WindowState.prev_height, 1u) },
+    Clay_Initialize(arena, (Clay_Dimensions){ UIScreenW(), UIScreenH() },
                            (Clay_ErrorHandler){ UILayoutHandleError });
     Clay_SetMaxElementCount(Clay__defaultMaxElementCount * 2);
     Clay_SetMeasureTextFunction(UIMeasureText, NULL);
@@ -129,9 +129,7 @@ static void UILayoutBeginFrame(void)
 {
     if (!g_UILayout.initialized) return;
 
-    u32 drawableW = Maxu32(g_WindowState.prev_width, 1u);
-    u32 drawableH = Maxu32(g_WindowState.prev_height, 1u);
-    Clay_SetLayoutDimensions((Clay_Dimensions){ (f32)drawableW, (f32)drawableH });
+    Clay_SetLayoutDimensions((Clay_Dimensions){ UIScreenW(), UIScreenH() });
     Clay_SetPointerState((Clay_Vector2){ g_UI.mouse.x, g_UI.mouse.y }, GetMouseDown(MouseButton_Left) != 0u);
 
     f32 wheel = GetMouseWheelDelta();
@@ -391,7 +389,8 @@ void UIBeginFrame(void)
         g_UI.scrollBarActive = false;
         g_UI.windowResizeActive = false;
     }
-    g_UI.screenSize = (float2){ (f32)Maxu32(g_WindowState.prev_width, 1u), (f32)Maxu32(g_WindowState.prev_height, 1u) };
+    GraphicsUpdateUIScale();
+    g_UI.screenSize = (float2){ UIScreenW(), UIScreenH() };
     g_UI.windowRatio = (float2){ 1.0f, 1.0f };
     g_UI.uiScale = 1.0f;
     g_UI.clipStackCount = 0;
@@ -2199,9 +2198,9 @@ void UIRender(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget)
     }
 
     UIParams params = {0};
-    params.screenScale[0] = (f32)Maxu32(g_WindowState.prev_width, 1u);
-    params.screenScale[1] = (f32)Maxu32(g_WindowState.prev_height, 1u);
-    params.screenScale[2] = 1.0f;
+    params.screenScale[0] = UIScreenW();
+    params.screenScale[1] = UIScreenH();
+    params.screenScale[2] = g_UIDpiScale; // shaders convert ui unit clip rects to pixels with it
     params.screenScale[3] = 0.0f;
 
     if (g_UIRenderer.count > 0u)

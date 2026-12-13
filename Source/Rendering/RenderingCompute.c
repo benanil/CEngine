@@ -865,11 +865,37 @@ void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
     params.sunDirection[3] = GetSkyHourAngle();
     GetFogParams(params.fogColorDensity, params.fogParams, params.weather);
 
+#ifdef IS_MOBILE
+    // sky and clouds per direction into the small panorama, the composite takes one tap per pixel from it
+    // instead of the cloud noise octaves at full resolution (~512x256 vs the whole screen)
+    SDL_GPUTexture* skyTexture = g_RenderState.skyPanorama;
+    if (!skyTexture || !g_SkyPanoramaComputePipeline) {
+        AX_WARN("Sky panorama resources are not ready");
+        return;
+    }
+    {
+        params.outputSize[0] = SKY_PANORAMA_WIDTH;
+        params.outputSize[1] = SKY_PANORAMA_HEIGHT;
+        SDL_GPUStorageTextureReadWriteBinding panoTarget = { .texture = skyTexture, .cycle = true };
+        SDL_GPUTextureSamplerBinding noise = { .texture = g_RenderState.skyNoise3D, .sampler = g_RenderState.sampler };
+        SDL_GPUComputePass* panoPass = SDL_BeginGPUComputePass(cmd, &panoTarget, 1, NULL, 0);
+        SDL_BindGPUComputePipeline(panoPass, g_SkyPanoramaComputePipeline);
+        SDL_BindGPUComputeSamplers(panoPass, 0, &noise, 1);
+        SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
+        SDL_DispatchGPUCompute(panoPass, (SKY_PANORAMA_WIDTH + 7u) / 8u, (SKY_PANORAMA_HEIGHT + 7u) / 8u, 1);
+        SDL_EndGPUComputePass(panoPass);
+        params.outputSize[0] = width;
+        params.outputSize[1] = height;
+    }
+#else
+    SDL_GPUTexture* skyTexture = g_RenderState.skyNoise3D;
+#endif
+
     SDL_GPUStorageTextureReadWriteBinding rwTexture = { .texture = winstate->tex_scene, .mip_level = 0, .layer = 0, .cycle = true };
     SDL_GPUTextureSamplerBinding inputs[3] = {
         { .texture = winstate->tex_color,     .sampler = g_RenderState.sampler },
         { .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler },
-        { .texture = g_RenderState.skyNoise3D, .sampler = g_RenderState.sampler }
+        { .texture = skyTexture,              .sampler = g_RenderState.sampler }
     };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rwTexture, 1, NULL, 0);
     SDL_BindGPUComputePipeline(pass, g_SkyCompositeComputePipeline);
