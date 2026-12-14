@@ -494,6 +494,14 @@ void CreateWindowBuffers()
     winstate->tex_hbao_blur       = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_STORAGE_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "HBAO Texture");
     winstate->tex_hbao_normal     = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_8UNORM4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "HBAO Normal Texture");
     winstate->tex_contact_shadow  = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_STORAGE_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "Contact Shadow Texture");
+    // the mip chain needs a full 16x16 reduction tile, smaller renders skip SSR (DispatchSSRCompute)
+    bool ssrMips = hbaoWidth >= (1u << (SSR_MIP_COUNT - 1u)) && hbaoHeight >= (1u << (SSR_MIP_COUNT - 1u));
+    winstate->tex_ssr             = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, ssrMips ? SSR_MIP_COUNT : 1u, "SSR Texture");
+    if (!winstate->tex_ssr_off)
+    {
+        winstate->tex_ssr_off = CreateTexture2D(1u, 1u, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COLOR_TARGET, TEX_SMP_CNT1, 1, "SSR Off Texture");
+        winstate->ssr_off_cleared = false;
+    }
     for (u32 mip = 0; mip < bloomMipCount; mip++)
     {
         u32 mipWidth = GetBloomMipSize(bloomWidth, mip);
@@ -535,6 +543,7 @@ void CreateWindowBuffers()
             winstate->tex_hiz_spd_dummy[i] = CreateTexture2D(1u, 1u, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE, SDL_GPU_SAMPLECOUNT_1, 1, "Hi-Z SPD Dummy Texture");
     }
     winstate->tex_scene  = CreateTexture2D(width, height, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "Scene HDR Texture");
+    winstate->ssr_history_valid = false; // the new tex_scene is empty until the sky composite fills it
     winstate->tex_godray = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_STORAGE_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "God Ray Texture");
     if (!winstate->buf_lum_partial)
     {
@@ -1147,6 +1156,8 @@ void GraphicsDestroy()
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hbao_blur);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hbao_normal);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_contact_shadow);
+    SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_ssr);
+    if (winstate->tex_ssr_off) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_ssr_off);
     for (u32 i = 0; i < BLOOM_MAX_MIPS; i++)
     {
         if (winstate->tex_bloom_downsample[i]) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_bloom_downsample[i]);

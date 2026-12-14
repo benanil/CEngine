@@ -623,6 +623,9 @@
 							<File>
 								<Path>Shaders/PostProcessing/SkyPanoramaCompute.hlsl</Path>
 							</File>
+							<File>
+								<Path>Shaders/PostProcessing/SSRCompute.hlsl</Path>
+							</File>
 						</Children>
 					</Folder>
 					<Folder>

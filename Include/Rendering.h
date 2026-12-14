@@ -15,6 +15,7 @@ typedef struct RenderSettings_
     bool enableOcclusion;
     bool enableHBAO;
     bool enableContactShadows;
+    bool enableSSR;          // half res screen space reflections on smooth surfaces, from last frame's HDR scene
     bool enableMLAA;
     bool enableBloom;
     bool enableAutoExposure; // adapts exposure to the scene luminance, the manual exposure slider becomes a multiplier
@@ -39,6 +40,9 @@ typedef struct RenderSettings_
     f32 SSSThickness;
     f32 SSSIntensity;
     f32 SSSContrast;
+    f32 ssrMaxDistance;   // world meters a reflection ray travels
+    f32 ssrThickness;     // how far behind a surface a hit may land, as a fraction of its view depth
+    f32 ssrIntensity;
     f32 mlaaThreshold;
     f32 bloomThreshold;
     f32 bloomKnee;

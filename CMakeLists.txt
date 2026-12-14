@@ -225,6 +225,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Editor/Window/AudioWindow.c
     Source/Editor/Window/AudioTestScenes.c
     Source/Editor/Window/ParticleDemo.c
+    Source/Editor/Window/SSRDemo.c
     Source/Editor/Window/TreeEditor.c
     Source/Editor/PopupWindows.c
     Source/Editor/Window/GraphicsWindow.c

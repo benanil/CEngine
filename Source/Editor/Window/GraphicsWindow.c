@@ -14,6 +14,7 @@ enum {
     GraphicsSection_Weather,
     GraphicsSection_Shadows,
     GraphicsSection_HBAO,
+    GraphicsSection_SSR,
     GraphicsSection_Post,
     GraphicsSection_DOF,
     GraphicsSection_Fog,
@@ -58,6 +59,7 @@ void DrawGraphicsWindow(bool* open)
                 UICheckbox("Hi-Z occlusion culling", &settings->enableOcclusion);
                 UICheckbox("HBAO ambient occlusion", &settings->enableHBAO);
                 UICheckbox("Contact shadows", &settings->enableContactShadows);
+                UICheckbox("Screen space reflections", &settings->enableSSR);
                 UICheckbox("Anti-aliasing (MLAA)", &settings->enableMLAA);
                 UICheckbox("Bloom", &settings->enableBloom);
                 UICheckbox("Soft particles", &settings->enableSoftParticles);
@@ -118,9 +120,15 @@ void DrawGraphicsWindow(bool* open)
             if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorHBAOHeader"), "HBAO", GraphicsSection_HBAO)) {
                 UISliderFloatValue("Radius"   , &settings->hbaoRadius   , 0.05f, 5.0f, 2);
                 UISliderFloatValue("Bias"     , &settings->hbaoBias     ,  0.0f, 1.0f, 2);
-                UISliderFloatValue("Intensity", &settings->hbaoIntensity,  0.0f, 6.0f, 2);
+                UISliderFloatValueId("Intensity", 0, &settings->hbaoIntensity, 0.0f, 6.0f, 2);
                 UISliderFloatValue("Power"    , &settings->hbaoPower    , 0.25f, 6.0f, 2);
                 UIEditInt("Directions", &settings->hbaoDirections, 2, 16);
+            }
+            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorSSRHeader"), "Reflections", GraphicsSection_SSR)) {
+                UISliderFloatValue("Max distance", &settings->ssrMaxDistance, 1.0f, 200.0f, 1);
+                UISliderFloatValue("Thickness"   , &settings->ssrThickness  , 0.005f, 0.5f, 3);
+                UISliderFloatValueId("Intensity", 1, &settings->ssrIntensity, 0.0f, 2.0f, 2);
+                SSRDemoUI();
             }
             if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorPostHeader"), "Post / AA", GraphicsSection_Post)) {
                 UISliderFloatValue("MLAA threshold", &settings->mlaaThreshold  , 0.01f, 0.25f, 3);

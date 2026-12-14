@@ -19,6 +19,7 @@
 #define SHADOW_MAP_SIZE            (1024u * 2u)
 #endif
 #define SHADOW_CASCADE_COUNT       3u
+#define SSR_MIP_COUNT              5u /* half res reflection + 4 box filtered mips, written by one 16x16 group pass (SSRCompute.hlsl) */
 #define SKY_PANORAMA_WIDTH         512u /* IS_MOBILE sky panorama (SkyPanoramaCompute.hlsl), 1 MB of rgba16f */
 #define SKY_PANORAMA_HEIGHT        256u
 #define SHADOW_MAX_DISTANCE        90.0f

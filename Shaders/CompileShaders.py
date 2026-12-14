@@ -98,6 +98,7 @@ COMPUTE_SHADERS = [
     ("PostProcessing/HBAOCompute", "main"),
     ("PostProcessing/HBAOBlurCompute", "main"),
     ("PostProcessing/ContactShadowsCompute", "main"),
+    ("PostProcessing/SSRCompute", "main"),
     ("PostProcessing/MLAAEdgeMaskCompute", "main"),
     ("PostProcessing/MLAALineLengthCompute", "main"),
     ("PostProcessing/MLAABlendCompute", "main"),

@@ -37,6 +37,7 @@ typedef struct FrameTextureSet_
     SDL_GPUTexture* tex_hbao_blur;
     SDL_GPUTexture* tex_hbao_normal;
     SDL_GPUTexture* tex_contact_shadow;
+    SDL_GPUTexture* tex_ssr;
     SDL_GPUTexture* tex_bloom_downsample[BLOOM_MAX_MIPS];
     SDL_GPUTexture* tex_bloom_upsample[BLOOM_MAX_MIPS];
     SDL_GPUTexture* tex_mlaa_edge_mask;
@@ -89,6 +90,7 @@ RenderSettings RenderSettingsDefaults()
         .enableOcclusion             = true,
         .enableHBAO                  = true,
         .enableContactShadows        = true,
+        .enableSSR                   = !IsMobilePlatform(),
         .enableMLAA                  = true,
         .enableBloom                 = true,
         .enableAutoExposure          = true,
@@ -113,6 +115,9 @@ RenderSettings RenderSettingsDefaults()
         .SSSThickness                = 0.005f,
         .SSSIntensity                = 0.25f,
         .SSSContrast                 = 4.0f,
+        .ssrMaxDistance              = 30.0f,
+        .ssrThickness                = 0.1f,
+        .ssrIntensity                = 0.5f,
         .mlaaThreshold               = 0.08f,
         .bloomThreshold              = 0.9f,
         .bloomKnee                   = 0.5f,
@@ -187,6 +192,7 @@ void ApplyQualityPreset(u32 quality)
             settings->dofQuality            = 0u;
             settings->enableHBAO            = false;
             settings->enableContactShadows  = false;
+            settings->enableSSR             = false;
             settings->enableMLAA            = false;
             settings->enableBloom           = false;
             settings->msaaSamples           = 1u;
@@ -204,6 +210,7 @@ void ApplyQualityPreset(u32 quality)
             settings->dofQuality            = 0u;
             settings->enableHBAO            = true;
             settings->enableContactShadows  = true;
+            settings->enableSSR             = false;
             settings->enableMLAA            = true;
             settings->enableBloom           = true;
             settings->msaaSamples           = 2u;
@@ -221,6 +228,7 @@ void ApplyQualityPreset(u32 quality)
             settings->dofQuality            = 1u;
             settings->enableHBAO            = true;
             settings->enableContactShadows  = true;
+            settings->enableSSR             = !IsMobilePlatform();
             settings->enableMLAA            = true;
             settings->enableBloom           = true;
             settings->msaaSamples           = 4u;
@@ -238,6 +246,7 @@ void ApplyQualityPreset(u32 quality)
             settings->dofQuality            = 1u;
             settings->enableHBAO            = true;
             settings->enableContactShadows  = true;
+            settings->enableSSR             = !IsMobilePlatform();
             settings->enableMLAA            = true;
             settings->enableBloom           = true;
             settings->msaaSamples           = 4u;
@@ -277,6 +286,7 @@ static void ReleaseFrameTextureSet(FrameTextureSet* set)
     if (set->tex_hbao_blur)                SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hbao_blur);
     if (set->tex_hbao_normal)              SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hbao_normal);
     if (set->tex_contact_shadow)           SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_contact_shadow);
+    if (set->tex_ssr)                      SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_ssr);
     for (u32 i = 0; i < BLOOM_MAX_MIPS; i++)
     {
         if (set->tex_bloom_downsample[i]) SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_bloom_downsample[i]);
@@ -307,6 +317,7 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
         .tex_hbao_blur                = winstate->tex_hbao_blur,
         .tex_hbao_normal              = winstate->tex_hbao_normal,
         .tex_contact_shadow           = winstate->tex_contact_shadow,
+        .tex_ssr                      = winstate->tex_ssr,
         .tex_mlaa_edge_mask           = winstate->tex_mlaa_edge_mask,
         .tex_mlaa_edge_count          = winstate->tex_mlaa_edge_count,
         .tex_mlaa_output              = winstate->tex_mlaa_output,
@@ -322,7 +333,7 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
     winstate->tex_depth = winstate->tex_hiz_depth = winstate->tex_color = winstate->tex_color_msaa
                         = winstate->tex_depth_msaa = winstate->tex_post = winstate->tex_hiz = winstate->tex_hbao 
                         = winstate->tex_hbao_blur = winstate->tex_hbao_normal = winstate->tex_bloom_ping = winstate->tex_dof_half = winstate->tex_dof_far = winstate->tex_dof_near = winstate->tex_scene = winstate->tex_godray
-                        = winstate->tex_contact_shadow = winstate->tex_bloom_pong = winstate->tex_mlaa_edge_mask 
+                        = winstate->tex_contact_shadow = winstate->tex_ssr = winstate->tex_bloom_pong = winstate->tex_mlaa_edge_mask 
                         = winstate->tex_mlaa_edge_count = winstate->tex_mlaa_output = NULL;
     
     u32 slot = (u32)(g_RenderFrameIndex % RESIZE_RELEASE_DELAY);
@@ -1157,6 +1168,7 @@ void Render(void)
         Particles_Update(passCmd, viewProj, true);
         DispatchHBAOCompute(passCmd, g_RenderSettings.enableHBAO, renderW, renderH);
         DispatchContactShadowsCompute(passCmd, g_RenderSettings.enableContactShadows, viewProj, renderW, renderH);
+        DispatchSSRCompute(passCmd, g_RenderSettings.enableSSR, viewProj, renderW, renderH); // reads last frame's tex_scene
         // lights off: every cluster list stays empty
         DispatchBuildLightGridCompute(passCmd, renderW, renderH, forwardLocalLights ? g_RenderState.numLights : 0u);
         SDL_PopGPUDebugGroup(passCmd);
@@ -1206,6 +1218,9 @@ void Render(void)
     ProfilerGpuSplit(&passCmd, GpuZone_Fog);
     SDL_PushGPUDebugGroup(passCmd, "sky_composite");
     DispatchSkyCompositeCompute(passCmd, renderW, renderH, viewProj); // before bloom and auto exposure so both see the sky
+    // tex_scene now holds this frame, next frame's reflections reproject into it
+    winstate->ssr_prev_view_proj = viewProj;
+    winstate->ssr_history_valid  = true;
     SDL_PopGPUDebugGroup(passCmd);
     ProfilerGpuSplit(&passCmd, GpuZone_Sky);
     SDL_PushGPUDebugGroup(passCmd, "post_spd");
@@ -1356,6 +1371,7 @@ void DestroyPipeline(void)
     if (g_RenderState.sampler)                  SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.sampler);
     if (g_RenderState.hiZSampler)               SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.hiZSampler);
     if (g_RenderState.linearClampSampler)       SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.linearClampSampler);
+    if (g_RenderState.linearMipClampSampler)    SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.linearMipClampSampler);
     if (g_RenderState.shadowSampler)            SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.shadowSampler);
     if (GetActiveScene()) Scene_Destroy(GetActiveScene());
     TextureSystem_DestroyDevice();

@@ -300,6 +300,8 @@ void RenderDepth(SDL_GPUCommandBuffer* cmd, const DepthPassContext* ctx)
     SDL_EndGPURenderPass(pass);
 }
 
+#define FORWARD_FRAGMENT_SAMPLERS 9u // SurfaceForward/SkinnedForward.hlsl t0..t8 in space2, the last one is tex_ssr
+
 // Forward+ opaque draw: same geometry/instancing, binds the forward
 // pipeline (single HDR target, depth test only) and the extra fragment resources the
 // forward shader needs (shadow atlases, AO, light buffer + tile grid/index).
@@ -309,7 +311,7 @@ static void DrawRenderBufferForward(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass
                                     const DrawBuffers* drawBuffers,
                                     SDL_GPUGraphicsPipeline* pipeline,
                                     const SDL_GPUBufferBinding vertex_binding,
-                                    const SDL_GPUTextureSamplerBinding fragmentSamplers[8],
+                                    const SDL_GPUTextureSamplerBinding fragmentSamplers[FORWARD_FRAGMENT_SAMPLERS],
                                     SDL_GPUBuffer* const fragmentBuffers[8],
                                     const void* vertexParams, u32 vertexParamsSize,
                                     const void* fragmentParams, u32 fragmentParamsSize)
@@ -336,7 +338,7 @@ static void DrawRenderBufferForward(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass
     else storageBuffers[count++] = fragmentBuffers[0]; // materials, for leaf wind
     SDL_BindGPUVertexStorageBuffers(pass, 0, storageBuffers, count);
 
-    SDL_BindGPUFragmentSamplers(pass, 0, fragmentSamplers, 8);
+    SDL_BindGPUFragmentSamplers(pass, 0, fragmentSamplers, FORWARD_FRAGMENT_SAMPLERS);
     SDL_BindGPUFragmentStorageBuffers(pass, 0, fragmentBuffers, 8); // skinned only reads the first 7
     SDL_PushGPUVertexUniformData(cmd, 0, vertexParams, vertexParamsSize);
     SDL_PushGPUVertexUniformData(cmd, 1, g_Wind, sizeof(g_Wind));
@@ -404,7 +406,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     fragmentParams.tilesX = tilesX;
     fragmentParams.tileSize = tileSize;
 
-    SDL_GPUTextureSamplerBinding fragmentSamplers[8] = {
+    SDL_GPUTextureSamplerBinding fragmentSamplers[FORWARD_FRAGMENT_SAMPLERS] = {
         { .texture = scene->textureSystem.classes[TextureClass_Albedo].pages.handle, .sampler = g_RenderState.sampler },
         { .texture = scene->textureSystem.classes[TextureClass_Normal].pages.handle, .sampler = g_RenderState.sampler },
         { .texture = scene->textureSystem.classes[TextureClass_MetallicRoughness].pages.handle, .sampler = g_RenderState.sampler },
@@ -412,7 +414,8 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
         { .texture = g_WindowState.tex_point_shadow_color, .sampler = g_RenderState.shadowSampler },
         { .texture = g_WindowState.tex_spot_shadow_color, .sampler = g_RenderState.shadowSampler },
         { .texture = g_WindowState.tex_hbao_blur, .sampler = g_RenderState.sampler },
-        { .texture = g_WindowState.tex_contact_shadow, .sampler = g_RenderState.sampler }
+        { .texture = g_WindowState.tex_contact_shadow, .sampler = g_RenderState.sampler },
+        { .texture = g_WindowState.ssr_active ? g_WindowState.tex_ssr : g_WindowState.tex_ssr_off, .sampler = g_RenderState.linearMipClampSampler }
     };
     SDL_GPUBuffer* fragmentBuffers[8] = {
         scene->textureSystem.materialBuffer,
@@ -474,7 +477,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     Scene* foliageScene = Foliage_GetScene();
     if (foliageScene && foliageScene->surfaceSet.numGroups > 1)
     {
-        SDL_GPUTextureSamplerBinding foliageFragmentSamplers[8];
+        SDL_GPUTextureSamplerBinding foliageFragmentSamplers[FORWARD_FRAGMENT_SAMPLERS];
         MemCopy(foliageFragmentSamplers, fragmentSamplers, sizeof(fragmentSamplers));
         foliageFragmentSamplers[0].texture = foliageScene->textureSystem.classes[TextureClass_Albedo].pages.handle;
         foliageFragmentSamplers[1].texture = foliageScene->textureSystem.classes[TextureClass_Normal].pages.handle;

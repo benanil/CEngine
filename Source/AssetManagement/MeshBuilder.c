@@ -467,7 +467,11 @@ static SceneBundle* WithCheckerMaterial(SceneBundle* bundle)
 
     MaterialDesc desc = MaterialDesc_Default();
     desc.baseColorTexture = SceneBundle_AddImageMemory(bundle, pixels, CHECKER_SIZE, CHECKER_SIZE);
-    desc.roughness = 0.8f;
+
+    for (u32 y = 0; y < CHECKER_SIZE * CHECKER_SIZE; y++)
+        pixels[y] = ~pixels[y];
+    desc.metallicRoughnessTexture = SceneBundle_AddImageMemory(bundle, pixels, CHECKER_SIZE, CHECKER_SIZE);
+    desc.roughness = 0.3f;
     u32 material = SceneBundle_AddMaterial(bundle, &desc);
     if (material != MATERIAL_INDEX_INVALID)
         SceneBundle_SetMaterial(bundle, material);

@@ -47,6 +47,8 @@ void DrawTreeEditorWindow(bool* open);
 
 // implemented in AudioTestScenes.c: builds procedural acoustic test scenes in memory, nothing is saved
 void AudioTestScenesUI(void);
+// implemented in SSRDemo.c: builds procedural screen space reflection test scenes in memory, nothing is saved
+void SSRDemoUI(void);
 void EditorImportMeshToScene(const char* path);
 void EditorOpenImportDetail(const char* path);
 void EditorOpenScene(const char* path);

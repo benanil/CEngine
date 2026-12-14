@@ -2,6 +2,7 @@
 #define PBR_HLSL
 
 #include "Math.hlsl"
+#include "../Include/RenderLimits.h"
 
 #ifndef PBR_DEBUG_OUTPUT
     #define PBR_DEBUG_OUTPUT 0
@@ -113,6 +114,42 @@ float3 ApplyPBR(float3 albedo, float3 normal, float3 viewDir, float metallic, fl
     float3 direct = ApplyPBRLight(albedo, normal, viewDir, metallic, perceptualRoughness, radiance, lightDir) * directShadow;
     float3 ambient = albedo * 0.10f * saturate(ao) * sunLight.w;
     return ambient + direct;
+}
+
+// Karis' analytic fit of the split sum environment BRDF
+float3 EnvBRDFApprox(float3 f0, float perceptualRoughness, float NoV)
+{
+    const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
+    const float4 c1 = float4( 1.0f,  0.0425f,  1.04f, -0.04f);
+    float4 r = perceptualRoughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28f * NoV)) * r.x + r.y;
+    float2 ab = float2(-1.04f, 1.04f) * a004 + r.zw;
+    return f0 * ab.x + ab.y;
+}
+
+#define SSR_ROUGHNESS_SHARP      0.05f // at or below: the sharp mip 0
+#define SSR_ROUGHNESS_BLURRIEST  0.7f  // at or above: the last, blurriest mip
+#define SSR_ROUGHNESS_FADE_START 0.6f
+#define SSR_ROUGHNESS_FADE_END   0.85f
+
+// mip of the SSR chain for a surface: blur grows with roughness. a screen space blur, so it does
+// not widen with the hit distance (no contact hardening)
+float ScreenSpaceReflectionLod(float perceptualRoughness)
+{
+    float t = saturate((perceptualRoughness - SSR_ROUGHNESS_SHARP) / (SSR_ROUGHNESS_BLURRIEST - SSR_ROUGHNESS_SHARP));
+    return sqrt(t) * float(SSR_MIP_COUNT - 1u); // the blur reads wider than the lobe early, sqrt spends more mips there
+}
+
+// reflection: SSRCompute.hlsl output sampled at ScreenSpaceReflectionLod, rgb radiance premultiplied
+// by its confidence in a. past SSR_ROUGHNESS_FADE_START even the blurriest mip is too sharp, it fades out
+float3 ApplyScreenSpaceReflection(float4 reflection, float3 albedo, float3 normal, float3 viewDir,
+                                  float metallic, float perceptualRoughness, float ao)
+{
+    float fade = 1.0f - smoothstep(SSR_ROUGHNESS_FADE_START, SSR_ROUGHNESS_FADE_END, perceptualRoughness);
+    if (fade * reflection.a <= 0.0f) return float3(0.0f, 0.0f, 0.0f);
+    float NoV = saturate(abs(dot(normalize(normal), normalize(viewDir))));
+    float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, saturate(metallic));
+    return reflection.rgb * EnvBRDFApprox(f0, perceptualRoughness, NoV) * fade * saturate(ao);
 }
 
 float3 ApplyPBRLight(float3 albedo, float3 normal, float3 viewDir, float metallic, float perceptualRoughness, float3 radiance, float3 lightDir)

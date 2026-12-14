@@ -202,6 +202,8 @@ typedef struct WindowState
 {
     SDL_GPUTexture* tex_depth, *tex_hiz_depth, *tex_color, *tex_color_msaa, *tex_depth_msaa, *tex_post, *tex_hiz;
     SDL_GPUTexture* tex_hbao, *tex_hbao_blur, *tex_hbao_normal, *tex_contact_shadow;
+    SDL_GPUTexture* tex_ssr;               // half res screen space reflections + SSR_MIP_COUNT-1 blur mips, rgb premultiplied by confidence a
+    SDL_GPUTexture* tex_ssr_off;           // 1x1 zero, bound in place of tex_ssr when the pass is skipped. persistent across resizes
     SDL_GPUTexture* tex_bloom_ping, *tex_bloom_pong;
     SDL_GPUTexture* tex_bloom_downsample[BLOOM_MAX_MIPS];
     SDL_GPUTexture* tex_bloom_upsample[BLOOM_MAX_MIPS];
@@ -237,6 +239,10 @@ typedef struct WindowState
     f32 froxel_prev_forward[4];       // xyz camera forward of that frame
     u32 froxel_frame;                 // selects the ping-pong volume and the jitter
     bool froxel_history_valid;
+    mat4x4 ssr_prev_view_proj;        // view proj tex_scene was rendered with, the reflections reproject their hits into it
+    bool ssr_history_valid;           // tex_scene holds a finished frame of the current size
+    bool ssr_active;                  // this frame traced into tex_ssr, else the forward pass binds tex_ssr_off
+    bool ssr_off_cleared;             // tex_ssr_off was cleared to zero once
 } WindowState;
 
 // ui layout space is the swapchain size divided by this (window display scale, phones are 2-3). set every frame by UIBeginFrame
@@ -301,6 +307,7 @@ typedef struct RenderState
     SDL_GPUBuffer*           exposureBuffer;          // 4 f32 gpu persistent state: adapted exposure, dof focus distance, dof coc scale, dof coc bias
     SDL_GPUSampler*          hiZSampler;
     SDL_GPUSampler*          linearClampSampler;      // bilinear, clamp to edge (post process gathers)
+    SDL_GPUSampler*          linearMipClampSampler;   // trilinear, clamp to edge (SSR mip chain, the mip is the blur)
     SDL_GPUSampler*          shadowSampler;
     SDL_GPUBuffer*           indexBuffer;
     SDL_GPUBuffer*           lineBuffer;

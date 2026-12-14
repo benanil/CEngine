@@ -22,6 +22,7 @@ SDL_GPUComputePipeline* g_HiZDownscaleSPDComputePipeline = NULL;
 SDL_GPUComputePipeline* g_HBAOComputePipeline            = NULL;
 SDL_GPUComputePipeline* g_HBAOBlurComputePipeline        = NULL;
 SDL_GPUComputePipeline* g_ContactShadowsComputePipeline  = NULL;
+SDL_GPUComputePipeline* g_SSRComputePipeline             = NULL;
 SDL_GPUComputePipeline* g_MLAAEdgeMaskComputePipeline    = NULL;
 SDL_GPUComputePipeline* g_MLAALineLengthComputePipeline  = NULL;
 SDL_GPUComputePipeline* g_MLAABlendComputePipeline       = NULL;
@@ -56,6 +57,7 @@ static void InitComputePipelines(void)
     g_HBAOComputePipeline              = ShaderPackCreateCompute("PostProcessing/HBAOCompute");
     g_HBAOBlurComputePipeline          = ShaderPackCreateCompute("PostProcessing/HBAOBlurCompute");
     g_ContactShadowsComputePipeline    = ShaderPackCreateCompute("PostProcessing/ContactShadowsCompute");
+    g_SSRComputePipeline               = ShaderPackCreateCompute("PostProcessing/SSRCompute");
     g_MLAAEdgeMaskComputePipeline      = ShaderPackCreateCompute("PostProcessing/MLAAEdgeMaskCompute");
     g_MLAALineLengthComputePipeline    = ShaderPackCreateCompute("PostProcessing/MLAALineLengthCompute");
     g_MLAABlendComputePipeline         = ShaderPackCreateCompute("PostProcessing/MLAABlendCompute");
@@ -95,6 +97,16 @@ static void InitSamplers(void)
         .address_mode_w  = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
         .min_lod         = 0.0f,
         .max_lod         = 0.0f
+    });
+    g_RenderState.linearMipClampSampler = SDL_CreateGPUSampler(g_GPUDevice, &(SDL_GPUSamplerCreateInfo){
+        .min_filter      = SDL_GPU_FILTER_LINEAR,
+        .mag_filter      = SDL_GPU_FILTER_LINEAR,
+        .mipmap_mode     = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
+        .address_mode_u  = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_v  = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_w  = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .min_lod         = 0.0f,
+        .max_lod         = (f32)(SSR_MIP_COUNT - 1u)
     });
 
     g_RenderState.shadowSampler = SDL_CreateGPUSampler(g_GPUDevice, &(SDL_GPUSamplerCreateInfo){
@@ -752,6 +764,7 @@ void DestroyRenderPipelines(void)
     if (g_HBAOComputePipeline)             SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_HBAOComputePipeline);
     if (g_HBAOBlurComputePipeline)         SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_HBAOBlurComputePipeline);
     if (g_ContactShadowsComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_ContactShadowsComputePipeline);
+    if (g_SSRComputePipeline)              SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SSRComputePipeline);
     if (g_MLAAEdgeMaskComputePipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_MLAAEdgeMaskComputePipeline);
     if (g_MLAALineLengthComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_MLAALineLengthComputePipeline);
     if (g_MLAABlendComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_MLAABlendComputePipeline);

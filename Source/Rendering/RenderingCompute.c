@@ -533,6 +533,105 @@ void DispatchContactShadowsCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4
     SDL_EndGPUComputePass(pass);
 }
 
+// the forward shaders always sample a reflection texture: a skipped pass binds this 1x1 zero one instead
+static void ClearSSROffTexture(SDL_GPUCommandBuffer* cmd)
+{
+    WindowState* winstate = &g_WindowState;
+    if (winstate->ssr_off_cleared || !winstate->tex_ssr_off) return;
+    SDL_GPUColorTargetInfo target = {0};
+    target.texture     = winstate->tex_ssr_off;
+    target.load_op     = SDL_GPU_LOADOP_CLEAR;
+    target.store_op    = SDL_GPU_STOREOP_STORE;
+    target.clear_color = (SDL_FColor){ 0.0f, 0.0f, 0.0f, 0.0f };
+    SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &target, 1, NULL));
+    winstate->ssr_off_cleared = true;
+}
+
+// Half res screen space reflections plus their blur mips, see SSRCompute.hlsl. Skipped (no dispatch,
+// tex_ssr_off bound) when the setting is off, before tex_scene holds a frame, or the render is too small.
+void DispatchSSRCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4x4 viewProj, u32 width, u32 height)
+{
+    WindowState* winstate = &g_WindowState;
+    winstate->ssr_active = false;
+    ClearSSROffTexture(cmd);
+    u32 ssrWidth  = Maxu32(width / 2u, 1u);
+    u32 ssrHeight = Maxu32(height / 2u, 1u);
+    const u32 tile = 1u << (SSR_MIP_COUNT - 1u); // one reduction group, see CreateWindowBuffers
+    // expected and silent: setting off, first frame after a resize (empty history), zero intensity
+    if (!enabled || !winstate->ssr_history_valid || g_RenderSettings.ssrIntensity <= 0.0f) return;
+    if (ssrWidth < tile || ssrHeight < tile) return; // tiny render, tex_ssr has no mip chain
+    if (!winstate->tex_hiz_depth || !winstate->tex_hbao_normal || !winstate->tex_scene || !winstate->tex_ssr)
+    {
+        AX_WARN("SSR resources are not ready");
+        return;
+    }
+    if (!g_SSRComputePipeline)
+    {
+        AX_WARN("SSR compute pipeline is missing");
+        return;
+    }
+
+    struct {
+        mat4x4 viewProj;
+        mat4x4 invViewProj;
+        mat4x4 prevViewProj;
+        f32 cameraPosition[4];
+        f32 cameraForward[4];
+        u32 fullSize[2];
+        u32 halfSize[2];
+        f32 linearize[2];
+        f32 maxDistance;
+        f32 thickness;
+        f32 edgeFade;
+        u32 padding;
+        u32 frameIndex;
+        f32 intensity;
+    } params = {0};
+
+    params.viewProj     = viewProj;
+    params.invViewProj  = M44Inverse(viewProj);
+    params.prevViewProj = winstate->ssr_prev_view_proj;
+    params.cameraPosition[0] = g_Camera.position.x;
+    params.cameraPosition[1] = g_Camera.position.y;
+    params.cameraPosition[2] = g_Camera.position.z;
+    params.cameraForward[0] = g_Camera.front.x;
+    params.cameraForward[1] = g_Camera.front.y;
+    params.cameraForward[2] = g_Camera.front.z;
+    params.fullSize[0] = width;
+    params.fullSize[1] = height;
+    params.halfSize[0] = ssrWidth;
+    params.halfSize[1] = ssrHeight;
+    // reversed-Z perspective: ndc depth = m32 / viewDepth - m22, so viewDepth = m32 / (ndc + m22)
+    params.linearize[0] = g_Camera.projection.m[3][2];
+    params.linearize[1] = g_Camera.projection.m[2][2];
+    params.maxDistance = Maxf32(g_RenderSettings.ssrMaxDistance, 0.1f);
+    params.thickness   = Maxf32(g_RenderSettings.ssrThickness, 0.001f);
+    params.edgeFade    = 0.1f;
+    params.frameIndex  = (u32)SDL_GetTicks();
+    params.intensity   = g_RenderSettings.ssrIntensity;
+
+    // every mip of one texture, distinct subresources (as the Hi-Z SPD chain). the first binding cycles
+    // the whole texture, the others then resolve to the new one
+    STATIC_ASSERT(SSR_MIP_COUNT == 5u, "SSRCompute.hlsl binds OutputMip0..4, update it with SSR_MIP_COUNT");
+    SDL_GPUStorageTextureReadWriteBinding outputs[SSR_MIP_COUNT];
+    for (u32 mip = 0; mip < SSR_MIP_COUNT; mip++)
+        outputs[mip] = (SDL_GPUStorageTextureReadWriteBinding){
+            .texture = winstate->tex_ssr, .mip_level = mip, .layer = 0, .cycle = mip == 0u
+        };
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, outputs, SDL_arraysize(outputs), NULL, 0);
+    SDL_BindGPUComputePipeline(pass, g_SSRComputePipeline);
+    SDL_GPUTextureSamplerBinding inputs[3] = {
+        { .texture = winstate->tex_hiz_depth,   .sampler = g_RenderState.hiZSampler },
+        { .texture = winstate->tex_hbao_normal, .sampler = g_RenderState.hiZSampler },
+        { .texture = winstate->tex_scene,       .sampler = g_RenderState.linearClampSampler }
+    };
+    SDL_BindGPUComputeSamplers(pass, 0, inputs, SDL_arraysize(inputs));
+    SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
+    SDL_DispatchGPUCompute(pass, (ssrWidth + tile - 1u) / tile, (ssrHeight + tile - 1u) / tile, 1);
+    SDL_EndGPUComputePass(pass);
+    winstate->ssr_active = true;
+}
+
 static float2 GetGodRaySunPos(mat4x4 viewProj, float* intensity)
 {
     float3 dir = GetSkySunDirection();
