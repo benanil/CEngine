@@ -2,6 +2,7 @@
 #include "Include/SceneBundleAuthoring.h"
 #include "Include/RenderSet.h"
 #include "Include/FileSystem.h"
+#include "Include/CTex.h"
 #include "Include/Platform.h"
 #include "Include/Graphics.h"
 #include "Include/JobSystem.h"
@@ -573,33 +574,31 @@ void Foliage_SetParams(u32 index, const FoliageParams* params)
         }
     }
 }
-#define TERRAIN_FOLIAGE_VERSION 1
+#define FOLIAGE_FILE_VERSION 1
 void Foliage_Save(const char* path)
 {
-    AFile file = AFileOpen(path, AOpenFlag_WriteText);
-    AFileWriteI32(TERRAIN_FOLIAGE_VERSION, file);
-    AFileWrite("numFoliages:", StringLength("numFoliages:"), file, 1);
-    AFileWriteI32(gFoliage.numTypes, file);
-    AFileWrite("\n", 1, file, 1);
-
-    for (int i = 0; i < gFoliage.numTypes; i++)
+    CTexWriter w;
+    if (!CTexWriterBegin(&w, path, "foliage", FOLIAGE_FILE_VERSION)) return;
+    CTexPushKey(&w, "types");
+    CTexPushInt(&w, (s64)gFoliage.numTypes);
+    for (u32 i = 0; i < gFoliage.numTypes; i++)
     {
-        FoliageType type = gFoliage.types[i];
-        FoliageParams params = type.params;
-        AFileWrite(type.path, StringLength(type.path), file, 1);
-        AFileWriteNamedF32("\ndensity:" , params.density   , file);
-        AFileWriteNamedF32(" rarity:"    , params.rarity    , file);
-        AFileWriteNamedF32(" size:"      , params.size      , file);
-        AFileWriteNamedF32(" groupIndex:", params.groupIndex, file);
-        AFileWriteNamedF32(" frequency:" , params.frequency , file);
-        AFileWriteNamedI32(" enabled:"     , params.enabled, file);
-        AFileWriteNamedI32(" collider:"    , params.colliderType, file);
-        AFileWriteNamedI32(" sizeVariance:", params.sizeVariance, file);
-        AFileWriteNamedI32(" colliderEntity:", (s32)params.colliderEntity, file);
-        AFileWriteNamedF32(" colliderRadius:", params.colliderRadius, file);
-        AFileWrite("\n", 1, file, 1);
+        const FoliageType* type = &gFoliage.types[i];
+        const FoliageParams* params = &type->params;
+        CTexPushKey(&w, "type");
+        CTexPushStr(&w, type->path);
+        CTexPushF32Named(&w, "density"       , params->density);
+        CTexPushF32Named(&w, "rarity"        , params->rarity);
+        CTexPushF32Named(&w, "size"          , params->size);
+        CTexPushF32Named(&w, "groupIndex"    , params->groupIndex);
+        CTexPushF32Named(&w, "frequency"     , params->frequency);
+        CTexPushIntNamed(&w, "enabled"       , params->enabled);
+        CTexPushIntNamed(&w, "collider"      , (s64)params->colliderType);
+        CTexPushIntNamed(&w, "sizeVariance"  , params->sizeVariance);
+        CTexPushF32Named(&w, "colliderEntity", params->colliderEntity);
+        CTexPushF32Named(&w, "colliderRadius", params->colliderRadius);
     }
-    AFileClose(file);
+    CTexWriterEnd(&w);
 }
 
 void Foliage_Load(const char* filePath)
@@ -609,48 +608,35 @@ void Foliage_Load(const char* filePath)
         StringCopy(filePath, sFoliagePendingParams, sizeof(sFoliagePendingParams));
         return;
     }
-    char* txt = ReadAllTextAlloc(filePath, NULL, NULL);
-    if (!txt) { AX_LOG("terrain foliage save file couldnt found"); return; }
-    s32 version = *txt++;
-    int numFoliages = 0;
-    const char* p = ParsePositiveNumber(txt, &numFoliages);
+    CTexReader r;
+    if (!CTexReaderOpen(&r, filePath, "foliage", FOLIAGE_FILE_VERSION)) { CTexReaderClose(&r); return; }
 
-    for (int i = 0; i < numFoliages; i++)
+    u32 numTypes = CTexReadCount(&r, "types", T_MAX_FOLIAGE_SCENE);
+    for (u32 i = 0; i < numTypes && CTexReadLine(&r, "type"); i++)
     {
-        char path[256] = { 0 };
-        int strLen = 0;
-        p = SkipWhiteSpace(p);
-        while (*p && !IsWhitespace(*p))
-            path[strLen++] = *p++;
-        // match with live foliages if exists change its params
-        FoliageType* type = NULL;
+        char path[T_FOLIAGE_MAX_PATH];
+        CTexReadStr(&r, path, sizeof(path));
+        // match with the live foliage types, params of missing ones are dropped
         FoliageParams* params = NULL;
-        for (int i = 0; i < gFoliage.numTypes; i++)
-        {
-            if (StringEqual(gFoliage.types[i].path, path, strLen))
-            {
-                type = &gFoliage.types[i];
-                params = &type->params;
-                break;
-            }
-        }
-        if (!params)
-        {
-            AX_WARN("foliage couldn't found! %s", path);
-            params = &gFoliage.types[T_MAX_FOLIAGE_SCENE - 1].params; // DUMMY
-        }
-        p = ParseFloat(p, &params->density   );
-        p = ParseFloat(p, &params->rarity    );
-        p = ParseFloat(p, &params->size      );
-        p = ParseFloat(p, &params->groupIndex);
-        p = ParseFloat(p, &params->frequency );
-        p = ParsePositiveNumber(p, &params->enabled);
-        p = ParsePositiveNumber(p, (s32*)&params->colliderType);
-        p = ParsePositiveNumber(p, (s32*)&params->sizeVariance);
-        if (version == '1') p = ParseFloat(p, &params->colliderEntity);
-        if (version == '1') p = ParseFloat(p, &params->colliderRadius);
+        for (u32 t = 0; t < gFoliage.numTypes && !params; t++)
+            if (StringEqual(gFoliage.types[t].path, path, T_FOLIAGE_MAX_PATH))
+                params = &gFoliage.types[t].params;
+        if (!params) { AX_WARN("foliage type not found: %s", path); continue; }
+
+        s64 iv;
+        CTexReadF32Named(&r, "density"       , &params->density);
+        CTexReadF32Named(&r, "rarity"        , &params->rarity);
+        CTexReadF32Named(&r, "size"          , &params->size);
+        CTexReadF32Named(&r, "groupIndex"    , &params->groupIndex);
+        CTexReadF32Named(&r, "frequency"     , &params->frequency);
+        if (CTexReadIntNamed(&r, "enabled"     , &iv)) params->enabled      = (s32)iv;
+        if (CTexReadIntNamed(&r, "collider"    , &iv)) params->colliderType = (u32)iv;
+        if (CTexReadIntNamed(&r, "sizeVariance", &iv)) params->sizeVariance = (s32)iv;
+        CTexReadF32Named(&r, "colliderEntity", &params->colliderEntity);
+        CTexReadF32Named(&r, "colliderRadius", &params->colliderRadius);
     }
-    FreeAllText(--txt);
+    if (r.failed) AX_WARN("foliage params partially loaded: %s", filePath);
+    CTexReaderClose(&r);
 }
 
 void Foliage_RandomizeParams(void)

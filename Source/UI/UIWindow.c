@@ -3,6 +3,7 @@
 #include "Include/Platform.h"
 #include "Include/Random.h"
 #include "Include/FileSystem.h"
+#include "Include/CTex.h"
 #include "Include/Algorithm.h"
 #include "Math/Color.h"
 
@@ -1083,154 +1084,86 @@ bool UIWindowConsumeLayoutChanged(void)
     return changed;
 }
 
-static char* UIWindowLayoutWriteText(char* p, const char* text)
-{
-    u32 len = (u32)StringLength(text);
-    MemCopy(p, text, len);
-    return p + len;
-}
+#define UI_LAYOUT_VERSION 1
 
-static char* UIWindowLayoutWriteNumber(char* p, s64 value)
-{
-    *p++ = ' ';
-    return p + IntToString(p, value, 0);
-}
-
+// one "window" record per window, values are named so new fields don't break old layouts
 bool UIWindowSaveLayout(const char* path)
 {
-    char text[UI_MAX_WINDOWS * 144u + 64u];
-    char* p = text;
     float2 workPos = UIWindowWorkPos();
     float2 workSize = UIWindowWorkSize();
+    CTexWriter w;
+    if (!CTexWriterBegin(&w, path, "editorUI", UI_LAYOUT_VERSION)) return false;
 
-    p = UIWindowLayoutWriteText(p, "work");
-    p = UIWindowLayoutWriteNumber(p, (s64)workPos.x);
-    p = UIWindowLayoutWriteNumber(p, (s64)workPos.y);
-    p = UIWindowLayoutWriteNumber(p, (s64)workSize.x);
-    p = UIWindowLayoutWriteNumber(p, (s64)workSize.y);
-    *p++ = '\n';
+    CTexPushKey(&w, "work");
+    CTexPushInt(&w, (s64)workPos.x);
+    CTexPushInt(&w, (s64)workPos.y);
+    CTexPushInt(&w, (s64)workSize.x);
+    CTexPushInt(&w, (s64)workSize.y);
 
     for (u32 i = 0u; i < g_UIWindowCount; i++)
     {
-        UIWindow* window = &g_UIWindows[i];
-        p = UIWindowLayoutWriteText(p, "window");
-        p = UIWindowLayoutWriteNumber(p, (s64)window->hash);
-        *p++ = '\n';
-        p = UIWindowLayoutWriteText(p, "\trect");
-        p = UIWindowLayoutWriteNumber(p, (s64)window->position.x);
-        p = UIWindowLayoutWriteNumber(p, (s64)window->position.y);
-        p = UIWindowLayoutWriteNumber(p, (s64)window->scale.x);
-        p = UIWindowLayoutWriteNumber(p, (s64)window->scale.y);
-        *p++ = '\n';
-        p = UIWindowLayoutWriteText(p, "\tdepth");
-        p = UIWindowLayoutWriteNumber(p, (s64)window->depth);
-        *p++ = '\n';
-        p = UIWindowLayoutWriteText(p, "\tcollapsed");
-        p = UIWindowLayoutWriteNumber(p, window->isCollapsed ? 1 : 0);
-        *p++ = '\n';
-        p = UIWindowLayoutWriteText(p, "\topen");
-        p = UIWindowLayoutWriteNumber(p, UIWindowIsOpen(window) ? 1 : 0);
-        *p++ = '\n';
+        const UIWindow* window = &g_UIWindows[i];
+        CTexPushKey(&w, "window");
+        CTexPushU64(&w, (u64)window->hash);
+        CTexPushIntNamed(&w, "x", (s64)window->position.x);
+        CTexPushIntNamed(&w, "y", (s64)window->position.y);
+        CTexPushIntNamed(&w, "w", (s64)window->scale.x);
+        CTexPushIntNamed(&w, "h", (s64)window->scale.y);
+        CTexPushIntNamed(&w, "depth", (s64)window->depth);
+        CTexPushIntNamed(&w, "collapsed", window->isCollapsed ? 1 : 0);
+        CTexPushIntNamed(&w, "open", UIWindowIsOpen(window) ? 1 : 0);
         if (window->tabGroup != 0u)
         {
-            p = UIWindowLayoutWriteText(p, "\ttabgroup");
-            p = UIWindowLayoutWriteNumber(p, (s64)window->tabGroup);
-            *p++ = '\n';
-            p = UIWindowLayoutWriteText(p, "\ttabactive");
-            p = UIWindowLayoutWriteNumber(p, window->tabActive ? 1 : 0);
-            *p++ = '\n';
+            CTexPushIntNamed(&w, "tabgroup", (s64)window->tabGroup);
+            CTexPushIntNamed(&w, "tabactive", window->tabActive ? 1 : 0);
         }
     }
-
-    WriteAllBytes(path, text, (unsigned long)(p - text));
-    return true;
-}
-
-static bool UIWindowLayoutLineIs(const char* line, const char* prefix)
-{
-    while (*prefix)
-    {
-        if (*line++ != *prefix++) return false;
-    }
-    return true;
+    return CTexWriterEnd(&w);
 }
 
 bool UIWindowLoadLayout(const char* path)
 {
     if (!FileExist(path)) { AX_LOG("editor window layout file is not exists"); return false; }
-    u64 size = 0u;
-    char* text = ReadAllTextAlloc(path, &size, NULL);
-    if (!text) { AX_WARN("reading editor layout file failed"); return false; }
+    CTexReader r;
+    if (!CTexReaderOpen(&r, path, "editorUI", UI_LAYOUT_VERSION)) { CTexReaderClose(&r); return false; }
 
     g_UIWindowPlacementCount = 0u;
     float2 savedWorkPos = { 0.0f, 0.0f };
     float2 savedWorkSize = { 0.0f, 0.0f };
-    UIWindowPlacement* placement = NULL;
-    s64 v[4];
-
-    const char* line = text;
-    while (*line)
+    while (CTexNextLine(&r))
     {
-        const char* end = line;
-        while (*end && *end != '\n' && *end != '\r') end++;
-
-        if (UIWindowLayoutLineIs(line, "window "))
+        if (CTexKeyIs(&r, "work"))
         {
-            placement = NULL;
-            if (g_UIWindowPlacementCount < UI_MAX_WINDOWS)
-            {
-                ParseNumberI64(line + 7, &v[0]);
-                placement = &g_UIWindowPlacements[g_UIWindowPlacementCount++];
-                MemsetZero(placement, sizeof(*placement));
-                placement->hash = (u32)v[0];
-                placement->open = true;
-                placement->depth = (u8)UI_MAX_WINDOWS; // unset, keep creation order depth
-            }
+            savedWorkPos.x  = (f32)CTexReadInt(&r);
+            savedWorkPos.y  = (f32)CTexReadInt(&r);
+            savedWorkSize.x = (f32)CTexReadInt(&r);
+            savedWorkSize.y = (f32)CTexReadInt(&r);
         }
-        else if (UIWindowLayoutLineIs(line, "work "))
+        else if (CTexKeyIs(&r, "window") && g_UIWindowPlacementCount < UI_MAX_WINDOWS)
         {
-            const char* cursor = line + 5;
-            for (u32 i = 0u; i < 4u; i++) cursor = ParseNumberI64(cursor, &v[i]);
-            savedWorkPos = (float2){ (f32)v[0], (f32)v[1] };
-            savedWorkSize = (float2){ (f32)v[2], (f32)v[3] };
+            UIWindowPlacement* placement = &g_UIWindowPlacements[g_UIWindowPlacementCount++];
+            MemsetZero(placement, sizeof(*placement));
+            placement->hash = (u32)CTexReadU64(&r);
+            s64 x = 0, y = 0, width = 0, height = 0, depth = UI_MAX_WINDOWS, collapsed = 0, open = 1, tabGroup = 0, tabActive = 0;
+            CTexReadIntNamed(&r, "x", &x);
+            CTexReadIntNamed(&r, "y", &y);
+            CTexReadIntNamed(&r, "w", &width);
+            CTexReadIntNamed(&r, "h", &height);
+            CTexReadIntNamed(&r, "depth", &depth); // missing keeps creation order depth
+            CTexReadIntNamed(&r, "collapsed", &collapsed);
+            CTexReadIntNamed(&r, "open", &open);
+            CTexReadIntNamed(&r, "tabgroup", &tabGroup);
+            CTexReadIntNamed(&r, "tabactive", &tabActive);
+            placement->position  = (float2){ (f32)x, (f32)y };
+            placement->scale     = (float2){ (f32)width, (f32)height };
+            placement->depth     = depth >= UI_MAX_WINDOWS ? (u8)UI_MAX_WINDOWS : (u8)Clampf32((f32)depth, 0.0f, (f32)(UI_MAX_WINDOWS - 1u));
+            placement->collapsed = collapsed != 0;
+            placement->open      = open != 0;
+            placement->tabGroup  = (u32)tabGroup;
+            placement->tabActive = tabActive != 0;
         }
-        else if (placement && UIWindowLayoutLineIs(line, "\trect "))
-        {
-            const char* cursor = line + 6;
-            for (u32 i = 0u; i < 4u; i++) cursor = ParseNumberI64(cursor, &v[i]);
-            placement->position = (float2){ (f32)v[0], (f32)v[1] };
-            placement->scale = (float2){ (f32)v[2], (f32)v[3] };
-        }
-        else if (placement && UIWindowLayoutLineIs(line, "\tdepth "))
-        {
-            ParseNumberI64(line + 7, &v[0]);
-            placement->depth = (u8)Clampf32((f32)v[0], 0.0f, (f32)(UI_MAX_WINDOWS - 1u));
-        }
-        else if (placement && UIWindowLayoutLineIs(line, "\tcollapsed "))
-        {
-            ParseNumberI64(line + 11, &v[0]);
-            placement->collapsed = v[0] != 0;
-        }
-        else if (placement && UIWindowLayoutLineIs(line, "\topen "))
-        {
-            ParseNumberI64(line + 6, &v[0]);
-            placement->open = v[0] != 0;
-        }
-        else if (placement && UIWindowLayoutLineIs(line, "\ttabgroup "))
-        {
-            ParseNumberI64(line + 10, &v[0]);
-            placement->tabGroup = (u32)v[0];
-        }
-        else if (placement && UIWindowLayoutLineIs(line, "\ttabactive "))
-        {
-            ParseNumberI64(line + 11, &v[0]);
-            placement->tabActive = v[0] != 0;
-        }
-
-        line = end;
-        while (*line == '\n' || *line == '\r') line++;
     }
-    FreeAllText(text);
+    CTexReaderClose(&r);
 
     // the layout may come from a different application window size, remap the saved
     // rects from the work area they were stored in to the current one

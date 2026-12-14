@@ -6,6 +6,11 @@
 #include "Math/Math.h" // Log10_32
 #include "Include/Memory.h" // alloc tlsf
 
+#include "Include/CTex.h" // base64
+
+// number parsing: fast_float's algorithm, correctly rounded floats. its implementation compiles in Source/CTex.c
+#include "Extern/ffc/ffc.h"
+
 #define XSWAP(type, x, y) do { \
     type SWAP_tmp = (x);      \
     (x) = (y);                \
@@ -79,79 +84,57 @@ int* BinarySearch(int* begin, int len, int value)
 
 u64 EncodeBase64(char* dst, const uint8_t* src, size_t src_length)
 {
-    static const char table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-    size_t i = 0;
-    char* start = dst;
-    for (; i + 3 <= src_length; i += 3) {
-        uint32_t b0 = src[i + 0];
-        uint32_t b1 = src[i + 1];
-        uint32_t b2 = src[i + 2];
-
-        dst[0] = table[(b0 >> 2) & 0x3F];
-        dst[1] = table[((b0 << 4) | (b1 >> 4)) & 0x3F];
-        dst[2] = table[((b1 << 2) | (b2 >> 6)) & 0x3F];
-        dst[3] = table[b2 & 0x3F];
-        dst += 4;
-    }
-
-    // Handle padding for remaining bytes (1 or 2 bytes)
-    if (i < src_length) {
-        uint32_t b0 = src[i];
-        uint32_t b1 = (i + 1 < src_length) ? src[i + 1] : 0;
-
-        dst[0] = table[(b0 >> 2) & 0x3F];
-        dst[1] = table[((b0 << 4) | (b1 >> 4)) & 0x3F];
-        dst[2] = (i + 1 < src_length) ? table[(b1 << 2) & 0x3F] : '=';
-        dst[3] = '=';
-        dst += 4;
-    }
-    *dst = '\0'; // Null-terminate the destination string
-    return (u64)(dst - start); // num bytes written
+    size_t n = CTexBase64Encode(dst, src, src_length);
+    dst[n] = '\0';
+    return (u64)n;
 }
 
+// decodes whole quads only, dst needs src_length / 4 * 3 bytes
 void DecodeBase64(char *dst, const char *src, size_t src_length)
 {
-    uint8_t table[256] = { 0 };
-    for (char c = 'A'; c <= 'Z'; c++) table[c] = (uint8_t)(c - 'A');
-    for (char c = 'a'; c <= 'z'; c++) table[c] = (uint8_t)(26 + (c - 'a'));
-    for (char c = '0'; c <= '9'; c++) table[c] = (uint8_t)(52 + (c - '0'));
-    table['+'] = 62;
-    table['/'] = 63;
-    
-    for (uint64_t i = 0; i + 4 <= src_length; i += 4) {
-        uint32_t a = table[src[i + 0]];
-        uint32_t b = table[src[i + 1]];
-        uint32_t c = table[src[i + 2]];
-        uint32_t d = table[src[i + 3]];
-           
-        dst[0] = (char)(a << 2 | b >> 4);
-        dst[1] = (char)(b << 4 | c >> 2);
-        dst[2] = (char)(c << 6 | d);
-        dst += 3;
-    }
+    size_t quads = src_length & ~(size_t)3;
+    if (CTexBase64Decode(dst, quads / 4u * 3u, src, quads) == (size_t)-1)
+        AX_WARN("invalid base64, %llu chars", (unsigned long long)src_length);
+}
+
+// end of the number like run starting at p, bounds the ffc parse on null terminated text
+static const char* NumberRunEnd(const char* p)
+{
+    while (IsNumber(*p) || *p == '-' || *p == '+' || *p == '.' || *p == 'e' || *p == 'E') p++;
+    return p;
 }
 
 const char* ParseNumberI64(const char* curr, int64_t* result)
 {
-    while (*curr && (*curr != '-' && !IsNumber(*curr))) 
-        curr++; // skip whitespace
-    
-    int64_t val = 0ll;
-    bool negative = false;
-    
-    if (*curr == '-') 
-        curr++, negative = true;
-    
-    while (*curr > '\n' && IsNumber(*curr))
-    {
-        if (val >= (INT64_MAX / 10)) goto next; // Check overflow 
-        val = val * 10 + (*curr - '0');
-        next: { curr++; }
-    }
-    
-    *result = negative ? -val : val;
-    return curr;
+    while (*curr && *curr != '-' && !IsNumber(*curr))
+        curr++; // skip whitespace and separators
+
+    *result = 0;
+    const char* end = curr;
+    while (*end == '-' || IsNumber(*end)) end++;
+    ffc_result r = ffc_from_chars_i64(curr, end, 10, result);
+    if (r.outcome == FFC_OUTCOME_INVALID_INPUT) return end;
+    if (r.outcome == FFC_OUTCOME_OUT_OF_RANGE) *result = *curr == '-' ? INT64_MIN : INT64_MAX;
+    return r.ptr;
+}
+
+const char* ParseI64Range(const char* start, const char* end, s64* out)
+{
+    ffc_result r = ffc_from_chars_i64(start, end, 10, out);
+    return r.outcome == FFC_OUTCOME_OK ? r.ptr : NULL;
+}
+
+const char* ParseU64Range(const char* start, const char* end, u64* out)
+{
+    ffc_result r = ffc_from_chars_u64(start, end, 10, out);
+    return r.outcome == FFC_OUTCOME_OK ? r.ptr : NULL;
+}
+
+const char* ParseF32Range(const char* start, const char* end, f32* out)
+{
+    ffc_parse_options options = { FFC_PRESET_GENERAL | FFC_FORMAT_FLAG_NO_INFNAN | FFC_FORMAT_FLAG_ALLOW_LEADING_PLUS, '.' };
+    ffc_result r = ffc_from_chars_float_options(start, end, out, options);
+    return r.outcome == FFC_OUTCOME_INVALID_INPUT ? NULL : r.ptr; // out of range gives 0 or inf, still a number
 }
 
 const char* ParsePositiveNumber(const char* str, int* outValue)
@@ -178,65 +161,14 @@ bool IsParsable(const char* curr)
 }
 const char* ParseFloat(const char* ptr, float* res)
 {
-    const double POWER_10_POS[20] =
-    {
-        1.0e0,  1.0e1,  1.0e2,  1.0e3,  1.0e4,  1.0e5,  1.0e6,  1.0e7,  1.0e8,  1.0e9,
-        1.0e10, 1.0e11, 1.0e12, 1.0e13, 1.0e14, 1.0e15, 1.0e16, 1.0e17, 1.0e18, 1.0e19,
-    };
-
-    const double POWER_10_NEG[20] =
-    {
-        1.0e0,   1.0e-1,  1.0e-2,  1.0e-3,  1.0e-4,  1.0e-5,  1.0e-6,  1.0e-7,  1.0e-8,  1.0e-9,
-        1.0e-10, 1.0e-11, 1.0e-12, 1.0e-13, 1.0e-14, 1.0e-15, 1.0e-16, 1.0e-17, 1.0e-18, 1.0e-19,
-    };
-
-    while (!IsNumber(*ptr) && *ptr != '-') ptr++;
-	
-    double sign = 1.0;
-    if(*ptr == '-')
-        sign = -1.0, ptr++; 
-
-    double num = 0.0;
-
-    while (IsNumber(*ptr)) 
-        num = 10.0 * num + (double)(*ptr++ - '0');
-
-    if (*ptr == '.') ptr++;
-
-    double fra = 0.0, div = 1.0;
-
-    while (IsNumber(*ptr) && div < 1.0e9) // 1e8 is 1 and 8 zero 1000000000
-        fra = 10.0f * fra + (double)(*ptr++ - '0'), div *= 10.0f;
-
-    num += fra / div;
-
-    while (IsNumber(*ptr)) ptr++;
-
-    if (*ptr == 'e' || *ptr == 'E') // exponent
-    {
+    // skip to the number, a leading '.' counts when a digit follows (".5")
+    while (*ptr && !IsNumber(*ptr) && *ptr != '-' && !(*ptr == '.' && IsNumber(ptr[1])))
         ptr++;
-        const double* powers = POWER_10_POS;
 
-        switch (*ptr)
-        {
-            case '+':
-                ptr++;
-                break;
-            case '-':
-                powers = POWER_10_NEG;
-                ptr++;
-                break;
-        }
-
-        int eval = 0;
-        while (IsNumber(*ptr))
-            eval = 10 * eval + (*ptr++ - '0');
-
-        num *= (eval >= 20) ? 0.0 : powers[eval];
-    }
-
-    *res = (float)(sign * num);
-    return ptr;
+    *res = 0.0f;
+    const char* end = NumberRunEnd(ptr);
+    const char* parsed = ParseF32Range(ptr, end, res);
+    return parsed ? parsed : end;
 }
 
 // time complexity O(numDigits(x)), space complexity O(1), afterpoint is 0 
@@ -305,80 +237,10 @@ int FloatToString(char* ptr, float f, int afterpoint)
     return numChars + IntToString(ptr + numChars, frac, afterpoint);
 }
 
-// todo(anil): these has to move to Filesystem.h
 char* WStr(char* p, const char* s) {
     u32 len = (u32)StringLength(s);
     MemCopy(p, s, len);
     return p + len;
-}
-
-char* WInt(char* p, s64 v) {
-    *p++ = ' '; 
-    return p + IntToString(p, v, 0); 
-}
-
-char* WFlt(char* p, float v) {
-    *p++ = ' '; 
-    return p + FloatToString(p, v, 6);
-}
-
-const char* RU16(const char* p, u16* v) {
-    s64 value = 0;
-    p = ParseNumberI64(p, &value);
-    *v = (u16)value;
-    return p;
-}
-
-const char* RU32(const char* p, u32* v) {
-    s64 value = 0;
-    p = ParseNumberI64(p, &value);
-    *v = (u32)value;
-    return p;
-}
-
-const char* RU64(const char* p, u64* v) {
-    s64 value = 0;
-    p = ParseNumberI64(p, &value);
-    *v = (u64)value;
-    return p;
-}
-
-const char* RFlt(const char* p, f32* v) {
-    return ParseFloat(p, v);
-}
-
-char* ParseWriteF32(char* p, const char* key, f32 value, int decimals) {
-    p = WStr(p, key);
-    *p++ = ' ';
-    p += FloatToString(p, value, decimals);
-    *p++ = '\n';
-    return p;
-}
-
-char* ParseWriteU32(char* p, const char* key, u32 value)
-{
-    p = WStr(p, key);
-    *p++ = ' ';
-    p += IntToString(p, (int64_t)value, 0);
-    *p++ = '\n';
-    return p;
-}
-
-char* ParseWriteBool(char* p, const char* key, bool value) {
-    p = WStr(p, key);
-    *p++ = ' ';
-    *p++ = value ? '1' : '0';
-    *p++ = '\n';
-    return p;
-}
-
-bool ParseKeyIs(const char* line, const char* key, const char** value) {
-    u32 len = (u32)StringLength(key);
-    for (u32 i = 0; i < len; i++)
-        if (line[i] != key[i]) return false;
-    if (line[len] != ' ') return false;
-    *value = line + len + 1;
-    return true;
 }
 
 // return index if found, -1 otherwise

@@ -2,8 +2,11 @@
 #include "Source/Terrain/TerrainInternal.h"
 #include "Include/Graphics.h"
 #include "Include/FileSystem.h"
+#include "Include/CTex.h"
 #include "Include/Algorithm.h"
 #include "Include/BasisCompressWrapper.h"
+
+#define TERRAIN_FILE_VERSION 1
 
 #define T_ALBEDO_SIZE  2048
 #define T_DETAIL_SIZE  1024
@@ -223,27 +226,20 @@ bool Terrain_LoadEditChunks(const char* path) {
 
 bool Terrain_SaveWorld(const char* path) {
     if (!path || !path[0] || !tGetEnabled()) return false;
-    EnsurePath(path);
 
-    char* text = (char*)AllocTLSF(4096u);
-    if (!text) return false;
-
-    TerrainGenParams* params = &tp.genParams;
-    TerrainAuthoring* authoring = &tp.authoring;
-    char* p = text;
-    p = WStr(p, "terrain 1\n");
-    p = ParseWriteBool(p, "island", params->island);
-    p = ParseWriteF32(p, "seed", (f32)params->seed, 0);
-    p = ParseWriteF32(p, "sea_level", params->seaLevel, 3);
-    p = ParseWriteF32(p, "base_height"    , params->baseHeight, 3);
-    p = ParseWriteF32(p, "land_Freq" , params->landFreq, 3);
-    p = ParseWriteF32(p, "cave_amplitude" , params->carveAmplitude, 3);
-    p = ParseWriteF32(p, "cave_frequency" , params->carveFreq, 6);
-    p = ParseWriteF32(p, "island_radius"  , params->islandRadius, 3);
-    p = ParseWriteF32(p, "island_falloff" , params->islandFalloff, 3);
-
-    WriteAllBytes(path, text, (unsigned long)(p - text));
-    DeAllocTLSF(text);
+    const TerrainGenParams* params = &tp.genParams;
+    CTexWriter w;
+    if (!CTexWriterBegin(&w, path, "terrain", TERRAIN_FILE_VERSION)) return false;
+    CTexPushKey(&w, "island");         CTexPushInt(&w, params->island ? 1 : 0);
+    CTexPushKey(&w, "seed");           CTexPushInt(&w, (s64)params->seed);
+    CTexPushKey(&w, "sea_level");      CTexPushF32(&w, params->seaLevel);
+    CTexPushKey(&w, "base_height");    CTexPushF32(&w, params->baseHeight);
+    CTexPushKey(&w, "land_freq");      CTexPushF32(&w, params->landFreq);
+    CTexPushKey(&w, "cave_amplitude"); CTexPushF32(&w, params->carveAmplitude);
+    CTexPushKey(&w, "cave_frequency"); CTexPushF32(&w, params->carveFreq);
+    CTexPushKey(&w, "island_radius");  CTexPushF32(&w, params->islandRadius);
+    CTexPushKey(&w, "island_falloff"); CTexPushF32(&w, params->islandFalloff);
+    if (!CTexWriterEnd(&w)) return false;
 
     char chunksPath[512];
     StringCopy(path, chunksPath, sizeof(chunksPath));
@@ -259,32 +255,26 @@ void Terrain_LoadWorld(const char* path) {
     if (!path || !path[0]) return;
     if (!tp.initialized) tInit();
 
-    char* text = ReadAllFileAlloc(path);
-    if (!text) return;
+    CTexReader r;
+    if (!CTexReaderOpen(&r, path, "terrain", TERRAIN_FILE_VERSION)) { CTexReaderClose(&r); return; }
 
     TerrainGenParams params = Terrain_DefaultGenParams();
     TerrainAuthoringDefaults(&tp.authoring);
-    const char* value;
-    char* line = text;
-    while (line && *line) {
-        char* next = line;
-        while (*next && *next != '\n') next++;
-        bool hadNewline = *next == '\n';
-        *next = '\0';
-
-             if (ParseKeyIs(line, "island"         , &value)) params.island = value[0] == '1';
-        else if (ParseKeyIs(line, "seed"           , &value)) { f32 f; ParseFloat(value, &f); params.seed = (u32)f; }
-        else if (ParseKeyIs(line, "sea_level"      , &value)) ParseFloat(value, &params.seaLevel);
-        else if (ParseKeyIs(line, "base_height"    , &value)) ParseFloat(value, &params.baseHeight);
-        else if (ParseKeyIs(line, "land_Freq"      , &value)) ParseFloat(value, &params.landFreq);
-        else if (ParseKeyIs(line, "cave_amplitude" , &value)) ParseFloat(value, &params.carveAmplitude);
-        else if (ParseKeyIs(line, "cave_frequency" , &value)) ParseFloat(value, &params.carveFreq);
-        else if (ParseKeyIs(line, "island_radius"  , &value)) ParseFloat(value, &params.islandRadius);
-        else if (ParseKeyIs(line, "island_falloff" , &value)) ParseFloat(value, &params.islandFalloff);
-
-        line = hadNewline ? next + 1 : NULL;
+    while (CTexNextLine(&r))
+    {
+             if (CTexKeyIs(&r, "island"))         params.island         = CTexReadInt(&r) != 0;
+        else if (CTexKeyIs(&r, "seed"))           params.seed           = CTexReadU32(&r);
+        else if (CTexKeyIs(&r, "sea_level"))      params.seaLevel       = CTexReadF32(&r);
+        else if (CTexKeyIs(&r, "base_height"))    params.baseHeight     = CTexReadF32(&r);
+        else if (CTexKeyIs(&r, "land_freq"))      params.landFreq       = CTexReadF32(&r);
+        else if (CTexKeyIs(&r, "cave_amplitude")) params.carveAmplitude = CTexReadF32(&r);
+        else if (CTexKeyIs(&r, "cave_frequency")) params.carveFreq      = CTexReadF32(&r);
+        else if (CTexKeyIs(&r, "island_radius"))  params.islandRadius   = CTexReadF32(&r);
+        else if (CTexKeyIs(&r, "island_falloff")) params.islandFalloff  = CTexReadF32(&r);
+        else AX_WARN("terrain file unknown key '%s': %s", r.key, path);
     }
-    FreeAllText(text);
+    if (r.failed) AX_WARN("terrain file partially loaded: %s", path);
+    CTexReaderClose(&r);
 
     char chunksPath[512];
     StringCopy(path, chunksPath, sizeof(chunksPath));

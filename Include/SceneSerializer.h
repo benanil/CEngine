@@ -31,7 +31,6 @@ struct SceneFileData_
     SceneBundleStage* stages;
     TextureMode       textureMode;
     bool              staleMaterials;
-    bool              staleAtlas;     // atlas dump predates cross bundle image dedup, repack instead of restore
 
     u32           numBundles;
     char*         bundlePaths;       // numBundles * 1024

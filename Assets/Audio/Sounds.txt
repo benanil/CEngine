@@ -1,3 +1,4 @@
+sounds 1
 # Sound events. one key per line, 'event' starts a new definition.
 # clips: .wav/.ogg/.mp3 are baked to .qoa (48khz) next to the source on first load or when the source changes.
 # keys (defaults):

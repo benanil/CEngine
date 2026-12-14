@@ -1,14 +1,10 @@
-axscene 9
-sun -180.000000 60.148574
-atlas 0 0 -
-atlas 1 0 -
-atlas 2 0 -
+scene 1
+sun -180 60.148575
+atlas 0 0 ""
+atlas 1 0 ""
+atlas 2 0 ""
 bundles 0
-descriptors 4
-desc 0 0 0 16 16 1
-desc 0 0 0 16 16 1
-desc 0 0 0 16 16 2
-desc 0 0 0 16 16 4
+descriptors 0
 materials 0
 lights 0
 entities 0 0

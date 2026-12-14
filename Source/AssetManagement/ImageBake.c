@@ -5,6 +5,7 @@
 
 #include "Include/GLTFParser.h"
 #include "Include/FileSystem.h"
+#include "Include/CTex.h"
 #include "Include/Algorithm.h"
 #include "Include/Graphics.h"
 #include "Include/Async.h"
@@ -13,6 +14,9 @@
 #include "Include/BasisBinding.h"
 #include "Include/BasisCompressWrapper.h"
 #include "Include/Random.h"
+
+#define BDC_FILE_VERSION 1
+#define BDC_MAX_IMAGES   (1u << 16)
 
 // one image's basis-compress job: resolved path/type up front (pass 1), compressed in
 // parallel (pass 2), metadata written back out in original order (pass 3)
@@ -90,24 +94,16 @@ static s32 SceneImageType(const SceneBundle* scene, s32 image)
 
 void SaveSceneImages(SceneBundle* scene, const char* savePath, bool deleteRemaining)
 {
-    char pathBuf[2048], baseDir[2048], name[512], bdcPath[2048], tmpPath[2048];
+    char baseDir[2048], name[512], bdcPath[2048];
     u32 numImages = scene->numImages > 0 ? (u32)scene->numImages : 0u;
     if (numImages == 0) return;
     // .bdc path
     s32 len = StringLengthSafe(savePath, sizeof(bdcPath));
     SmallMemCpy(bdcPath, savePath, len);
+    bdcPath[len] = '\0';
     ChangeExtension(bdcPath, len, "bdc");
-    s32 bdcLen = StringLengthSafe(bdcPath, sizeof(bdcPath));
-    SmallMemCpy(tmpPath, bdcPath, bdcLen);
-    SmallMemCpy(tmpPath + bdcLen, ".tmp", 5);
 
-    AFile file = AFileOpen(tmpPath, AOpenFlag_WriteText);
     GetBaseDir(savePath, baseDir);
-
-    // write count
-    s32 n = IntToString(pathBuf, scene->numImages, 0);
-    pathBuf[n++] = '\n';
-    AFileWrite(pathBuf, n, file, 1);
 
     basis_encoder_init();
 
@@ -145,39 +141,25 @@ void SaveSceneImages(SceneBundle* scene, const char* savePath, bool deleteRemain
     // Pass 2 (parallel): compress every resolved image at once instead of one at a time.
     ParallelFor(numImages, 1u, SceneImageCompressRange, jobs);
 
-    // Pass 3 (serial): write the .bdc metadata in original order, same format as before.
-    for (s32 i = 0; i < scene->numImages; i++)
+    // Pass 3 (serial): write the .bdc metadata in original order
+    CTexWriter w;
+    CTexWriterBegin(&w, bdcPath, "bdc", BDC_FILE_VERSION);
+    CTexPushKey(&w, "images");
+    CTexPushInt(&w, (s64)numImages);
+    for (u32 i = 0; i < numImages; i++)
     {
         SceneImageCompressJob* job = &jobs[i];
-        if (job->srcPath[0] == '\0')
-        {
-            AX_WARN("scene image has no path, writing empty cache entry index:%d", i);
-            pathBuf[0] = '\n';
-            AFileWrite(pathBuf, 1, file, 1);
-            pathBuf[0] = '0';
-            pathBuf[1] = '\n';
-            AFileWrite(pathBuf, 2, file, 1);
-            continue;
-        }
+        if (job->srcPath[0] == '\0') AX_WARN("scene image has no path, writing empty cache entry index:%d", i);
+        else if (job->result)        AX_WARN("Failed: %s (%d)", job->srcPath, job->result);
 
-        if (job->result) AX_WARN("Failed: %s (%d)\n", job->srcPath, job->result);
+        CTexPushKey(&w, "image");
+        CTexPushStr(&w, job->srcPath);
+        CTexPushInt(&w, job->srcPath[0] ? (s64)job->type : 0);
 
-        s32 l = (s32)StringLengthSafe(job->srcPath, sizeof(pathBuf) - 2);
-        SmallMemCpy(pathBuf, job->srcPath, l);
-        pathBuf[l++] = '\n';
-        AFileWrite(pathBuf, l, file, 1);
-
-        n = IntToString(pathBuf, job->type, 0);
-        pathBuf[n++] = '\n';
-        AFileWrite(pathBuf, n, file, 1);
-
-        if (deleteRemaining) RemoveFile(job->srcPath);
+        if (deleteRemaining && job->srcPath[0]) RemoveFile(job->srcPath);
     }
-
+    CTexWriterEnd(&w);
     SDL_free(jobs);
-    AFileClose(file);
-    RemoveFile(bdcPath);
-    RenameFile(tmpPath, bdcPath);
 }
 
 typedef struct ScaneImgCompTaskData_
@@ -290,23 +272,25 @@ s32 LoadSceneImages(const char* texturePath, Texture* textures, s32 numImages)
     if (numImages <= 0)
         return 1;
 
-    AFile file = AFileOpen(texturePath, AOpenFlag_ReadBinary);
-    if (!AFileExist(file))
+    CTexReader r;
+    if (!CTexReaderOpen(&r, texturePath, "bdc", BDC_FILE_VERSION))
+    {
+        CTexReaderClose(&r);
         return 0;
+    }
 
     char buffer[2048];
-    char typeBuffer[64];
     char baseDir[2048];
     char fileName[512];
     GetBaseDir(texturePath, baseDir);
     s32 baseLen = (s32)StringLengthSafe(baseDir, sizeof(baseDir));
 
     s32 result = 1;
-    s32 fileNumImages = AFileReadI32(buffer, sizeof(buffer), file); // First line: numImages
+    s32 fileNumImages = (s32)CTexReadCount(&r, "images", BDC_MAX_IMAGES);
     if (fileNumImages != numImages)
     {
         AX_WARN("basis file num images not equal to requested numImages. file: %d, requested: %d", fileNumImages, numImages);
-        numImages = fileNumImages;
+        numImages = Mins32(fileNumImages, numImages); // textures holds the requested count
         result = 3;
     }
 
@@ -317,12 +301,16 @@ s32 LoadSceneImages(const char* texturePath, Texture* textures, s32 numImages)
 
     for (s32 i = 0; i < numImages; i++)
     {
-        s32 pathLen = AFileReadLine(buffer, sizeof(buffer), file);
-        s32 textureType = AFileReadI32(typeBuffer, sizeof(typeBuffer), file);
+        s32 pathLen = 0, textureType = 0;
+        if (CTexReadLine(&r, "image"))
+        {
+            pathLen     = CTexReadStr(&r, buffer, sizeof(buffer));
+            textureType = (s32)CTexReadInt(&r);
+        }
         textures[i].type     = (u32)textureType;
         textures[i].channels = (textureType & 3u) ? 2u : 4u;
 
-        if (pathLen <= 0)
+        if (r.failed || pathLen <= 0)
         {
             AX_WARN("basis metadata ended early index:%d, file:%s", i, texturePath);
             textures[i] = rCreateTexture(32, 32, NULL, TEX_FMT_8UNORM1, 0, TEX_SAMPLER, "BasisNoMetadata");
@@ -357,7 +345,7 @@ s32 LoadSceneImages(const char* texturePath, Texture* textures, s32 numImages)
         job->failed      = 0;
         numJobs++;
     }
-    AFileClose(file);
+    CTexReaderClose(&r);
 
     // Pass 2 (parallel): fan every resolved image out via ParallelFor.
     ParallelFor(numJobs, 1u, SceneImageLoadRange, jobs);

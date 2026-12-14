@@ -184,6 +184,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/ParallelFor.c
     Source/Memory.c
     Source/FileSystem.c
+    Source/CTex.c
     Source/Platform.c
     Source/Editor/Editor.c
     Source/AnimationBake.c

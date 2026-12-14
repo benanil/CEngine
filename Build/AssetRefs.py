@@ -41,7 +41,7 @@ def SceneReferences(scene: Path):
             refs.add(sidecar.relative_to(ROOT).as_posix())
             refs.update(PathsInFile(sidecar))
     text = scene.read_bytes().decode("utf-8", "ignore")
-    for atlas in re.findall(r"^atlas \d+ \d+ (\S+\.ctex)", text, re.MULTILINE): # atlases sit next to the scene
+    for atlas in re.findall(r'^atlas \d+ \d+ "?([^"\s]+\.ctex)"?', text, re.MULTILINE): # atlases sit next to the scene
         refs.add((scene.parent / atlas).relative_to(ROOT).as_posix())
     return refs
 
@@ -55,7 +55,7 @@ def CodeReferences():
     sounds = ROOT / "Assets/Audio/Sounds.txt"
     if sounds.exists():
         refs.add("Assets/Audio/Sounds.txt")
-        refs.update(re.findall(r"^clip\s+(\S+)", sounds.read_text(encoding="utf-8", errors="ignore"), re.MULTILINE))
+        refs.update(re.findall(r'^clip\s+"?([^"\s]+)', sounds.read_text(encoding="utf-8", errors="ignore"), re.MULTILINE))
     return refs
 
 

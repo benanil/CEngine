@@ -56,15 +56,8 @@ s32   CopyFilename      (      char* out , u64 outLen, const char* path, s32 end
                         
 AFile AFileOpen         (const char* file, AOpenFlag flag);
 void  AFileWrite        (const void* src , u64 size  , AFile file, s32 alignment);
-void  AFileWriteNamedF32(const char* name, f32 val   , AFile file);
-void  AFileWriteNamedI32(const char* name, s32 val   , AFile file);
-s32   AFileReadLine     (      char* dst , s32 maxLen, AFile file);
-s32   AFileReadI32      (      char* dst , s32 maxLen, AFile file);
 void  AFileRead         (      void* dst , u64 size  , AFile file, s32 alignment);
 void  AFileSeek         (      long  offs, AFile file);
-void  AFileWriteF32     (      f32   val , AFile file);
-void  AFileWriteI32     (      s32   val , AFile file);
-void  AFileWriteInt     (      AFile file, s64 val, bool newLine);
 void  AFileSeekBegin    (      AFile file);
 void  AFileClose        (      AFile file);
 bool  AFileExist        (      AFile file);
@@ -88,8 +81,6 @@ bool  HasAnySubdir      (const char* path);
 bool  CreateFolder      (const char* folder);
 bool  IsFolder          (const char* path);
 void  EnsurePath        (const char* path);
-
-void WEnd(AFile file, char* base, char* p);
 
 #if defined(__cplusplus)
 }

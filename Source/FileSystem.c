@@ -326,14 +326,6 @@ void AFileWrite(const void* src, uint64_t size, AFile file, int alignment) {
     #endif
 }
 
-void AFileWriteInt(AFile file, s64 val, bool newLine)
-{
-    char str[32];
-    s32 len = IntToString(str, val, 0);
-    if (newLine) str[len++] = '\n';
-    AFileWrite(str, len, file, 1);
-}
-
 void AFileSeekBegin(AFile file) {
     #ifdef __ANDROID__
     SDL_SeekIO(file.io, 0, SDL_IO_SEEK_SET);
@@ -376,76 +368,6 @@ bool AFileExist(AFile file) {
     #else
     return file.file && file.file != INVALID_HANDLE_VALUE;
     #endif
-}
-
-// Returns the number of characters read (excluding null terminator), or 0 on EOF/error
-// Line includes the newline character if present
-int AFileReadLine(char* dst, int maxLen, AFile file) 
-{
-    if (maxLen <= 0 || !dst) return 0;
-    int i = 0;
-    char c;
-    
-    #ifdef __ANDROID__
-    while (i < maxLen - 1) {
-        if (SDL_ReadIO(file.io, &c, 1) != 1)
-            break;
-        dst[i++] = c;
-        if (c == '\n') break;
-    }
-    #elif defined(_MSC_VER)
-    DWORD bytesRead;
-    while (i < maxLen - 1) {
-        if (!ReadFile(file.file, &c, 1, &bytesRead, NULL) || bytesRead == 0)
-            break;
-        dst[i++] = c;
-        if (c == '\n') break;
-    }
-    #else
-    int ch;
-    while (i < maxLen - 1) {
-        ch = fgetc(file.file);
-        if (ch == EOF) break;
-        dst[i++] = (char)ch;
-        if (ch == '\n') break;
-    }
-    #endif
-    
-    dst[i] = '\0';
-    return i;
-}
-
-int AFileReadI32(char* dst, int maxLen, AFile file)
-{
-    AFileReadLine(dst, maxLen, file);
-    int result = 0; ParsePositiveNumber(dst, &result);
-    return result;
-}
-
-void AFileWriteI32(int val, AFile file)
-{
-    char buffer[16];
-    int numDigits = IntToString(buffer, (int64_t)val, 0);
-    AFileWrite(buffer, numDigits, file, 1);
-}
-
-void AFileWriteF32(f32 val, AFile file)
-{
-    char buffer[32];
-    int numDigits = FloatToString(buffer, val, 3);
-    AFileWrite(buffer, numDigits, file, 1);
-}
-
-void AFileWriteNamedF32(const char* name, f32 val, AFile file)
-{
-    AFileWrite(name, StringLength(name), file, 1);
-    AFileWriteF32(val, file);
-}
-
-void AFileWriteNamedI32(const char* name, s32 val, AFile file)
-{
-    AFileWrite(name, StringLength(name), file, 1);
-    AFileWriteI32(val, file);
 }
 
 uint64_t AFileSize(AFile file)
@@ -582,11 +504,6 @@ void ACopyFile(const char* source, const char* dst, char* buffer)
     AFileClose(dstFile);
 
     if (!bufferProvided) DeAllocTLSF(sourceFile);
-}
-
-void WEnd(AFile file, char* base, char* p) {
-    *p++ = '\n'; 
-    AFileWrite(base, (u64)(p - base), file, 1); 
 }
 
 #ifndef _WIN32

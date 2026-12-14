@@ -2,6 +2,7 @@
 #include "Include/UIRenderer.h"
 #include "Include/UIWindow.h"
 #include "Include/FileSystem.h"
+#include "Include/CTex.h"
 #include "Include/Memory.h"
 #include "Include/Platform.h"
 #include "Include/Random.h"
@@ -9,41 +10,24 @@
 #include "Include/Physics.h"
 #include "../EditorInternal.h"
 
-#define EDITOR_SETTINGS_PATH "EditorSettings.txt"
+#define EDITOR_SETTINGS_PATH    "EditorSettings.txt"
+#define EDITOR_SETTINGS_VERSION 1
 
 EditorSettings g_EditorSettings = { .ContinueLastUI = true };
 static bool gSettingsLoaded;
 
-static bool EditorLineStartsWith(const char* line, const char* prefix)
-{
-    while (*prefix)
-        if (*line++ != *prefix++) return false;
-    return true;
-}
-
 static void EditorSettingsSave(void)
 {
-    char text[1200];
-    char* p = text;
-
-    const char* openLine = g_EditorSettings.OpenLastScene ? "open_last_scene 1\n" : "open_last_scene 0\n";
-    u32 openLen = (u32)StringLength(openLine);
-    MemCopy(p, openLine, openLen); p += openLen;
-
-    const char* uiLine = g_EditorSettings.ContinueLastUI ? "continue_last_ui 1\n" : "continue_last_ui 0\n";
-    u32 uiLen = (u32)StringLength(uiLine);
-    MemCopy(p, uiLine, uiLen); p += uiLen;
-
-    const char* lastPrefix = "last_scene ";
-    u32 prefixLen = (u32)StringLength(lastPrefix);
-    MemCopy(p, lastPrefix, prefixLen); p += prefixLen;
-    u32 pathLen = Minu32((u32)StringLength(g_EditorSettings.LastScene), 511u);
-    MemCopy(p, g_EditorSettings.LastScene, pathLen); p += pathLen;
-    *p++ = '\n';
-    
     const char* path = ConcatWithTempPath(EDITOR_SETTINGS_PATH, sizeof(EDITOR_SETTINGS_PATH));
     if (!path) return;
-    WriteAllBytes(path, text, (unsigned long)(p - text));
+    CTexWriter w;
+    if (CTexWriterBegin(&w, path, "editorSettings", EDITOR_SETTINGS_VERSION))
+    {
+        CTexPushKey(&w, "open_last_scene");  CTexPushInt(&w, g_EditorSettings.OpenLastScene ? 1 : 0);
+        CTexPushKey(&w, "continue_last_ui"); CTexPushInt(&w, g_EditorSettings.ContinueLastUI ? 1 : 0);
+        CTexPushKey(&w, "last_scene");       CTexPushStr(&w, g_EditorSettings.LastScene);
+        CTexWriterEnd(&w);
+    }
     ArenaPopGlobal(4096);
 }
 
@@ -52,35 +36,21 @@ void EditorSettingsLoad(void)
     if (gSettingsLoaded) return;
     gSettingsLoaded = true;
 
-    uint64_t size = 0;
     const char* path = ConcatWithTempPath(EDITOR_SETTINGS_PATH, sizeof(EDITOR_SETTINGS_PATH));
-    if (!path || !FileExist(path)) return;
-    char* text = ReadAllTextAlloc(path, &size, NULL);
-    ArenaPopGlobal(4096);
-    if (!text) return;
-
-    const char* line = text;
-    while (*line)
+    if (!path) return;
+    CTexReader r;
+    if (FileExist(path) && CTexReaderOpen(&r, path, "editorSettings", EDITOR_SETTINGS_VERSION))
     {
-        const char* end = line;
-        while (*end && *end != '\n' && *end != '\r') end++;
-
-        if (EditorLineStartsWith(line, "open_last_scene "))
-            g_EditorSettings.OpenLastScene = line[16] == '1';
-        else if (EditorLineStartsWith(line, "continue_last_ui "))
-            g_EditorSettings.ContinueLastUI = line[17] == '1';
-        else if (EditorLineStartsWith(line, "last_scene "))
+        while (CTexNextLine(&r))
         {
-            const char* value = line + 11;
-            u32 len = (u32)Minu64((u64)(end - value), sizeof(g_EditorSettings.LastScene) - 1u);
-            MemCopy(g_EditorSettings.LastScene, value, len);
-            g_EditorSettings.LastScene[len] = '\0';
+                 if (CTexKeyIs(&r, "open_last_scene"))  g_EditorSettings.OpenLastScene  = CTexReadInt(&r) != 0;
+            else if (CTexKeyIs(&r, "continue_last_ui")) g_EditorSettings.ContinueLastUI = CTexReadInt(&r) != 0;
+            else if (CTexKeyIs(&r, "last_scene"))       CTexReadStr(&r, g_EditorSettings.LastScene, sizeof(g_EditorSettings.LastScene));
+            else AX_WARN("editor settings unknown key '%s'", r.key);
         }
-
-        line = end;
-        while (*line == '\n' || *line == '\r') line++;
+        CTexReaderClose(&r);
     }
-    FreeAllText(text);
+    ArenaPopGlobal(4096);
 }
 
 void EditorSettingsSetLastScene(const char* path)

@@ -8,6 +8,7 @@
 #include "Include/BVH.h"
 #include "Include/Algorithm.h"
 #include "Include/FileSystem.h"
+#include "Include/CTex.h"
 #include "Math/Bitpack.h"
 
 #include <box3d/box3d.h>
@@ -17,7 +18,8 @@
 extern Graphics gGFX; // cpu mega buffers, declared per translation unit as elsewhere (BVH.c)
 
 // finite segment length for picking rays; the ray dir is unit length so fraction*length is world t
-#define PHYSICS_SETTINGS_PATH "PhysicsSettings.txt"
+#define PHYSICS_SETTINGS_PATH    "PhysicsSettings.txt"
+#define PHYSICS_SETTINGS_VERSION 1
 
 
 // single global box3d world, independent of any Scene's lifetime. bodies from every
@@ -140,12 +142,15 @@ static void PhysicsEmitBody(PhysicsGeometryEvent event, b3BodyId body)
 void Physics_Settings_Save(void)
 {
     const PhysicsSettings* s = &g_PhysicsSettings;
-    char text[256];
-    int n = SDL_snprintf(text, sizeof(text),
-        "gravity %f %f %f\nsubsteps %u\nsleep %d\ncontinuous %d\ncolliderDensity %f\ncolliderMinTriangles %u\n",
-        s->gravity[0], s->gravity[1], s->gravity[2], s->substepCount,
-        s->enableSleep ? 1 : 0, s->enableContinuous ? 1 : 0, s->colliderMaxDensity, s->colliderMinTriangles);
-    if (n > 0) WriteAllBytes(PHYSICS_SETTINGS_PATH, text, (unsigned long)n);
+    CTexWriter w;
+    if (!CTexWriterBegin(&w, PHYSICS_SETTINGS_PATH, "physics", PHYSICS_SETTINGS_VERSION)) return;
+    CTexPushKey(&w, "gravity");              CTexPushF32s(&w, s->gravity, 3u);
+    CTexPushKey(&w, "substeps");             CTexPushInt(&w, (s64)s->substepCount);
+    CTexPushKey(&w, "sleep");                CTexPushInt(&w, s->enableSleep ? 1 : 0);
+    CTexPushKey(&w, "continuous");           CTexPushInt(&w, s->enableContinuous ? 1 : 0);
+    CTexPushKey(&w, "colliderDensity");      CTexPushF32(&w, s->colliderMaxDensity);
+    CTexPushKey(&w, "colliderMinTriangles"); CTexPushInt(&w, (s64)s->colliderMinTriangles);
+    CTexWriterEnd(&w);
 }
 
 void Physics_Settings_Load(void)
@@ -155,29 +160,23 @@ void Physics_Settings_Load(void)
     loaded = true;
     if (!FileExist(PHYSICS_SETTINGS_PATH)) return;
 
-    uint64_t size = 0;
-    char* text = ReadAllTextAlloc(PHYSICS_SETTINGS_PATH, &size, NULL);
-    if (!text) return;
+    CTexReader r;
+    if (!CTexReaderOpen(&r, PHYSICS_SETTINGS_PATH, "physics", PHYSICS_SETTINGS_VERSION)) { CTexReaderClose(&r); return; }
 
     PhysicsSettings* s = &g_PhysicsSettings;
-    int sleep = s->enableSleep, cont = s->enableContinuous;
-    for (const char* line = text; *line; )
+    while (CTexNextLine(&r))
     {
-        // each sscanf is a no-op unless the line begins with its keyword
-        SDL_sscanf(line, "gravity %f %f %f", &s->gravity[0], &s->gravity[1], &s->gravity[2]);
-        SDL_sscanf(line, "substeps %u", &s->substepCount);
-        SDL_sscanf(line, "sleep %d", &sleep);
-        SDL_sscanf(line, "continuous %d", &cont);
-        SDL_sscanf(line, "colliderDensity %f", &s->colliderMaxDensity);
-        SDL_sscanf(line, "colliderMinTriangles %u", &s->colliderMinTriangles);
-        while (*line && *line != '\n') line++;
-        while (*line == '\n' || *line == '\r') line++;
+             if (CTexKeyIs(&r, "gravity"))              CTexReadF32s(&r, s->gravity, 3u);
+        else if (CTexKeyIs(&r, "substeps"))             s->substepCount         = CTexReadU32(&r);
+        else if (CTexKeyIs(&r, "sleep"))                s->enableSleep          = CTexReadInt(&r) != 0;
+        else if (CTexKeyIs(&r, "continuous"))           s->enableContinuous     = CTexReadInt(&r) != 0;
+        else if (CTexKeyIs(&r, "colliderDensity"))      s->colliderMaxDensity   = CTexReadF32(&r);
+        else if (CTexKeyIs(&r, "colliderMinTriangles")) s->colliderMinTriangles = CTexReadU32(&r);
+        else AX_WARN("physics settings unknown key '%s'", r.key);
     }
-    s->enableSleep = sleep != 0;
-    s->enableContinuous = cont != 0;
+    CTexReaderClose(&r);
     s->substepCount = Minu32(Maxu32(s->substepCount, 1u), 32u);
     s->colliderMaxDensity = Maxf32(s->colliderMaxDensity, 0.0f);
-    FreeAllText(text);
 }
 
 void Physics_ApplyWorldSettings(void)

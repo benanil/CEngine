@@ -8,11 +8,13 @@
 #include "Include/Platform.h"
 #include "Include/Algorithm.h"
 #include "Include/FileSystem.h"
+#include "Include/CTex.h"
 #include "Include/Random.h"
 #include "Include/Physics.h"
 #include "Include/DataStructures/HashMap.h"
 
 #define AUDIO_EVENTS_PATH        "Assets/Audio/Sounds.txt"
+#define AUDIO_EVENTS_VERSION     1
 #define AUDIO_MAX_EVENT_NAME     32
 #define AUDIO_OCCLUSION_RAYS     8      // raycasts per frame, round robin over spatial voices
 #define AUDIO_OCCLUSION_SPEED    6.0f   // occlusion smoothing per second
@@ -199,17 +201,17 @@ static u8 ParseBus(const char* name)
     return AudioBus_SFX;
 }
 
-// line format, one key per line, '#' comments, 'event' starts a new definition:
+// CTex records, one key per line, 'event' starts a new definition:
 // event rock_hit / bus sfx / clip path / volume 0.9 / pitch 0.9 1.1 / distance 1 40
 // priority 0-255 / maxInstances 4 / loop 0 / spatial 1 / delay 0 / occlusion 1 / fadeIn 0 / cooldown 0.05
-static void ParseEventLine(const char* line, AudioEventDef** current, u32* count)
+static void ParseEventLine(CTexReader* r, AudioEventDef** current, u32* count)
 {
     char word[256];
-    s32 iv = 0;
-    if (SDL_sscanf(line, "event %31s", word) == 1)
+    if (CTexKeyIs(r, "event"))
     {
         FinalizeEvent(*current);
-        *current = BeginEvent(word);
+        CTexReadStr(r, word, AUDIO_MAX_EVENT_NAME);
+        *current = r->failed ? NULL : BeginEvent(word);
         *count += *current != NULL;
         return;
     }
@@ -217,45 +219,39 @@ static void ParseEventLine(const char* line, AudioEventDef** current, u32* count
     AudioEventDef* e = *current;
     if (!e) return;
 
-    if (SDL_sscanf(line, "clip %255s", word) == 1)                            AddClip(e, word);
-    else if (SDL_sscanf(line, "bus %31s", word) == 1)                         e->bus = ParseBus(word);
-    else if (SDL_sscanf(line, "volume %f", &e->volume) == 1)                  {}
-    else if (SDL_sscanf(line, "pitch %f %f", &e->pitchMin, &e->pitchMax) >= 1) {}
-    else if (SDL_sscanf(line, "distance %f %f", &e->minDistance, &e->maxDistance) >= 1) {}
-    else if (SDL_sscanf(line, "fadeIn %f", &e->fadeIn) == 1)                  {}
-    else if (SDL_sscanf(line, "cooldown %f", &e->cooldown) == 1)              {}
-    else if (SDL_sscanf(line, "priority %d", &iv) == 1)     e->priority     = (u8)Clamps32(iv, 0, 255);
-    else if (SDL_sscanf(line, "maxInstances %d", &iv) == 1) e->maxInstances = (u8)Clamps32(iv, 1, 255);
-    else if (SDL_sscanf(line, "loop %d", &iv) == 1)         e->loop         = iv != 0;
-    else if (SDL_sscanf(line, "spatial %d", &iv) == 1)      e->spatial      = iv != 0;
-    else if (SDL_sscanf(line, "delay %d", &iv) == 1)        e->delayed      = iv != 0;
-    else if (SDL_sscanf(line, "occlusion %d", &iv) == 1)    e->occlusion    = iv != 0;
-    else if (SDL_sscanf(line, "reflections %d", &iv) == 1)  e->reflections  = iv != 0;
+         if (CTexKeyIs(r, "clip"))         { if (CTexReadStr(r, word, sizeof(word)) > 0) AddClip(e, word); }
+    else if (CTexKeyIs(r, "bus"))          { CTexReadStr(r, word, sizeof(word)); e->bus = ParseBus(word); }
+    else if (CTexKeyIs(r, "volume"))       e->volume = CTexReadF32(r);
+    else if (CTexKeyIs(r, "pitch"))        { e->pitchMin = CTexReadF32(r); if (CTexHasValue(r)) e->pitchMax = CTexReadF32(r); }
+    else if (CTexKeyIs(r, "distance"))     { e->minDistance = CTexReadF32(r); if (CTexHasValue(r)) e->maxDistance = CTexReadF32(r); }
+    else if (CTexKeyIs(r, "fadeIn"))       e->fadeIn       = CTexReadF32(r);
+    else if (CTexKeyIs(r, "cooldown"))     e->cooldown     = CTexReadF32(r);
+    else if (CTexKeyIs(r, "priority"))     e->priority     = (u8)Clamps32((s32)CTexReadInt(r), 0, 255);
+    else if (CTexKeyIs(r, "maxInstances")) e->maxInstances = (u8)Clamps32((s32)CTexReadInt(r), 1, 255);
+    else if (CTexKeyIs(r, "loop"))         e->loop         = CTexReadInt(r) != 0;
+    else if (CTexKeyIs(r, "spatial"))      e->spatial      = CTexReadInt(r) != 0;
+    else if (CTexKeyIs(r, "delay"))        e->delayed      = CTexReadInt(r) != 0;
+    else if (CTexKeyIs(r, "occlusion"))    e->occlusion    = CTexReadInt(r) != 0;
+    else if (CTexKeyIs(r, "reflections"))  e->reflections  = CTexReadInt(r) != 0;
+    else AX_WARN("audio event %s unknown key '%s'", e->name, r->key);
 }
 
-static u32 ParseEvents(const char* text)
+static u32 ParseEvents(CTexReader* r)
 {
     u32 count = 0;
     AudioEventDef* current = NULL;
-    for (const char* line = text; *line; )
-    {
-        line = SkipWhiteSpace(line);
-        if (*line && *line != '#') ParseEventLine(line, &current, &count);
-        while (*line && *line != '\n') line++;
-    }
+    while (CTexNextLine(r)) ParseEventLine(r, &current, &count);
     FinalizeEvent(current);
+    if (r->failed) AX_WARN("audio events parse stopped at line %u", r->line);
     return count;
 }
 
 static void LoadEvents(void)
 {
-    if (!FileExist(AUDIO_EVENTS_PATH)) { AX_WARN("audio events file missing %s", AUDIO_EVENTS_PATH); return; }
-
-    u64 size = 0;
-    char* text = ReadAllTextAlloc(AUDIO_EVENTS_PATH, &size, NULL);
-    if (!text) { AX_WARN("audio events file read failed"); return; }
-    ParseEvents(text);
-    FreeAllText(text);
+    CTexReader r;
+    if (CTexReaderOpen(&r, AUDIO_EVENTS_PATH, "sounds", AUDIO_EVENTS_VERSION)) ParseEvents(&r);
+    else AX_WARN("audio events file missing or invalid %s", AUDIO_EVENTS_PATH);
+    CTexReaderClose(&r);
 }
 
 //------------------------------------------------------------------------
@@ -619,7 +615,9 @@ AudioEventID AudioRegisterEvent(const char* name, const AudioEventDesc* desc)
 u32 AudioRegisterEventsText(const char* text)
 {
     if (!gAudio.enabled || !text) { AX_WARN("audio disabled or no text, events not registered"); return 0u; }
-    return ParseEvents(text);
+    CTexReader r;
+    CTexReaderFromText(&r, text); // no header, same records as Sounds.txt
+    return ParseEvents(&r);
 }
 
 bool AudioHasEvent(AudioEventID id)

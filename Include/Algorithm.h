@@ -51,6 +51,12 @@ bool IsParsable(const char* curr);
 
 const char* ParseFloat(const char* text, float* out);
 
+// bounded parses (ffc.h, correctly rounded), the whole number must sit in [start, end).
+// return the end of the number or NULL when it isn't one. no whitespace skipping
+const char* ParseI64Range(const char* start, const char* end, s64* out);
+const char* ParseU64Range(const char* start, const char* end, u64* out);
+const char* ParseF32Range(const char* start, const char* end, f32* out);
+
 int IntToString(char* ptr, int64_t x, int afterPoint);
 
 int Pow10(int x);
@@ -60,29 +66,8 @@ int Pow10(int x);
 // @returns number of characters added
 int FloatToString(char* ptr, float f, int afterpoint);
 
+// copies s to p, returns the end. not terminated
 char* WStr(char* p, const char* s);
-
-char* ParseWriteF32(char* p, const char* key, f32 value, int decimals);
-
-char* ParseWriteU32(char* p, const char* key, u32 value);
-
-char* ParseWriteBool(char* p, const char* key, bool value);
-
-bool ParseKeyIs(const char* line, const char* key, const char** value);
-
-char* WStr(char* p, const char* s);
-
-char* WInt(char* p, s64 v);
-
-char* WFlt(char* p, float v);
-
-const char* RU16(const char* p, u16* v);
-
-const char* RU32(const char* p, u32* v);
-
-const char* RU64(const char* p, u64* v);
-
-const char* RFlt(const char* p, f32* v);
 
 // return index if found, -1 otherwise
 int aIndexOf(const void* arr, const void* val, int n, size_t elemSize, int (*cmp)(const void*, const void*));

@@ -1,4 +1,4 @@
-// .scene text save/load: line separated description of a scene's bundles, entities,
+// .scene save/load in the CTex text format (Include/CTex.h): the scene's bundles, entities,
 // lights and texture tables, with the texture pages dumped raw in the platform's gpu
 // format (.ctex) so loading skips transcoding and packing entirely. basis baking of
 // the pages moves to the game build step
@@ -6,6 +6,7 @@
 #include "Include/AssetManager.h"
 #include "Include/SceneBundleAuthoring.h"
 #include "Include/FileSystem.h"
+#include "Include/CTex.h"
 #include "Include/Algorithm.h"
 #include "Include/Memory.h"
 #include "Include/Platform.h"
@@ -15,7 +16,7 @@
 #include "Include/ParallelFor.h"
 #include "Math/Bitpack.h"
 
-#define SCENE_FILE_VERSION 11 // 11: atlases hold each image once per class (cross bundle dedup)
+#define SCENE_FILE_VERSION 1
 
 // first descriptors of a texture system are the built in defaults (TextureSystem.c)
 enum { SceneSer_DefaultDescriptors = 4 };
@@ -23,163 +24,44 @@ enum { SceneSer_DefaultDescriptors = 4 };
 static const char* const kAtlasSuffix[TextureClass_Count] = { "_albedo.ctex", "_normal.ctex", "_mr.ctex" };
 
 /*//////////////////////////////////////////////////////////////////////////*/
-/*                            Text Read / Write                             */
-/*//////////////////////////////////////////////////////////////////////////*/
-
-
-static v128f SceneUnpackLegacyScaleXY11Z10(u32 packed)
-{
-    v128u i = VeciSrl(VeciSet1(packed), VeciSetR(0, 11, 22, 31));
-    i = VeciAnd(i, VeciSetR(0x7FF, 0x7FF, 0x3FF, 0));
-    return VecMul(VecI32ToF32(i), VecSetR(1.0f / 2047.0f, 1.0f / 2047.0f, 1.0f / 1023.0f, 0.0f));
-}
-
-/*//////////////////////////////////////////////////////////////////////////*/
 /*                                  Save                                    */
 /*//////////////////////////////////////////////////////////////////////////*/
 
-// warning this has missing attributes, and last one is indexbuffer size
-static void WritePrimBuffer(AFile file, const char* name, char* buffer, const APrimitive* p, void* data, size_t size)
+static void WriteProceduralBundle(CTexWriter* w, const SceneBundle* bundle)
 {
-    char line[64] = {};
-    s32 nameLen = (u32)StringLength(name);
-    MemCopy(line, name, nameLen);
-    line[nameLen++] = ':';
-    u64 base64NumBytes = EncodeBase64(buffer, (u8*)data, size);
-    WEnd(file, line, WInt(line + nameLen, (s64)base64NumBytes));
-    AFileWrite(buffer, base64NumBytes, file, 1);
-    AFileWrite("\n", 1, file, 1);
-}
+    const APrimitive* p = &bundle->meshes[0].primitives[0];
+    CTexPushKey(w, "runtime");
+    CTexPushInt(w, (s64)p->numVertices);
+    CTexPushInt(w, (s64)p->numIndices);
+    CTexPushBlob(w, "positions", p->Attributes[AAttribIdx_POSITION]  , sizeof(float3) * p->numVertices);
+    CTexPushBlob(w, "texcoords", p->Attributes[AAttribIdx_TEXCOORD_0], sizeof(float2) * p->numVertices);
+    CTexPushBlob(w, "normals"  , p->Attributes[AAttribIdx_NORMAL]    , sizeof(float3) * p->numVertices);
+    CTexPushBlob(w, "tangents" , p->Attributes[AAttribIdx_TANGENT]   , sizeof(v128f ) * p->numVertices);
+    CTexPushBlob(w, "indices"  , p->indices                          , sizeof(u32)    * p->numIndices);
 
-static void ReadPrimitiveBuffer(AFile file, void* dst)
-{
-    char line[64] = {};
-    if (!AFileReadLine(line, sizeof(line), file))
-        return;
-    s64 base64NumBytes;
-    ParseNumberI64(line, &base64NumBytes);
-    // AFileSeek(1, file);// skip newline
-    char* encodedTmp = AllocTLSF((size_t)base64NumBytes + 1);
-    AFileRead(encodedTmp, base64NumBytes, file, 1);
-    encodedTmp[base64NumBytes] = '\0';
-    // Decode directly into target buffer
-    DecodeBase64((char*)dst, encodedTmp, base64NumBytes);
-    DeAllocTLSF(encodedTmp);
-    AFileReadLine(line, sizeof(line), file);
-}
-
-static void WriteProceduralMaterials(const SceneBundle* bundle, AFile file)
-{
-    AFileWriteInt(file, (s64)bundle->numImages, true);
+    CTexPushKey(w, "runtimeImages");
+    CTexPushInt(w, (s64)bundle->numImages);
     for (s32 i = 0; i < bundle->numImages; i++)
     {
-        const char* imagePath = bundle->images[i].path ? bundle->images[i].path : "";
-        AFileWrite((void*)imagePath, StringLength(imagePath), file, 1);
-        AFileWrite("\n", 1, file, 1);
+        CTexPushKey(w, "runtimeImage");
+        CTexPushStr(w, bundle->images[i].path);
     }
-    AFileWriteInt(file, (s64)bundle->numMaterials, true);
+    CTexPushKey(w, "runtimeMaterials");
+    CTexPushInt(w, (s64)bundle->numMaterials);
     for (s32 m = 0; m < bundle->numMaterials; m++)
     {
         const AMaterial* material = &bundle->materials[m];
-        u32 cutoffBits;
-        MemCopy(&cutoffBits, &material->alphaCutoff, sizeof(cutoffBits));
-        AFileWriteInt(file, (s64)material->baseColorTexture.index, true);
-        AFileWriteInt(file, (s64)material->textures[0].index, true);
-        AFileWriteInt(file, (s64)material->metallicRoughnessTexture.index, true);
-        AFileWriteInt(file, (s64)material->metallicFactor, true);
-        AFileWriteInt(file, (s64)material->roughnessFactor, true);
-        AFileWriteInt(file, (s64)material->baseColorFactor, true);
-        AFileWriteInt(file, (s64)cutoffBits, true);
-        AFileWriteInt(file, (s64)material->alphaMode, true);
-        AFileWriteInt(file, (s64)(material->doubleSided ? 1 : 0), true);
+        CTexPushKey(w, "runtimeMaterial");
+        CTexPushInt(w, (s64)material->baseColorTexture.index);
+        CTexPushInt(w, (s64)material->textures[0].index);
+        CTexPushInt(w, (s64)material->metallicRoughnessTexture.index);
+        CTexPushInt(w, (s64)material->metallicFactor);
+        CTexPushInt(w, (s64)material->roughnessFactor);
+        CTexPushInt(w, (s64)material->baseColorFactor);
+        CTexPushF32(w, material->alphaCutoff);
+        CTexPushInt(w, (s64)material->alphaMode);
+        CTexPushInt(w, material->doubleSided ? 1 : 0);
     }
-}
-
-static bool ReadLineI64(AFile file, s64* out)
-{
-    char line[64] = {};
-    if (!AFileReadLine(line, sizeof(line), file)) return false;
-    ParseNumberI64(line, out);
-    return true;
-}
-
-static void ReadProceduralMaterials(AFile file, SceneBundle* bundle)
-{
-    s64 numImages = 0, numMaterials = 0;
-    if (!ReadLineI64(file, &numImages)) return;
-    for (s64 i = 0; i < numImages; i++)
-    {
-        char imagePath[1024];
-        s32 len = AFileReadLine(imagePath, sizeof(imagePath), file);
-        imagePath[len > 0 ? len : 0] = '\0';
-        SceneBundle_AddImageFile(bundle, imagePath);
-    }
-    if (!ReadLineI64(file, &numMaterials)) return;
-    for (s64 m = 0; m < numMaterials; m++)
-    {
-        s64 v[9] = {};
-        for (s32 k = 0; k < 9; k++)
-            if (!ReadLineI64(file, &v[k])) return;
-
-        MaterialDesc desc = MaterialDesc_Default();
-        u32 index = SceneBundle_AddMaterial(bundle, &desc);
-        if (index == MATERIAL_INDEX_INVALID) continue;
-        AMaterial* material = &bundle->materials[index];
-        u32 cutoffBits = (u32)v[6];
-        material->baseColorTexture.index         = (u16)v[0];
-        material->textures[0].index              = (u16)v[1];
-        material->metallicRoughnessTexture.index = (u16)v[2];
-        material->metallicFactor                 = (u16)v[3];
-        material->roughnessFactor                = (u16)v[4];
-        material->baseColorFactor                = (u32)v[5];
-        material->diffuseColor                   = (u32)v[5];
-        MemCopy(&material->alphaCutoff, &cutoffBits, sizeof(cutoffBits));
-        material->alphaMode                      = (AMaterialAlphaMode)v[7];
-        material->doubleSided                    = v[8] != 0;
-    }
-}
-
-static void WriteProceduralBundle(const SceneBundleRef* ref, AFile file)
-{
-    const APrimitive* p = &ref->bundle->meshes[0].primitives[0];
-    size_t maxRawBytes = Maxu64(sizeof(v128f) * p->numVertices, sizeof(u32) * p->numIndices);
-    size_t maxBase64Bytes = 4 * ((maxRawBytes + 2) / 3) + 1;
-    char* buffer = AllocTLSF(maxBase64Bytes);
-    AFileWriteInt(file, (s64)p->numVertices, true);
-    AFileWriteInt(file, (s64)p->numIndices , true);
-    s32 pathLen = StringLength(ref->path);
-    ref->path[pathLen] = '\n';
-    AFileWrite(ref->path, pathLen + 1, file, 1);
-    ref->path[pathLen] = '\0';
-    WritePrimBuffer(file, "positions", buffer, p, p->Attributes[AAttribIdx_POSITION]  , sizeof(float3) * p->numVertices);
-    WritePrimBuffer(file, "texcoords", buffer, p, p->Attributes[AAttribIdx_TEXCOORD_0], sizeof(float2) * p->numVertices);
-    WritePrimBuffer(file, "normals"  , buffer, p, p->Attributes[AAttribIdx_NORMAL]    , sizeof(float3) * p->numVertices);
-    WritePrimBuffer(file, "tangents" , buffer, p, p->Attributes[AAttribIdx_TANGENT]   , sizeof(v128f ) * p->numVertices);
-    WritePrimBuffer(file, "indices"  , buffer, p, p->indices, sizeof(u32) * p->numIndices);
-    DeAllocTLSF(buffer);
-    WriteProceduralMaterials(ref->bundle, file);
-}
-
-static SceneBundle* ReadProceduralBundle(AFile file, s32 version, char* nameBuffer)
-{
-    char line[64] = {};
-    s32 numVertex, numIndex;
-
-    if (!AFileReadLine(line, sizeof(line), file)) return NULL;
-    ParsePositiveNumber(line, &numVertex);
-    if (!AFileReadLine(line, sizeof(line), file)) return NULL;
-    ParsePositiveNumber(line, &numIndex);
-    MeshBuilder builder = MeshBuilder_Create(numVertex, numIndex, "RuntimeMesh");
-    s32 nameLen = AFileReadLine(nameBuffer, 1024, file);
-    nameBuffer[nameLen] = '\0';
-    
-    ReadPrimitiveBuffer(file, builder.positions);
-    ReadPrimitiveBuffer(file, builder.texCoords);
-    ReadPrimitiveBuffer(file, builder.normals);
-    ReadPrimitiveBuffer(file, builder.tangents);
-    ReadPrimitiveBuffer(file, builder.indices);
-    if (version >= 10) ReadProceduralMaterials(file, builder.bundle);
-    return builder.bundle;
 }
 
 static bool IsEntitySaved(const Entity* entity)
@@ -244,125 +126,89 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
     else if (!ts->compressed)
         AX_WARN("texture pages are not block compressed, scene saves without page dumps");
 
-    // write the text to a tmp file, swap it in when complete
-    char tmpPath[1024];
-    int pathLen = StringLength(path);
-    if (pathLen + 5 > (int)sizeof(tmpPath)) return 0;
-    MemCopy(tmpPath, path, pathLen);
-    MemCopy(tmpPath + pathLen, ".tmp", 5);
+    CTexWriter w;
+    if (!CTexWriterBegin(&w, path, "scene", SCENE_FILE_VERSION)) return 0;
 
-    // binary write keeps the file free of the text mode utf8 BOM
-    AFile file = AFileOpen(tmpPath, AOpenFlag_WriteBinary);
-    if (!AFileExist(file)) return 0;
-
-    char* line = ArenaAllocGlobal(1024 * 1024);
-    char* p;
-
-    p = WStr(line, "axscene");
-    p = WInt(p, SCENE_FILE_VERSION);
-    WEnd(file, line, p);
-
-    p = WStr(line, "sun");
-    p = WFlt(p, g_RenderSettings.sunYaw);
-    p = WFlt(p, g_RenderSettings.sunPitch);
-    WEnd(file, line, p);
+    CTexPushKey(&w, "sun");
+    CTexPushF32(&w, g_RenderSettings.sunYaw);
+    CTexPushF32(&w, g_RenderSettings.sunPitch);
 
     for (u32 c = 0; c < TextureClass_Count; c++)
     {
-        p = WStr(line, "atlas");
-        p = WInt(p, (s64)c);
-        p = WInt(p, atlasBaked[c] > 0 ? (s64)ts->classes[c].openPages : 0);
-        p = WStr(p, " ");
-        p = WStr(p, atlasBaked[c] > 0 ? GetFileName(atlasPath[c]) : "-");
-        WEnd(file, line, p);
+        CTexPushKey(&w, "atlas");
+        CTexPushInt(&w, (s64)c);
+        CTexPushInt(&w, atlasBaked[c] > 0 ? (s64)ts->classes[c].openPages : 0);
+        CTexPushStr(&w, atlasBaked[c] > 0 ? GetFileName(atlasPath[c]) : "");
     }
 
     // bundle indices are stable handles and may contain holes; persist only the live bundles,
     // a reload re-adds them sequentially into a hole-free scene.
-    // skip procedural meshes as well
     u32 liveBundles = 0;
     for (u32 b = 0; b < scene->numBundles; b++)
-    {
-        const SceneBundleRef* ref = &scene->bundleRefs[b];
-        liveBundles += IsBundleSaved(scene, ref);
-    }
+        liveBundles += IsBundleSaved(scene, &scene->bundleRefs[b]);
 
-    p = WStr(line, "bundles");
-    p = WInt(p, (s64)liveBundles);
-    WEnd(file, line, p);
+    CTexPushKey(&w, "bundles");
+    CTexPushInt(&w, (s64)liveBundles);
     for (u32 b = 0; b < scene->numBundles; b++)
     {
         const SceneBundleRef* ref = &scene->bundleRefs[b];
         if (!IsBundleSaved(scene, ref)) continue;
-        p = WStr(line, "bundle");
-        p = WInt(p, ref->kind == RenderKind_Skinned ? 1 : 0);
-        p = WInt(p, (s64)ref->materialOffset);
-        p = WInt(p, (s64)ref->bundle->numMaterials);
         MeshType meshType = IsBundlePrimitive(ref->bundle);
         meshType = ref->isRuntime && meshType == MeshType_Default ? MeshType_Runtime : meshType;
 
-        p = WInt(p, (s64)meshType);
-        if (meshType == MeshType_Runtime)
-        {
-            WEnd(file, line, p);
-            WriteProceduralBundle(ref, file);
-        }
-        else
-        {
-            WEnd(file, line, WStr(p, ref->path));
-        }
+        CTexPushKey(&w, "bundle");
+        CTexPushInt(&w, ref->kind == RenderKind_Skinned ? 1 : 0);
+        CTexPushInt(&w, (s64)ref->materialOffset);
+        CTexPushInt(&w, (s64)ref->bundle->numMaterials);
+        CTexPushInt(&w, (s64)meshType);
+        CTexPushStr(&w, ref->path);
+        if (meshType == MeshType_Runtime) WriteProceduralBundle(&w, ref->bundle);
     }
 
-    p = WStr(line, "descriptors");
-    p = WInt(p, (s64)ts->numDescriptors);
-    WEnd(file, line, p);
+    CTexPushKey(&w, "descriptors");
+    CTexPushInt(&w, (s64)ts->numDescriptors);
     for (u32 i = 0; i < ts->numDescriptors; i++)
     {
         const TextureDescriptor* desc = &ts->descriptors[i];
-        p = WStr(line, "desc");
-        p = WInt(p, (s64)desc->pageIndex);
-        p = WInt(p, (s64)(u32)(desc->uvBias.x  * TEXTURE_PAGE_SIZE + 0.5f));
-        p = WInt(p, (s64)(u32)(desc->uvBias.y  * TEXTURE_PAGE_SIZE + 0.5f));
-        p = WInt(p, (s64)(u32)(desc->uvScale.x * TEXTURE_PAGE_SIZE + 0.5f));
-        p = WInt(p, (s64)(u32)(desc->uvScale.y * TEXTURE_PAGE_SIZE + 0.5f));
-        p = WInt(p, (s64)desc->flags);
-        WEnd(file, line, p);
+        CTexPushKey(&w, "desc");
+        CTexPushInt(&w, (s64)desc->pageIndex);
+        CTexPushInt(&w, (s64)(u32)(desc->uvBias.x  * TEXTURE_PAGE_SIZE + 0.5f));
+        CTexPushInt(&w, (s64)(u32)(desc->uvBias.y  * TEXTURE_PAGE_SIZE + 0.5f));
+        CTexPushInt(&w, (s64)(u32)(desc->uvScale.x * TEXTURE_PAGE_SIZE + 0.5f));
+        CTexPushInt(&w, (s64)(u32)(desc->uvScale.y * TEXTURE_PAGE_SIZE + 0.5f));
+        CTexPushInt(&w, (s64)desc->flags);
     }
 
-    p = WStr(line, "materials");
-    p = WInt(p, (s64)ts->materialWatermark);
-    WEnd(file, line, p);
+    CTexPushKey(&w, "materials");
+    CTexPushInt(&w, (s64)ts->materialWatermark);
     for (u32 i = 0; i < ts->materialWatermark; i++)
     {
         const MaterialGPU* material = &ts->materials[i];
-        p = WStr(line, "mat");
-        p = WInt(p, (s64)material->albedoDescriptor);
-        p = WInt(p, (s64)material->normalDescriptor);
-        p = WInt(p, (s64)material->metallicRoughnessDescriptor);
-        p = WInt(p, (s64)material->flags);
-        p = WInt(p, (s64)material->baseColorFactor);
-        p = WInt(p, (s64)material->metallicRoughnessFactor);
-        WEnd(file, line, p);
+        CTexPushKey(&w, "mat");
+        CTexPushInt(&w, (s64)material->albedoDescriptor);
+        CTexPushInt(&w, (s64)material->normalDescriptor);
+        CTexPushInt(&w, (s64)material->metallicRoughnessDescriptor);
+        CTexPushInt(&w, (s64)material->flags);
+        CTexPushInt(&w, (s64)material->baseColorFactor);
+        CTexPushInt(&w, (s64)material->metallicRoughnessFactor);
     }
 
-    p = WStr(line, "lights");
-    p = WInt(p, (s64)scene->numLights);
-    WEnd(file, line, p);
+    CTexPushKey(&w, "lights");
+    CTexPushInt(&w, (s64)scene->numLights);
     for (u32 i = 0; i < scene->numLights; i++)
     {
         const LightGPU* light = &scene->lights[i];
-        p = WStr(line, "light");
-        p = WInt(p, (s64)light->type);
-        p = WInt(p, (s64)light->flags);
-        for (u32 k = 0; k < 4u; k++) p = WFlt(p, light->positionRadius[k]);
         f32 directionCone[4];
         f32 colorIntensity[4];
         LightGPU_GetDirectionCone(light, directionCone);
         LightGPU_GetColor3(light, colorIntensity);
         colorIntensity[3] = LightGPU_GetIntensity(light);
-        for (u32 k = 0; k < 4u; k++) p = WFlt(p, directionCone[k]);
-        for (u32 k = 0; k < 4u; k++) p = WFlt(p, colorIntensity[k]);
-        WEnd(file, line, p);
+        CTexPushKey(&w, "light");
+        CTexPushInt(&w, (s64)light->type);
+        CTexPushInt(&w, (s64)light->flags);
+        CTexPushF32s(&w, light->positionRadius, 4u);
+        CTexPushF32s(&w, directionCone, 4u);
+        CTexPushF32s(&w, colorIntensity, 4u);
     }
 
     // raw render set entities in (group, local) order, the dense layout reproduces on load.
@@ -372,10 +218,9 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
         const RenderSet* set = s == 0u ? &scene->surfaceSet : &scene->skinnedSet;
         Range allGroups = { 0u, set->numGroups };
         u32* remap = BuildSavedGroupRemap(scene, s == 0u ? RenderKind_Surface : RenderKind_Skinned);
-        p = WStr(line, "entities");
-        p = WInt(p, (s64)s);
-        p = WInt(p, (s64)CountSavedEntities(set, allGroups));
-        WEnd(file, line, p);
+        CTexPushKey(&w, "entities");
+        CTexPushInt(&w, (s64)s);
+        CTexPushInt(&w, (s64)CountSavedEntities(set, allGroups));
 
         for (u32 g = 0; g < set->numGroups; g++)
         {
@@ -385,23 +230,21 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
                 const Entity* entity = &set->entities[group->entityOffset + e];
                 if (!IsEntitySaved(entity)) continue;
                 u32 sparseId = EntityGetSparseID(entity);
-                SparseData* sparseData = &set->sparseData[sparseId];
+                const SparseData* sparseData = &set->sparseData[sparseId];
                 AX_ALIGN(16) float position[4];
                 VecStore(position, entity->position);
 
-                p = WStr(line, "ent");
-                p = WInt(p, (s64)remap[g]);
-                for (u32 k = 0; k < 3u; k++) p = WFlt(p, position[k]);
-                p = WInt(p, (s64)(u32)(entity->rotation & 0xFFFFFFFFull));
-                p = WInt(p, (s64)(u32)(entity->rotation >> 32u));
-                p = WInt(p, (s64)entity->scale);
-                p = WInt(p, (s64)sparseId);
-                p = WInt(p, (s64)EntityGetFlags(entity));
-                p = WInt(p, (s64)sparseData->subNodeCount);
+                CTexPushKey(&w, "ent");
+                CTexPushInt(&w, (s64)remap[g]);
+                CTexPushF32s(&w, position, 3u);
+                CTexPushU64(&w, entity->rotation);
+                CTexPushU64(&w, entity->scale);
+                CTexPushInt(&w, (s64)sparseId);
+                CTexPushInt(&w, (s64)EntityGetFlags(entity));
+                CTexPushInt(&w, (s64)sparseData->subNodeCount);
                 for (s32 i = 0; i < sparseData->subNodeCount; i++)
-                    p = WInt(p, set->subNodes[sparseData->subNodeOffset + i]);
-                p = WInt(p, (s64)sparseData->parent);
-                WEnd(file, line, p);
+                    CTexPushInt(&w, set->subNodes[sparseData->subNodeOffset + i]);
+                CTexPushInt(&w, (s64)sparseData->parent);
             }
         }
         DeAllocTLSF(remap);
@@ -423,9 +266,8 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
         }
     }
 
-    p = WStr(line, "physics");
-    p = WInt(p, (s64)physCount);
-    WEnd(file, line, p);
+    CTexPushKey(&w, "physics");
+    CTexPushInt(&w, (s64)physCount);
     for (u32 g = 0; g < surfaceSet->numGroups; g++)
     {
         const PrimitiveGroup* group = &surfaceSet->primitiveGroups[g];
@@ -435,26 +277,22 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
             const Entity* entity = &surfaceSet->entities[group->entityOffset + e];
             if (!IsEntitySaved(entity) || !Physics_GetEntityOverride(scene, EntityGetSparseID(entity), &rec))
                 continue;
-            p = WStr(line, "phys");
-            p = WInt(p, (s64)rec.sparseIdx);
-            p = WInt(p, (s64)rec.bodyType);
-            p = WInt(p, (s64)rec.shapeType);
-            p = WInt(p, (s64)rec.fixedRotation);
-            p = WFlt(p, rec.friction);
-            p = WFlt(p, rec.restitution);
-            p = WFlt(p, rec.density);
-            p = WFlt(p, rec.linearDamping);
-            p = WFlt(p, rec.angularDamping);
-            p = WFlt(p, rec.gravityScale);
-            p = WFlt(p, rec.sleepThreshold);
-            WEnd(file, line, p);
+            CTexPushKey(&w, "phys");
+            CTexPushInt(&w, (s64)rec.sparseIdx);
+            CTexPushInt(&w, (s64)rec.bodyType);
+            CTexPushInt(&w, (s64)rec.shapeType);
+            CTexPushInt(&w, (s64)rec.fixedRotation);
+            CTexPushF32(&w, rec.friction);
+            CTexPushF32(&w, rec.restitution);
+            CTexPushF32(&w, rec.density);
+            CTexPushF32(&w, rec.linearDamping);
+            CTexPushF32(&w, rec.angularDamping);
+            CTexPushF32(&w, rec.gravityScale);
+            CTexPushF32(&w, rec.sleepThreshold);
         }
     }
 
-    ArenaPopGlobal(1024 * 1024); // line
-    AFileClose(file);
-    RemoveFile(path);
-    RenameFile(tmpPath, path);
+    if (!CTexWriterEnd(&w)) return 0;
     AX_LOG("scene saved: %s bundles=%d entities=%d lights=%d %.2fs",
            path, liveBundles, scene->surfaceSet.numEntities + scene->skinnedSet.numEntities,
            scene->numLights, TimeSinceStartup() - startTime);
@@ -465,110 +303,100 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
 /*                                  Load                                    */
 /*//////////////////////////////////////////////////////////////////////////*/
 
-
-// reads one line and checks it starts with the expected keyword. the line keeps its
-// trailing newline from AFileReadLine, trim it so path tails parse clean.
-// out: token tail or NULL
-static const char* ReadRecord(AFile file, char* buffer, int bufferSize, const char* keyword)
+static SceneBundle* ReadProceduralBundle(CTexReader* r)
 {
-    int len = AFileReadLine(buffer, bufferSize, file);
-    if (len <= 0)
+    if (!CTexReadLine(r, "runtime")) return NULL;
+    u32 numVertex = CTexReadU32(r);
+    u32 numIndex  = CTexReadU32(r);
+    if (r->failed) return NULL;
+
+    MeshBuilder builder = MeshBuilder_Create((s32)numVertex, (s32)numIndex, "RuntimeMesh");
+    CTexReadBlob(r, "positions", builder.positions, sizeof(float3) * numVertex);
+    CTexReadBlob(r, "texcoords", builder.texCoords, sizeof(float2) * numVertex);
+    CTexReadBlob(r, "normals"  , builder.normals  , sizeof(float3) * numVertex);
+    CTexReadBlob(r, "tangents" , builder.tangents , sizeof(v128f ) * numVertex);
+    CTexReadBlob(r, "indices"  , builder.indices  , sizeof(u32)    * numIndex);
+
+    SceneBundle* bundle = builder.bundle;
+    u32 numImages = CTexReadCount(r, "runtimeImages", MAX_TEXTURE_DESCRIPTORS);
+    for (u32 i = 0; i < numImages && CTexReadLine(r, "runtimeImage"); i++)
     {
-        AX_WARN("scene record missing, expected '%s'", keyword);
-        return NULL;
+        char imagePath[1024];
+        CTexReadStr(r, imagePath, sizeof(imagePath));
+        SceneBundle_AddImageFile(bundle, imagePath);
     }
-    while (len > 0 && (buffer[len - 1] == '\n' || buffer[len - 1] == '\r' || buffer[len - 1] == ' '))
-        buffer[--len] = '\0';
-    int keyLen = StringLength(keyword);
-    if (len < keyLen || !StringEqual(buffer, keyword, keyLen))
+    u32 numMaterials = CTexReadCount(r, "runtimeMaterials", MAX_GPU_MATERIALS);
+    for (u32 m = 0; m < numMaterials && CTexReadLine(r, "runtimeMaterial"); m++)
     {
-        AX_WARN("scene record mismatch, expected '%s' got '%.48s'", keyword, buffer);
-        return NULL;
+        MaterialDesc desc = MaterialDesc_Default();
+        u32 index = SceneBundle_AddMaterial(bundle, &desc);
+        if (index == MATERIAL_INDEX_INVALID) continue;
+        AMaterial* material = &bundle->materials[index];
+        material->baseColorTexture.index         = (u16)CTexReadInt(r);
+        material->textures[0].index              = (u16)CTexReadInt(r);
+        material->metallicRoughnessTexture.index = (u16)CTexReadInt(r);
+        material->metallicFactor                 = (u16)CTexReadInt(r);
+        material->roughnessFactor                = (u16)CTexReadInt(r);
+        material->baseColorFactor                = CTexReadU32(r);
+        material->diffuseColor                   = material->baseColorFactor;
+        material->alphaCutoff                    = CTexReadF32(r);
+        material->alphaMode                      = (AMaterialAlphaMode)CTexReadInt(r);
+        material->doubleSided                    = CTexReadInt(r) != 0;
     }
-    return buffer + keyLen;
+    return bundle;
 }
 
 static s32 ParseSceneFile(const char* path, SceneFileData* data)
 {
-    AFile file = AFileOpen(path, AOpenFlag_ReadBinary);
-    if (!AFileExist(file))
+    CTexReader r;
+    if (!CTexReaderOpen(&r, path, "scene", SCENE_FILE_VERSION))
     {
-        AX_ERROR("scene file not found: %s", path);
+        AX_ERROR("scene file can't be opened: %s", path);
+        CTexReaderClose(&r);
         return 0;
     }
 
     char baseDir[1024];
-    const int lineSize = 1024 * 1024;
-    char* line = ArenaAllocGlobal(lineSize); // up to 65k integers in subNodes 
-    const char* p;
     GetBaseDir(path, baseDir);
     s32 baseLen = StringLength(baseDir);
 
-    u32 version = 0;
-    if (!(p = ReadRecord(file, line, lineSize, "axscene")))
+    if (CTexReadLine(&r, "sun"))
     {
-        // tolerate a utf8 BOM in front of the first record (text mode writers add one)
-        bool bom = line[0] == '\xEF' && line[1] == '\xBB' && line[2] == '\xBF' &&
-                   StringEqual(line + 3, "axscene", 7);
-        if (!bom) goto fail;
-        p = line + 3 + 7;
-    }
-    RU32(p, &version);
-    if (version > SCENE_FILE_VERSION)
-    {
-        AX_ERROR("scene file version %d not supported: %s", version, path);
-        AFileClose(file);
-        return 0;
+        data->sunYaw   = CTexReadF32(&r);
+        data->sunPitch = CTexReadF32(&r);
     }
 
-    // older atlas dumps pack shared images once per bundle, repack them so the next save is compact
-    data->staleAtlas = version < 11;
-
-    if (!(p = ReadRecord(file, line, lineSize, "sun"))) goto fail;
-    p = RFlt(p, &data->sunYaw);
-    RFlt(p, &data->sunPitch);
-
-    for (u32 c = 0; c < TextureClass_Count; c++)
+    for (u32 c = 0; c < TextureClass_Count && CTexReadLine(&r, "atlas"); c++)
     {
-        u32 classIdx = 0;
-        if (!(p = ReadRecord(file, line, lineSize, "atlas"))) goto fail;
-        p = RU32(p, &classIdx);
-        p = RU32(p, &data->atlasLayers[c]);
-        while (*p == ' ') p++;
+        char name[512];
+        CTexReadU32(&r); // class index, implied by the order
+        data->atlasLayers[c] = CTexReadU32(&r);
+        s32 nameLen = CTexReadStr(&r, name, sizeof(name));
         data->atlasPath[c][0] = '\0';
-        if (data->atlasLayers[c] > 0u && *p && *p != '-')
+        if (data->atlasLayers[c] > 0u && nameLen > 0 && baseLen + nameLen + 1 <= (s32)sizeof(data->atlasPath[c]))
         {
-            int nameLen = StringLength(p);
-            if (baseLen + nameLen + 1 <= (int)sizeof(data->atlasPath[c]))
-            {
-                MemCopy(data->atlasPath[c], baseDir, baseLen);
-                MemCopy(data->atlasPath[c] + baseLen, p, nameLen + 1);
-            }
+            MemCopy(data->atlasPath[c], baseDir, baseLen);
+            MemCopy(data->atlasPath[c] + baseLen, name, nameLen + 1);
         }
     }
 
-    if (!(p = ReadRecord(file, line, lineSize, "bundles"))) goto fail;
-    RU32(p, &data->numBundles);
-    if (data->numBundles > MAX_SCENE_BUNDLES) goto fail;
+    data->numBundles        = CTexReadCount(&r, "bundles", MAX_SCENE_BUNDLES);
     data->bundlePaths       = (char*)CAllocTLSF((u64)Maxu32(data->numBundles, 1u) * 1024u);
     data->bundleSkinned     = (u32*)CAllocTLSF(Maxu32(data->numBundles, 1u) * sizeof(u32));
     data->bundleMaterialOff = (u32*)CAllocTLSF(Maxu32(data->numBundles, 1u) * sizeof(u32));
     data->runtimeBundles    = (SceneBundle**)CAllocTLSF(Maxu32(data->numBundles, 1u) * sizeof(SceneBundle*));
-    for (u32 b = 0; b < data->numBundles; b++)
+    for (u32 b = 0; b < data->numBundles && CTexReadLine(&r, "bundle"); b++)
     {
-        u32 numMaterials = 0;
-        if (!(p = ReadRecord(file, line, lineSize, "bundle"))) 
-            goto fail;
-        p = RU32(p, &data->bundleSkinned[b]);
-        p = RU32(p, &data->bundleMaterialOff[b]);
-        p = RU32(p, &numMaterials);
-        u32 meshType; // MeshType
-        p = RU32(p, &meshType);
-        char* nameBuffer = data->bundlePaths + ((u64)b * 1024u);
+        data->bundleSkinned[b]     = CTexReadU32(&r);
+        data->bundleMaterialOff[b] = CTexReadU32(&r);
+        u32 numMaterials           = CTexReadU32(&r);
+        u32 meshType               = CTexReadU32(&r); // MeshType
+        char* bundlePath = data->bundlePaths + (u64)b * 1024u;
+        CTexReadStr(&r, bundlePath, 1024);
+
         if (meshType == MeshType_Runtime)
         {
-            data->runtimeBundles[b] = ReadProceduralBundle(file, version, nameBuffer);
-            continue;
+            data->runtimeBundles[b] = ReadProceduralBundle(&r);
         }
         else if (meshType > MeshType_Runtime) // unit mesh
         {
@@ -576,89 +404,53 @@ static s32 ParseSceneFile(const char* path, SceneFileData* data)
             if (numMaterials != (u32)data->runtimeBundles[b]->numMaterials)
                 data->staleMaterials = true;
             const char* name = GetPrimitiveName(meshType);
-            MemCopy(nameBuffer, name, StringLength(name) + 1);
-            continue;
+            MemCopy(bundlePath, name, StringLength(name) + 1);
         }
-
-        char* bundlePath = data->bundlePaths + (u64)b * 1024u;
-        while (*p == ' ') p++;
-        int nameLen = StringLength(p);
-        if (nameLen <= 0 || nameLen >= 1024) 
-            goto fail;
-        MemCopy(bundlePath, p, nameLen + 1);
+        else if (bundlePath[0] == '\0')
+        {
+            AX_WARN("scene bundle %u has no path: %s", b, path);
+            r.failed = true;
+        }
     }
 
-    if (!(p = ReadRecord(file, line, lineSize, "descriptors")))
-        goto fail;
-    RU32(p, &data->numDescriptors);
-    if (data->numDescriptors > MAX_TEXTURE_DESCRIPTORS) goto fail;
+    data->numDescriptors = CTexReadCount(&r, "descriptors", MAX_TEXTURE_DESCRIPTORS);
     data->descriptors = (TextureDescriptor*)AllocTLSF(Maxu32(data->numDescriptors, 1u) * sizeof(TextureDescriptor));
-    for (u32 i = 0; i < data->numDescriptors; i++)
+    for (u32 i = 0; i < data->numDescriptors && CTexReadLine(&r, "desc"); i++)
     {
-        u32 page = 0, x = 0, y = 0, w = 0, h = 0, flags = 0;
-        if (!(p = ReadRecord(file, line, lineSize, "desc")))
-            goto fail;
-        p = RU32(p, &page);
-        p = RU32(p, &x);
-        p = RU32(p, &y);
-        p = RU32(p, &w);
-        p = RU32(p, &h);
-        RU32(p, &flags);
         TextureDescriptor* desc = &data->descriptors[i];
-        desc->pageIndex = page;
-        desc->flags = flags;
-        desc->uvBias.x  = (float)x / (float)TEXTURE_PAGE_SIZE;
-        desc->uvBias.y  = (float)y / (float)TEXTURE_PAGE_SIZE;
-        desc->uvScale.x = (float)w / (float)TEXTURE_PAGE_SIZE;
-        desc->uvScale.y = (float)h / (float)TEXTURE_PAGE_SIZE;
+        desc->pageIndex = CTexReadU32(&r);
+        desc->uvBias.x  = (float)CTexReadU32(&r) / (float)TEXTURE_PAGE_SIZE;
+        desc->uvBias.y  = (float)CTexReadU32(&r) / (float)TEXTURE_PAGE_SIZE;
+        desc->uvScale.x = (float)CTexReadU32(&r) / (float)TEXTURE_PAGE_SIZE;
+        desc->uvScale.y = (float)CTexReadU32(&r) / (float)TEXTURE_PAGE_SIZE;
+        desc->flags     = CTexReadU32(&r);
     }
 
-    if (!(p = ReadRecord(file, line, lineSize, "materials")))
-        goto fail;
-    RU32(p, &data->materialWatermark);
-    if (data->materialWatermark > MAX_GPU_MATERIALS) goto fail;
+    data->materialWatermark = CTexReadCount(&r, "materials", MAX_GPU_MATERIALS);
     data->materials = (MaterialGPU*)AllocTLSF(Maxu32(data->materialWatermark, 1u) * sizeof(MaterialGPU));
-    for (u32 i = 0; i < data->materialWatermark; i++)
+    for (u32 i = 0; i < data->materialWatermark && CTexReadLine(&r, "mat"); i++)
     {
         MaterialGPU* material = &data->materials[i];
-        if (!(p = ReadRecord(file, line, lineSize, "mat")))
-            goto fail;
-        u32 albedoDescriptor = 0u;
-        u32 normalDescriptor = 0u;
-        u32 metallicRoughnessDescriptor = 0u;
-        u32 flags = 0u;
-        p = RU32(p, &albedoDescriptor);
-        p = RU32(p, &normalDescriptor);
-        p = RU32(p, &metallicRoughnessDescriptor);
-        p = RU32(p, &flags);
-        p = RU32(p, &material->baseColorFactor);
-        RU32(p, &material->metallicRoughnessFactor);
-        material->albedoDescriptor = (u16)albedoDescriptor;
-        material->normalDescriptor = (u16)normalDescriptor;
-        material->metallicRoughnessDescriptor = (u16)metallicRoughnessDescriptor;
-        material->flags = (u16)flags;
+        material->albedoDescriptor            = (u16)CTexReadU32(&r);
+        material->normalDescriptor            = (u16)CTexReadU32(&r);
+        material->metallicRoughnessDescriptor = (u16)CTexReadU32(&r);
+        material->flags                       = (u16)CTexReadU32(&r);
+        material->baseColorFactor             = CTexReadU32(&r);
+        material->metallicRoughnessFactor     = CTexReadU32(&r);
     }
 
-    if (!(p = ReadRecord(file, line, lineSize, "lights")))
-        goto fail;
-    RU32(p, &data->numLights);
-    if (data->numLights > MAX_SCENE_LIGHTS)
-        goto fail;
+    data->numLights = CTexReadCount(&r, "lights", MAX_SCENE_LIGHTS);
     data->lights = (LightGPU*)AllocTLSF(Maxu32(data->numLights, 1u) * sizeof(LightGPU));
-    for (u32 i = 0; i < data->numLights; i++)
+    for (u32 i = 0; i < data->numLights && CTexReadLine(&r, "light"); i++)
     {
         LightGPU* light = &data->lights[i];
-        if (!(p = ReadRecord(file, line, lineSize, "light")))
-            goto fail;
-        u32 type = 0u;
-        u32 flags = 0u;
-        p = RU32(p, &type);
-        p = RU32(p, &flags);
-        for (u32 k = 0; k < 4u; k++) p = RFlt(p, &light->positionRadius[k]);
+        u32 type  = CTexReadU32(&r);
+        u32 flags = CTexReadU32(&r);
         f32 directionCone[4];
         f32 colorIntensity[4];
-        for (u32 k = 0; k < 4u; k++) p = RFlt(p, &directionCone[k]);
-        for (u32 k = 0; k < 4u; k++) p = RFlt(p, &colorIntensity[k]);
+        CTexReadF32s(&r, light->positionRadius, 4u);
+        CTexReadF32s(&r, directionCone, 4u);
+        CTexReadF32s(&r, colorIntensity, 4u);
         LightGPU_SetDirectionCone(light, directionCone);
         LightGPU_SetColor3(light, colorIntensity);
         LightGPU_SetIntensity(light, colorIntensity[3]);
@@ -667,84 +459,67 @@ static s32 ParseSceneFile(const char* path, SceneFileData* data)
         light->shadowIndex = LIGHT_SHADOW_INDEX_INVALID;
     }
 
-    for (u32 s = 0; s < 2; s++)
+    for (u32 s = 0; s < 2u && CTexReadLine(&r, "entities"); s++)
     {
-        u32 setIdx = 0;
-        if (!(p = ReadRecord(file, line, lineSize, "entities")))
-            goto fail;
-        p = RU32(p, &setIdx);
-        RU32(p, &data->numEntities[s]);
-        if (setIdx != s || data->numEntities[s] > (s == 1u ? MAX_ANIM_INSTANCES : MAX_ENTITY)) goto fail;
+        u32 setIdx = CTexReadU32(&r);
+        u32 maxEntities = s == 1u ? MAX_ANIM_INSTANCES : MAX_ENTITY;
+        data->numEntities[s] = CTexReadU32(&r);
+        if (setIdx != s || data->numEntities[s] > maxEntities)
+        {
+            AX_WARN("scene entity set %u invalid, count %u: %s", setIdx, data->numEntities[s], path);
+            data->numEntities[s] = 0u;
+            r.failed = true;
+            break;
+        }
         data->entities[s] = (SceneEntRecord*)AllocTLSF(Maxu32(data->numEntities[s], 1u) * sizeof(SceneEntRecord));
-        data->subNodes[s] = AllocTLSF(data->numEntities[s] * sizeof(u16));
+        data->subNodes[s] = (u16*)AllocTLSF(Maxu32(data->numEntities[s], 1u) * sizeof(u16));
         u32 subNodeOffset = 0;
-        for (u32 i = 0; i < data->numEntities[s]; i++)
+        for (u32 i = 0; i < data->numEntities[s] && CTexReadLine(&r, "ent"); i++)
         {
             SceneEntRecord* record = &data->entities[s][i];
-            u32 rotLo = 0, rotHi = 0;
-            if (!(p = ReadRecord(file, line, lineSize, "ent"))) 
-                goto fail;
-            p = RU32(p, &record->primGroupIdx);
-            if (version <= 6) record->primGroupIdx++;
-            for (u32 k = 0; k < 3u; k++) p = RFlt(p, &record->position[k]);
-            p = RU32(p, &rotLo);
-            p = RU32(p, &rotHi);
-            record->rotation = (u64)rotLo | ((u64)rotHi << 32u);
-            record->scale = 0;
-            p = RU64(p, &record->scale);
-
-            p = RU32(p, &record->sparseIdx);
-            record->flags = EntityFlags_ColliderEnabled;
-            p = RU32(p, &record->flags);
-
-            if (version >= 8)
+            record->primGroupIdx = CTexReadU32(&r);
+            CTexReadF32s(&r, record->position, 3u);
+            record->rotation     = CTexReadU64(&r);
+            record->scale        = CTexReadU64(&r);
+            record->sparseIdx    = CTexReadU32(&r);
+            record->flags        = CTexReadU32(&r);
+            record->subNodeCount = CTexReadU32(&r);
+            record->subNodeOffset = subNodeOffset;
+            // subnodes are child entities, the whole set can't have more than its entity count
+            if (subNodeOffset + record->subNodeCount > data->numEntities[s])
             {
-                p = RU32(p, &record->subNodeCount);
-                record->subNodeOffset = subNodeOffset;
-                for (s32 k = 0; k < record->subNodeCount; k++)
-                    p = RU16(p, &data->subNodes[s][subNodeOffset++]);
+                AX_WARN("scene entity sub nodes overflow: %s", path);
+                r.failed = true;
+                break;
             }
-            else 
-                record->subNodeOffset = record->subNodeCount = 0;
-
-            if (version >= 9)
-                p = RU32(p, &record->parent);
-            else
-                record->parent = 0;
+            for (u32 k = 0; k < record->subNodeCount; k++)
+                data->subNodes[s][subNodeOffset++] = (u16)CTexReadU32(&r);
+            record->parent = CTexReadU32(&r);
         }
     }
 
-    if (!(p = ReadRecord(file, line, lineSize, "physics")))
-        goto fail;
-    RU32(p, &data->numPhysics);
-    if (data->numPhysics > MAX_ENTITY) 
-        goto fail;
+    data->numPhysics = CTexReadCount(&r, "physics", MAX_ENTITY);
     data->physics = (ScenePhysicsRecord*)AllocTLSF(Maxu32(data->numPhysics, 1u) * sizeof(ScenePhysicsRecord));
-    for (u32 i = 0; i < data->numPhysics; i++)
+    for (u32 i = 0; i < data->numPhysics && CTexReadLine(&r, "phys"); i++)
     {
         ScenePhysicsRecord* rec = &data->physics[i];
-        if (!(p = ReadRecord(file, line, lineSize, "phys")))
-            goto fail;
-        p = RU32(p, &rec->sparseIdx);
-        p = RU32(p, &rec->bodyType);
-        p = RU32(p, &rec->shapeType);
-        p = RU32(p, &rec->fixedRotation);
-        p = RFlt(p, &rec->friction);
-        p = RFlt(p, &rec->restitution);
-        p = RFlt(p, &rec->density);
-        p = RFlt(p, &rec->linearDamping);
-        p = RFlt(p, &rec->angularDamping);
-        p = RFlt(p, &rec->gravityScale);
-        p = RFlt(p, &rec->sleepThreshold);
+        rec->sparseIdx      = CTexReadU32(&r);
+        rec->bodyType       = CTexReadU32(&r);
+        rec->shapeType      = CTexReadU32(&r);
+        rec->fixedRotation  = CTexReadU32(&r);
+        rec->friction       = CTexReadF32(&r);
+        rec->restitution    = CTexReadF32(&r);
+        rec->density        = CTexReadF32(&r);
+        rec->linearDamping  = CTexReadF32(&r);
+        rec->angularDamping = CTexReadF32(&r);
+        rec->gravityScale   = CTexReadF32(&r);
+        rec->sleepThreshold = CTexReadF32(&r);
     }
-    ArenaPopGlobal(lineSize);
-    AFileClose(file);
-    return 1;
-fail:
-    ArenaPopGlobal(lineSize);
-    AX_ERROR("scene file parse failed: %s", path);
-    AFileClose(file);
-    return 0;
+
+    bool ok = !r.failed;
+    CTexReaderClose(&r);
+    if (!ok) AX_ERROR("scene file parse failed: %s", path);
+    return ok;
 }
 
 static void BuildColliderEndCallback(void* data, s32 result)
@@ -776,7 +551,7 @@ SceneFileData* SceneSerializer_LoadStage(const char* path)
         return NULL;
     }
 
-    bool restore = !data->staleMaterials && !data->staleAtlas && TextureSystem_DeviceCompressed() && data->numDescriptors >= SceneSer_DefaultDescriptors;
+    bool restore = !data->staleMaterials && TextureSystem_DeviceCompressed() && data->numDescriptors >= SceneSer_DefaultDescriptors;
     for (u32 c = 0; c < TextureClass_Count && restore; c++)
         if (data->atlasLayers[c] > 0u && (data->atlasPath[c][0] == '\0' || !FileExist(data->atlasPath[c])))
             restore = false;
