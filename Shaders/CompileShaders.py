@@ -71,6 +71,7 @@ EXTRA_GRAPHICS_SHADERS = [
 VARIANT_SHADERS = [
     ("SurfaceForward", "FoliageForwardVert", "vert", "vs_6_6", "FOLIAGE_SHADING"),
     ("SurfaceForward", "FoliageForwardFrag", "frag", "ps_6_6", "FOLIAGE_SHADING"),
+    ("SurfaceForward", "TransparentForwardFrag", "frag", "ps_6_6", "TRANSPARENT_SHADING"), # no SSR: tex_ssr belongs to the opaque surface behind
     ("SurfaceDepthOnly", "FoliageDepthOnlyVert", "vert", "vs_6_6", "FOLIAGE_SHADING"),
     ("Shadow/SurfaceShadowDepthOnly", "Shadow/FoliageShadowDepthOnlyVert", "vert", "vs_6_6", "FOLIAGE_SHADING"),
 ]
@@ -99,6 +100,8 @@ COMPUTE_SHADERS = [
     ("PostProcessing/HBAOBlurCompute", "main"),
     ("PostProcessing/ContactShadowsCompute", "main"),
     ("PostProcessing/SSRCompute", "main"),
+    ("PostProcessing/SkyEnvironmentCompute", "main"),
+    ("PostProcessing/SkyIrradianceCompute", "main"),
     ("PostProcessing/MLAAEdgeMaskCompute", "main"),
     ("PostProcessing/MLAALineLengthCompute", "main"),
     ("PostProcessing/MLAABlendCompute", "main"),

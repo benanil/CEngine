@@ -19,6 +19,11 @@
 #define SHADOW_MAP_SIZE            (1024u * 2u)
 #endif
 #define SHADOW_CASCADE_COUNT       3u
+#define SKY_ENV_WIDTH              128u /* sky environment for image based lighting (SkyEnvironmentCompute.hlsl), plain equirect */
+#define SKY_ENV_HEIGHT             64u
+#define SKY_ENV_MIP_COUNT          5u   /* 128x64 down to 8x4, roughness picks the mip. one 16x16 group reduction */
+#define SKY_IRRADIANCE_WIDTH       32u  /* cosine convolved sky, the diffuse ambient (SkyIrradianceCompute.hlsl) */
+#define SKY_IRRADIANCE_HEIGHT      16u
 #define SSR_MIP_COUNT              5u /* half res reflection + 4 box filtered mips, written by one 16x16 group pass (SSRCompute.hlsl) */
 #define SKY_PANORAMA_WIDTH         512u /* IS_MOBILE sky panorama (SkyPanoramaCompute.hlsl), 1 MB of rgba16f */
 #define SKY_PANORAMA_HEIGHT        256u

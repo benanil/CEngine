@@ -85,6 +85,8 @@ void DrawGraphicsWindow(bool* open)
                     UISliderFloatValue("Hour", &settings->timeOfDay, 0.0f, 24.0f, 2);
                     UISliderFloatValue("Day length (s)", &settings->dayLengthSeconds, 0.0f, 1200.0f, 0);
                 }
+                UISliderFloatValue("Sky diffuse" , &settings->skyDiffuseIntensity , 0.0f, 2.0f, 2);
+                UISliderFloatValue("Sky specular", &settings->skySpecularIntensity, 0.0f, 2.0f, 2);
             }
             if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorLightHeader"), "Lights", GraphicsSection_Lights)) {
                 RenderLightDebugInfo lightInfo = RendererGetLightDebugInfo();

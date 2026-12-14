@@ -10,6 +10,10 @@
 //   SamplerState                          ShadowSampler;
 //   StructuredBuffer<ShadowCascadeBuffer> sShadowCascades;
 //   StructuredBuffer<LightGPU>            sLights;
+//   Texture2D<float4>                     SkyIrradiance;        (SkyIrradianceCompute.hlsl)
+//   SamplerState                          SkyIrradianceSampler;
+
+#include "SkyEnvironment.hlsl"
 
 #define VERTEX_SHADOW_BIAS 0.0001f
 #define VERTEX_LIGHT_SCALE 0.25f // about the 1/PI diffuse term of the PBR surfaces
@@ -18,7 +22,8 @@
 cbuffer vertex_lighting : register(b1, space1)
 {
     float4 uSunDirection;    // xyz sun or moon direction
-    float4 uSunColor;        // rgb direct light scale, w ambient scale
+    float4 uSunColor;        // rgb direct light scale, w day / ambient scale (glow)
+    float4 uSkyLight;        // x sky diffuse scale
     uint4  uLightCount;      // x number of entries in uLightIndices
     uint4  uLightIndices[4]; // VERTEX_LIGHT_COUNT indices into sLights
 };
@@ -44,6 +49,12 @@ float VertexSunShadow(float3 pos, float viewDepth)
     float size = float(max(width >> cascade, 1u));
     return ShadowCompareBilinear(ShadowMap, ShadowSampler, uv, size, float(cascade), proj.z - VERTEX_SHADOW_BIAS);
 #endif
+}
+
+// diffuse sky light arriving along direction n, same source as the forward shaders' ambient
+float3 VertexSkyLight(float3 n)
+{
+    return SampleSkyIrradiance(SkyIrradiance, SkyIrradianceSampler, n) * uSkyLight.x;
 }
 
 float3 VertexLocalLights(float3 worldPos)

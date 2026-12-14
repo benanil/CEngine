@@ -32,11 +32,13 @@ cbuffer vs_params : register(b0, space1)
 };
 
 // vertex stage: sampled textures come first, storage buffers after them
-Texture2D<float> ShadowMap     : register(t0);
-SamplerState     ShadowSampler : register(s0);
-StructuredBuffer<TerrainGrassChunkInfo> Chunks : register(t1);
-StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t2);
-StructuredBuffer<LightGPU> sLights : register(t3);
+Texture2D<float>  ShadowMap            : register(t0);
+Texture2D<float4> SkyIrradiance        : register(t1); // SkyIrradianceCompute.hlsl
+SamplerState      ShadowSampler        : register(s0);
+SamplerState      SkyIrradianceSampler : register(s1);
+StructuredBuffer<TerrainGrassChunkInfo> Chunks : register(t2);
+StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t3);
+StructuredBuffer<LightGPU> sLights : register(t4);
 
 #include "VertexLighting.hlsl"
 
@@ -120,7 +122,7 @@ VSOutput vert(VSInput input)
     float shadow  = VertexSunShadow(lightSample, -camPos.z);
     float NdotL   = clamp(uSunDirection.y, 0.2, 1.0);
     // ambient dims a little too, otherwise shadowed grass glows next to the shadowed terrain
-    float3 ambient = float3(0.35, 0.42, 0.50) * uSunColor.w * lerp(0.6, 1.0, shadow);
+    float3 ambient = VertexSkyLight(float3(0.0, 1.0, 0.0)) * lerp(0.6, 1.0, shadow); // blades face every way, the sky above dominates
     float3 diffuse = float3(1.0, 0.98, 0.90) * NdotL * uSunColor.rgb * shadow;
     // blades have no normal to bend the glow with, and it grows toward the tip
     float glow = SubsurfaceScatter(uCameraTime.xyz - lightSample, normalize(uSunDirection.xyz), float3(0.0, 0.0, 0.0));

@@ -35,7 +35,8 @@ cbuffer ps_params : register(b0, space3)
     uint2  uOutputSize;
     uint   uTilesX;
     uint   uTileSize;
-    float4 uSunColor; // rgb direct light scale, w ambient scale
+    float4 uSunColor; // rgb direct light scale, w day / ambient scale (leaf glow)
+    float4 uSkyLight; // x sky diffuse scale (includes the scene's ambient boost), y sky specular scale
 };
 
 StructuredBuffer<Entity>         sEntities          : register(t0);
@@ -55,21 +56,24 @@ Texture2DArray<float>  SpotShadowTexture      : register(t5, space2);
 Texture2D<float>       AmbientOcclusion       : register(t6, space2);
 Texture2D<float>       ContactShadow          : register(t7, space2);
 Texture2D<float4>      Reflection             : register(t8, space2); // SSRCompute.hlsl, rgb premultiplied by confidence a
+Texture2D<float4>      SkyEnvironment         : register(t9, space2);  // SkyEnvironmentCompute.hlsl, roughness mips
+Texture2D<float4>      SkyIrradiance          : register(t10, space2); // SkyIrradianceCompute.hlsl, diffuse ambient
 SamplerState           Sampler                : register(s0, space2);
 SamplerState           ShadowSampler          : register(s3, space2);
 SamplerState           PointShadowSampler     : register(s4, space2);
 SamplerState           SpotShadowSampler      : register(s5, space2);
 SamplerState           ReflectionSampler      : register(s8, space2); // trilinear clamp, the mip is the blur
+SamplerState           SkyEnvSampler          : register(s9, space2);  // trilinear, u repeats, v clamps
 
 // Fragment storage buffers (space2), packed after the 8 sampled textures.
-StructuredBuffer<MaterialGPU>        sMaterials          : register(t9, space2);
-StructuredBuffer<TextureDescriptor>  sTextureDescriptors : register(t10, space2);
-StructuredBuffer<LightGPU>           sLights             : register(t11, space2);
-StructuredBuffer<uint2>              sLightGrid          : register(t12, space2);
-StructuredBuffer<uint>               sLightIndex         : register(t13, space2);
-StructuredBuffer<PointShadowMatrix>  PointShadowMatrices : register(t14, space2);
-StructuredBuffer<PointShadowMatrix>  SpotShadowMatrices  : register(t15, space2);
-StructuredBuffer<ShadowCascadeBuffer> sShadowCascades    : register(t16, space2);
+StructuredBuffer<MaterialGPU>        sMaterials          : register(t11, space2);
+StructuredBuffer<TextureDescriptor>  sTextureDescriptors : register(t12, space2);
+StructuredBuffer<LightGPU>           sLights             : register(t13, space2);
+StructuredBuffer<uint2>              sLightGrid          : register(t14, space2);
+StructuredBuffer<uint>               sLightIndex         : register(t15, space2);
+StructuredBuffer<PointShadowMatrix>  PointShadowMatrices : register(t16, space2);
+StructuredBuffer<PointShadowMatrix>  SpotShadowMatrices  : register(t17, space2);
+StructuredBuffer<ShadowCascadeBuffer> sShadowCascades    : register(t18, space2);
 
 #include "LocalLights.hlsl"
 
@@ -245,8 +249,18 @@ float4 frag(VSOutput input) : SV_Target0
 #endif
     color += AccumulateClusterLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
                                      worldPos, ao, uv, input.viewDepth);
+#ifdef TRANSPARENT_SHADING
+    // tex_ssr was traced from the opaque surface behind this one (the prepass has no transparents),
+    // its reflection would be the wrong one: the sky environment alone is the specular ambient
+    float4 reflection = float4(0.0f, 0.0f, 0.0f, 0.0f);
+#else
     float4 reflection = Reflection.SampleLevel(ReflectionSampler, uv, ScreenSpaceReflectionLod(saturate(roughness)));
-    color += ApplyScreenSpaceReflection(reflection, float3(baseColor), N, viewDir, metallic, saturate(roughness), ao);
+#endif
+    float3 V = normalize(viewDir);
+    color += ApplyAmbientLighting(float3(baseColor), N, viewDir, metallic, saturate(roughness), ao,
+                                  SampleSkyIrradiance(SkyIrradiance, SkyEnvSampler, N),
+                                  SampleSkySpecular(SkyEnvironment, SkyEnvSampler, N, V, saturate(roughness)),
+                                  reflection, uSkyLight.xy);
     #if LOD_VISUALIZE == 1
     color[min(input.lod, 3)] += .2;
     #endif

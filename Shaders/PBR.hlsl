@@ -3,6 +3,7 @@
 
 #include "Math.hlsl"
 #include "../Include/RenderLimits.h"
+#include "SkyEnvironment.hlsl"
 
 #ifndef PBR_DEBUG_OUTPUT
     #define PBR_DEBUG_OUTPUT 0
@@ -93,6 +94,7 @@ float3 DecodeNormalRG(float2 normalRG)
 
 float3 ApplyPBRLight(float3 albedo, float3 normal, float3 viewDir, float metallic, float perceptualRoughness, float3 radiance, float3 lightDir);
 
+// direct sun / moon light only, the ambient comes from ApplyAmbientLighting. sunLight.w is unused here
 float3 ApplyPBR(float3 albedo, float3 normal, float3 viewDir, float metallic, float perceptualRoughness, float shadow, float ao, float3 lightDir, float4 sunLight)
 {
     normal    = normalize(normal);
@@ -112,8 +114,7 @@ float3 ApplyPBR(float3 albedo, float3 normal, float3 viewDir, float metallic, fl
     // before applying visibility to direct BRDF terms, otherwise blocked specular leaks.
     float directShadow = saturate((shadow - 0.2f) * 1.25f);
     float3 direct = ApplyPBRLight(albedo, normal, viewDir, metallic, perceptualRoughness, radiance, lightDir) * directShadow;
-    float3 ambient = albedo * 0.10f * saturate(ao) * sunLight.w;
-    return ambient + direct;
+    return direct;
 }
 
 // Karis' analytic fit of the split sum environment BRDF
@@ -140,16 +141,35 @@ float ScreenSpaceReflectionLod(float perceptualRoughness)
     return sqrt(t) * float(SSR_MIP_COUNT - 1u); // the blur reads wider than the lobe early, sqrt spends more mips there
 }
 
-// reflection: SSRCompute.hlsl output sampled at ScreenSpaceReflectionLod, rgb radiance premultiplied
-// by its confidence in a. past SSR_ROUGHNESS_FADE_START even the blurriest mip is too sharp, it fades out
-float3 ApplyScreenSpaceReflection(float4 reflection, float3 albedo, float3 normal, float3 viewDir,
-                                  float metallic, float perceptualRoughness, float ao)
+// Lagarde's specular occlusion from ambient occlusion: grazing and rough lobes see more of the open sky
+float SpecularOcclusion(float NoV, float ao, float perceptualRoughness)
 {
-    float fade = 1.0f - smoothstep(SSR_ROUGHNESS_FADE_START, SSR_ROUGHNESS_FADE_END, perceptualRoughness);
-    if (fade * reflection.a <= 0.0f) return float3(0.0f, 0.0f, 0.0f);
-    float NoV = saturate(abs(dot(normalize(normal), normalize(viewDir))));
-    float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, saturate(metallic));
-    return reflection.rgb * EnvBRDFApprox(f0, perceptualRoughness, NoV) * fade * saturate(ao);
+    float roughness = PerceptualRoughnessToRoughness(perceptualRoughness);
+    return saturate(pow(NoV + ao, exp2(-16.0f * roughness - 1.0f)) - 1.0f + ao);
+}
+
+// ambient light: sky diffuse plus specular, where the specular takes the screen space reflection
+// where it found a hit and the sky environment elsewhere.
+// irradiance: SampleSkyIrradiance, envRadiance: SampleSkySpecular.
+// reflection: SSRCompute.hlsl sampled at ScreenSpaceReflectionLod (rgb premultiplied by confidence a),
+// zero where the shader has none. past SSR_ROUGHNESS_FADE_START the reflection hands over to the sky.
+// skyLight: x diffuse scale (artistic, the engine's sun is far brighter than its sky), y specular scale
+float3 ApplyAmbientLighting(float3 albedo, float3 normal, float3 viewDir, float metallic, float perceptualRoughness, float ao,
+                            float3 irradiance, float3 envRadiance, float4 reflection, float2 skyLight)
+{
+    float3 N = normalize(normal);
+    float3 V = normalize(viewDir);
+    float NoV = saturate(abs(dot(N, V)));
+    metallic = saturate(metallic);
+    ao = saturate(ao);
+    float3 diffuse = albedo * (1.0f - metallic) * irradiance * (ao * skyLight.x);
+
+    float ssrFade = 1.0f - smoothstep(SSR_ROUGHNESS_FADE_START, SSR_ROUGHNESS_FADE_END, perceptualRoughness);
+    float ssrWeight = saturate(reflection.a * ssrFade);
+    float3 specularRadiance = reflection.rgb * ssrFade + envRadiance * (skyLight.y * (1.0f - ssrWeight));
+    float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, metallic);
+    float3 specular = specularRadiance * EnvBRDFApprox(f0, perceptualRoughness, NoV) * SpecularOcclusion(NoV, ao, perceptualRoughness);
+    return diffuse + specular;
 }
 
 float3 ApplyPBRLight(float3 albedo, float3 normal, float3 viewDir, float metallic, float perceptualRoughness, float3 radiance, float3 lightDir)

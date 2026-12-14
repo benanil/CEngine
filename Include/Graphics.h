@@ -308,6 +308,7 @@ typedef struct RenderState
     SDL_GPUSampler*          hiZSampler;
     SDL_GPUSampler*          linearClampSampler;      // bilinear, clamp to edge (post process gathers)
     SDL_GPUSampler*          linearMipClampSampler;   // trilinear, clamp to edge (SSR mip chain, the mip is the blur)
+    SDL_GPUSampler*          skyEnvSampler;           // trilinear, u repeats around the azimuth, v clamps at the poles
     SDL_GPUSampler*          shadowSampler;
     SDL_GPUBuffer*           indexBuffer;
     SDL_GPUBuffer*           lineBuffer;
@@ -331,6 +332,8 @@ typedef struct RenderState
     RenderSetShared          skinned;
     RenderSetShared          surface;
     SDL_GPUTexture*          skyNoise3D;
+    SDL_GPUTexture*          skyEnvironment; // SKY_ENV_WIDTH x HEIGHT equirect sky radiance + SKY_ENV_MIP_COUNT-1 blur mips (image based lighting)
+    SDL_GPUTexture*          skyIrradiance;  // cosine convolved skyEnvironment, the diffuse ambient
     SDL_GPUTexture*          skyPanorama; // IS_MOBILE: sky and clouds per direction, the composite reads it
     SDL_GPUSampleCount       sceneSampleCount;
     u32                      numLights;

@@ -416,6 +416,10 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
     GraphicsApplyVSync();
 
     g_RenderState.skyNoise3D = CreateNoise3DTexture(64u);
+    g_RenderState.skyEnvironment = CreateTexture2D(SKY_ENV_WIDTH, SKY_ENV_HEIGHT, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE,
+                                                   TEX_SMP_CNT1, SKY_ENV_MIP_COUNT, "Sky Environment");
+    g_RenderState.skyIrradiance  = CreateTexture2D(SKY_IRRADIANCE_WIDTH, SKY_IRRADIANCE_HEIGHT, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE,
+                                                   TEX_SMP_CNT1, 1u, "Sky Irradiance");
 #ifdef IS_MOBILE
     g_RenderState.skyPanorama = CreateTexture2D(SKY_PANORAMA_WIDTH, SKY_PANORAMA_HEIGHT, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE,
                                                 SDL_GPU_SAMPLECOUNT_1, 1u, "Sky Panorama");
@@ -1173,6 +1177,8 @@ void GraphicsDestroy()
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_spot_shadow_depth);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_spot_shadow_color);
     SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.skyNoise3D);
+    SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.skyEnvironment);
+    SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.skyIrradiance);
     if (g_RenderState.skyPanorama) SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.skyPanorama);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_froxel_scatter[0]);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_froxel_scatter[1]);

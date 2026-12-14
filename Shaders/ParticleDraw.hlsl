@@ -29,11 +29,13 @@ cbuffer ps_params : register(b0, space3)
 // vertex stage: sampled textures come first, storage buffers after them
 Texture2D<float>           ShadowMap     : register(t0);
 SamplerState               ShadowSampler : register(s0);
-StructuredBuffer<uint4>    particles : register(t1); // 3 uint4 per particle
-StructuredBuffer<uint>     aliveList : register(t2);
-StructuredBuffer<uint2>    atlasRects : register(t3); // u16x4 pixel rect per texture: x | y << 16, w | h << 16
-StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t4);
-StructuredBuffer<LightGPU> sLights : register(t5);
+Texture2D<float4>          SkyIrradiance        : register(t1); // SkyIrradianceCompute.hlsl
+SamplerState               SkyIrradianceSampler : register(s1);
+StructuredBuffer<uint4>    particles : register(t2); // 3 uint4 per particle
+StructuredBuffer<uint>     aliveList : register(t3);
+StructuredBuffer<uint2>    atlasRects : register(t4); // u16x4 pixel rect per texture: x | y << 16, w | h << 16
+StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t5);
+StructuredBuffer<LightGPU> sLights : register(t6);
 
 #include "VertexLighting.hlsl"
 
@@ -101,7 +103,8 @@ VSOutput vert(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
     if ((p.flags & PARTICLE_FLAG_ADDITIVE) == 0u && lifeParams.w < f16(1.5))
     {
         float shadow = VertexSunShadow(p.position, -viewPos.z);
-        lighting = float3(0.40, 0.45, 0.52) * uSunColor.w
+        // a puff is lit from all around: mostly the sky above, some light bounced off the ground below
+        lighting = VertexSkyLight(float3(0.0, 1.0, 0.0)) * 0.75 + VertexSkyLight(float3(0.0, -1.0, 0.0)) * 0.25
                  + float3(0.65, 0.62, 0.55) * uSunColor.rgb * shadow
                  + VertexLocalLights(p.position);
     }

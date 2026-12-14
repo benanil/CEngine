@@ -626,6 +626,12 @@
 							<File>
 								<Path>Shaders/PostProcessing/SSRCompute.hlsl</Path>
 							</File>
+							<File>
+								<Path>Shaders/PostProcessing/SkyEnvironmentCompute.hlsl</Path>
+							</File>
+							<File>
+								<Path>Shaders/PostProcessing/SkyIrradianceCompute.hlsl</Path>
+							</File>
 						</Children>
 					</Folder>
 					<Folder>
@@ -787,6 +793,9 @@
 					</File>
 					<File>
 						<Path>Shaders/DrawInstance.hlsl</Path>
+					</File>
+					<File>
+						<Path>Shaders/SkyEnvironment.hlsl</Path>
 					</File>
 				</Children>
 			</Folder>

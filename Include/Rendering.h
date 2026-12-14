@@ -43,6 +43,8 @@ typedef struct RenderSettings_
     f32 ssrMaxDistance;   // world meters a reflection ray travels
     f32 ssrThickness;     // how far behind a surface a hit may land, as a fraction of its view depth
     f32 ssrIntensity;
+    f32 skyDiffuseIntensity;  // sky irradiance scale for the diffuse ambient, the engine's sun is far brighter than its sky
+    f32 skySpecularIntensity; // sky environment scale for the specular ambient, 1 matches the visible sky and SSR
     f32 mlaaThreshold;
     f32 bloomThreshold;
     f32 bloomKnee;

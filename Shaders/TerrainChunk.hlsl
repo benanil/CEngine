@@ -19,16 +19,19 @@ Texture2DArray<float> PointShadowTexture : register(t4, space2);
 Texture2DArray<float> SpotShadowTexture  : register(t5, space2);
 Texture2D<float> AmbientOcclusion    : register(t6, space2);
 Texture2D<float> ContactShadow       : register(t7, space2);
+Texture2D<float4> SkyEnvironment    : register(t8, space2); // SkyEnvironmentCompute.hlsl, roughness mips
+Texture2D<float4> SkyIrradiance     : register(t9, space2); // SkyIrradianceCompute.hlsl, diffuse ambient
 SamplerState Sampler                 : register(s0, space2);
 SamplerState ShadowSampler           : register(s3, space2);
 SamplerState PointShadowSampler      : register(s4, space2);
 SamplerState SpotShadowSampler       : register(s5, space2);
+SamplerState SkyEnvSampler         : register(s8, space2); // trilinear, u repeats, v clamps
 
-StructuredBuffer<LightGPU>          sLights             : register(t8, space2);
-StructuredBuffer<uint2>             sLightGrid          : register(t9, space2);
-StructuredBuffer<uint>              sLightIndex         : register(t10, space2);
-StructuredBuffer<PointShadowMatrix> PointShadowMatrices : register(t11, space2);
-StructuredBuffer<PointShadowMatrix> SpotShadowMatrices  : register(t12, space2);
+StructuredBuffer<LightGPU>          sLights             : register(t10, space2);
+StructuredBuffer<uint2>             sLightGrid          : register(t11, space2);
+StructuredBuffer<uint>              sLightIndex         : register(t12, space2);
+StructuredBuffer<PointShadowMatrix> PointShadowMatrices : register(t13, space2);
+StructuredBuffer<PointShadowMatrix> SpotShadowMatrices  : register(t14, space2);
 
 #include "LocalLights.hlsl"
 
@@ -71,6 +74,7 @@ cbuffer ps_params : register(b0, space3)
     uint   uTilesX;
     uint   uTileSize;
     float4 uSunColor; // rgb direct light scale, w ambient scale
+    float4 uSkyLight; // x sky diffuse scale, y sky specular scale
 };
 
 int DecodeS16(uint v) {
@@ -207,8 +211,12 @@ float4 frag(VSOutput i) : SV_Target0
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0);
     
     float3 color = ApplyPBR(baseColor, shadingN, viewDir, metallic, roughness,
-                            shadow, ao, uSunDirection.xyz, float4(uSunColor.rgb, uSunColor.w * 2.0f));
-    color += baseColor * (0.08 + saturate(shadingN.y) * 0.08) * uSunColor.w;
+                            shadow, ao, uSunDirection.xyz, uSunColor);
+    // terrain has no screen space reflection, the sky environment is its whole specular ambient
+    color += ApplyAmbientLighting(baseColor, shadingN, viewDir, metallic, roughness, ao,
+                                  SampleSkyIrradiance(SkyIrradiance, SkyEnvSampler, shadingN),
+                                  SampleSkySpecular(SkyEnvironment, SkyEnvSampler, shadingN, normalize(viewDir), roughness),
+                                  float4(0.0f, 0.0f, 0.0f, 0.0f), uSkyLight.xy);
     color += AccumulateClusterLights(baseColor, shadingN, viewDir, metallic, roughness,
                                      i.worldPos, ao, uv, i.viewDepth);
     return float4(color, 1.0);

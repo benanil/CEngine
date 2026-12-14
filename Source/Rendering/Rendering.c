@@ -118,6 +118,8 @@ RenderSettings RenderSettingsDefaults()
         .ssrMaxDistance              = 30.0f,
         .ssrThickness                = 0.1f,
         .ssrIntensity                = 0.5f,
+        .skyDiffuseIntensity         = 0.25f, // ~ the old flat 0.10 * albedo ambient under a clear noon sky
+        .skySpecularIntensity        = 1.0f,
         .mlaaThreshold               = 0.08f,
         .bloomThreshold              = 0.9f,
         .bloomKnee                   = 0.5f,
@@ -1169,6 +1171,7 @@ void Render(void)
         DispatchHBAOCompute(passCmd, g_RenderSettings.enableHBAO, renderW, renderH);
         DispatchContactShadowsCompute(passCmd, g_RenderSettings.enableContactShadows, viewProj, renderW, renderH);
         DispatchSSRCompute(passCmd, g_RenderSettings.enableSSR, viewProj, renderW, renderH); // reads last frame's tex_scene
+        DispatchSkyEnvironmentCompute(passCmd); // the forward ambient reads this frame's sky
         // lights off: every cluster list stays empty
         DispatchBuildLightGridCompute(passCmd, renderW, renderH, forwardLocalLights ? g_RenderState.numLights : 0u);
         SDL_PopGPUDebugGroup(passCmd);
@@ -1372,6 +1375,7 @@ void DestroyPipeline(void)
     if (g_RenderState.hiZSampler)               SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.hiZSampler);
     if (g_RenderState.linearClampSampler)       SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.linearClampSampler);
     if (g_RenderState.linearMipClampSampler)    SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.linearMipClampSampler);
+    if (g_RenderState.skyEnvSampler)            SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.skyEnvSampler);
     if (g_RenderState.shadowSampler)            SDL_ReleaseGPUSampler(g_GPUDevice, g_RenderState.shadowSampler);
     if (GetActiveScene()) Scene_Destroy(GetActiveScene());
     TextureSystem_DestroyDevice();

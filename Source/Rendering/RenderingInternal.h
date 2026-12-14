@@ -109,6 +109,8 @@ extern SDL_GPUComputePipeline* g_HBAOComputePipeline;
 extern SDL_GPUComputePipeline* g_HBAOBlurComputePipeline;
 extern SDL_GPUComputePipeline* g_ContactShadowsComputePipeline;
 extern SDL_GPUComputePipeline* g_SSRComputePipeline;
+extern SDL_GPUComputePipeline* g_SkyEnvironmentComputePipeline;
+extern SDL_GPUComputePipeline* g_SkyIrradianceComputePipeline;
 extern SDL_GPUComputePipeline* g_MLAAEdgeMaskComputePipeline;
 extern SDL_GPUComputePipeline* g_MLAALineLengthComputePipeline;
 extern SDL_GPUComputePipeline* g_MLAABlendComputePipeline;
@@ -143,6 +145,7 @@ typedef struct VertexLighting_
 {
     f32 sunDirection[4];
     f32 sunColor[4];
+    f32 skyLight[4]; // x sky diffuse scale
     u32 lightCount[4];
     u32 lightIndices[VERTEX_LIGHT_COUNT];
 } VertexLighting;
@@ -188,6 +191,9 @@ void DispatchHBAOCompute(SDL_GPUCommandBuffer* cmd, bool enabled, u32 width, u32
 void DispatchContactShadowsCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4x4 viewProj, u32 width, u32 height);
 // half res reflections into tex_ssr from last frame's tex_scene. run after the normal reconstruct, before the forward pass
 void DispatchSSRCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4x4 viewProj, u32 width, u32 height);
+// sky image based lighting: g_RenderState.skyEnvironment (+ blur mips) and skyIrradiance from this frame's sky.
+// run before the forward pass, which reads both for the ambient
+void DispatchSkyEnvironmentCompute(SDL_GPUCommandBuffer* cmd);
 void DispatchReconstructNormalCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj, u32 width, u32 height);
 void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, u32 numLights);
 // updates g_RenderState.exposureBuffer: exposure from last frame's PostSPD luminance sums, dof focus and CoC

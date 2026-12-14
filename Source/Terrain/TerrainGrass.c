@@ -451,8 +451,11 @@ static void TerrainGrassDraw(TerrainGrassState* tg, SDL_GPUCommandBuffer* cmd, S
     SDL_BindGPUGraphicsPipeline(pass, pipeline);
     SDL_GPUBufferBinding instanceBinding = { tg->grassBuffer, 0 };
     SDL_BindGPUVertexBuffers(pass, 0, &instanceBinding, 1);
-    SDL_GPUTextureSamplerBinding shadowTex = { .texture = g_WindowState.tex_shadow_color, .sampler = g_RenderState.shadowSampler };
-    SDL_BindGPUVertexSamplers(pass, 0, &shadowTex, 1);
+    SDL_GPUTextureSamplerBinding vertexTextures[2] = {
+        { .texture = g_WindowState.tex_shadow_color, .sampler = g_RenderState.shadowSampler },
+        { .texture = g_RenderState.skyIrradiance,    .sampler = g_RenderState.skyEnvSampler }
+    };
+    SDL_BindGPUVertexSamplers(pass, 0, vertexTextures, 2);
     SDL_GPUBuffer* storage[3] = { tg->chunkBuffer, g_RenderState.shadowCascadeBuffer, g_RenderState.lightBuffer };
     SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 3);
     SDL_GPUTextureSamplerBinding grassTex = { .texture = tg->grassLayers.handle, .sampler = g_RenderState.sampler };

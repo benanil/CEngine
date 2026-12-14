@@ -681,13 +681,16 @@ void Particles_Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
     ParticleViewParams params = { .view = g_Camera.view, .proj = g_Camera.projection };
     mat4x4 invProj = M44Inverse(g_Camera.projection);
     SDL_GPUBuffer* storage[5] = { gPoolBuffer, gAliveBuffer, gRectBuffer, g_RenderState.shadowCascadeBuffer, g_RenderState.lightBuffer };
-    SDL_GPUTextureSamplerBinding shadowMap = { .texture = g_WindowState.tex_shadow_color, .sampler = g_RenderState.shadowSampler };
+    SDL_GPUTextureSamplerBinding vertexTextures[2] = {
+        { .texture = g_WindowState.tex_shadow_color, .sampler = g_RenderState.shadowSampler },
+        { .texture = g_RenderState.skyIrradiance,    .sampler = g_RenderState.skyEnvSampler }
+    };
     SDL_GPUTextureSamplerBinding samplers[2] = {
         { .texture = gAtlasTexture,                .sampler = gAtlasSampler },
         { .texture = g_WindowState.tex_hiz_depth,  .sampler = g_RenderState.hiZSampler }
     };
     SDL_BindGPUGraphicsPipeline(pass, gDrawPipeline);
-    SDL_BindGPUVertexSamplers(pass, 0, &shadowMap, 1);
+    SDL_BindGPUVertexSamplers(pass, 0, vertexTextures, 2);
     SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 5);
     SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
     SDL_PushGPUVertexUniformData(cmd, 0, &params, sizeof(params));

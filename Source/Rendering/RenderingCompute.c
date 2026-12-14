@@ -929,26 +929,23 @@ void DispatchDOFCompute(SDL_GPUCommandBuffer* cmd)
     SDL_EndGPUComputePass(pass);
 }
 
-void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj)
+// SkyParams cbuffer of SkyCompositeCompute, SkyPanoramaCompute and SkyEnvironmentCompute
+typedef struct SkyParams_
 {
-    WindowState* winstate = &g_WindowState;
-    if (!winstate->tex_color || !winstate->tex_scene || !winstate->tex_hiz_depth || !g_RenderState.skyNoise3D) {
-        AX_WARN("Sky composite resources are not ready");
-        return;
-    }
-    CHECK_CREATE(g_SkyCompositeComputePipeline, "Sky Composite Compute Pipeline");
+    u32 outputSize[2];
+    f32 time;
+    f32 cloudTime;
+    mat4x4 invViewProj;
+    f32 cameraPosition[4];
+    f32 sunDirection[4];
+    f32 fogColorDensity[4];
+    f32 fogParams[4];
+    f32 weather[4];
+} SkyParams;
 
-    struct {
-        u32 outputSize[2];
-        f32 time;
-        f32 cloudTime;
-        mat4x4 invViewProj;
-        f32 cameraPosition[4];
-        f32 sunDirection[4];
-        f32 fogColorDensity[4];
-        f32 fogParams[4];
-        f32 weather[4];
-    } params = {0};
+static SkyParams MakeSkyParams(u32 width, u32 height, mat4x4 viewProj)
+{
+    SkyParams params = {0};
     float3 sunDir = GetSkySunDirection();
     params.outputSize[0] = width;
     params.outputSize[1] = height;
@@ -963,6 +960,94 @@ void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
     params.sunDirection[2] = sunDir.z;
     params.sunDirection[3] = GetSkyHourAngle();
     GetFogParams(params.fogColorDensity, params.fogParams, params.weather);
+    return params;
+}
+
+#define SKY_ENV_UPDATE_FRAMES 4u        // cloud drift is slow, a refresh every few frames keeps up with it
+#define SKY_ENV_SUN_COS_CHANGE 0.99995f // ~0.6 degrees of sun movement forces a refresh (fast time of day)
+#define SKY_ENV_WEATHER_CHANGE 0.01f    // cloud coverage or fogginess change that forces a refresh
+
+// what the last sky environment was built from, a large enough change rebuilds it at once
+static struct
+{
+    SDL_GPUTexture* texture; // the environment it was written into, a recreated texture is empty
+    float3 sunDirection;
+    f32    weather[2];       // cloud coverage, fogginess
+    u32    framesSince;
+} gSkyEnvState;
+
+static bool SkyEnvironmentNeedsUpdate(void)
+{
+    float3 sun = GetSkySunDirection();
+    f32 fogColorDensity[4], fogParams[4], weather[4];
+    GetFogParams(fogColorDensity, fogParams, weather);
+    bool stale = gSkyEnvState.texture != g_RenderState.skyEnvironment ||
+                 ++gSkyEnvState.framesSince >= SKY_ENV_UPDATE_FRAMES ||
+                 F3Dot(sun, gSkyEnvState.sunDirection) < SKY_ENV_SUN_COS_CHANGE ||
+                 Absf32(weather[0] - gSkyEnvState.weather[0]) > SKY_ENV_WEATHER_CHANGE ||
+                 Absf32(weather[1] - gSkyEnvState.weather[1]) > SKY_ENV_WEATHER_CHANGE;
+    if (!stale) return false;
+    gSkyEnvState.texture      = g_RenderState.skyEnvironment;
+    gSkyEnvState.sunDirection = sun;
+    gSkyEnvState.weather[0]   = weather[0];
+    gSkyEnvState.weather[1]   = weather[1];
+    gSkyEnvState.framesSince  = 0u;
+    return true;
+}
+
+// Sky image based lighting: 128x64 sky + 4 blur mips in one dispatch, then a 32x16 cosine convolution
+// of mip 2. rebuilt every SKY_ENV_UPDATE_FRAMES frames, or at once when the sun or the weather moved,
+// so clouds, weather and time of day stay in sync with the visible sky
+void DispatchSkyEnvironmentCompute(SDL_GPUCommandBuffer* cmd)
+{
+    SDL_GPUTexture* env = g_RenderState.skyEnvironment;
+    SDL_GPUTexture* irradiance = g_RenderState.skyIrradiance;
+    if (!env || !irradiance || !g_RenderState.skyNoise3D) {
+        AX_WARN("Sky environment resources are not ready");
+        return;
+    }
+    if (!g_SkyEnvironmentComputePipeline || !g_SkyIrradianceComputePipeline) {
+        AX_WARN("Sky environment compute pipelines are missing");
+        return;
+    }
+    if (!SkyEnvironmentNeedsUpdate()) return; // expected most frames, the textures keep the last build
+    STATIC_ASSERT(SKY_ENV_MIP_COUNT == 5u, "SkyEnvironmentCompute.hlsl binds OutputMip0..4, update it with SKY_ENV_MIP_COUNT");
+    const u32 tile = 1u << (SKY_ENV_MIP_COUNT - 1u);
+    STATIC_ASSERT(SKY_ENV_WIDTH % (1u << (SKY_ENV_MIP_COUNT - 1u)) == 0u && SKY_ENV_HEIGHT % (1u << (SKY_ENV_MIP_COUNT - 1u)) == 0u,
+                  "the sky environment is reduced in whole 16x16 tiles");
+
+    // the camera only matters for the cloud parallax, the environment is per direction
+    SkyParams params = MakeSkyParams(SKY_ENV_WIDTH, SKY_ENV_HEIGHT, M44Multiply(g_Camera.view, g_Camera.projection));
+    SDL_GPUStorageTextureReadWriteBinding envOutputs[SKY_ENV_MIP_COUNT];
+    for (u32 mip = 0; mip < SKY_ENV_MIP_COUNT; mip++)
+        envOutputs[mip] = (SDL_GPUStorageTextureReadWriteBinding){ .texture = env, .mip_level = mip, .layer = 0, .cycle = mip == 0u };
+    SDL_GPUTextureSamplerBinding noise = { .texture = g_RenderState.skyNoise3D, .sampler = g_RenderState.sampler };
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, envOutputs, SKY_ENV_MIP_COUNT, NULL, 0);
+    SDL_BindGPUComputePipeline(pass, g_SkyEnvironmentComputePipeline);
+    SDL_BindGPUComputeSamplers(pass, 0, &noise, 1);
+    SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
+    SDL_DispatchGPUCompute(pass, SKY_ENV_WIDTH / tile, SKY_ENV_HEIGHT / tile, 1);
+    SDL_EndGPUComputePass(pass);
+
+    SDL_GPUStorageTextureReadWriteBinding irradianceOutput = { .texture = irradiance, .mip_level = 0, .layer = 0, .cycle = true };
+    SDL_GPUTextureSamplerBinding envInput = { .texture = env, .sampler = g_RenderState.skyEnvSampler };
+    pass = SDL_BeginGPUComputePass(cmd, &irradianceOutput, 1, NULL, 0);
+    SDL_BindGPUComputePipeline(pass, g_SkyIrradianceComputePipeline);
+    SDL_BindGPUComputeSamplers(pass, 0, &envInput, 1);
+    SDL_DispatchGPUCompute(pass, (SKY_IRRADIANCE_WIDTH + 7u) / 8u, (SKY_IRRADIANCE_HEIGHT + 7u) / 8u, 1);
+    SDL_EndGPUComputePass(pass);
+}
+
+void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj)
+{
+    WindowState* winstate = &g_WindowState;
+    if (!winstate->tex_color || !winstate->tex_scene || !winstate->tex_hiz_depth || !g_RenderState.skyNoise3D) {
+        AX_WARN("Sky composite resources are not ready");
+        return;
+    }
+    CHECK_CREATE(g_SkyCompositeComputePipeline, "Sky Composite Compute Pipeline");
+
+    SkyParams params = MakeSkyParams(width, height, viewProj);
 
 #ifdef IS_MOBILE
     // sky and clouds per direction into the small panorama, the composite takes one tap per pixel from it

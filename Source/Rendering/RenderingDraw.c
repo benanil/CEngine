@@ -70,6 +70,8 @@ static f32 GetWeatherTransmittance(void)
     return (1.0f - 0.75f * overcast) * (1.0f - 0.5f * Saturatef32(g_RenderSettings.fogginess));
 }
 
+#define TERRAIN_SKY_DIFFUSE_BOOST 3.0f // the terrain ambient was ~3x the mesh one before the sky light, keeps its look. grass and particles share it
+
 void GetRenderSunLight(f32 outColor[4])
 {
     f32 elevation = GetSkySunDirection().y;
@@ -94,6 +96,8 @@ void GetVertexLighting(VertexLighting* out)
     out->sunDirection[1] = sun.y;
     out->sunDirection[2] = sun.z;
     GetRenderSunLight(out->sunColor);
+    // grass and particles stand on the terrain, they share its sky light scale
+    out->skyLight[0] = g_RenderSettings.skyDiffuseIntensity * TERRAIN_SKY_DIFFUSE_BOOST;
     if (!g_RenderSettings.enableLocalLights) return;
 
     const u32 maxLights = IsMobilePlatform() ? VERTEX_LIGHT_COUNT / 4u : VERTEX_LIGHT_COUNT;
@@ -300,7 +304,7 @@ void RenderDepth(SDL_GPUCommandBuffer* cmd, const DepthPassContext* ctx)
     SDL_EndGPURenderPass(pass);
 }
 
-#define FORWARD_FRAGMENT_SAMPLERS 9u // SurfaceForward/SkinnedForward.hlsl t0..t8 in space2, the last one is tex_ssr
+#define FORWARD_FRAGMENT_SAMPLERS 11u // SurfaceForward/SkinnedForward.hlsl t0..t10 in space2: ..., tex_ssr, sky environment, sky irradiance
 
 // Forward+ opaque draw: same geometry/instancing, binds the forward
 // pipeline (single HDR target, depth test only) and the extra fragment resources the
@@ -391,10 +395,13 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
         u32 tilesX;
         u32 tileSize;
         f32 sunColor[4];
+        f32 skyLight[4]; // x sky diffuse scale with the ambient boost, y sky specular scale
     } fragmentParams = {0};
     GetRenderSunLight(fragmentParams.sunColor);
     const f32 ambient = fragmentParams.sunColor[3];
     fragmentParams.sunColor[3] = ambient * scene->ambientBoost;
+    fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * scene->ambientBoost;
+    fragmentParams.skyLight[1] = g_RenderSettings.skySpecularIntensity;
     fragmentParams.sunDirection[0] = sunDirection.x;
     fragmentParams.sunDirection[1] = sunDirection.y;
     fragmentParams.sunDirection[2] = sunDirection.z;
@@ -415,7 +422,9 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
         { .texture = g_WindowState.tex_spot_shadow_color, .sampler = g_RenderState.shadowSampler },
         { .texture = g_WindowState.tex_hbao_blur, .sampler = g_RenderState.sampler },
         { .texture = g_WindowState.tex_contact_shadow, .sampler = g_RenderState.sampler },
-        { .texture = g_WindowState.ssr_active ? g_WindowState.tex_ssr : g_WindowState.tex_ssr_off, .sampler = g_RenderState.linearMipClampSampler }
+        { .texture = g_WindowState.ssr_active ? g_WindowState.tex_ssr : g_WindowState.tex_ssr_off, .sampler = g_RenderState.linearMipClampSampler },
+        { .texture = g_RenderState.skyEnvironment, .sampler = g_RenderState.skyEnvSampler },
+        { .texture = g_RenderState.skyIrradiance,  .sampler = g_RenderState.skyEnvSampler }
     };
     SDL_GPUBuffer* fragmentBuffers[8] = {
         scene->textureSystem.materialBuffer,
@@ -488,6 +497,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
         foliageFragmentBuffers[0] = foliageScene->textureSystem.materialBuffer;
         foliageFragmentBuffers[1] = foliageScene->textureSystem.descriptorBuffer;
         fragmentParams.sunColor[3] = ambient * foliageScene->ambientBoost;
+        fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * foliageScene->ambientBoost;
 
         SDL_GPUGraphicsPipeline* foliagePipeline = g_RenderState.surface.forwardPipeline;
         if (g_RenderState.foliageDepthPipeline) // msaa, see InitForwardPipelines
@@ -523,6 +533,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     SplitForwardPass(&cmd, &pass, &color, &depth, GpuZone_Foliage);
 
     fragmentParams.sunColor[3] = ambient * scene->ambientBoost;
+    fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * scene->ambientBoost;
     SDL_PushGPUDebugGroup(cmd, "transparent");
     DrawRenderBufferForward(cmd, pass, false, scene, &scene->surfaceSet, &scene->surfaceBuffers, &scene->transparentDrawBuffers,
                             g_RenderState.transparentForwardPipeline, surfaceVertex, fragmentSamplers, fragmentBuffers,
@@ -600,7 +611,7 @@ void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 vi
     if (!tGetMaterialTextures(&albedo, &normal, &arm)) return;
 
     SDL_BindGPUGraphicsPipeline(pass, g_TerrainTrianglePipeline);
-    SDL_GPUTextureSamplerBinding samplers[8] = {
+    SDL_GPUTextureSamplerBinding samplers[10] = {
         { .texture = albedo, .sampler = g_RenderState.sampler },
         { .texture = normal, .sampler = g_RenderState.sampler },
         { .texture = arm,    .sampler = g_RenderState.sampler },
@@ -608,7 +619,9 @@ void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 vi
         { .texture = g_WindowState.tex_point_shadow_color, .sampler = g_RenderState.shadowSampler },
         { .texture = g_WindowState.tex_spot_shadow_color, .sampler = g_RenderState.shadowSampler },
         { .texture = g_WindowState.tex_hbao_blur, .sampler = g_RenderState.sampler },
-        { .texture = g_WindowState.tex_contact_shadow, .sampler = g_RenderState.sampler }
+        { .texture = g_WindowState.tex_contact_shadow, .sampler = g_RenderState.sampler },
+        { .texture = g_RenderState.skyEnvironment, .sampler = g_RenderState.skyEnvSampler },
+        { .texture = g_RenderState.skyIrradiance,  .sampler = g_RenderState.skyEnvSampler }
     };
     SDL_BindGPUFragmentSamplers(pass, 0, samplers, SDL_arraysize(samplers));
 
@@ -644,8 +657,11 @@ void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 vi
         u32 tilesX;
         u32 tileSize;
         f32 sunColor[4];
+        f32 skyLight[4]; // x sky diffuse scale, y sky specular scale
     } fragmentParams = {0};
     GetRenderSunLight(fragmentParams.sunColor);
+    fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * TERRAIN_SKY_DIFFUSE_BOOST;
+    fragmentParams.skyLight[1] = g_RenderSettings.skySpecularIntensity;
     fragmentParams.brushPosRadius[0] = g_TerrainBrushPosRadius[0];
     fragmentParams.brushPosRadius[1] = g_TerrainBrushPosRadius[1];
     fragmentParams.brushPosRadius[2] = g_TerrainBrushPosRadius[2];
