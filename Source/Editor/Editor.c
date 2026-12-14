@@ -13,8 +13,14 @@
 #include "Include/Scene.h"
 #include "Math/Color.h"
 #include "EditorInternal.h"
+#include "../UI/WindowButtonIcons.inl"
 
-// graphics editor collapsing sections, index into graphicsSectionOpen
+#define SCENE_VIEW_TITLE "Scene View"
+#define EDITOR_SETTINGS_PATH "EditorSettings.txt"
+#define EDITOR_UI_LAYOUT_PATH "EditorUI.txt"
+#define EDITOR_TAB_BAR_HEIGHT 40.0f
+
+// graphics editor collapsing sections, index into gEditor.GraphicsSectionOpen
 enum {
     GraphicsSection_Features,
     GraphicsSection_Sun,
@@ -32,58 +38,72 @@ extern WindowState g_WindowState;
 extern RenderState g_RenderState;
 extern SDL_Window* g_SDLWindow;
 extern Camera g_Camera;
+
 #ifdef __ANDROID__
 extern TerrainChunkDraw g_TerrainChunkDraws[]; // perf log below
 extern u32 g_NumTerrainChunkDraws;
 int AndroidProp(const char* name, int fallback); // Main.c, adb shell setprop debug.cengine.<name>
 #endif
 
-static bool editorOpen    = true;
-static bool sceneOpen     = false;
-static bool texturesOpen  = false;
-static bool settingsOpen  = false;
-static bool assetsOpen    = false;
-static bool consoleOpen   = false;
-static bool testOpen      = false;
-static bool sceneViewOpen = false; // closed = the scene fills the whole window like before
-static bool terrainOpen   = false;
-static bool importTestOpen = false;
-static bool audioOpen     = false;
-static bool particlesOpen = false;
-static bool treesOpen = false;
-static bool showFps = false;
+typedef struct Editor_
+{
+    bool GraphicsOpen;
+    bool SceneOpen;
+    bool TexturesOpen;
+    bool SettingsOpen;
+    bool AssetsOpen;
+    bool ConsoleOpen;
+    bool TestOpen;
+    bool SceneViewOpen; // closed = the scene fills the whole window like before
+    bool TerrainOpen;
+    bool ImportTestOpen;
+    bool AudioOpen;
+    bool ParticlesOpen;
+    bool TreesOpen;
+    bool ShowFps;
+    bool SettingsLoaded;
+    bool OpenLastScene;
+    bool ContinueLastUI;
+    bool GraphicsSectionOpen[GraphicsSection_Count];
 
-// scene view content rect from last frame's layout, the renderer sizes the scene to it
-static bool   sceneViewVisible;
-static float2 sceneViewContentPos;
-static float2 sceneViewContentSize;
-static UIImageData sceneViewImage;
-static Texture editorLogoTexture;
-static UIImageData editorLogoImage;
-static Texture editorMinimizeTexture;
-static Texture editorMaximizeTexture;
-static Texture editorRestoreTexture;
-static Texture editorCloseTexture;
-static UIImageData editorMinimizeImage;
-static UIImageData editorMaximizeImage;
-static UIImageData editorRestoreImage;
-static UIImageData editorCloseImage;
-static u32 editorMinimizePixels[64 * 64];
-static u32 editorMaximizePixels[64 * 64];
-static u32 editorRestorePixels[64 * 64];
-static u32 editorClosePixels[64 * 64];
-#define SCENE_VIEW_TITLE "Scene View"
+    // scene view content rect from last frame's layout, the renderer sizes the scene to it
+    bool        SceneViewVisible;
+    float2      SceneViewContentPos;
+    float2      SceneViewContentSize;
+    UIImageData SceneViewImage;
+    UIImageData LogoImage;
+    UIImageData MinimizeImage;
+    UIImageData MaximizeImage;
+    UIImageData RestoreImage;
+    UIImageData CloseImage;
+    Texture     LogoTexture;
+    Texture     MinimizeTexture;
+    Texture     MaximizeTexture;
+    Texture     RestoreTexture;
+    Texture     CloseTexture;
 
-#define EDITOR_SETTINGS_PATH "EditorSettings.txt"
-#define EDITOR_UI_LAYOUT_PATH "EditorUI.txt"
-#define EDITOR_TAB_BAR_HEIGHT 40.0f
+    u32              QualityIndex;
+    u32              TabBarButtonBoxCount;
+    f32              TabBarHitTestHeight;
+    Clay_BoundingBox TabBarButtonBoxes[16];
 
-#include "../UI/WindowButtonIcons.inl"
+    char LastScene[512];
+    u32  MinimizePixels[64 * 64];
+    u32  MaximizePixels[64 * 64];
+    u32  RestorePixels[64 * 64];
+    u32  ClosePixels[64 * 64];
+} Editor;
 
-static bool editorSettingsLoaded;
-static bool editorOpenLastScene;
-static bool editorContinueLastUI = true;
-static char editorLastScene[512] = { 0 };
+static Editor gEditor = {
+    .GraphicsOpen        = true,
+    .ContinueLastUI      = true,
+    .GraphicsSectionOpen = { [GraphicsSection_Features] = true },
+#ifdef IS_MOBILE
+    .QualityIndex        = 0u, // Main applies the Low preset on mobile
+#else
+    .QualityIndex        = 2u, // the startup defaults are High with msaa off
+#endif
+};
 
 static bool EditorLineStartsWith(const char* line, const char* prefix)
 {
@@ -97,19 +117,19 @@ static void EditorSettingsSave(void)
     char text[1200];
     char* p = text;
 
-    const char* openLine = editorOpenLastScene ? "open_last_scene 1\n" : "open_last_scene 0\n";
+    const char* openLine = gEditor.OpenLastScene ? "open_last_scene 1\n" : "open_last_scene 0\n";
     u32 openLen = (u32)StringLength(openLine);
     MemCopy(p, openLine, openLen); p += openLen;
 
-    const char* uiLine = editorContinueLastUI ? "continue_last_ui 1\n" : "continue_last_ui 0\n";
+    const char* uiLine = gEditor.ContinueLastUI ? "continue_last_ui 1\n" : "continue_last_ui 0\n";
     u32 uiLen = (u32)StringLength(uiLine);
     MemCopy(p, uiLine, uiLen); p += uiLen;
 
     const char* lastPrefix = "last_scene ";
     u32 prefixLen = (u32)StringLength(lastPrefix);
     MemCopy(p, lastPrefix, prefixLen); p += prefixLen;
-    u32 pathLen = Minu32((u32)StringLength(editorLastScene), 511u);
-    MemCopy(p, editorLastScene, pathLen); p += pathLen;
+    u32 pathLen = Minu32((u32)StringLength(gEditor.LastScene), 511u);
+    MemCopy(p, gEditor.LastScene, pathLen); p += pathLen;
     *p++ = '\n';
     
     const char* path = ConcatWithTempPath(EDITOR_SETTINGS_PATH, sizeof(EDITOR_SETTINGS_PATH));
@@ -120,8 +140,8 @@ static void EditorSettingsSave(void)
 
 static void EditorSettingsLoad(void)
 {
-    if (editorSettingsLoaded) return;
-    editorSettingsLoaded = true;
+    if (gEditor.SettingsLoaded) return;
+    gEditor.SettingsLoaded = true;
 
     uint64_t size = 0;
     const char* path = ConcatWithTempPath(EDITOR_SETTINGS_PATH, sizeof(EDITOR_SETTINGS_PATH));
@@ -137,15 +157,15 @@ static void EditorSettingsLoad(void)
         while (*end && *end != '\n' && *end != '\r') end++;
 
         if (EditorLineStartsWith(line, "open_last_scene "))
-            editorOpenLastScene = line[16] == '1';
+            gEditor.OpenLastScene = line[16] == '1';
         else if (EditorLineStartsWith(line, "continue_last_ui "))
-            editorContinueLastUI = line[17] == '1';
+            gEditor.ContinueLastUI = line[17] == '1';
         else if (EditorLineStartsWith(line, "last_scene "))
         {
             const char* value = line + 11;
-            u32 len = (u32)Minu64((u64)(end - value), sizeof(editorLastScene) - 1u);
-            MemCopy(editorLastScene, value, len);
-            editorLastScene[len] = '\0';
+            u32 len = (u32)Minu64((u64)(end - value), sizeof(gEditor.LastScene) - 1u);
+            MemCopy(gEditor.LastScene, value, len);
+            gEditor.LastScene[len] = '\0';
         }
 
         line = end;
@@ -158,9 +178,9 @@ void EditorSettingsSetLastScene(const char* path)
 {
     EditorSettingsLoad();
     if (!path) return;
-    u32 len = Minu32((u32)StringLength(path), sizeof(editorLastScene) - 1u);
-    MemCopy(editorLastScene, path, len);
-    editorLastScene[len] = '\0';
+    u32 len = Minu32((u32)StringLength(path), sizeof(gEditor.LastScene) - 1u);
+    MemCopy(gEditor.LastScene, path, len);
+    gEditor.LastScene[len] = '\0';
     EditorSettingsSave();
 }
 
@@ -252,7 +272,7 @@ static void WindowTestUI(void)
     static f32 exposure = 1.0f;
     static u32 customDataIndex;
 
-    if (!UIBeginWindow("Window Test", (float2){ 560.0f, 80.0f }, (float2){ 380.0f, 360.0f }, &testOpen, 0u)) return;
+    if (!UIBeginWindow("Window Test", (float2){ 560.0f, 80.0f }, (float2){ 380.0f, 360.0f }, &gEditor.TestOpen, 0u)) return;
 
     CLAY_TEXT(CLAY_STRING("Example floating window"), CLAY_TEXT_CONFIG({
         .fontSize = 22,
@@ -307,17 +327,10 @@ static void WindowTestUI(void)
     UIEndWindow();
 }
 
-#ifdef IS_MOBILE
-static u32 editorQualityIndex = 0u; // Main applies the Low preset on mobile
-#else
-static u32 editorQualityIndex = 2u; // the startup defaults are High with msaa off
-#endif
-static bool graphicsSectionOpen[GraphicsSection_Count] = { [GraphicsSection_Features] = true };
-
 static bool GraphicsSectionHeader(Clay_ElementId id, const char* label, u32 section)
 {
-    graphicsSectionOpen[section] ^= UICollapsingHeader(id, UIStr(label), graphicsSectionOpen[section]);
-    return graphicsSectionOpen[section];
+    gEditor.GraphicsSectionOpen[section] ^= UICollapsingHeader(id, UIStr(label), gEditor.GraphicsSectionOpen[section]);
+    return gEditor.GraphicsSectionOpen[section];
 }
 
 static void DrawGraphicsWindow()
@@ -325,7 +338,7 @@ static void DrawGraphicsWindow()
     RenderSettings* settings = &g_RenderSettings;
 
     Clay_ElementId windowID = (Clay_ElementId) { .id = StringToHash("Graphics Editor", 5381u) };
-    if (UIBeginWindowId(windowID,"Graphics Editor", (float2){ 18.0f, 18.0f }, (float2){ 500.0f, 760.0f }, &editorOpen, 0u))
+    if (UIBeginWindowId(windowID,"Graphics Editor", (float2){ 18.0f, 18.0f }, (float2){ 500.0f, 760.0f }, &gEditor.GraphicsOpen, 0u))
     {
         //UISpacing(CLAY_ID("GraphicsEditorDivider0"), 6.0f);
         // reserve the buttons row (38) plus the content child gap (12)
@@ -333,8 +346,8 @@ static void DrawGraphicsWindow()
             
             if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorFeatureHeader"), "Features", GraphicsSection_Features)) {
                 static const char* qualityOptions[] = { "Low", "Medium", "High", "Ultra" };
-                if (UIDropdown("Quality", qualityOptions, 4u, &editorQualityIndex))
-                    ApplyQualityPreset(editorQualityIndex);
+                if (UIDropdown("Quality", qualityOptions, 4u, &gEditor.QualityIndex))
+                    ApplyQualityPreset(gEditor.QualityIndex);
                 UICheckbox("Hi-Z occlusion culling", &settings->enableOcclusion);
                 UICheckbox("HBAO ambient occlusion", &settings->enableHBAO);
                 UICheckbox("Contact shadows", &settings->enableContactShadows);
@@ -468,7 +481,7 @@ static void DrawGraphicsWindow()
         }) {
             if (UIButton("Reset", (Clay_Dimensions){ 100.0f, 34.0f }, false))
             {
-                editorQualityIndex = 2u;
+                gEditor.QualityIndex = 2u;
                 *settings = RenderSettingsDefaults();
             }
         }
@@ -479,7 +492,7 @@ static void DrawGraphicsWindow()
 static void DrawSettingsWindow()
 {
     Clay_ElementId windowID = (Clay_ElementId) { .id = StringToHash("SettingsWindow", 5381u) };
-    if (UIBeginWindowId(windowID, "Settings", (float2) { 18.0f, 18.0f }, (float2) { 500.0f, 760.0f }, &settingsOpen, 0u))
+    if (UIBeginWindowId(windowID, "Settings", (float2) { 18.0f, 18.0f }, (float2) { 500.0f, 760.0f }, &gEditor.SettingsOpen, 0u))
     {
         EditorSettingsLoad();
 
@@ -487,16 +500,16 @@ static void DrawSettingsWindow()
             .fontSize = 18,
             .textColor = UIGetClayColor(UIColor_Text)
         }));
-        bool openLast = editorOpenLastScene;
+        bool openLast = gEditor.OpenLastScene;
         if (UICheckbox("Open last active scene on startup", &openLast))
         {
-            editorOpenLastScene = openLast;
+            gEditor.OpenLastScene = openLast;
             EditorSettingsSave();
         }
-        bool continueUI = editorContinueLastUI;
+        bool continueUI = gEditor.ContinueLastUI;
         if (UICheckbox("Continue from last UI", &continueUI))
         {
-            editorContinueLastUI = continueUI;
+            gEditor.ContinueLastUI = continueUI;
             EditorSettingsSave();
             
             if (continueUI)
@@ -513,7 +526,7 @@ static void DrawSettingsWindow()
             .fontSize = 13,
             .textColor = UIGetClayColor(UIColor_SubText)
         }));
-        CLAY_TEXT(UIStr(editorLastScene[0] ? editorLastScene : "None"), CLAY_TEXT_CONFIG({
+        CLAY_TEXT(UIStr(gEditor.LastScene[0] ? gEditor.LastScene : "None"), CLAY_TEXT_CONFIG({
             .fontSize = 13,
             .textColor = UIGetClayColor(UIColor_Text)
         }));
@@ -527,7 +540,7 @@ static void DrawSettingsWindow()
         }) {
             if (UIButtonFlags("Clear Last Scene", (Clay_Dimensions){ 140.0f, 30.0f }, false, UIButtonFlag_FitText))
             {
-                editorLastScene[0] = '\0';
+                gEditor.LastScene[0] = '\0';
                 EditorSettingsSave();
             }
         }
@@ -575,19 +588,19 @@ static void DrawSettingsWindow()
 
 static u32 EditorOpenWindowMask(void)
 {
-    return ((u32)editorOpen << 0) | ((u32)sceneOpen << 1) | ((u32)texturesOpen << 2) | ((u32)settingsOpen << 3) |
-           ((u32)assetsOpen << 4) | ((u32)consoleOpen << 5) | ((u32)testOpen << 6) | ((u32)sceneViewOpen << 7) |
-           ((u32)terrainOpen << 8) | ((u32)importTestOpen << 9) | ((u32)audioOpen << 10) | ((u32)particlesOpen << 11) | ((u32)treesOpen << 12);
+    return ((u32)gEditor.GraphicsOpen << 0) | ((u32)gEditor.SceneOpen << 1) | ((u32)gEditor.TexturesOpen << 2) | ((u32)gEditor.SettingsOpen << 3) |
+           ((u32)gEditor.AssetsOpen << 4) | ((u32)gEditor.ConsoleOpen << 5) | ((u32)gEditor.TestOpen << 6) | ((u32)gEditor.SceneViewOpen << 7) |
+           ((u32)gEditor.TerrainOpen << 8) | ((u32)gEditor.ImportTestOpen << 9) | ((u32)gEditor.AudioOpen << 10) | ((u32)gEditor.ParticlesOpen << 11) | ((u32)gEditor.TreesOpen << 12);
 }
 
 bool EditorSceneViewActive(void)
 {
-    return sceneViewVisible;
+    return gEditor.SceneViewVisible;
 }
 
 float2 EditorSceneViewOrigin(void)
 {
-    return sceneViewVisible ? sceneViewContentPos : (float2){ 0.0f, 0.0f };
+    return gEditor.SceneViewVisible ? gEditor.SceneViewContentPos : (float2){ 0.0f, 0.0f };
 }
 
 // mouse in ui units (window coordinates divided by the dpi scale)
@@ -605,7 +618,7 @@ static float2 EditorUIMouse(void)
 
 float2 EditorSceneMouse(void)
 {
-    if (!sceneViewVisible)
+    if (!gEditor.SceneViewVisible)
     {
         f32 mx, my;
         GetMousePos(&mx, &my);
@@ -618,10 +631,10 @@ float2 EditorSceneMouse(void)
 
 bool EditorSceneViewPointVisible(float2 point)
 {
-    if (!sceneViewVisible) return true;
-    if (point.x < sceneViewContentPos.x || point.y < sceneViewContentPos.y ||
-        point.x > sceneViewContentPos.x + sceneViewContentSize.x ||
-        point.y > sceneViewContentPos.y + sceneViewContentSize.y) return false;
+    if (!gEditor.SceneViewVisible) return true;
+    if (point.x < gEditor.SceneViewContentPos.x || point.y < gEditor.SceneViewContentPos.y ||
+        point.x > gEditor.SceneViewContentPos.x + gEditor.SceneViewContentSize.x ||
+        point.y > gEditor.SceneViewContentPos.y + gEditor.SceneViewContentSize.y) return false;
     Clay_ElementId windowID = { .id = StringToHash(SCENE_VIEW_TITLE, 5381u) };
     return UIWindowPointVisible(windowID, point);
 }
@@ -630,24 +643,24 @@ bool EditorSceneInteractAllowed(void)
 {
     float2 uiMouse = EditorUIMouse();
     f32 mx = uiMouse.x, my = uiMouse.y;
-    if (sceneViewVisible) return EditorSceneViewPointVisible((float2){ mx, my });
+    if (gEditor.SceneViewVisible) return EditorSceneViewPointVisible((float2){ mx, my });
     if (my < 42.0f) return false; // editor tab bar
     return !UIAnyWindowHovered();
 }
 
 static void DrawSceneViewWindow(void)
 {
-    sceneViewVisible = false;
+    gEditor.SceneViewVisible = false;
     Clay_ElementId windowID = { .id = StringToHash(SCENE_VIEW_TITLE, 5381u) };
-    if (!UIBeginWindowId(windowID, SCENE_VIEW_TITLE, (float2){ 420.0f, 80.0f }, (float2){ 960.0f, 620.0f }, &sceneViewOpen, 0u)) return;
+    if (!UIBeginWindowId(windowID, SCENE_VIEW_TITLE, (float2){ 420.0f, 80.0f }, (float2){ 960.0f, 620.0f }, &gEditor.SceneViewOpen, 0u)) return;
 
-    sceneViewImage = (UIImageData){ .texture = RenderGetFinalTexture() };
+    gEditor.SceneViewImage = (UIImageData){ .texture = RenderGetFinalTexture() };
     Clay_ElementId imageId = CLAY_ID("SceneViewImage");
-    if (sceneViewImage.texture)
+    if (gEditor.SceneViewImage.texture)
     {
         CLAY(imageId, {
             .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } },
-            .image = { .imageData = &sceneViewImage }
+            .image = { .imageData = &gEditor.SceneViewImage }
         }) {}
     }
 
@@ -655,9 +668,9 @@ static void DrawSceneViewWindow(void)
     Clay_ElementData imageData = Clay_GetElementData(imageId);
     if (imageData.found && imageData.boundingBox.width >= 1.0f && imageData.boundingBox.height >= 1.0f)
     {
-        sceneViewContentPos = (float2){ imageData.boundingBox.x, imageData.boundingBox.y };
-        sceneViewContentSize = (float2){ imageData.boundingBox.width, imageData.boundingBox.height };
-        sceneViewVisible = true;
+        gEditor.SceneViewContentPos = (float2){ imageData.boundingBox.x, imageData.boundingBox.y };
+        gEditor.SceneViewContentSize = (float2){ imageData.boundingBox.width, imageData.boundingBox.height };
+        gEditor.SceneViewVisible = true;
     }
     UIEndWindow();
 }
@@ -673,10 +686,6 @@ static void EditorToggleWindowMaximized(void)
     else SDL_MaximizeWindow(g_SDLWindow);
 }
 
-static Clay_BoundingBox editorTabBarButtonBoxes[16];
-static u32 editorTabBarButtonBoxCount;
-static f32 editorTabBarHitTestHeight;
-
 static bool EditorPointInBox(Clay_BoundingBox box, f32 x, f32 y)
 {
     return x >= box.x && y >= box.y && x <= box.x + box.width && y <= box.y + box.height;
@@ -684,10 +693,10 @@ static bool EditorPointInBox(Clay_BoundingBox box, f32 x, f32 y)
 
 static void EditorCacheTabBarButtonBox(Clay_ElementId id)
 {
-    if (editorTabBarButtonBoxCount >= ARRAY_SIZE(editorTabBarButtonBoxes)) return;
+    if (gEditor.TabBarButtonBoxCount >= ARRAY_SIZE(gEditor.TabBarButtonBoxes)) return;
     Clay_ElementData data = Clay_GetElementData(id);
     if (!data.found) return;
-    editorTabBarButtonBoxes[editorTabBarButtonBoxCount++] = data.boundingBox;
+    gEditor.TabBarButtonBoxes[gEditor.TabBarButtonBoxCount++] = data.boundingBox;
 }
 
 static Clay_Color EditorButtonColor(bool hovered, bool selected)
@@ -736,8 +745,8 @@ static void EditorWindowMenu(Clay_ElementId id, Clay_String label, const char* c
 
 static bool EditorPointInCachedTabBarButton(f32 x, f32 y)
 {
-    for (u32 i = 0; i < editorTabBarButtonBoxCount; i++)
-        if (EditorPointInBox(editorTabBarButtonBoxes[i], x, y)) return true;
+    for (u32 i = 0; i < gEditor.TabBarButtonBoxCount; i++)
+        if (EditorPointInBox(gEditor.TabBarButtonBoxes[i], x, y)) return true;
     return false;
 }
 
@@ -767,7 +776,7 @@ static SDL_HitTestResult SDLCALL EditorWindowHitTest(SDL_Window* window, const S
     if (top)    return SDL_HITTEST_RESIZE_TOP;
     if (bottom) return SDL_HITTEST_RESIZE_BOTTOM;
 
-    if ((f32)area->y < editorTabBarHitTestHeight && !EditorPointInCachedTabBarButton((f32)area->x, (f32)area->y))
+    if ((f32)area->y < gEditor.TabBarHitTestHeight && !EditorPointInCachedTabBarButton((f32)area->x, (f32)area->y))
         return SDL_HITTEST_DRAGGABLE;
 
     return SDL_HITTEST_NORMAL;
@@ -775,23 +784,23 @@ static SDL_HitTestResult SDLCALL EditorWindowHitTest(SDL_Window* window, const S
 
 bool EditorInit()
 {
-    editorTabBarHitTestHeight = EDITOR_TAB_BAR_HEIGHT;
+    gEditor.TabBarHitTestHeight = EDITOR_TAB_BAR_HEIGHT;
     if (!SDL_SetWindowHitTest(g_SDLWindow, EditorWindowHitTest, NULL))
         AX_WARN("failed to set editor window hit test: %s", SDL_GetError());
 
-    editorLogoTexture = rImportTexture("Assets/Icons/CLogo.png", TexFlags_MipMap, "EditorLogo");
-    editorLogoImage   = UIImageFromTexture(&editorLogoTexture);
+    gEditor.LogoTexture = rImportTexture("Assets/Icons/CLogo.png", TexFlags_MipMap, "EditorLogo");
+    gEditor.LogoImage   = UIImageFromTexture(&gEditor.LogoTexture);
 	const u32 color = 0xFF115694;
-    editorMinimizeTexture = Create64pxBitTexture(EditorMinimizeIconRows, editorMinimizePixels, color, "EditorMinimizeIcon");
-    editorMaximizeTexture = Create64pxBitTexture(EditorMaximizeIconRows, editorMaximizePixels, color, "EditorMaximizeIcon");
-    editorRestoreTexture  = Create64pxBitTexture(EditorRestoreIconRows , editorRestorePixels , color, "EditorRestoreIcon");
-    editorCloseTexture    = Create64pxBitTexture(EditorCloseIconRows   , editorClosePixels   , color, "EditorCloseIcon");
-    editorMinimizeImage = UIImageFromTexture(&editorMinimizeTexture);
-    editorMaximizeImage = UIImageFromTexture(&editorMaximizeTexture);
-    editorRestoreImage  = UIImageFromTexture(&editorRestoreTexture);
-    editorCloseImage    = UIImageFromTexture(&editorCloseTexture);
+    gEditor.MinimizeTexture = Create64pxBitTexture(EditorMinimizeIconRows, gEditor.MinimizePixels, color, "EditorMinimizeIcon");
+    gEditor.MaximizeTexture = Create64pxBitTexture(EditorMaximizeIconRows, gEditor.MaximizePixels, color, "EditorMaximizeIcon");
+    gEditor.RestoreTexture  = Create64pxBitTexture(EditorRestoreIconRows , gEditor.RestorePixels , color, "EditorRestoreIcon");
+    gEditor.CloseTexture    = Create64pxBitTexture(EditorCloseIconRows   , gEditor.ClosePixels   , color, "EditorCloseIcon");
+    gEditor.MinimizeImage = UIImageFromTexture(&gEditor.MinimizeTexture);
+    gEditor.MaximizeImage = UIImageFromTexture(&gEditor.MaximizeTexture);
+    gEditor.RestoreImage  = UIImageFromTexture(&gEditor.RestoreTexture);
+    gEditor.CloseImage    = UIImageFromTexture(&gEditor.CloseTexture);
     EditorSettingsLoad();
-    if (editorContinueLastUI)
+    if (gEditor.ContinueLastUI)
     {
         const char* layoutPath = ConcatWithTempPath(EDITOR_UI_LAYOUT_PATH, sizeof(EDITOR_UI_LAYOUT_PATH));
         if (layoutPath)
@@ -808,8 +817,8 @@ bool EditorInit()
     // the web and android builds ship the gameplay scene only: terrain, foliage, character and tools (Web/assets.txt)
     return Scene_OpenActive("Assets/Scenes/Terrain.scene", NULL) != NULL;
 #else
-    if (editorOpenLastScene && editorLastScene[0])
-        return Scene_OpenActive(editorLastScene, NULL) != NULL;
+    if (gEditor.OpenLastScene && gEditor.LastScene[0])
+        return Scene_OpenActive(gEditor.LastScene, NULL) != NULL;
     return false;
 #endif
 }
@@ -821,10 +830,10 @@ void GraphicsEditorUI(void)
     // UIText("SDF + Slug Immediate UI", (float2){ 56.0f, 56.0f });
     // UITextArea("Text Area", (float2){ 56.0f, 292.0f }, textArea, (u32)sizeof(textArea), (float2){ 520.0f, 160.0f });
       
-    if (GetKeyPressed(SDLK_F7)) showFps = !showFps;
+    if (GetKeyPressed(SDLK_F7)) gEditor.ShowFps = !gEditor.ShowFps;
 #ifdef __ANDROID__
     static bool fpsDefaultApplied = false;
-    if (!fpsDefaultApplied) { showFps = true; fpsDefaultApplied = true; } // no F7 on a phone
+    if (!fpsDefaultApplied) { gEditor.ShowFps = true; fpsDefaultApplied = true; } // no F7 on a phone
 #endif
 
     int screenWidth = (int)UIScreenW(); // ui units, not window pixels
@@ -855,11 +864,11 @@ void GraphicsEditorUI(void)
         }) {
             UIPushFloatAdd(UIFloat_TextScale, -0.15f);
             UIPushFloat(UIFloat_CornerRadius, 1.0f);
-            if (editorLogoImage.texture)
+            if (gEditor.LogoImage.texture)
             {
                 CLAY(CLAY_ID("TabBarLogo"), {
                     .layout = { .sizing = { CLAY_SIZING_FIXED(26.0f), CLAY_SIZING_FIXED(26.0f) } },
-                    .image = { .imageData = &editorLogoImage }
+                    .image = { .imageData = &gEditor.LogoImage }
                 }) {
                     if (UIClicked()) AX_LOG("C Engine logo clicked. The C is for chaos.");
                 }
@@ -868,11 +877,11 @@ void GraphicsEditorUI(void)
             // with a fresh CLAY_ID/label and its own names/flags, then cache its box below.
             EditorWindowMenu(CLAY_ID("Scene"), CLAY_STRING("Scene"),
                 (const char*[]){ "Scene", "Textures", "Terrain" },
-                (bool*[]){ &sceneOpen, &texturesOpen, &terrainOpen }, 3u);
+                (bool*[]){ &gEditor.SceneOpen, &gEditor.TexturesOpen, &gEditor.TerrainOpen }, 3u);
 
             EditorWindowMenu(CLAY_ID("Windows"), CLAY_STRING("Windows"),
                 (const char*[]){ "Graphics", "Settings", "Assets", "Console", "Test", "View", "Audio", "Particles", "Trees" },
-                (bool*[]){ &editorOpen, &settingsOpen, &assetsOpen, &consoleOpen, &testOpen, &sceneViewOpen, &audioOpen, &particlesOpen, &treesOpen }, 9u);
+                (bool*[]){ &gEditor.GraphicsOpen, &gEditor.SettingsOpen, &gEditor.AssetsOpen, &gEditor.ConsoleOpen, &gEditor.TestOpen, &gEditor.SceneViewOpen, &gEditor.AudioOpen, &gEditor.ParticlesOpen, &gEditor.TreesOpen }, 9u);
 
         #if !defined(IS_WEB)
             CLAY(CLAY_ID("TabBarCompileShaders"), {0}) // the box the window drag hit test skips
@@ -897,19 +906,19 @@ void GraphicsEditorUI(void)
             UIPushFloat(UIFloat_CornerRadius, 9.0f);
             UIButtonPushColors(UCOLOR_GOLD, UCOLOR_GOLD, UCOLOR_ORANGE);
             
-            if (EditorTabBarIconButton(CLAY_ID("TabBarMinimizeProgram"), &editorMinimizeImage, (Clay_Dimensions) { 23, 23 }))
+            if (EditorTabBarIconButton(CLAY_ID("TabBarMinimizeProgram"), &gEditor.MinimizeImage, (Clay_Dimensions) { 23, 23 }))
             {
                 SDL_MinimizeWindow(g_SDLWindow);
             }
 
             UIButtonPushColors(UCOLOR_SUCCESS, UCOLOR_DARK_GREEN, UCOLOR_GREEN);
-            if (EditorTabBarIconButton(CLAY_ID("TabBarMaximizeProgram"), EditorWindowIsMaximized() ? &editorRestoreImage : &editorMaximizeImage, (Clay_Dimensions) { 23, 23 }))
+            if (EditorTabBarIconButton(CLAY_ID("TabBarMaximizeProgram"), EditorWindowIsMaximized() ? &gEditor.RestoreImage : &gEditor.MaximizeImage, (Clay_Dimensions) { 23, 23 }))
             {
                 EditorToggleWindowMaximized();
             }
  
             UIButtonPushColors(UCOLOR_ERROR, UCOLOR_DARK_RED, UCOLOR_RED);
-            if (EditorTabBarIconButton(CLAY_ID("TabBarExitProgram"), &editorCloseImage, (Clay_Dimensions) { 23, 23 }))
+            if (EditorTabBarIconButton(CLAY_ID("TabBarExitProgram"), &gEditor.CloseImage, (Clay_Dimensions) { 23, 23 }))
             {
                 extern void DestroyMain();
                 DestroyMain();
@@ -922,7 +931,7 @@ void GraphicsEditorUI(void)
         }
     }
 
-    editorTabBarButtonBoxCount = 0u;
+    gEditor.TabBarButtonBoxCount = 0u;
     EditorCacheTabBarButtonBox(CLAY_ID("Scene"));
     EditorCacheTabBarButtonBox(CLAY_ID("Windows"));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarCompileShaders"));
@@ -934,25 +943,25 @@ void GraphicsEditorUI(void)
     UIPopFloat(UIFloat_BorderWidth);
     // windows
     {
-        if (showFps) ShowFps();
-        bool sceneViewWasVisible = sceneViewVisible;
+        if (gEditor.ShowFps) ShowFps();
+        bool sceneViewWasVisible = gEditor.SceneViewVisible;
         if (!sceneViewWasVisible) DrawSceneLightGizmos(&g_Camera);
         DrawSceneViewWindow();
         WindowTestUI();
         DrawSettingsWindow();
-        DrawSceneWindow(&sceneOpen);
-        DrawTexturesWindow(&texturesOpen);
-        DrawAssetsWindow(&assetsOpen);
-        DrawTerrainWindow(&terrainOpen);
-        DrawConsoleWindow(&consoleOpen);
-        DrawAudioWindow(&audioOpen);
-        DrawParticlesWindow(&particlesOpen);
-        DrawTreeEditorWindow(&treesOpen);
+        DrawSceneWindow(&gEditor.SceneOpen);
+        DrawTexturesWindow(&gEditor.TexturesOpen);
+        DrawAssetsWindow(&gEditor.AssetsOpen);
+        DrawTerrainWindow(&gEditor.TerrainOpen);
+        DrawConsoleWindow(&gEditor.ConsoleOpen);
+        DrawAudioWindow(&gEditor.AudioOpen);
+        DrawParticlesWindow(&gEditor.ParticlesOpen);
+        DrawTreeEditorWindow(&gEditor.TreesOpen);
         DrawGraphicsWindow();
     }
 
     if (EditorOpenWindowMask() != openMaskBefore) UIWindowMarkLayoutChanged();
-    if (UIWindowConsumeLayoutChanged() && editorContinueLastUI)
+    if (UIWindowConsumeLayoutChanged() && gEditor.ContinueLastUI)
     {
         const char* layoutPath = ConcatWithTempPath(EDITOR_UI_LAYOUT_PATH, sizeof(EDITOR_UI_LAYOUT_PATH));
         if (layoutPath)
@@ -963,11 +972,11 @@ void GraphicsEditorUI(void)
     }
 
     // the renderer sizes the scene to the view content (0 0 = fullscreen like before)
-    if (sceneViewVisible) SetSceneViewSize((u32)(sceneViewContentSize.x * g_UIDpiScale + 0.5f), (u32)(sceneViewContentSize.y * g_UIDpiScale + 0.5f));
+    if (gEditor.SceneViewVisible) SetSceneViewSize((u32)(gEditor.SceneViewContentSize.x * g_UIDpiScale + 0.5f), (u32)(gEditor.SceneViewContentSize.y * g_UIDpiScale + 0.5f));
     else SetSceneViewSize(0u, 0u);
 
     // appear on top of the scene image, filtered to spots where the view is unobstructed
-    if (sceneViewVisible) DrawSceneLightGizmos(&g_Camera);
+    if (gEditor.SceneViewVisible) DrawSceneLightGizmos(&g_Camera);
 
     TouchControlsDraw(); // on top of everything, no-op until a finger touched the screen
 }

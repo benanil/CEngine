@@ -55,12 +55,12 @@ static u32 terrainTextDataCount;
 // of the authoring metadata live in Terrain.c; here we only need the file location.
 static bool TerrainSyncScenePath(void)
 {
-	const char* scenePath = Scene_GetActivePath();
+    const char* scenePath = Scene_GetActivePath();
     if (!scenePath || !scenePath[0]) return false;
-	int len = StringLength(scenePath);
-	terrainUI.savePath[len] = '\0';
-	MemCopy(terrainUI.savePath, scenePath, len);
-	ChangeExtension(terrainUI.savePath, len, "terrain");
+    int len = StringLength(scenePath);
+    terrainUI.savePath[len] = '\0';
+    MemCopy(terrainUI.savePath, scenePath, len);
+    ChangeExtension(terrainUI.savePath, len, "terrain");
     return true;
 }
 

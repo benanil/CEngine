@@ -845,7 +845,59 @@
 						<Recursive>true</Recursive>
 						<ShowEmptyFolders>true</ShowEmptyFolders>
 						<IncludeFilesWithoutExt>false</IncludeFilesWithoutExt>
-						<Children></Children>
+						<Children>
+							<File>
+								<Path>Source/Editor/AssetsEditor.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/ConsoleEditor.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/TerrainEditor.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/SceneEditor.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/EditorGizmo.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/EditorInternal.h</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/TreeEditor.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/Editor.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/ImportDetail.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/Inspector.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/Lights.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/SceneTree.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/AudioTestScenes.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/ParticleDemo.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/AudioWindow.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/PopupWindows.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/TexturesWindow.c</Path>
+							</File>
+						</Children>
 					</Folder>
 					<Folder>
 						<Path>Source/Gameplay</Path>
