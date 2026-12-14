@@ -2,7 +2,7 @@
 // intentionally not owned here: Terrain.c is the single owner of save/load and of the
 // authoring metadata (name, paint layers, grass). this file only drives the UI and the
 // per frame brush interaction, binding widgets straight to Terrain_GetAuthoring().
-#include "EditorInternal.h"
+#include "../EditorInternal.h"
 #include "Include/Algorithm.h"
 #include "Include/FileSystem.h"
 #include "Include/Scene.h"

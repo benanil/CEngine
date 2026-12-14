@@ -628,7 +628,7 @@ static void GizmoApplyMembers(Scene* scene, const v128f axes[3], f32 mouseY)
     }
 }
 
-void SetGizmoLines()
+void EditorGizmoSubmitLines(void)
 {
     RendererSetGizmoLines(gizmoVerts, gizmoNumVerts);
 }

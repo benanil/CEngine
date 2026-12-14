@@ -7,7 +7,7 @@
 //   AudioForest     stress: ~2400 static capsule trunks, sphere rocks and crates, 8 campfires
 // colliders: boxes are box hulls, spheres/capsules their primitive shape, so the acoustic scene sees exactly
 // what physics sees. no object is scaled beyond 10 m: floors and long walls are tiled. walk/fly around with the listener and watch the emitter gizmos (green clear, red blocked).
-#include "EditorInternal.h"
+#include "../EditorInternal.h"
 #include "Include/Scene.h"
 #include "Include/Physics.h"
 #include "Include/AssetManager.h"

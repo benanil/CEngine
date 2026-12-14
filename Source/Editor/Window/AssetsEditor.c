@@ -1,5 +1,5 @@
 // assets browser window: folder tree, file grid, search and file operations
-#include "EditorInternal.h"
+#include "../EditorInternal.h"
 #include "Include/Platform.h"
 #include "Include/Random.h"
 #include "Include/Algorithm.h"

@@ -1,7 +1,7 @@
 // console window: records AX_LOG / AX_WARN / AX_ERROR output through the sdl log hook
 // into a ring buffer from startup, so everything is captured even while the window is
 // closed. newest lines render first
-#include "EditorInternal.h"
+#include "../EditorInternal.h"
 #include "Include/Platform.h"
 #include "Include/Random.h"
 

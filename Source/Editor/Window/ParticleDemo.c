@@ -2,7 +2,7 @@
 // Particles window: a generated showcase scene for the compute particle system, nothing is saved.
 // stations along x: campfire, torch, explosion (repeats), fountain, magic swirl, snow.
 // every effect is a small set of ParticleEmitters fed from rates, fire and explosions drive point lights.
-#include "EditorInternal.h"
+#include "../EditorInternal.h"
 #include "Include/Particles.h"
 #include "Include/Audio.h"
 #include "Include/Rendering.h"

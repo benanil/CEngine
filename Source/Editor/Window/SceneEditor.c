@@ -1,5 +1,5 @@
 // scene hierarchy and texture system inspector windows
-#include "EditorInternal.h"
+#include "../EditorInternal.h"
 #include "Include/UIWindow.h"
 #include "Include/Platform.h"
 #include "Include/Random.h"
@@ -410,7 +410,7 @@ void DrawSceneWindow(bool* open)
         SceneInspectorUI(scene);
         UIDivider(CLAY_ID("SceneWindowDivider3"));
         
-        SceneTreeRender(scene, windowID);
+        SceneTreeUI(scene, windowID);
         
         UIEndWindow();
     }

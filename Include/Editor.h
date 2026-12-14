@@ -14,10 +14,9 @@ void  EditorConsoleInit(void);
 void  EditorSceneStartup(void);
 void  EditorSceneHotkeys(void);
 
-void GraphicsEditorUI(void);
-void GraphicsEditorInit();
+void EditorDrawUI(void); // tab bar, editor windows, overlays and touch controls, once per frame inside the ui frame
 
-void SetGizmoLines();
+void EditorGizmoSubmitLines(void); // hands this frame's gizmo lines to the renderer
 void GizmoSetLineWidth(f32 width);
 void GizmoLine(v128f a, v128f b, u32 color);
 void GizmoQuad(v128f a, v128f b, v128f c, v128f d, u32 color);

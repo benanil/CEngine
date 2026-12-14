@@ -2,7 +2,7 @@
 // Trees window: parameters of the procedural trees (TreeGen.c) with a generated preview scene.
 // the scene shows three seeds of the selected tree next to a 1.8 m reference box and is not saved,
 // the parameters are: "Save and apply" writes the .tree file the terrain foliage generates from.
-#include "EditorInternal.h"
+#include "../EditorInternal.h"
 #include "Include/Scene.h"
 #include "Include/AssetManager.h"
 #include "Include/Camera.h"

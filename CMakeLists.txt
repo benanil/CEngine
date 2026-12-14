@@ -211,21 +211,25 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Terrain/MarchingMesher.c
     Source/Terrain/MarchingTerrain.c
 
-    Source/Editor/AssetsEditor.c
-    Source/Editor/SceneEditor.c
-    Source/Editor/TerrainEditor.c
-    Source/Editor/ConsoleEditor.c
+    Source/Editor/Window/AssetsEditor.c
+    Source/Editor/Window/SceneEditor.c
+    Source/Editor/Window/TerrainEditor.c
+    Source/Editor/Window/ConsoleEditor.c
     Source/Editor/EditorGizmo.c
     Source/Editor/Lights.c
     Source/Editor/Inspector.c
     Source/Editor/SceneTree.c
     Source/Editor/ImportDetail.c
-    Source/Editor/TexturesWindow.c
-    Source/Editor/AudioWindow.c
-    Source/Editor/AudioTestScenes.c
-    Source/Editor/ParticleDemo.c
-    Source/Editor/TreeEditor.c
+    Source/Editor/Window/TexturesWindow.c
+    Source/Editor/Window/AudioWindow.c
+    Source/Editor/Window/AudioTestScenes.c
+    Source/Editor/Window/ParticleDemo.c
+    Source/Editor/Window/TreeEditor.c
     Source/Editor/PopupWindows.c
+    Source/Editor/Window/GraphicsWindow.c
+    Source/Editor/Window/SettingsWindow.c
+    Source/Editor/Window/TestWindow.c
+    Source/Editor/Window/SceneViewWindow.c
 
     Source/Rendering/Graphics.c
     Source/Rendering/Rendering.c

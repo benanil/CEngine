@@ -55,11 +55,36 @@ void EditorPickingUpdate(struct Camera_* camera);
 bool EditorLightGizmoUpdate(struct Camera_* camera);
 void DrawSceneLightGizmos(struct Camera_* camera);
 
-// implemented in Editor.c
-void EditorSettingsSetLastScene(const char* path);
+// every editor window is one draw function, registered in the kEditorWindows table of Editor.c.
+// it owns its state in its own file and returns early while *open is false
+typedef void (*EditorDrawWindow)(bool* open);
 
-// scene view window (Editor.c). while it is open the 3d scene renders at the window
+// implemented in Editor.c
+void EditorSaveUILayout(void);
+
+// implemented in SettingsWindow.c, persisted to EditorSettings.txt
+typedef struct EditorSettings_
+{
+    bool OpenLastScene;
+    bool ContinueLastUI;
+    char LastScene[512];
+} EditorSettings;
+
+extern EditorSettings g_EditorSettings;
+void EditorSettingsLoad(void); // loads once, later calls return
+void EditorSettingsSetLastScene(const char* path);
+void DrawSettingsWindow(bool* open);
+
+// implemented in GraphicsWindow.c
+void DrawGraphicsWindow(bool* open);
+
+// implemented in TestWindow.c
+void DrawTestWindow(bool* open);
+
+// implemented in SceneViewWindow.c. while it is open the 3d scene renders at the window
 // content size and picking, gizmos and light icons work in scene view local coordinates
+void   DrawSceneViewWindow(bool* open);
+void   EditorSceneViewEndFrame(void);           // sizes the scene to the view, draws its light gizmos
 bool   EditorSceneViewActive(void);
 float2 EditorSceneViewOrigin(void);            // content rect top left, zero when inactive
 float2 EditorSceneMouse(void);                 // mouse in scene coordinates
@@ -97,7 +122,7 @@ void SceneDeletePopup(void);
 
 void SceneSelectObject(u32 entityHandle);
 
-void SceneTreeRender(struct Scene_* scene, Clay_ElementId windowId);
+void SceneTreeUI(struct Scene_* scene, Clay_ElementId windowId);
 
 void SceneInspectorUI(struct Scene_* scene);
 

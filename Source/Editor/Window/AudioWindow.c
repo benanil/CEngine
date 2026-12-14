@@ -4,7 +4,7 @@
 // min/max distance rings, acoustic geometry bounds mirrored from physics.
 // placed emitters: P in fly camera (or "Place at camera") drops the selected event at the camera position,
 // shown as a cyan sphere. one shots repeat so occlusion can be checked while flying around them.
-#include "EditorInternal.h"
+#include "../EditorInternal.h"
 #include "Include/Audio.h"
 #include "Include/Camera.h"
 #include "Include/Editor.h"

@@ -241,7 +241,7 @@ static void MainLoopTick(void)
     ProfilerEnd(CpuZone_Animation);
     ProfilerBegin(CpuZone_EditorUI);
     EditorSceneHotkeys();
-    GraphicsEditorUI();
+    EditorDrawUI();
     ProfilerEnd(CpuZone_EditorUI);
     tUpdate(); // after the camera, it frustum culls the chunks and grass that Render draws
     
@@ -256,7 +256,7 @@ static void MainLoopTick(void)
     ProfilerEnd(CpuZone_Audio);
     
     ProfilerBegin(CpuZone_GizmoLights);
-    SetGizmoLines();
+    EditorGizmoSubmitLines();
 
     Scene_SubmitLights();
     ProfilerEnd(CpuZone_GizmoLights);

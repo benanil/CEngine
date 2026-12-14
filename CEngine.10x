@@ -847,16 +847,16 @@
 						<IncludeFilesWithoutExt>false</IncludeFilesWithoutExt>
 						<Children>
 							<File>
-								<Path>Source/Editor/AssetsEditor.c</Path>
+								<Path>Source/Editor/Window/AssetsEditor.c</Path>
 							</File>
 							<File>
-								<Path>Source/Editor/ConsoleEditor.c</Path>
+								<Path>Source/Editor/Window/ConsoleEditor.c</Path>
 							</File>
 							<File>
-								<Path>Source/Editor/TerrainEditor.c</Path>
+								<Path>Source/Editor/Window/TerrainEditor.c</Path>
 							</File>
 							<File>
-								<Path>Source/Editor/SceneEditor.c</Path>
+								<Path>Source/Editor/Window/SceneEditor.c</Path>
 							</File>
 							<File>
 								<Path>Source/Editor/EditorGizmo.c</Path>
@@ -865,7 +865,7 @@
 								<Path>Source/Editor/EditorInternal.h</Path>
 							</File>
 							<File>
-								<Path>Source/Editor/TreeEditor.c</Path>
+								<Path>Source/Editor/Window/TreeEditor.c</Path>
 							</File>
 							<File>
 								<Path>Source/Editor/Editor.c</Path>
@@ -883,19 +883,31 @@
 								<Path>Source/Editor/SceneTree.c</Path>
 							</File>
 							<File>
-								<Path>Source/Editor/AudioTestScenes.c</Path>
+								<Path>Source/Editor/Window/AudioTestScenes.c</Path>
 							</File>
 							<File>
-								<Path>Source/Editor/ParticleDemo.c</Path>
+								<Path>Source/Editor/Window/ParticleDemo.c</Path>
 							</File>
 							<File>
-								<Path>Source/Editor/AudioWindow.c</Path>
+								<Path>Source/Editor/Window/AudioWindow.c</Path>
 							</File>
 							<File>
 								<Path>Source/Editor/PopupWindows.c</Path>
 							</File>
 							<File>
-								<Path>Source/Editor/TexturesWindow.c</Path>
+								<Path>Source/Editor/Window/TexturesWindow.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/Window/GraphicsWindow.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/Window/SceneViewWindow.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/Window/SettingsWindow.c</Path>
+							</File>
+							<File>
+								<Path>Source/Editor/Window/TestWindow.c</Path>
 							</File>
 						</Children>
 					</Folder>
