@@ -35,7 +35,7 @@ float2 EditorSceneViewOrigin(void)
 }
 
 // mouse in ui units (window coordinates divided by the dpi scale)
-static float2 EditorUIMouse(void)
+float2 EditorUIMouse(void)
 {
     f32 mx, my;
     GetMousePos(&mx, &my);
@@ -47,17 +47,38 @@ static float2 EditorUIMouse(void)
     return (float2){ mx, my };
 }
 
+// the scene's rect in ui units: the scene view image, or the whole window
+static float2 EditorSceneSizeUI(void)
+{
+    if (gSceneView.Visible) return gSceneView.ContentSize;
+    return (float2){ UIScreenW(), UIScreenH() };
+}
+
+// through 0..1 over the scene rect, so the dpi scale and the render scale cancel out: the camera
+// viewport can be the render resolution while the mouse comes in window points
 float2 EditorSceneMouse(void)
 {
-    if (!gSceneView.Visible)
-    {
-        f32 mx, my;
-        GetMousePos(&mx, &my);
-        return (float2){ mx, my };
-    }
-    // the view texture is rendered in swapchain pixels, the window in ui units
-    float2 mouse = EditorUIMouse(), origin = EditorSceneViewOrigin();
-    return (float2){ (mouse.x - origin.x) * g_UIDpiScale, (mouse.y - origin.y) * g_UIDpiScale };
+    float2 mouse = EditorUIMouse(), origin = EditorSceneViewOrigin(), size = EditorSceneSizeUI();
+    f32 u = (mouse.x - origin.x) / Maxf32(size.x, 1.0f);
+    f32 v = (mouse.y - origin.y) / Maxf32(size.y, 1.0f);
+    return (float2){ u * (f32)g_Camera.viewportSize.x, v * (f32)g_Camera.viewportSize.y };
+}
+
+bool EditorSceneProject(Camera* camera, v128f world, float2* outUI, f32* outDepth)
+{
+    if (camera->viewportSize.x <= 0 || camera->viewportSize.y <= 0) return false;
+    mat4x4 viewProj = M44Multiply(camera->view, camera->projection);
+    v128f clip = Vec4Transform(VecSetW(world, 1.0f), viewProj.r);
+    f32 w = VecGetW(clip);
+    if (w <= 0.001f) return false;
+    f32 u = (VecGetX(clip) / w) * 0.5f + 0.5f;
+    f32 v = 0.5f - (VecGetY(clip) / w) * 0.5f;
+    if (u < 0.0f || v < 0.0f || u > 1.0f || v > 1.0f) return false;
+    float2 origin = EditorSceneViewOrigin(), size = EditorSceneSizeUI();
+    *outUI = (float2){ origin.x + u * size.x, origin.y + v * size.y };
+    if (outDepth)
+        *outDepth = Maxf32(Vec3DotfV(VecSub(world, VecLoad(&camera->position.x)), Vec3NormV(VecLoad(&camera->front.x))), 0.001f);
+    return true;
 }
 
 bool EditorSceneViewPointVisible(float2 point)

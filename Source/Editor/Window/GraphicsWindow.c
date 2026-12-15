@@ -73,6 +73,7 @@ void DrawGraphicsWindow(bool* open)
                 UIDropdown("VSync", vsyncOptions, VSync_Count, &settings->vsyncMode);
                 UICheckbox("Show MLAA edge mask", &settings->showMLAAEdges);
                 UISliderFloatValue("LOD distance", &settings->lodDistanceModifier, 0.05f, 16.0f, 2);
+                UICheckbox("Terrain wireframe", &settings->terrainWireframe);
                 // scene resolution multiplier, the ui stays at native resolution
                 UIEditFloat("Render scale", &settings->renderScale, 0.25f, 2.0f, 0.25, 3);
             }
@@ -85,8 +86,15 @@ void DrawGraphicsWindow(bool* open)
                     UISliderFloatValue("Hour", &settings->timeOfDay, 0.0f, 24.0f, 2);
                     UISliderFloatValue("Day length (s)", &settings->dayLengthSeconds, 0.0f, 1200.0f, 0);
                 }
+#ifndef IS_MOBILE
+                UICheckbox("Sky lighting (IBL, probes)", &settings->enableSkyLighting);
+#endif
+                UICheckbox("Night ambient", &settings->enableNightAmbient);
+                UISliderFloatValue("Night ambient intensity", &settings->nightAmbientIntensity, 0.0f, 0.5f, 3);
                 UISliderFloatValue("Sky diffuse" , &settings->skyDiffuseIntensity , 0.0f, 2.0f, 2);
                 UISliderFloatValue("Sky specular", &settings->skySpecularIntensity, 0.0f, 2.0f, 2);
+                UICheckbox("Terrain probes", &settings->enableTerrainProbes);
+                UISliderFloatValue("Terrain probe spacing", &settings->terrainProbeSpacing, 8.0f, 64.0f, 0);
             }
             if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorLightHeader"), "Lights", GraphicsSection_Lights)) {
                 RenderLightDebugInfo lightInfo = RendererGetLightDebugInfo();
@@ -109,6 +117,8 @@ void DrawGraphicsWindow(bool* open)
             }
             if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorShadowHeader"), "Shadows", GraphicsSection_Shadows)) {
                 UISliderFloatValue("Max distance"   , &settings->shadowMaxDistance      , 25.0f, 1000.0f, 1);
+                UICheckbox("Distant shadows", &settings->enableDistantShadows);
+                UISliderFloatValue("Distant range"  , &settings->distantShadowDistance  , 150.0f, 2000.0f, 0);
                 UISliderFloatValue("Camera distance", &settings->shadowCameraDistance   , 10.0f,  500.0f, 1);
                 UISliderFloatValue("Caster margin"  , &settings->shadowCasterDepthMargin, 10.0f,  500.0f, 1);
                 UISliderFloatValue("Cascade overlap", &settings->shadowCascadeOverlap   ,  0.0f,   80.0f, 1);

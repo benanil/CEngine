@@ -229,6 +229,11 @@ s32 tRaycast(float3 origin, float3 dir, f32 maxDist, u32 maxLod, BVHHit* hit);
 // meshes: works at any distance, approximate within ~half a coarse cell of the
 // rendered surface. entityIdx/groupIdx are not meaningful on field hits
 s32 tRaycastField(float3 origin, float3 dir, f32 maxDist, BVHHit* hit);
+
+// topmost ground at or below startY in the column at (x, z), read from the resident chunks' cached
+// density (TD_ColumnSurface) instead of marching the field: a few hash lookups. false when no
+// resident chunk in the searched range holds a surface there (not streamed in, or open sea)
+bool tColumnHeight(f32 x, f32 z, f32 startY, f32* outY);
 TerrainStats tGetStats(void);
 
 // grass multidraw for the port terrain path, called inside the forward pass right

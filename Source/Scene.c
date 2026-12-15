@@ -111,7 +111,8 @@ void Scene_Init(Scene* scene)
     TextureSystem_Init(&scene->textureSystem);
     AnimationSystem_Init(&scene->animSystem);
     Scene_InitPhysics(scene);
-    scene->ambientBoost   = 1.0f;
+    scene->ambientBoost   = 4.0f;
+    scene->numProbes      = 0u;
     scene->lights         = (LightGPU*)AllocZeroTLSF(MAX_SCENE_LIGHTS, sizeof(LightGPU));
     scene->materialSlots  = (u64*)AllocZeroTLSF((MAX_GPU_MATERIALS + 63u) >> 6, sizeof(u64));
     scene->usedBundleBits = (u64*)AllocZeroTLSF((MAX_SCENE_BUNDLES + 63u) >> 6, sizeof(u64));
@@ -620,6 +621,7 @@ void Scene_SubmitLights(void)
 {
     Scene* scene = GetActiveScene();
     if (!scene) return;
+    RendererSetReflectionProbes(scene->probes, scene->numProbes);
     static bool sSubmittedDynamic;
     if (sNumDynamicLights == 0u)
     {

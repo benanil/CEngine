@@ -13,17 +13,22 @@
 #define MAX_BUNDLES             (MAX_ENTITY >> 2)
 #define MESH_LOD_COUNT          3u
 
+#define SHADOW_MAP_SIZE            1024u /* default sun shadow map size, cascades are mips of one texture: 1024, 512, 256 */
 #ifdef IS_MOBILE
-#define SHADOW_MAP_SIZE            1024u /* cascades are mips of one texture: 1024, 512, 256 */
+#define SHADOW_MAP_SIZE_ULTRA      1024u
 #else
-#define SHADOW_MAP_SIZE            (1024u * 2u)
+#define SHADOW_MAP_SIZE_ULTRA      2048u /* only the Ultra preset, g_RenderSettings.shadowMapSize */
 #endif
-#define SHADOW_CASCADE_COUNT       3u
+#define SHADOW_CASCADE_COUNT      3u
+#define SHADOW_DISTANT_INDEX       SHADOW_CASCADE_COUNT        /* the distant shadow map's matrix follows the cascades' */
+#define SHADOW_MATRIX_COUNT        (SHADOW_CASCADE_COUNT + 1u) /* cascades + the distant shadow map */
 #define SKY_ENV_WIDTH              128u /* sky environment for image based lighting (SkyEnvironmentCompute.hlsl), plain equirect */
 #define SKY_ENV_HEIGHT             64u
 #define SKY_ENV_MIP_COUNT          5u   /* 128x64 down to 8x4, roughness picks the mip. one 16x16 group reduction */
 #define SKY_IRRADIANCE_WIDTH       32u  /* cosine convolved sky, the diffuse ambient (SkyIrradianceCompute.hlsl) */
 #define SKY_IRRADIANCE_HEIGHT      16u
+#define MAX_REFLECTION_PROBES      16u  /* per scene, the forward shaders loop them from a uniform block */
+#define REFLECTION_PROBE_FACE_SIZE 128u /* cube face capture, filtered into a SKY_ENV sized equirect per probe */
 #define SSR_MIP_COUNT              5u /* half res reflection + 4 box filtered mips, written by one 16x16 group pass (SSRCompute.hlsl) */
 #define SKY_PANORAMA_WIDTH         512u /* IS_MOBILE sky panorama (SkyPanoramaCompute.hlsl), 1 MB of rgba16f */
 #define SKY_PANORAMA_HEIGHT        256u

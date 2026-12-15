@@ -101,7 +101,8 @@ RenderSettings RenderSettingsDefaults()
         .autoExposureMin             = 0.1f,
         .autoExposureMax             = 8.0f,
         .vsyncMode                   = VSync_Half,
-        .msaaSamples                 = 1u, // msaa shades hidden foliage, MLAA smooths the edges instead
+        .shadowMapSize               = SHADOW_MAP_SIZE,
+        .msaaSamples                = 1u, // msaa shades hidden foliage, MLAA smooths the edges instead
         .showMLAAEdges               = false,
         .enableLocalLights           = true,
         .enableLightFrustumCulling   = true,
@@ -120,6 +121,13 @@ RenderSettings RenderSettingsDefaults()
         .ssrIntensity                = 0.5f,
         .skyDiffuseIntensity         = 0.25f, // ~ the old flat 0.10 * albedo ambient under a clear noon sky
         .skySpecularIntensity        = 1.0f,
+        .enableTerrainProbes         = !IsMobilePlatform(),
+        .enableSkyLighting           = !IsMobilePlatform(),
+        .enableNightAmbient          = true,
+        .nightAmbientIntensity       = 0.06f,
+        .terrainProbeSpacing         = 24.0f,
+        .enableDistantShadows        = !IsMobilePlatform(),
+        .distantShadowDistance       = 600.0f,
         .mlaaThreshold               = 0.08f,
         .bloomThreshold              = 0.9f,
         .bloomKnee                   = 0.5f,
@@ -188,6 +196,8 @@ void ApplyQualityPreset(u32 quality)
     settings->renderScale = quality == 0 ? 0.75f : 1.0f;
     settings->enableSoftParticles = quality != 0 && !IsMobilePlatform();
     settings->enableVolumetricFog = quality != 0 && !IsMobilePlatform();
+    static const u32 shadowMapSizes[] = { SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE_ULTRA };
+    settings->shadowMapSize = shadowMapSizes[Minu32(quality, 3u)];
     switch (quality)
     {
         case 0: // Low
@@ -195,6 +205,7 @@ void ApplyQualityPreset(u32 quality)
             settings->enableHBAO            = false;
             settings->enableContactShadows  = false;
             settings->enableSSR             = false;
+            settings->enableDistantShadows  = false;
             settings->enableMLAA            = false;
             settings->enableBloom           = false;
             settings->msaaSamples           = 1u;
@@ -212,6 +223,7 @@ void ApplyQualityPreset(u32 quality)
             settings->dofQuality            = 0u;
             settings->enableHBAO            = true;
             settings->enableContactShadows  = true;
+            settings->enableDistantShadows  = !IsMobilePlatform();
             settings->enableSSR             = false;
             settings->enableMLAA            = true;
             settings->enableBloom           = true;
@@ -230,6 +242,7 @@ void ApplyQualityPreset(u32 quality)
             settings->dofQuality            = 1u;
             settings->enableHBAO            = true;
             settings->enableContactShadows  = true;
+            settings->enableDistantShadows  = !IsMobilePlatform();
             settings->enableSSR             = !IsMobilePlatform();
             settings->enableMLAA            = true;
             settings->enableBloom           = true;
@@ -248,6 +261,7 @@ void ApplyQualityPreset(u32 quality)
             settings->dofQuality            = 1u;
             settings->enableHBAO            = true;
             settings->enableContactShadows  = true;
+            settings->enableDistantShadows  = !IsMobilePlatform();
             settings->enableSSR             = !IsMobilePlatform();
             settings->enableMLAA            = true;
             settings->enableBloom           = true;
@@ -392,14 +406,14 @@ void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 visibleCoun
 // writes one draw list per cascade, chunks outside of it get zero instances. the draw index
 // stays the same as in the full list, so every list shares the chunk location buffer.
 // the lists are packed back to back, g_NumTerrainShadowDraws commands each
-void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_CASCADE_COUNT], const bool updateCascades[SHADOW_CASCADE_COUNT])
+void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_MATRIX_COUNT], const bool updateCascades[SHADOW_MATRIX_COUNT])
 {
     u32 count = g_NumTerrainShadowDraws;
     if (count == 0 || !g_RenderState.terrainShadowArgsBuffer)
         return;
 
-    static SDL_GPUIndexedIndirectDrawCommand commands[MAX_TERRAIN_CHUNK_DRAWS * SHADOW_CASCADE_COUNT];
-    for (u32 cascade = 0; cascade < SHADOW_CASCADE_COUNT; cascade++)
+    static SDL_GPUIndexedIndirectDrawCommand commands[MAX_TERRAIN_CHUNK_DRAWS * SHADOW_MATRIX_COUNT];
+    for (u32 cascade = 0; cascade < SHADOW_MATRIX_COUNT; cascade++)
     {
         if (!updateCascades[cascade]) continue; // not drawn this frame
 
@@ -413,11 +427,11 @@ void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_CASCADE_
                                      (f32)(s16)(draw->chunkZ & 0xFFFFu)  * (f32)T_CHUNK_CELLS, 0.0f);
             v128f chunkMax = VecAdd(chunkMin, VecSet1((f32)T_CHUNK_CELLS));
             u32 visible = CheckAABBCulled(chunkMin, chunkMax, frustum.planes) ? 1u : 0u;
-            list[i] = (SDL_GPUIndexedIndirectDrawCommand){ draw->indexCount, visible, draw->firstIndex, draw->baseVertex, TERRAIN_FIRST_INSTANCE(i) };
+            list[i] = (SDL_GPUIndexedIndirectDrawCommand){ draw->shadowIndexCount, visible, draw->shadowFirstIndex, draw->baseVertex, TERRAIN_FIRST_INSTANCE(i) };
         }
     }
     UpdateGPUBufferCycle(g_RenderState.terrainShadowArgsBuffer, commands,
-                         count * SHADOW_CASCADE_COUNT * sizeof(SDL_GPUIndexedIndirectDrawCommand), 0, true);
+                         count * SHADOW_MATRIX_COUNT * sizeof(SDL_GPUIndexedIndirectDrawCommand), 0, true);
 }
 
 void RendererSetTerrainBrush(float3 position, f32 radius)
@@ -497,7 +511,6 @@ void CreateRenderSetBuffers(RenderSetBuffers* buffers, u32 maxEntities, u32 maxG
     }
     buffers->primitiveGroup    = CreateBuffer(NULL, groupBytes, BReadCompute, "CPPrimitiveGroups");
     buffers->primitiveGroupLOD = CreateBuffer(NULL, groupLODBytes, BReadCompute, "CPPrimitiveGroupLODs");
-    buffers->sparseToDense     = CreateBuffer(NULL, maxEntities * sizeof(u32), BReadCompute, "CPSparseToDense");
     buffers->entity            = CreateBuffer(NULL, entityBytes, BReadRasterBit | BReadCompute, "CPEntities");
     buffers->visibleCount      = CreateBuffer(NULL, sizeof(u32), BWriteComputeBit, "CPVisibleCount");
     buffers->dispatchArgs      = CreateBuffer(NULL, sizeof(u32) * 6, BIndirectBit | BWriteComputeBit, "CPDispatchArgs");
@@ -537,7 +550,6 @@ static void UploadRenderSetStatics(const RenderSet* set, RenderSetBuffers* buffe
     // cycle: runs every frame while physics bodies or debris move, must not wait on the gpu
     UpdateGPUBufferCycle(buffers->primitiveGroup, gpuGroups, set->numGroups * sizeof(PrimitiveGroupGPU), 0, true);
     UpdateGPUBufferCycle(buffers->primitiveGroupLOD, lodGroups, set->numGroups * sizeof(PrimitiveGroupLOD), 0, true);
-    UpdateGPUBufferCycle(buffers->sparseToDense, set->sparseData, set->maxEntities * sizeof(u32), 0, true);
     ArenaRestore(&GlobalArena, mark);
 }
 
@@ -647,7 +659,7 @@ void InitBuffers(void)
     g_RenderState.terrainVertexBuffer      = CreateBuffer(NULL, sizeof(tVertex) * T_MAX_VERTICES    , BVertexBit, "CPTerrainChunkVertexBuffer");
     g_RenderState.terrainIndexBuffer       = CreateBuffer(NULL, sizeof(u16) * T_MAX_INDICES, SDL_GPU_BUFFERUSAGE_INDEX, "CPTerrainChunkIndexBuffer");
     g_RenderState.terrainDrawArgsBuffer    = CreateBuffer(NULL, sizeof(SDL_GPUIndexedIndirectDrawCommand) * MAX_TERRAIN_CHUNK_DRAWS, BIndirectBit, "CPTerrainDrawArgsBuffer");
-    g_RenderState.terrainShadowArgsBuffer  = CreateBuffer(NULL, sizeof(SDL_GPUIndexedIndirectDrawCommand) * MAX_TERRAIN_CHUNK_DRAWS * SHADOW_CASCADE_COUNT, BIndirectBit, "CPTerrainShadowArgsBuffer");
+    g_RenderState.terrainShadowArgsBuffer  = CreateBuffer(NULL, sizeof(SDL_GPUIndexedIndirectDrawCommand) * MAX_TERRAIN_CHUNK_DRAWS * SHADOW_MATRIX_COUNT, BIndirectBit, "CPTerrainShadowArgsBuffer");
     g_RenderState.terrainChunkLocationBuffer = CreateBuffer(NULL, sizeof(u32) * 2u * MAX_TERRAIN_CHUNK_DRAWS, BReadRasterBit, "CPTerrainChunkLocationBuffer");
     g_RenderState.lightBuffer              = CreateBuffer(NULL, sizeof(LightGPU) * MAX_LIGHT_COUNT     , BReadRasterBit | BReadCompute    , "CPLightBuffer");
     for (u32 i = 0; i < 2u; i++) // 64 bytes holds an occludedList header and one IndexedDrawCommand
@@ -771,6 +783,7 @@ static void ApplyRuntimeGraphicsSettings(WindowState* winstate) {
     GraphicsApplyVSync();
     const bool shadersReloaded = ShaderPackUpdate();
     const bool msaaChanged = GraphicsApplyMSAASettings();
+    GraphicsApplyShadowMapSize();
     if (!msaaChanged && !shadersReloaded) return;
 
     SDL_WaitForGPUIdle(g_GPUDevice);
@@ -1100,6 +1113,15 @@ void Render(void)
         ShadowCascadeData shadowCascades = CascadedShadowmaps(passCmd);
         SDL_PopGPUDebugGroup(passCmd);
         ProfilerGpuSplit(&passCmd, GpuZone_CascadeShadows);
+        // the forward ambient (and the probe captures) read this frame's sky
+#ifndef IS_MOBILE
+        if (SkyLightingActive())
+        {
+            DispatchSkyEnvironmentCompute(passCmd);
+        // one face of an out of date probe, before the main cull: it reuses the scene's draw buffers
+            RenderReflectionProbeCaptures(&passCmd, shadowCascades);
+        }
+#endif
         // Only enable the Hi-Z occlusion test when the Hi-Z pair is valid: hiZViewProj is the
         // matrix the depth pyramid was rendered with (last frame). With occlusion off, hiZViewProj
         // falls back to the *current* viewProj, which would not match last frame's depth texture and
@@ -1171,7 +1193,6 @@ void Render(void)
         DispatchHBAOCompute(passCmd, g_RenderSettings.enableHBAO, renderW, renderH);
         DispatchContactShadowsCompute(passCmd, g_RenderSettings.enableContactShadows, viewProj, renderW, renderH);
         DispatchSSRCompute(passCmd, g_RenderSettings.enableSSR, viewProj, renderW, renderH); // reads last frame's tex_scene
-        DispatchSkyEnvironmentCompute(passCmd); // the forward ambient reads this frame's sky
         // lights off: every cluster list stays empty
         DispatchBuildLightGridCompute(passCmd, renderW, renderH, forwardLocalLights ? g_RenderState.numLights : 0u);
         SDL_PopGPUDebugGroup(passCmd);
@@ -1341,7 +1362,6 @@ void DestroyRenderSetBuffers(RenderSetBuffers* buffers)
     if (buffers->entity)               SDL_ReleaseGPUBuffer(g_GPUDevice, buffers->entity);
     if (buffers->primitiveGroup)       SDL_ReleaseGPUBuffer(g_GPUDevice, buffers->primitiveGroup);
     if (buffers->primitiveGroupLOD)    SDL_ReleaseGPUBuffer(g_GPUDevice, buffers->primitiveGroupLOD);
-    if (buffers->sparseToDense)        SDL_ReleaseGPUBuffer(g_GPUDevice, buffers->sparseToDense);
     if (buffers->visibleCount)         SDL_ReleaseGPUBuffer(g_GPUDevice, buffers->visibleCount);
     if (buffers->dispatchArgs)         SDL_ReleaseGPUBuffer(g_GPUDevice, buffers->dispatchArgs);
 }

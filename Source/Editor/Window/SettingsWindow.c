@@ -13,10 +13,10 @@
 #define EDITOR_SETTINGS_PATH    "EditorSettings.txt"
 #define EDITOR_SETTINGS_VERSION 1
 
-EditorSettings g_EditorSettings = { .ContinueLastUI = true };
+EditorSettings g_EditorSettings = { .ContinueLastUI = true, .ShowLightIcons = true, .ShowProbeIcons = true };
 static bool gSettingsLoaded;
 
-static void EditorSettingsSave(void)
+void EditorSettingsSave(void)
 {
     const char* path = ConcatWithTempPath(EDITOR_SETTINGS_PATH, sizeof(EDITOR_SETTINGS_PATH));
     if (!path) return;
@@ -25,6 +25,8 @@ static void EditorSettingsSave(void)
     {
         CTexPushKey(&w, "open_last_scene");  CTexPushInt(&w, g_EditorSettings.OpenLastScene ? 1 : 0);
         CTexPushKey(&w, "continue_last_ui"); CTexPushInt(&w, g_EditorSettings.ContinueLastUI ? 1 : 0);
+        CTexPushKey(&w, "show_light_icons"); CTexPushInt(&w, g_EditorSettings.ShowLightIcons ? 1 : 0);
+        CTexPushKey(&w, "show_probe_icons"); CTexPushInt(&w, g_EditorSettings.ShowProbeIcons ? 1 : 0);
         CTexPushKey(&w, "last_scene");       CTexPushStr(&w, g_EditorSettings.LastScene);
         CTexWriterEnd(&w);
     }
@@ -45,6 +47,8 @@ void EditorSettingsLoad(void)
         {
                  if (CTexKeyIs(&r, "open_last_scene"))  g_EditorSettings.OpenLastScene  = CTexReadInt(&r) != 0;
             else if (CTexKeyIs(&r, "continue_last_ui")) g_EditorSettings.ContinueLastUI = CTexReadInt(&r) != 0;
+            else if (CTexKeyIs(&r, "show_light_icons")) g_EditorSettings.ShowLightIcons = CTexReadInt(&r) != 0;
+            else if (CTexKeyIs(&r, "show_probe_icons")) g_EditorSettings.ShowProbeIcons = CTexReadInt(&r) != 0;
             else if (CTexKeyIs(&r, "last_scene"))       CTexReadStr(&r, g_EditorSettings.LastScene, sizeof(g_EditorSettings.LastScene));
             else AX_WARN("editor settings unknown key '%s'", r.key);
         }
@@ -88,6 +92,8 @@ void DrawSettingsWindow(bool* open)
             
             if (continueUI) EditorSaveUILayout();
         }
+        if (UICheckbox("Show local light icons", &g_EditorSettings.ShowLightIcons)) EditorSettingsSave();
+        if (UICheckbox("Show reflection probe icons", &g_EditorSettings.ShowProbeIcons)) EditorSettingsSave();
         CLAY_TEXT(CLAY_STRING("Last active scene:"), CLAY_TEXT_CONFIG({
             .fontSize = 13,
             .textColor = UIGetClayColor(UIColor_SubText)

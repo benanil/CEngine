@@ -61,6 +61,9 @@ typedef struct RenderSet_
     u32 maxBundles;
     u32 numEntities;
     u32 numGroups;
+    u32 sparseHint; // lower bound of the first free sparse slot
+    u32 numHoles;   // staged removed entities not compacted yet
+    u32 firstHole;  // lower bound of the first hole in dense order, UINT32_MAX when none
     u32 numBundles; // watermark: highest used bundle slot + 1, slots below may be empty
     u32 skinned;
     // dense entities or group ranges moved since the last upload. the gpu copy has to be
@@ -69,6 +72,10 @@ typedef struct RenderSet_
     struct Scene_* hookScene;
 } RenderSet;
 
+// lodRefFlags: low 15 bits lod reference (read by CullDrawArgsCompute, mask 0x7FFF), top bit set while the
+// group has staged removed entities, cleared by RenderSet_CompactEntities
+#define PRIMITIVE_GROUP_HOLE_BIT 0x8000u
+
 struct PrimitiveGroup_
 {
     v128f aabbMin;
@@ -76,7 +83,7 @@ struct PrimitiveGroup_
     u32 lodIndexOffset[3];
     u16 bundleIdx, numEntities;
     u32 lodNumIndices[3];
-    u16 padding, meshIndex;
+    u16 lodRefFlags, meshIndex;
     u32 lodVertexOffset[3];
     u16 primitiveIndex, materialIndex; 
     u32 lodNumVertices[3];

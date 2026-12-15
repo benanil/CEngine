@@ -21,17 +21,18 @@ Texture2D<float> AmbientOcclusion    : register(t6, space2);
 Texture2D<float> ContactShadow       : register(t7, space2);
 Texture2D<float4> SkyEnvironment    : register(t8, space2); // SkyEnvironmentCompute.hlsl, roughness mips
 Texture2D<float4> SkyIrradiance     : register(t9, space2); // SkyIrradianceCompute.hlsl, diffuse ambient
+Texture2D<float>  DistantShadowMap  : register(t10, space2); // sun shadow past the cascades
 SamplerState Sampler                 : register(s0, space2);
 SamplerState ShadowSampler           : register(s3, space2);
 SamplerState PointShadowSampler      : register(s4, space2);
 SamplerState SpotShadowSampler       : register(s5, space2);
 SamplerState SkyEnvSampler         : register(s8, space2); // trilinear, u repeats, v clamps
 
-StructuredBuffer<LightGPU>          sLights             : register(t10, space2);
-StructuredBuffer<uint2>             sLightGrid          : register(t11, space2);
-StructuredBuffer<uint>              sLightIndex         : register(t12, space2);
-StructuredBuffer<PointShadowMatrix> PointShadowMatrices : register(t13, space2);
-StructuredBuffer<PointShadowMatrix> SpotShadowMatrices  : register(t14, space2);
+StructuredBuffer<LightGPU>          sLights             : register(t11, space2);
+StructuredBuffer<uint2>             sLightGrid          : register(t12, space2);
+StructuredBuffer<uint>              sLightIndex         : register(t13, space2);
+StructuredBuffer<PointShadowMatrix> PointShadowMatrices : register(t14, space2);
+StructuredBuffer<PointShadowMatrix> SpotShadowMatrices  : register(t15, space2);
 
 #include "LocalLights.hlsl"
 
@@ -54,6 +55,7 @@ struct VSOutput
     float4 shadowPos0 : TEXCOORD2;
     float4 shadowPos1 : TEXCOORD3;
     float4 shadowPos2 : TEXCOORD4;
+    float4 distantShadowPos : TEXCOORD7;
     float  viewDepth : TEXCOORD5;
     nointerpolation float3 cascadeSplits : TEXCOORD6;
 };
@@ -74,7 +76,8 @@ cbuffer ps_params : register(b0, space3)
     uint   uTilesX;
     uint   uTileSize;
     float4 uSunColor; // rgb direct light scale, w ambient scale
-    float4 uSkyLight; // x sky diffuse scale, y sky specular scale
+    float4 uSkyLight; // x sky diffuse scale, y sky specular scale, z 1 in a reflection probe capture
+    float4 uAmbientFill; // rgb flat diffuse light: the night fill, plus the whole ambient while sky lighting is off. w 1 = sky lighting
 };
 
 int DecodeS16(uint v) {
@@ -106,6 +109,7 @@ VSOutput vert(VSInput i, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
     o.shadowPos0 = MulShadowCascade(cascades, 0u, float4(worldPos, 1.0));
     o.shadowPos1 = MulShadowCascade(cascades, 1u, float4(worldPos, 1.0));
     o.shadowPos2 = MulShadowCascade(cascades, 2u, float4(worldPos, 1.0));
+    o.distantShadowPos = MulShadowCascade(cascades, SHADOW_DISTANT_INDEX, float4(worldPos, 1.0));
     o.viewDepth = dot(worldPos - uCameraPosition.xyz, uCameraForward.xyz);
     o.cascadeSplits = cascades.splitDistances.xyz;
     return o;
@@ -118,9 +122,9 @@ float4 SampleTriplanarLayer(Texture2DArray<float4> tex, float layer, float3 wpos
     float3 b = float3(blend.x > 0.04 ? blend.x : 0.0, blend.y > 0.04 ? blend.y : 0.0, blend.z > 0.04 ? blend.z : 0.0);
     b /= max(b.x + b.y + b.z, 1.0e-4);
     float4 result = 0.0;
-    if (b.x > 0.0) result += tex.Sample(Sampler, float3(wpos.zy * TERRAIN_UV_SCALE, layer)) * b.x;
-    if (b.y > 0.0) result += tex.Sample(Sampler, float3(wpos.xz * TERRAIN_UV_SCALE, layer)) * b.y;
-    if (b.z > 0.0) result += tex.Sample(Sampler, float3(wpos.xy * TERRAIN_UV_SCALE, layer)) * b.z;
+    if (b.x > 0.0) result += tex.SampleBias(Sampler, float3(wpos.zy * TERRAIN_UV_SCALE, layer), 1.0) * b.x;
+    if (b.y > 0.0) result += tex.SampleBias(Sampler, float3(wpos.xz * TERRAIN_UV_SCALE, layer), 1.0) * b.y;
+    if (b.z > 0.0) result += tex.SampleBias(Sampler, float3(wpos.xy * TERRAIN_UV_SCALE, layer), 1.0) * b.z;
     return result;
 #else
     float4 sx = tex.Sample(Sampler, float3(wpos.zy * TERRAIN_UV_SCALE, layer));
@@ -189,7 +193,7 @@ float4 frag(VSOutput i) : SV_Target0
 #endif
 
     // float normalLayer = wA >= wB ? layerA : layerB;
-	float3 shadingN = N; // SampleTriplanarNormal(normalLayer, i.worldPos, triBlend, N);
+    float3 shadingN = N; // SampleTriplanarNormal(normalLayer, i.worldPos, triBlend, N);
     float3 baseColor = float3(SRGBToLinear(f16_3(albedoSample.rgb))) * max(armSample.r, 0.08);
 
     if (uBrushPosRadius.w > 0.0)
@@ -204,7 +208,8 @@ float4 frag(VSOutput i) : SV_Target0
     float metallic = saturate(armSample.b);
     float roughness = SpecularAntiAliasing(saturate(armSample.g), ddx(shadingN), ddy(shadingN));
 
-    float shadow = SampleCascadedShadow(ShadowMap, ShadowSampler, i.shadowPos0, i.shadowPos1, i.shadowPos2,
+    float shadow = SampleCascadedShadow(ShadowMap, ShadowSampler, DistantShadowMap,
+                                        i.shadowPos0, i.shadowPos1, i.shadowPos2, i.distantShadowPos,
                                         i.viewDepth, i.cascadeSplits, shadingN, uSunDirection.xyz, i.position.xy);
     float2 uv = saturate(i.position.xy / float2(uOutputSize));
     float ao = AmbientOcclusion.SampleLevel(Sampler, uv, 0.0);
@@ -213,11 +218,20 @@ float4 frag(VSOutput i) : SV_Target0
     float3 color = ApplyPBR(baseColor, shadingN, viewDir, metallic, roughness,
                             shadow, ao, uSunDirection.xyz, uSunColor);
     // terrain has no screen space reflection, the sky environment is its whole specular ambient
+    float3 diffuseLight = uAmbientFill.rgb;
+    float3 specularLight = float3(0.0f, 0.0f, 0.0f);
+#if SKY_IBL
+    if (uAmbientFill.w > 0.5f)
+    {
+        SkyLookup sky = MakeSkyLookup(shadingN, normalize(viewDir), roughness);
+        diffuseLight += SampleSkyIrradiance(SkyIrradiance, SkyEnvSampler, sky.normalUV) * uSkyLight.x;
+        specularLight = SampleSkySpecular(SkyEnvironment, SkyEnvSampler, sky) * uSkyLight.y;
+    }
+#endif
     color += ApplyAmbientLighting(baseColor, shadingN, viewDir, metallic, roughness, ao,
-                                  SampleSkyIrradiance(SkyIrradiance, SkyEnvSampler, shadingN),
-                                  SampleSkySpecular(SkyEnvironment, SkyEnvSampler, shadingN, normalize(viewDir), roughness),
-                                  float4(0.0f, 0.0f, 0.0f, 0.0f), uSkyLight.xy);
-    color += AccumulateClusterLights(baseColor, shadingN, viewDir, metallic, roughness,
-                                     i.worldPos, ao, uv, i.viewDepth);
+                                  diffuseLight, specularLight, float4(0.0f, 0.0f, 0.0f, 0.0f));
+    if (uSkyLight.z < 0.5f) // a probe capture has no light clusters of its own
+        color += AccumulateClusterLights(baseColor, shadingN, viewDir, metallic, roughness,
+                                         i.worldPos, ao, uv, i.viewDepth);
     return float4(color, 1.0);
 }

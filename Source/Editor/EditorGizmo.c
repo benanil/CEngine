@@ -74,6 +74,17 @@ static f32 gizmoFocusRadius; // rough world radius of the selection, for camera 
 static EntityID gizmoTargets[GIZMO_MAX_TARGETS];
 static u32 gizmoNumTargets;
 
+// a bare scene owned position (light, reflection probe) instead of entities: translate, and scale
+// when it has box half extents. resolved through EditorPointTargetResolve every frame, so deleting
+// or reordering the owner array never leaves a dangling pointer
+static struct
+{
+    u32 kind;  // EditorPointKind
+    u32 index;
+    f32 startPos[3];
+    f32 startExtents[3];
+} gizmoPoint;
+
 static const u32 kGizmoAxisColors[3] = { 0xFF0000FFu, 0xFF00FF00u, 0xFFFF0000u }; // r g b
 
 extern WindowState g_WindowState;
@@ -84,6 +95,7 @@ extern WindowState g_WindowState;
 void EditorGizmoClear(void)
 {
     gizmoNumTargets = 0;
+    gizmoPoint.kind = EditorPoint_None;
     gizmo.dragging = false;
     gizmo.hotAxis = GizmoAxis_None;
     RendererSetGizmoLines(NULL, 0);
@@ -102,11 +114,30 @@ static void RecAddEntity(EntityID id, const RenderSet* set, const Scene* scene)
     }
 }
 
+void EditorGizmoSetPointTarget(u32 kind, u32 index)
+{
+    gizmo.dragging = false;
+    gizmo.hotAxis = GizmoAxis_None;
+    gizmoNumTargets = 0;
+    RendererClearOutlineTarget();
+    gizmoPoint.kind = kind;
+    gizmoPoint.index = index;
+}
+
+bool EditorGizmoPointTarget(u32* kind, u32* index)
+{
+    if (gizmoPoint.kind == EditorPoint_None) return false;
+    *kind = gizmoPoint.kind;
+    *index = gizmoPoint.index;
+    return true;
+}
+
 void EditorGizmoSetTarget(EntityID id)
 {
     gizmo.dragging = false;
     gizmo.hotAxis = GizmoAxis_None;
     gizmoNumTargets = 0;
+    gizmoPoint.kind = EditorPoint_None;
     Scene* scene = GetActiveScene();
     RecAddEntity(id, Scene_GetEntityRenderSet(scene, id), scene);
 }
@@ -125,6 +156,7 @@ void EditorGizmoAddTarget(EntityID id)
             return;
         }
     }
+    gizmoPoint.kind = EditorPoint_None;
     if (gizmoNumTargets < GIZMO_MAX_TARGETS)
         gizmoTargets[gizmoNumTargets++] = id;
 }
@@ -628,6 +660,49 @@ static void GizmoApplyMembers(Scene* scene, const v128f axes[3], f32 mouseY)
     }
 }
 
+// translate moves the point, scale (box owners only) multiplies the half extents
+static void GizmoApplyPoint(const v128f axes[3], f32 mouseY)
+{
+    f32* position;
+    f32* extents;
+    if (!EditorPointTargetResolve(gizmoPoint.kind, gizmoPoint.index, &position, &extents)) return;
+    if (gizmo.mode == GizmoMode_Translate)
+    {
+        v128f delta = gizmo.hotAxis >= GizmoAxis_PlaneX ? gizmo.planeDelta : VecMulf(axes[gizmo.hotAxis], gizmo.dragStart);
+        position[0] = gizmoPoint.startPos[0] + VecGetX(delta);
+        position[1] = gizmoPoint.startPos[1] + VecGetY(delta);
+        position[2] = gizmoPoint.startPos[2] + VecGetZ(delta);
+        return;
+    }
+    if (!extents) return;
+    f32 factor = gizmo.hotAxis == GizmoAxis_Uniform ? 1.0f + (gizmo.dragReference - mouseY) * 0.005f : gizmo.dragStart;
+    factor = Clampf32(factor, 0.02f, 100.0f);
+    for (u32 i = 0; i < 3u; i++)
+    {
+        bool scaled = gizmo.hotAxis == GizmoAxis_Uniform || gizmo.hotAxis == (s32)i;
+        extents[i] = Maxf32(gizmoPoint.startExtents[i] * (scaled ? factor : 1.0f), 0.05f);
+    }
+}
+
+// point target: center and the drag snapshot, false when the owner is gone
+static bool GizmoCollectPoint(v128f* outCenter)
+{
+    f32* position;
+    f32* extents;
+    if (!EditorPointTargetResolve(gizmoPoint.kind, gizmoPoint.index, &position, &extents)) return false;
+    // a point has no rotation, and only a box can scale
+    if (gizmo.mode == GizmoMode_Rotate || (gizmo.mode == GizmoMode_Scale && !extents)) gizmo.mode = GizmoMode_Translate;
+    for (u32 i = 0; i < 3u; i++)
+    {
+        gizmoPoint.startPos[i] = position[i];
+        gizmoPoint.startExtents[i] = extents ? extents[i] : 1.0f;
+    }
+    gizmoNumMembers = 0;
+    gizmoFocusRadius = extents ? Sqrtf(extents[0] * extents[0] + extents[1] * extents[1] + extents[2] * extents[2]) : 1.0f;
+    *outCenter = VecSetR(position[0], position[1], position[2], 0.0f);
+    return true;
+}
+
 void EditorGizmoSubmitLines(void)
 {
     RendererSetGizmoLines(gizmoVerts, gizmoNumVerts);
@@ -639,7 +714,8 @@ bool EditorGizmoUpdate(Camera* camera)
     Scene* scene = GetActiveScene();
     gizmoNumVerts = 0;
     gizmoLineWidth = 0.1f;
-    if (gizmoNumTargets == 0 || !scene)
+    bool point = gizmoPoint.kind != EditorPoint_None;
+    if ((gizmoNumTargets == 0 && !point) || !scene)
         return false;
 
     if (GetKeyPressed(27) && !gizmo.dragging) // escape deselects
@@ -678,7 +754,7 @@ bool EditorGizmoUpdate(Camera* camera)
     v128f center;
     if (!gizmo.dragging)
     {
-        if (!GizmoCollectMembers(scene, &center))
+        if (point ? !GizmoCollectPoint(&center) : !GizmoCollectMembers(scene, &center))
         {
             EditorGizmoClear();
             return false;
@@ -705,7 +781,7 @@ bool EditorGizmoUpdate(Camera* camera)
         Camera_RecalculateView(camera);
     }
 
-    v128f pickedRotation = gizmoMembers[0].startRot;
+    v128f pickedRotation = point ? QIdentity() : gizmoMembers[0].startRot;
     v128f camPos = VecLoad(&camera->position.x);
     v128f toCenter = VecSub(center, camPos);
     f32 size = Maxf32(Vec3LenfV(toCenter) * 0.2, 0.05f);
@@ -767,7 +843,11 @@ bool EditorGizmoUpdate(Camera* camera)
             else // uniform scale, vertical mouse delta
                 apply = true;
 
-            if (apply) GizmoApplyMembers(scene, axes, my);
+            if (apply)
+            {
+                if (point) GizmoApplyPoint(axes, my);
+                else       GizmoApplyMembers(scene, axes, my);
+            }
             consumed = true;
         }
     }
@@ -861,7 +941,18 @@ bool EditorGizmoUpdate(Camera* camera)
     // draw, the active or hovered handle highlights
     gizmoCamPos = camPos;
     gizmoLineWidth = size * 0.02f;
-    v128f gizmoCenter = GizmoGetMembersCenter(scene);
+    v128f gizmoCenter = center;
+    if (point)
+    {
+        f32* position;
+        f32* extents;
+        if (EditorPointTargetResolve(gizmoPoint.kind, gizmoPoint.index, &position, &extents))
+        {
+            gizmoCenter = VecSetR(position[0], position[1], position[2], 0.0f);
+            if (extents) GizmoCube(gizmoCenter, VecSetR(extents[0], extents[1], extents[2], 0.0f), GIZMO_CENTER_COLOR);
+        }
+    }
+    else gizmoCenter = GizmoGetMembersCenter(scene);
     for (int i = 0; i < 3; i++)
     {
         u32 color = gizmo.hotAxis == i ? GIZMO_HOT_COLOR : kGizmoAxisColors[i];

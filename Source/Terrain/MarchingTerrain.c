@@ -12,6 +12,7 @@
 #include "Math/Noise.h"
 #include <SDL3/SDL_timer.h>
 #include "Math/Bitpack.h"
+#include "Extern/meshoptimizer/src/meshoptimizer.h"
 
 // residency and draw radius in meters, phones lower it at startup (tSetDrawDistance): every chunk is lod 0
 static f32 gTerrainDrawDistance = 400.0f;
@@ -59,6 +60,7 @@ typedef struct tMarchingTerrainState_
     u64    lastStatsTicks;
     float3 brushPos;
     f32    brushRadius;
+    f32    lodPixelScale; // chunk diameter in pixels * distance, this frame (BeginTerrainFrame)
     bool   brushActive;
     bool   initialized;
 } tMarchingTerrain;
@@ -85,6 +87,27 @@ JobSystem* tGetTerrainJobSystem(void) {
 
 const u64* tGetOccupiedChunksBitset(void) {
     return gMarchingTerrain.occupiedChunksBitset;
+}
+
+#define T_COLUMN_SEARCH_CHUNKS 16 // 256 m of column below the start height
+
+bool tColumnHeight(f32 x, f32 z, f32 startY, f32* outY)
+{
+    s32 chunkX = (s32)Floorf32(x / (f32)T_CHUNK_CELLS) * T_CHUNK_CELLS;
+    s32 chunkZ = (s32)Floorf32(z / (f32)T_CHUNK_CELLS) * T_CHUNK_CELLS;
+    s32 chunkY = (s32)Floorf32(startY / (f32)T_CHUNK_CELLS) * T_CHUNK_CELLS;
+    for (s32 i = 0; i < T_COLUMN_SEARCH_CHUNKS; i++, chunkY -= T_CHUNK_CELLS)
+    {
+        tChunk* chunk = tFindChunkByMin((int3){ chunkX, chunkY, chunkZ });
+        if (!chunk || !chunk->density) continue; // air or not built yet, keep going down
+        f32 localY;
+        float3 normal;
+        if (!TD_ColumnSurface(chunk->density, x - (f32)chunkX, z - (f32)chunkZ, &localY, &normal)) continue;
+        if ((f32)chunkY + localY > startY) continue; // above the start, a ceiling for this query
+        *outY = (f32)chunkY + localY;
+        return true;
+    }
+    return false;
 }
 
 static bool tAABBVisible(float3 aabbMin, float3 aabbMax, const FrustumPlanes* frustum)
@@ -220,8 +243,49 @@ static bool tAppendMeshSlotTriangles(tBuildJob* job)
     return true;
 }
 
+// lod 1 index set over the lod 0 vertices: meshopt collapses edges onto existing vertices, so
+// no vertex is added or moved. LockBorder pins every vertex on the chunk's open boundary, so the
+// border polyline equals lod 0 and any neighbor (lod 0 or 1, edited or not) meets it without
+// cracks. worker thread, reads only the job's buffers.
+static void tBuildLodIndices(tBuildJob* job)
+{
+    job->lodIndices = NULL;
+    job->lodIndexCount = 0;
+    const u32 vertexCount = job->buildVertexCount;
+    const u32 indexCount = job->buildIndexCount;
+    if (vertexCount < 3u || indexCount < T_LOD_MIN_INDICES) return;
+
+    const f32 chunkSize = (f32)T_CHUNK_CELLS;
+    float3* positions = (float3*)ArenaPushGlobal(sizeof(float3) * vertexCount);
+    u32* source = (u32*)ArenaPushGlobal(sizeof(u32) * indexCount);
+    u32* simplified = (u32*)ArenaPushGlobal(sizeof(u32) * indexCount);
+    for (u32 v = 0; v < vertexCount; v++)
+    {
+        v128f p = UnpackXY11Z10UnormFixed(job->buildVertices[v].position, chunkSize);
+        positions[v] = (float3){ VecGetX(p), VecGetY(p), VecGetZ(p) };
+    }
+    for (u32 i = 0; i < indexCount; i++)
+        source[i] = job->buildIndices[i];
+
+    u32 target = (u32)((f32)indexCount * T_LOD_TARGET_RATIO);
+    target -= target % 3u;
+    size_t count = meshopt_simplify(simplified, source, indexCount, &positions[0].x, vertexCount, sizeof(float3),
+                                    Maxu32(target, 3u), T_LOD_MAX_ERROR,
+                                    meshopt_SimplifyLockBorder | meshopt_SimplifyErrorAbsolute, NULL);
+    // barely simplified (a locked border dominates tiny chunks): the lod is not worth a range
+    if (count < 3u || (f32)count > (f32)indexCount * T_LOD_MAX_KEEP_RATIO) return;
+
+    u16* out = (u16*)ArenaPushGlobal(sizeof(u16) * count);
+    for (size_t i = 0; i < count; i++)
+        out[i] = (u16)simplified[i];
+    job->lodIndices = out;
+    job->lodIndexCount = (u32)count;
+}
+
 static void tFreeMeshHandle(tMeshHandle* mesh)
 {
+    if (mesh->lodIndices.heapPtr)
+        GeometryHeapFree(GeometryBuffer_TerrainIndex, mesh->lodIndices.heapPtr);
     if (mesh->vertices.heapPtr)
         GeometryHeapFree(GeometryBuffer_TerrainVert, mesh->vertices.heapPtr);
     if (mesh->indices.heapPtr)
@@ -318,6 +382,18 @@ static bool tChunkWithinRadius(const tChunk* chunk, f32 radius)
     return tAABBWithinRadius(chunk->aabbMin, chunk->aabbMax, radius);
 }
 
+// true when the chunk projects small enough on screen to draw its lod 1 index set
+static bool tChunkUsesLod(const tChunk* chunk)
+{
+    float3 p = g_Camera.position;
+    f32 dx = p.x - (chunk->aabbMin.x + 0.5f * (f32)T_CHUNK_CELLS);
+    f32 dy = p.y - (chunk->aabbMin.y + 0.5f * (f32)T_CHUNK_CELLS);
+    f32 dz = p.z - (chunk->aabbMin.z + 0.5f * (f32)T_CHUNK_CELLS);
+    f32 distance = Maxf32(Sqrtf(dx * dx + dy * dy + dz * dz), 1.0f);
+    f32 pixels = Floorf32(gMarchingTerrain.lodPixelScale / distance / T_LOD_PIXEL_QUANTUM) * T_LOD_PIXEL_QUANTUM;
+    return pixels <= T_LOD_PIXEL_DIAMETER;
+}
+
 static bool tChunkNearCameraForPhysics(const tChunk* chunk)
 {
     return tChunkWithinRadius(chunk, T_PHYSICS_COLLIDER_RADIUS);
@@ -351,6 +427,7 @@ static void BeginBuildJob(tBuildJob* job)
     job->buildVertexCount = 0;
     job->buildIndices = NULL;
     job->buildIndexCount = 0;
+    job->lodIndexCount = 0;
 
     ArenaScratchBegin(&job->scratchArena);
 }
@@ -375,7 +452,9 @@ static bool GenerateChunkMesh(tBuildJob* job)
         AX_WARN("marching cubes chunk mesh build failed");
         return false;
     }
-    return tAppendMeshSlotTriangles(job);
+    if (!tAppendMeshSlotTriangles(job)) return false;
+    tBuildLodIndices(job);
+    return true;
 }
 
 static bool BuildPhysicsMesh(tBuildJob* job, u32 vertexCount, u32 indexCount)
@@ -432,12 +511,28 @@ static bool UploadChunkMesh(tBuildJob* job)
     Rendering_QueueGeometryUpload(GeometryBuffer_TerrainIndex, idxFirst, idxFirst + indexCount);
     job->mesh.vertices = (GeometryRange){ raw, first, vertexCount };
     job->mesh.indices = (GeometryRange){ idxRaw, idxFirst, indexCount };
+
+    // the lod set is optional, a failed alloc just leaves the chunk at lod 0
+    if (job->lodIndexCount >= 3u)
+    {
+        void* lodRaw = NULL;
+        u32 lodFirst = GeometryHeapAlloc(GeometryBuffer_TerrainIndex, job->lodIndexCount, &lodRaw);
+        if (lodFirst == GEOMETRY_ALLOC_FAIL)
+            AX_WARN("terrain lod index heap alloc failed");
+        else
+        {
+            MemCopy((u16*)gGFX.TerrainIndexBuffer + lodFirst, job->lodIndices, job->lodIndexCount * sizeof(u16));
+            Rendering_QueueGeometryUpload(GeometryBuffer_TerrainIndex, lodFirst, lodFirst + job->lodIndexCount);
+            job->mesh.lodIndices = (GeometryRange){ lodRaw, lodFirst, job->lodIndexCount };
+        }
+    }
     return BuildPhysicsMesh(job, vertexCount, indexCount);
 }
 
 static void FinishBuildJob(tBuildJob* job) {
     job->buildVertices = NULL;
     job->buildIndices = NULL;
+    job->lodIndices = NULL;
     ArenaScratchEnd(&job->scratchArena);
 }
 
@@ -935,11 +1030,18 @@ static bool tDrawChunk(const tChunk* chunk)
     // Marching cubes emits an indexed mesh. Indirect commands address index heap
     // ranges; using vertex ranges here made every draw fetch unrelated indices.
     TerrainChunkDraw draw;
-    draw.firstIndex = chunk->mesh.indices.first;
-    draw.indexCount = chunk->mesh.indices.count;
+    GeometryRange indices = chunk->mesh.indices;
+    if (chunk->mesh.lodIndices.heapPtr && tChunkUsesLod(chunk))
+        indices = chunk->mesh.lodIndices;
+    draw.firstIndex = indices.first;
+    draw.indexCount = indices.count;
     draw.baseVertex = (s32)chunk->mesh.vertices.first;
     draw.chunkXY    = (u32)(u16)(s16)chunkX | ((u32)(u16)(s16)chunkY << 16);
     draw.chunkZ  = (u32)(u16)(s16)chunkZ;
+    // shadows always take the coarse set, a cascade does not need the camera's detail
+    GeometryRange shadowIndices = chunk->mesh.lodIndices.heapPtr ? chunk->mesh.lodIndices : chunk->mesh.indices;
+    draw.shadowFirstIndex = shadowIndices.first;
+    draw.shadowIndexCount = shadowIndices.count;
     gMarchingTerrain.chunkDraws[gMarchingTerrain.numChunkDraws++] = draw;
     return true;
 }
@@ -1065,6 +1167,10 @@ static void BeginTerrainFrame(void)
     gMarchingTerrain.builtThisFrame = 0;
     gMarchingTerrain.culledChunks = 0;
     gMarchingTerrain.emptyChunks = 0;
+
+    f32 viewportHeight = Maxf32((f32)g_Camera.viewportSize.y, 1.0f);
+    f32 pixelsPerMeterAtOne = viewportHeight * 0.5f / SDL_tanf(g_Camera.verticalFOV * MATH_DegToRad * 0.5f);
+    gMarchingTerrain.lodPixelScale = T_LOD_CHUNK_DIAMETER * pixelsPerMeterAtOne / Maxf32(g_RenderSettings.lodDistanceModifier, 0.001f);
 }
 
 bool tMarchingInit(void)

@@ -443,8 +443,8 @@ static void TestFoliageUploadRequest(void)
     Foliage_RemoveInstance(&rock); // stages the removal and compacts
     CHECK(set->layoutDirty != 0);
     set->layoutDirty = 0;
-    RenderSet_CompactEntities(set); // what chunk eviction calls
-    CHECK(set->layoutDirty != 0);
+    RenderSet_CompactEntities(set); // nothing left to compact, so no gpu upload is requested
+    CHECK(set->layoutDirty == 0);
     set->layoutDirty = 0;
     Debris_Spawn(rock.debrisSet, &rock.entity, EntityGetPos(&rock.entity), (float3){ 1.0f, 0.0f, 0.0f });
     CHECK(set->layoutDirty != 0);

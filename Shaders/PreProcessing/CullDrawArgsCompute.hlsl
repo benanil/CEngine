@@ -442,7 +442,7 @@ void CullEntity(uint dense, uint flags, bool late)
     // objects that has more index will swap lod earlier
     float indexCountModifier = saturate(float(lodGroup.lodNumIndices[0]) / 100000.0);
     // multi part meshes (trees) share a reference index count so their parts switch together
-    uint lodReference = (lodGroup.lodNumIndices.w & 0xFFFFu) * 16u;
+    uint lodReference = (lodGroup.lodNumIndices.w & 0x7FFFu) * 16u;
     if (lodReference != 0u) indexCountModifier = saturate(float(lodReference) / 100000.0);
 #if LOD_SELECT_MODE == LOD_MODE_DISTANCE
     lod = SelectLODFromDistance(worldCenter, cullSphere.xyz, indexCountModifier);

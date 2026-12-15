@@ -65,6 +65,8 @@ typedef struct Scene_
 
     LightGPU*        lights;    // tlsf, MAX_SCENE_LIGHTS, authored lights pushed by Scene_SubmitLights
     u32              numLights;
+    ReflectionProbeGPU probes[MAX_REFLECTION_PROBES]; // authored, pushed with the lights by Scene_SubmitLights
+    u32              numProbes;
 
     u32 numBundles;      // watermark: highest used bundle slot + 1, slots below may be empty
     u32 numMaterials;    // material slot watermark, offsets stay stable while occupied

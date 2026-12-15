@@ -148,25 +148,25 @@ float SpecularOcclusion(float NoV, float ao, float perceptualRoughness)
     return saturate(pow(NoV + ao, exp2(-16.0f * roughness - 1.0f)) - 1.0f + ao);
 }
 
-// ambient light: sky diffuse plus specular, where the specular takes the screen space reflection
-// where it found a hit and the sky environment elsewhere.
-// irradiance: SampleSkyIrradiance, envRadiance: SampleSkySpecular.
+// ambient light: diffuse plus specular. the specular takes the screen space reflection where it found
+// a hit and specularLight elsewhere.
+// diffuseLight: the sky (or probe) irradiance times its scale plus the flat fill (night, sky lighting off).
+// specularLight: the sky (or probe) environment times its scale, zero without sky lighting.
 // reflection: SSRCompute.hlsl sampled at ScreenSpaceReflectionLod (rgb premultiplied by confidence a),
-// zero where the shader has none. past SSR_ROUGHNESS_FADE_START the reflection hands over to the sky.
-// skyLight: x diffuse scale (artistic, the engine's sun is far brighter than its sky), y specular scale
+// zero where the shader has none. past SSR_ROUGHNESS_FADE_START the reflection hands over to specularLight
 float3 ApplyAmbientLighting(float3 albedo, float3 normal, float3 viewDir, float metallic, float perceptualRoughness, float ao,
-                            float3 irradiance, float3 envRadiance, float4 reflection, float2 skyLight)
+                            float3 diffuseLight, float3 specularLight, float4 reflection)
 {
     float3 N = normalize(normal);
     float3 V = normalize(viewDir);
     float NoV = saturate(abs(dot(N, V)));
     metallic = saturate(metallic);
     ao = saturate(ao);
-    float3 diffuse = albedo * (1.0f - metallic) * irradiance * (ao * skyLight.x);
+    float3 diffuse = albedo * (1.0f - metallic) * diffuseLight * ao;
 
     float ssrFade = 1.0f - smoothstep(SSR_ROUGHNESS_FADE_START, SSR_ROUGHNESS_FADE_END, perceptualRoughness);
     float ssrWeight = saturate(reflection.a * ssrFade);
-    float3 specularRadiance = reflection.rgb * ssrFade + envRadiance * (skyLight.y * (1.0f - ssrWeight));
+    float3 specularRadiance = reflection.rgb * ssrFade + specularLight * (1.0f - ssrWeight);
     float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, metallic);
     float3 specular = specularRadiance * EnvBRDFApprox(f0, perceptualRoughness, NoV) * SpecularOcclusion(NoV, ao, perceptualRoughness);
     return diffuse + specular;

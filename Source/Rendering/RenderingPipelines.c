@@ -25,6 +25,8 @@ SDL_GPUComputePipeline* g_ContactShadowsComputePipeline  = NULL;
 SDL_GPUComputePipeline* g_SSRComputePipeline             = NULL;
 SDL_GPUComputePipeline* g_SkyEnvironmentComputePipeline  = NULL;
 SDL_GPUComputePipeline* g_SkyIrradianceComputePipeline   = NULL;
+SDL_GPUComputePipeline* g_ReflectionProbeFilterComputePipeline     = NULL;
+SDL_GPUComputePipeline* g_ReflectionProbeIrradianceComputePipeline = NULL;
 SDL_GPUComputePipeline* g_MLAAEdgeMaskComputePipeline    = NULL;
 SDL_GPUComputePipeline* g_MLAALineLengthComputePipeline  = NULL;
 SDL_GPUComputePipeline* g_MLAABlendComputePipeline       = NULL;
@@ -62,6 +64,8 @@ static void InitComputePipelines(void)
     g_SSRComputePipeline               = ShaderPackCreateCompute("PostProcessing/SSRCompute");
     g_SkyEnvironmentComputePipeline    = ShaderPackCreateCompute("PostProcessing/SkyEnvironmentCompute");
     g_SkyIrradianceComputePipeline     = ShaderPackCreateCompute("PostProcessing/SkyIrradianceCompute");
+    g_ReflectionProbeFilterComputePipeline     = ShaderPackCreateCompute("PostProcessing/ReflectionProbeFilterCompute");
+    g_ReflectionProbeIrradianceComputePipeline = ShaderPackCreateCompute("PostProcessing/ReflectionProbeIrradianceCompute");
     g_MLAAEdgeMaskComputePipeline      = ShaderPackCreateCompute("PostProcessing/MLAAEdgeMaskCompute");
     g_MLAALineLengthComputePipeline    = ShaderPackCreateCompute("PostProcessing/MLAALineLengthCompute");
     g_MLAABlendComputePipeline         = ShaderPackCreateCompute("PostProcessing/MLAABlendCompute");
@@ -215,6 +219,7 @@ static void InitGizmoLinePipeline(void)
 SDL_GPUGraphicsPipeline* g_OutlinePipeline;
 SDL_GPUGraphicsPipeline* g_GizmoLinePipeline;
 SDL_GPUGraphicsPipeline* g_TerrainTrianglePipeline;
+SDL_GPUGraphicsPipeline* g_TerrainTriangleWirePipeline;
 SDL_GPUGraphicsPipeline* g_TerrainTriangleDepthPipeline;
 SDL_GPUGraphicsPipeline* g_TerrainTriangleShadowPipeline;
 
@@ -229,7 +234,7 @@ static void InitTerrainTrianglePipeline(void)
         { .location = 2, .buffer_slot = 0, .format = VFORMAT_UINT,  .offset = offsetof(tVertex, materials) },
     };
 
-    g_TerrainTrianglePipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &(SDL_GPUGraphicsPipelineCreateInfo){
+    SDL_GPUGraphicsPipelineCreateInfo colorDesc = {
         .vertex_shader   = vertex_shader,
         .fragment_shader = fragment_shader,
         .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
@@ -254,7 +259,14 @@ static void InitTerrainTrianglePipeline(void)
             .vertex_attributes     = vertex_attributes,
             .num_vertex_attributes = ARRAY_SIZE(vertex_attributes)
         }
-    });
+    };
+    g_TerrainTrianglePipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &colorDesc);
+    // wireframe debug view: the depth prepass stays filled, so the edges get a depth bias toward the camera
+    colorDesc.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_LINE;
+    colorDesc.rasterizer_state.enable_depth_bias = true;
+    colorDesc.rasterizer_state.depth_bias_constant_factor = 2.0f;
+    colorDesc.rasterizer_state.depth_bias_slope_factor = 2.0f;
+    g_TerrainTriangleWirePipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &colorDesc);
 
     SDL_GPUShader* depth_fragment_shader = ShaderPackCreateFragment("TerrainDepthOnlyFrag");
     SDL_GPUGraphicsPipelineCreateInfo depthDesc = {
@@ -748,6 +760,7 @@ void DestroyRenderPipelines(void)
     if (g_OutlinePipeline)                   SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_OutlinePipeline);
     if (g_GizmoLinePipeline)                 SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_GizmoLinePipeline);
     if (g_TerrainTrianglePipeline)           SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_TerrainTrianglePipeline);
+    if (g_TerrainTriangleWirePipeline)       SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_TerrainTriangleWirePipeline);
     if (g_TerrainTriangleDepthPipeline)      SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_TerrainTriangleDepthPipeline);
     if (g_TerrainTriangleShadowPipeline)     SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_TerrainTriangleShadowPipeline);
     if (g_RenderState.slugPipeline)          SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.slugPipeline);
@@ -785,6 +798,8 @@ void DestroyRenderPipelines(void)
     if (g_SSRComputePipeline)              SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SSRComputePipeline);
     if (g_SkyEnvironmentComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyEnvironmentComputePipeline);
     if (g_SkyIrradianceComputePipeline)    SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyIrradianceComputePipeline);
+    if (g_ReflectionProbeFilterComputePipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_ReflectionProbeFilterComputePipeline);
+    if (g_ReflectionProbeIrradianceComputePipeline) SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_ReflectionProbeIrradianceComputePipeline);
     if (g_MLAAEdgeMaskComputePipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_MLAAEdgeMaskComputePipeline);
     if (g_MLAALineLengthComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_MLAALineLengthComputePipeline);
     if (g_MLAABlendComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_MLAABlendComputePipeline);

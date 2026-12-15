@@ -1219,12 +1219,13 @@ bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
 
     // the ping-pong volumes keep their contents, cycling would throw the history away
     SDL_GPUStorageTextureReadWriteBinding scatterOutput = { .texture = scatter, .cycle = false };
-    SDL_GPUTextureSamplerBinding injectInputs[5] = {
+    SDL_GPUTextureSamplerBinding injectInputs[6] = {
         { .texture = winstate->tex_shadow_color,       .sampler = g_RenderState.shadowSampler },
         { .texture = winstate->tex_point_shadow_color, .sampler = g_RenderState.shadowSampler },
         { .texture = winstate->tex_spot_shadow_color,  .sampler = g_RenderState.shadowSampler },
         { .texture = history,                          .sampler = g_RenderState.linearClampSampler },
-        { .texture = g_RenderState.skyNoise3D,         .sampler = g_RenderState.sampler }
+        { .texture = g_RenderState.skyNoise3D,         .sampler = g_RenderState.sampler },
+        { .texture = g_RenderState.distantShadowColor, .sampler = g_RenderState.shadowSampler }
     };
     SDL_GPUBuffer* injectBuffers[6] = {
         g_RenderState.lightBuffer,

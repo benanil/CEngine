@@ -24,7 +24,14 @@ cbuffer ps_params : register(b0, space3)
     uint   uTilesX;
     uint   uTileSize;
     float4 uSunColor; // rgb direct light scale, w day / ambient scale (leaf glow)
-    float4 uSkyLight; // x sky diffuse scale (includes the scene's ambient boost), y sky specular scale
+    float4 uSkyLight; // x sky diffuse scale (includes the scene's ambient boost), y sky specular scale, z 1 in a probe capture
+    float4 uAmbientFill; // rgb flat diffuse light: the night fill, plus the whole ambient while sky lighting is off. w 1 = sky lighting
+};
+
+cbuffer probe_params : register(b1, space3)
+{
+    float4 uProbeCount; // x reflection probes in uProbes
+    ReflectionProbeGPU uProbes[MAX_REFLECTION_PROBES];
 };
 
 StructuredBuffer<Entity>         sEntities            : register(t0);
@@ -45,6 +52,9 @@ Texture2D<float>       ContactShadow          : register(t7, space2);
 Texture2D<float4>      Reflection             : register(t8, space2); // SSRCompute.hlsl, rgb premultiplied by confidence a
 Texture2D<float4>      SkyEnvironment         : register(t9, space2);  // SkyEnvironmentCompute.hlsl, roughness mips
 Texture2D<float4>      SkyIrradiance          : register(t10, space2); // SkyIrradianceCompute.hlsl, diffuse ambient
+Texture2DArray<float4> ProbeEnvironment       : register(t11, space2); // ReflectionProbeFilterCompute.hlsl, layer per probe
+Texture2DArray<float4> ProbeIrradiance        : register(t12, space2); // ReflectionProbeIrradianceCompute.hlsl
+Texture2D<float>       DistantShadowMap       : register(t13, space2); // sun shadow past the cascades
 
 SamplerState           Sampler                : register(s0, space2);
 SamplerState           ShadowSampler          : register(s3, space2);
@@ -53,15 +63,16 @@ SamplerState           SpotShadowSampler      : register(s5, space2);
 SamplerState           ReflectionSampler      : register(s8, space2); // trilinear clamp, the mip is the blur
 SamplerState           SkyEnvSampler          : register(s9, space2);  // trilinear, u repeats, v clamps
 
-StructuredBuffer<MaterialGPU>        sMaterials          : register(t11, space2);
-StructuredBuffer<TextureDescriptor>  sTextureDescriptors : register(t12, space2);
-StructuredBuffer<LightGPU>           sLights             : register(t13, space2);
-StructuredBuffer<uint2>              sLightGrid          : register(t14, space2);
-StructuredBuffer<uint>               sLightIndex         : register(t15, space2);
-StructuredBuffer<PointShadowMatrix>  PointShadowMatrices : register(t16, space2);
-StructuredBuffer<PointShadowMatrix>  SpotShadowMatrices  : register(t17, space2);
+StructuredBuffer<MaterialGPU>        sMaterials          : register(t14, space2);
+StructuredBuffer<TextureDescriptor>  sTextureDescriptors : register(t15, space2);
+StructuredBuffer<LightGPU>           sLights             : register(t16, space2);
+StructuredBuffer<uint2>              sLightGrid          : register(t17, space2);
+StructuredBuffer<uint>               sLightIndex         : register(t18, space2);
+StructuredBuffer<PointShadowMatrix>  PointShadowMatrices : register(t19, space2);
+StructuredBuffer<PointShadowMatrix>  SpotShadowMatrices  : register(t20, space2);
 
 #include "LocalLights.hlsl"
+#include "ReflectionProbes.hlsl"
 
 struct VSInput
 {
@@ -82,6 +93,7 @@ struct VSOutput
     float4   shadowPos0 : TEXCOORD3;
     float4   shadowPos1 : TEXCOORD4;
     float4   shadowPos2 : TEXCOORD5;
+    float4   distantShadowPos : TEXCOORD9;
     float    viewDepth  : TEXCOORD6;
     float3   worldPos   : TEXCOORD11;
 #ifdef CAMERA_DITHER_SKINNED
@@ -131,6 +143,7 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
     o.shadowPos0 = MulShadowCascade(cascades, 0u, float4(finalWorldPos, 1.0));
     o.shadowPos1 = MulShadowCascade(cascades, 1u, float4(finalWorldPos, 1.0));
     o.shadowPos2 = MulShadowCascade(cascades, 2u, float4(finalWorldPos, 1.0));
+    o.distantShadowPos = MulShadowCascade(cascades, SHADOW_DISTANT_INDEX, float4(finalWorldPos, 1.0));
     o.viewDepth = dot(finalWorldPos - uCameraPosition.xyz, uCameraForward.xyz);
     o.cascadeSplits = cascades.splitDistances.xyz;
     o.materialIndex = PrimitiveGroup_MaterialIndex(group);
@@ -163,7 +176,8 @@ float4 frag(VSOutput input) : SV_Target0
     float metallic  = float(mr.x) * metallicFactor;
     float roughness = float(mr.y) * roughnessFactor;
 
-    float shadow = SampleCascadedShadow(ShadowMap, ShadowSampler, input.shadowPos0, input.shadowPos1, input.shadowPos2,
+    float shadow = SampleCascadedShadow(ShadowMap, ShadowSampler, DistantShadowMap,
+                                        input.shadowPos0, input.shadowPos1, input.shadowPos2, input.distantShadowPos,
                                         input.viewDepth, input.cascadeSplits, N, uSunDirection.xyz, input.position.xy);
 
     roughness = SpecularAntiAliasing(roughness, ddx(N), ddy(N));
@@ -176,13 +190,28 @@ float4 frag(VSOutput input) : SV_Target0
 
     float3 color = ApplyPBR(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
                             saturate(shadow), ao, uSunDirection.xyz, uSunColor);
-    color += AccumulateClusterLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
-                                     worldPos, ao, uv, input.viewDepth);
+    // a reflection probe capture (uSkyLight.z) sees the sun and the sky only: the light clusters, SSR and the
+    // probes all belong to the main camera, and a probe must not reflect itself
+    bool probeCapture = uSkyLight.z > 0.5f;
+    if (!probeCapture)
+        color += AccumulateClusterLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
+                                         worldPos, ao, uv, input.viewDepth);
     float4 reflection = Reflection.SampleLevel(ReflectionSampler, uv, ScreenSpaceReflectionLod(saturate(roughness)));
-    float3 V = normalize(viewDir);
+    if (probeCapture) reflection = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 diffuseLight = uAmbientFill.rgb;
+    float3 specularLight = float3(0.0f, 0.0f, 0.0f);
+#if SKY_IBL
+    if (uAmbientFill.w > 0.5f)
+    {
+        SkyLookup sky = MakeSkyLookup(N, normalize(viewDir), saturate(roughness));
+        float3 irradiance = SampleSkyIrradiance(SkyIrradiance, SkyEnvSampler, sky.normalUV);
+        float3 environment = SampleSkySpecular(SkyEnvironment, SkyEnvSampler, sky);
+        if (!probeCapture) ApplyReflectionProbes(worldPos, sky, environment, irradiance);
+        diffuseLight += irradiance * uSkyLight.x;
+        specularLight = environment * uSkyLight.y;
+    }
+#endif
     color += ApplyAmbientLighting(float3(baseColor), N, viewDir, metallic, saturate(roughness), ao,
-                                  SampleSkyIrradiance(SkyIrradiance, SkyEnvSampler, N),
-                                  SampleSkySpecular(SkyEnvironment, SkyEnvSampler, N, V, saturate(roughness)),
-                                  reflection, uSkyLight.xy);
+                                  diffuseLight, specularLight, reflection);
     return float4(color, 1.0f);
 }

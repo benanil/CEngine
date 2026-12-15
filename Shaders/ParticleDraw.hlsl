@@ -104,7 +104,7 @@ VSOutput vert(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
     {
         float shadow = VertexSunShadow(p.position, -viewPos.z);
         // a puff is lit from all around: mostly the sky above, some light bounced off the ground below
-        lighting = VertexSkyLight(float3(0.0, 1.0, 0.0)) * 0.75 + VertexSkyLight(float3(0.0, -1.0, 0.0)) * 0.25
+        lighting = VertexAmbientLight(float3(0.0, 1.0, 0.0)) * 0.75 + VertexAmbientLight(float3(0.0, -1.0, 0.0)) * 0.25
                  + float3(0.65, 0.62, 0.55) * uSunColor.rgb * shadow
                  + VertexLocalLights(p.position);
     }

@@ -46,6 +46,8 @@ struct SceneFileData_
 
     LightGPU* lights;
     u32 numLights;
+    ReflectionProbeGPU probes[MAX_REFLECTION_PROBES];
+    u32 numProbes;
 
     SceneEntRecord* entities[2]; // 0 surface, 1 skinned
     u32 numEntities[2];

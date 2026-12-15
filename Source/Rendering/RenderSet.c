@@ -24,6 +24,7 @@ void RenderSet_InitSet(RenderSet* set, u32 maxEntities, u32 maxGroups, u32 maxBu
     set->maxBundles  = maxBundles;
     set->skinned     = skinned ? 1u : 0u;
     set->numGroups   = 1; // nomesh 
+    set->firstHole   = UINT32_MAX;
 
     set->entities         = AllocAligned(sizeof(Entity) * maxEntities, sizeof(v128f));
     set->sparseData       = CAllocTLSFArray(SparseData, maxEntities);
@@ -85,9 +86,19 @@ u32 RenderSet_CountTriangles(const RenderSet* set)
     return (u32)Minu64(triangles, 0xFFFFFFFFull);
 }
 
+// moves the hint forward past full words, frees lower it again
+static s32 SparseFirstEmpty(RenderSet* set)
+{
+    u32 word = set->sparseHint >> 6;
+    s32 rel = BitsetFindFirstEmpty(set->sparseSlots + word, (s32)(set->maxEntities - (word << 6)));
+    if (rel < 0) return -1;
+    set->sparseHint = (word << 6) + (u32)rel;
+    return (s32)set->sparseHint;
+}
+
 u32 RenderSet_AllocateSparseID(RenderSet* set)
 {
-    s32 sparseIdx = BitsetFindFirstEmpty(set->sparseSlots, (s32)set->maxEntities);
+    s32 sparseIdx = SparseFirstEmpty(set);
     if (sparseIdx < 0) {
         AX_WARN("maximum sparse id reached: %d", set->maxEntities);
         return INVALID_ENTITY;
@@ -101,7 +112,14 @@ u32 RenderSet_AllocateSparseIDRange(RenderSet* set, int count)
 {
     if (count <= 0 || (u32)count + set->numEntities > set->maxEntities) return INVALID_ENTITY;
 
-    s32 sparseIdx = BitsetFindEmptyRange(set->sparseSlots, set->maxEntities, (u32)count);
+    s32 first = SparseFirstEmpty(set);
+    s32 sparseIdx = -1;
+    if (first >= 0)
+    {
+        u32 base = (set->sparseHint >> 6) << 6;
+        s32 rel = BitsetFindEmptyRange(set->sparseSlots + (base >> 6), set->maxEntities - base, (u32)count);
+        if (rel >= 0) sparseIdx = (s32)base + rel;
+    }
     if (sparseIdx < 0) {
         AX_WARN("RenderSet_AllocateSparseIDRange: maximum sparse id reached: %d", set->maxEntities);
         return INVALID_ENTITY;
@@ -117,6 +135,7 @@ void RenderSet_FreeSparseIDRangePtr(RenderSet* set, SparseData* sparse, u32 coun
     if (sparseIdx + count > set->maxEntities) { AX_WARN("freeing sparse id range failed!"); return; }
 
     BitsetSetRange(set->sparseSlots, sparseIdx, count, false);
+    if (sparseIdx < set->sparseHint) set->sparseHint = sparseIdx;
     for (u32 i = 0; i < count; i++)
     {
         SparseData* sd = &set->sparseData[sparseIdx + i];
@@ -180,7 +199,7 @@ u32 RenderSet_AddSceneBundle(RenderSet* set, const SceneBundle* sceneBundle, u32
             group->materialIndex  = (u16)(materialOffset + (u32)primitive->material);
             group->bundleIdx      = (u16)INVALID_BUNDLE; // owner-assigned bundle handle, stamped by the caller
             // lod reference index count / 16, see CullDrawArgsCompute
-            group->padding        = (primitive->attributes & AAttribType_AUTHORED_LODS) ? (u16)primitive->lodPadding : 0u;
+            group->lodRefFlags        = (primitive->attributes & AAttribType_AUTHORED_LODS) ? (u16)primitive->lodPadding : 0u;
             group->entityOffset   = set->numEntities;
 
             v128f aabbMin = VecLoad(primitive->min);
@@ -215,6 +234,28 @@ static u32 FindPrimitiveGroup(RenderSet* set, Range range, u32 meshIndex, u32 pr
     return INVALID_GROUP;
 }
 
+// opens `shift` free slots in front of the group by moving the group up. only min(shift, count)
+// entities are copied, the group head goes to the slots behind its old tail, so entity order inside
+// the group changes. groups after it must already be moved (call from the last group backwards)
+static void ShiftGroupUp(RenderSet* set, u32 groupIdx, u32 shift)
+{
+    PrimitiveGroup* group = &set->primitiveGroups[groupIdx];
+    const u32 start = group->entityOffset;
+    const u32 count = group->numEntities;
+    const u32 moveCount = Minu32(shift, count);
+    group->entityOffset = start + shift;
+    if (moveCount == 0u) return;
+
+    const u32 dst = start + shift + count - moveCount;
+    MemCopy(set->entities + dst, set->entities + start, (size_t)moveCount * sizeof(Entity));
+    for (u32 k = 0; k < moveCount; k++)
+    {
+        u32 sparseIdx = EntityGetSparseID(&set->entities[dst + k]);
+        if (sparseIdx < set->maxEntities && set->sparseData[sparseIdx].id == start + k)
+            set->sparseData[sparseIdx].id = dst + k;
+    }
+}
+
 // todo(anil) will be removed
 static u32 LeaveSpaceForEntities(RenderSet* set, u32 primitiveIdx, u32 numAdded)
 {
@@ -225,18 +266,8 @@ static u32 LeaveSpaceForEntities(RenderSet* set, u32 primitiveIdx, u32 numAdded)
         return INVALID_ENTITY;
     }
 
-    for (s32 i = (s32)set->numEntities - 1; i >= (s32)entityStart; i--)
-    {
-        u32 dst = (u32)i + numAdded;
-        set->entities[dst] = set->entities[i];
-
-        u32 sparseIdx = EntityGetSparseID(&set->entities[dst]);
-        if (sparseIdx != INVALID_ENTITY && sparseIdx < set->maxEntities && set->sparseData[sparseIdx].id == (u32)i)
-            set->sparseData[sparseIdx].id = dst;
-    }
-
-    for (u32 i = primitiveIdx + 1u; i < set->numGroups; i++)
-        set->primitiveGroups[i].entityOffset = set->primitiveGroups[i].entityOffset + numAdded;
+    for (u32 g = set->numGroups - 1u; g > primitiveIdx; g--)
+        ShiftGroupUp(set, g, numAdded);
 
     set->numEntities += numAdded;
     set->layoutDirty = 1;
@@ -291,23 +322,8 @@ void BatchLeaveSpacePrimitives(RenderSet* set, u32 primitiveStart, u32 numPrimit
     if (insertedBefore == 0) return;
     for (s32 g = (s32)set->numGroups - 1; g >= (s32)primitiveStart; g--)
     {
-        PrimitiveGroup* group = &set->primitiveGroups[g];
         insertedBefore -= primitiveCounts[g];
-
-        u32 oldOffset = group->entityOffset;
-        u32 newOffset = oldOffset + insertedBefore;
-        for (s32 e = (s32)group->numEntities - 1; e >= 0; e--)
-        {
-            u32 dst = newOffset + (u32)e;
-            set->entities[dst] = set->entities[oldOffset + (u32)e];
-            EntitySetPrimitiveID(&set->entities[dst], (u32)g);
-
-            u32 sparseIdx = EntityGetSparseID(&set->entities[dst]);
-            if (sparseIdx != INVALID_ENTITY && sparseIdx < set->maxEntities)
-                set->sparseData[sparseIdx].id = dst;
-        }
-
-        group->entityOffset = newOffset;
+        ShiftGroupUp(set, (u32)g, insertedBefore);
     }
 
     set->numEntities += totalEntityAdded;
@@ -527,29 +543,75 @@ SparseData* RenderSet_AddSceneArray(RenderSet* set, u32 bundleIdx, const Entity*
     return set->sparseData + sparseStart;
 }
 
-// (optimization) we might do group boundary swaps instead of moving entire entities
+static void ResetHoles(RenderSet* set)
+{
+    set->numHoles  = 0;
+    set->firstHole = UINT32_MAX;
+}
+
+// dense entity is about to be marked removed
+static void MarkHole(RenderSet* set, u32 dense)
+{
+    set->primitiveGroups[EntityGetPrimitiveID(&set->entities[dense])].lodRefFlags |= PRIMITIVE_GROUP_HOLE_BIT;
+    set->numHoles++;
+    set->firstHole = Minu32(set->firstHole, dense);
+}
+
+// moves as few entities as possible, entity order inside a group is not preserved.
+// 1. a group with holes fills them with live entities taken from its own tail
+// 2. free slots collect in front of the next group (gap), which closes it by moving
+//    min(gap, count) entities from its tail as one block instead of shifting the whole group
+// groups without the hole bit are only touched by step 2, the clean prefix before firstHole
+// is never read
 void RenderSet_CompactEntities(RenderSet* set)
 {
-    u32 writeEntity = 0;
+    if (set->numHoles == 0) return;
+
+    Entity* entities = set->entities;
+    SparseData* sparseData = set->sparseData;
+    u32 gap = 0;
+
     for (u32 groupIdx = 0; groupIdx < set->numGroups; groupIdx++)
     {
         PrimitiveGroup* group = &set->primitiveGroups[groupIdx];
-        u32 oldOffset = group->entityOffset;
-        u32 oldCount = group->numEntities;
+        const u32 start = group->entityOffset;
+        const u32 count = group->numEntities;
+        u32 live = count;
 
-        group->entityOffset = writeEntity;
-        for (u32 i = 0; i < oldCount; i++)
+        if (group->lodRefFlags & PRIMITIVE_GROUP_HOLE_BIT)
         {
-            Entity entity = set->entities[oldOffset + i];
-            u32 sparse = EntityGetSparseID(&entity);
-            if (sparse == INVALID_ENTITY)
-                continue;
-            set->sparseData[sparse].id = writeEntity;
-            set->entities[writeEntity++] = entity;
+            const u32 end = start + count;
+            u32 i = Minu32(Maxu32(set->firstHole, start), end);
+            u32 j = end;
+            for (;;)
+            {
+                while (i < j && EntityGetSparseID(&entities[i]) != INVALID_ENTITY) i++;
+                while (i < j && EntityGetSparseID(&entities[j - 1u]) == INVALID_ENTITY) j--;
+                if (i >= j) break;
+                entities[i] = entities[j - 1u];
+                sparseData[EntityGetSparseID(&entities[i])].id = i;
+                i++; j--;
+            }
+            live = i - start;
+            group->lodRefFlags &= (u16)~PRIMITIVE_GROUP_HOLE_BIT;
         }
-        group->numEntities = writeEntity - group->entityOffset;
+
+        const u32 newStart = start - gap;
+        if (gap != 0u && live != 0u)
+        {
+            const u32 moveCount = Minu32(gap, live);
+            const u32 src = start + live - moveCount;
+            MemCopy(entities + newStart, entities + src, (size_t)moveCount * sizeof(Entity));
+            for (u32 k = 0; k < moveCount; k++)
+                sparseData[EntityGetSparseID(&entities[newStart + k])].id = newStart + k;
+        }
+
+        group->entityOffset = newStart;
+        group->numEntities = (u16)live;
+        gap += count - live;
     }
-    set->numEntities = writeEntity;
+    set->numEntities -= gap;
+    ResetHoles(set);
     set->layoutDirty = 1;
 }
 
@@ -581,6 +643,7 @@ void RenderSet_RemoveEntityStaged(RenderSet* set, u32 sparseId)
     if (sparseData->id == INVALID_ENTITY) return;
     Entity* entity = &set->entities[sparseData->id];
     Physics_DestroyEntityBody(set->hookScene, entity);
+    MarkHole(set, sparseData->id);
     EntitySetSparseID(entity, INVALID_ENTITY);
     SparseDataRemoveFromParent(set, sparseData);
     RenderSet_FreeSparseIDPtr(set, sparseData);
@@ -601,6 +664,7 @@ void RenderSet_RemoveEntityRangeStaged(RenderSet* set, Range range)
     {
         SparseData* sparseData = &set->sparseData[range.start + i];
         if (sparseData->id == INVALID_ENTITY) continue;
+        MarkHole(set, sparseData->id);
         EntitySetSparseID(&set->entities[sparseData->id], INVALID_ENTITY);
         SparseDataRemoveFromParent(set, sparseData);
     }
@@ -649,9 +713,11 @@ static void ShiftEntitiesLeft(RenderSet* set, u32 firstRemoved, u32 count)
     }
 
     set->numEntities -= count;
+    set->firstHole = Minu32(set->firstHole, firstRemoved);
     set->layoutDirty = 1;
 }
 
+// stages the range as holes and compacts, entity order inside the group changes
 u32 RenderSet_RemoveEntities(RenderSet* set, u32 groupIdx, u32 localStartIdx, u32 count)
 {
     if (groupIdx >= set->numGroups || count == 0) return 0;
@@ -664,14 +730,33 @@ u32 RenderSet_RemoveEntities(RenderSet* set, u32 groupIdx, u32 localStartIdx, u3
 
     RenderSet_RemoveRangeCallback(set, groupIdx, localStartIdx, count);
 
-    u32 firstRemoved = group->entityOffset + localStartIdx;
-    ShiftEntitiesLeft(set, firstRemoved, count);
+    const u32 first = group->entityOffset + localStartIdx;
+    const u32 end = first + count;
 
-    group->numEntities -= count;
+    for (u32 i = first; i < end; i++)
+    {
+        u32 sparseIdx = EntityGetSparseID(&set->entities[i]);
+        if (sparseIdx >= set->maxEntities) continue;
+        SparseData* sd = &set->sparseData[sparseIdx];
+        if (sd->id < first || sd->id >= end) continue;
+        SparseDataRemoveFromParent(set, sd);
+    }
 
-    for (u32 i = groupIdx + 1; i < set->numGroups; i++)
-        set->primitiveGroups[i].entityOffset = set->primitiveGroups[i].entityOffset - count;
+    for (u32 i = first; i < end; i++)
+    {
+        Entity* entity = &set->entities[i];
+        u32 sparseIdx = EntityGetSparseID(entity);
+        if (sparseIdx == INVALID_ENTITY) continue; // already staged
+        if (sparseIdx < set->maxEntities)
+        {
+            SparseData* sd = &set->sparseData[sparseIdx];
+            if (sd->id >= first && sd->id < end) RenderSet_FreeSparseIDPtr(set, sd);
+        }
+        MarkHole(set, i);
+        EntitySetSparseID(entity, INVALID_ENTITY);
+    }
 
+    RenderSet_CompactEntities(set);
     return count;
 }
 
@@ -694,17 +779,30 @@ u32 RenderSet_RemoveSceneBundle(RenderSet* set, u32 bundleIdx)
 
     RenderSet_RemoveGroupsCallback(set, firstGroup, groupCount);
 
+    // the bundle's entities sit in its own groups, or in the shared no-mesh group 0
     u32 removed = 0;
-    for (u32 i = 0; i < set->maxEntities; i++)
+    const PrimitiveGroup* noMesh = &set->primitiveGroups[0];
+    const PrimitiveGroup* lastBundleGroup = &set->primitiveGroups[lastGroup];
+    const u32 bundleFirst = set->primitiveGroups[firstGroup].entityOffset;
+    const u32 bundleEnd = lastBundleGroup->entityOffset + lastBundleGroup->numEntities;
+    const u32 scanStart[2] = { noMesh->entityOffset, bundleFirst };
+    const u32 scanEnd[2]   = { noMesh->entityOffset + noMesh->numEntities, bundleEnd };
+    for (u32 r = 0; r < 2; r++)
     {
-        if (set->sparseBundle[i] != (u16)bundleIdx || !BitsetGet(set->sparseSlots, (s32)i)) continue;
-        SparseData* sd = &set->sparseData[i];
-        if (sd->id != INVALID_ENTITY && sd->id < set->numEntities)
+        for (u32 e = scanStart[r]; e < scanEnd[r]; e++)
         {
-            EntitySetSparseID(&set->entities[sd->id], INVALID_ENTITY);
-            removed++;
+            u32 i = EntityGetSparseID(&set->entities[e]);
+            if (i >= set->maxEntities) continue;
+            if (set->sparseBundle[i] != (u16)bundleIdx || !BitsetGet(set->sparseSlots, (s32)i)) continue;
+            SparseData* sd = &set->sparseData[i];
+            if (sd->id != INVALID_ENTITY && sd->id < set->numEntities)
+            {
+                MarkHole(set, sd->id);
+                EntitySetSparseID(&set->entities[sd->id], INVALID_ENTITY);
+                removed++;
+            }
+            RenderSet_FreeSparseIDPtr(set, sd);
         }
-        RenderSet_FreeSparseIDPtr(set, sd);
     }
     if (removed) RenderSet_CompactEntities(set);
 
@@ -753,6 +851,7 @@ static void ResetSparseData(RenderSet* set)
         sd->id = INVALID_ENTITY;
     }
     MemSet(set->sparseBundle, 0xFF, sizeof(u16) * set->maxEntities);
+    set->sparseHint = 0;
 }
 
 void RenderSet_ClearEntities(RenderSet* set)
@@ -768,9 +867,11 @@ void RenderSet_ClearEntities(RenderSet* set)
         PrimitiveGroup* group = set->primitiveGroups + g;
         group->entityOffset = 0;
         group->numEntities = 0;
+        group->lodRefFlags &= (u16)~PRIMITIVE_GROUP_HOLE_BIT;
     }
 
     set->numEntities = 0;
+    ResetHoles(set);
     set->layoutDirty = 1;
 }
 
@@ -787,6 +888,7 @@ void RenderSet_Clear(RenderSet* set)
     MemSet(set->entities, 0, set->maxEntities * sizeof(Entity));
     MemSet(set->subNodes, 0, set->maxEntities * sizeof(u16));
     MemsetZero(set->primitiveGroups, set->maxGroups * sizeof(PrimitiveGroup));
+    ResetHoles(set);
     MemsetZero(set->bundlePrimRange, set->maxBundles * sizeof(Range));
     MemsetZero(set->bundles, set->maxBundles * sizeof(SceneBundle*));
     MemsetZero(set->bundleSlots, ((set->maxBundles + 63u) >> 6) * sizeof(u64));

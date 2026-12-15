@@ -405,6 +405,7 @@ void DrawSceneWindow(bool* open)
         UIDivider(CLAY_ID("SceneWindowDivider"));
         
         SceneLightsUI(scene);
+        SceneProbesUI(scene);
         UIDivider(CLAY_ID("SceneWindowDivider2"));
         
         SceneInspectorUI(scene);

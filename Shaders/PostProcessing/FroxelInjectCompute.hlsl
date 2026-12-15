@@ -31,17 +31,19 @@ Texture2DArray<float> PointShadowTexture : register(t1, space0);
 Texture2DArray<float> SpotShadowTexture  : register(t2, space0);
 Texture3D<float4>     HistoryTexture     : register(t3, space0);
 Texture2DArray<float> NoiseTexture       : register(t4, space0); // 64^3 random bytes, g_RenderState.skyNoise3D
-StructuredBuffer<LightGPU>            sLights             : register(t5, space0);
-StructuredBuffer<PointShadowMatrix>   PointShadowMatrices : register(t6, space0);
-StructuredBuffer<PointShadowMatrix>   SpotShadowMatrices  : register(t7, space0);
-StructuredBuffer<ShadowCascadeBuffer> sShadowCascades     : register(t8, space0);
-StructuredBuffer<uint2>               sLightGrid          : register(t9, space0);  // BuildLightGridCompute clusters
-StructuredBuffer<uint>                sLightIndex         : register(t10, space0);
+Texture2D<float>      DistantShadowMap   : register(t5, space0); // sun shadow past the cascades
+StructuredBuffer<LightGPU>            sLights             : register(t6, space0);
+StructuredBuffer<PointShadowMatrix>   PointShadowMatrices : register(t7, space0);
+StructuredBuffer<PointShadowMatrix>   SpotShadowMatrices  : register(t8, space0);
+StructuredBuffer<ShadowCascadeBuffer> sShadowCascades     : register(t9, space0);
+StructuredBuffer<uint2>               sLightGrid          : register(t10, space0);  // BuildLightGridCompute clusters
+StructuredBuffer<uint>                sLightIndex         : register(t11, space0);
 SamplerState ShadowSampler      : register(s0, space0);
 SamplerState PointShadowSampler : register(s1, space0);
 SamplerState SpotShadowSampler  : register(s2, space0);
 SamplerState HistorySampler     : register(s3, space0);
 SamplerState NoiseSampler       : register(s4, space0); // bilinear, repeat
+SamplerState DistantSampler     : register(s5, space0);
 [[vk::image_format("rgba16f")]] RWTexture3D<float4> OutputScatter : register(u0, space1);
 
 #define LOCAL_SHADOW_TAPS 1
@@ -148,7 +150,7 @@ void main(uint3 tid : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint grou
     if (any(sunColor.rgb > 0.0f))
     {
         float2 pixel = float2(tid.xy) + float2(frame * 7u, frame * 13u);
-        float shadow = SampleCascadedShadowWorld(ShadowMap, ShadowSampler, sShadowCascades, worldPos, jitteredDepth,
+        float shadow = SampleCascadedShadowWorld(ShadowMap, ShadowSampler, DistantShadowMap, sShadowCascades, worldPos, jitteredDepth,
                                                  lightDirection.xyz, lightDirection.xyz, pixel, true);
         float phase = FroxelPhaseHG(dot(lightDirection.xyz, rayDir), g);
         inscatter += FROXEL_SUN_RADIANCE * sunColor.rgb * saturate(shadow) * phase;

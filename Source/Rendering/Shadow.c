@@ -45,15 +45,14 @@ static float CascadeSplitDistance(float shadowNear, float shadowFar, u32 cascade
 void UploadShadowCascadeBuffer(const ShadowCascadeData* cascades)
 {
     struct {
-        mat4x4 lightViewProj[SHADOW_CASCADE_COUNT];
+        mat4x4 lightViewProj[SHADOW_MATRIX_COUNT]; // ShadowCascadeBuffer in Shadow.hlsl
         float  splitDistances[4];
     } gpuCascades;
 
+    for (u32 matrix = 0; matrix < SHADOW_MATRIX_COUNT; matrix++)
+        gpuCascades.lightViewProj[matrix] = M44Transpose(cascades->lightViewProj[matrix]);
     for (u32 cascade = 0; cascade < SHADOW_CASCADE_COUNT; cascade++)
-    {
-        gpuCascades.lightViewProj[cascade] = M44Transpose(cascades->lightViewProj[cascade]);
         gpuCascades.splitDistances[cascade] = cascades->splitDistances[cascade];
-    }
     gpuCascades.splitDistances[3] = cascades->splitDistances[SHADOW_CASCADE_COUNT - 1u];
 
     UpdateGPUBufferCycle(g_RenderState.shadowCascadeBuffer, &gpuCascades, sizeof(gpuCascades), 0, true);
@@ -97,11 +96,106 @@ static SDL_GPUDepthStencilTargetInfo MakeLocalShadowDepthTarget(SDL_GPUTexture* 
     return MakeDepthTarget(texture, SDL_GPU_LOADOP_CLEAR, false);
 }
 
+static u32  gShadowMapSize;        // size the sun shadow textures were created with
+static bool gShadowCacheValid;     // false: every cascade and the distant map redraw next frame
+
+static u32 RequestedShadowMapSize(void)
+{
+    return g_RenderSettings.shadowMapSize >= SHADOW_MAP_SIZE_ULTRA ? SHADOW_MAP_SIZE_ULTRA : SHADOW_MAP_SIZE;
+}
+
+static void CreateDistantShadowTextures(u32 size)
+{
+    g_RenderState.distantShadowColor = CreateTexture2D(size, size, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER,
+                                                       TEX_SMP_CNT1, 1u, "Distant Shadow Color");
+    g_RenderState.distantShadowDepth = CreateTexture2D(size, size, TEX_FMT_D32_FLT, TEX_DEPTH_STENCIL,
+                                                       TEX_SMP_CNT1, 1u, "Distant Shadow Depth");
+}
+
+bool GraphicsApplyShadowMapSize(void)
+{
+    u32 size = RequestedShadowMapSize();
+    if (size == gShadowMapSize) return false;
+
+    WindowState* winstate = &g_WindowState;
+    bool recreate = gShadowMapSize != 0u;
+    if (recreate)
+    {
+        SDL_WaitForGPUIdle(g_GPUDevice);
+        SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_shadow_depth);
+        SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_shadow_color);
+        if (g_RenderState.distantShadowColor) SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.distantShadowColor);
+        if (g_RenderState.distantShadowDepth) SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.distantShadowDepth);
+        g_RenderState.distantShadowColor = g_RenderState.distantShadowDepth = NULL;
+    }
+    winstate->tex_shadow_depth = CreateTexture2D(size, size, TEX_FMT_D32_FLT, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, SHADOW_CASCADE_COUNT, "Shadow Depth Texture");
+    winstate->tex_shadow_color = CreateTexture2D(size, size, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, TEX_SMP_CNT1, SHADOW_CASCADE_COUNT, "Shadow Color Texture");
+    if (recreate) CreateDistantShadowTextures(size);
+    gShadowMapSize     = size;
+    gShadowCacheValid  = false;
+    return true;
+}
+
+#define DISTANT_SHADOW_MOVE_FRACTION 0.125f  // camera travel, as a fraction of the range, that recenters the distant map
+#define DISTANT_SHADOW_SUN_COS       0.99998f // ~0.35 degrees of sun movement redraws it
+
+// what the distant shadow map was last drawn with
+static struct
+{
+    bool   valid;
+    float3 center;
+    float3 sunDirection;
+    f32    range;
+} gDistantShadow;
+
+// one ortho sun view centered on the camera, sized by distantShadowDistance and snapped to its texel grid
+static mat4x4 DistantShadowMatrix(float3 center, f32 range)
+{
+    float3 sun = GetRenderSunDirection();
+    v128f lightViewDir = VecMul(Vec3Load(&sun.x), VecSet1(-1.0f));
+    v128f upVec = Absf32(sun.y) > 0.999f ? VecSetR(0.0f, 0.0f, 1.0f, 0.0f) : VecSetR(0.0f, 1.0f, 0.0f, 0.0f);
+    mat4x4 view = M44LookAtRHVec(VecZero(), lightViewDir, upVec);
+    f32 texelSize = range * 2.0f / (f32)gShadowMapSize;
+    v128f centerLight = TransformPoint(view, Vec3Load(&center.x));
+    f32 centerDepth = -VecGetZ(centerLight);
+    centerLight = VecMul(VecFloor(VecAddf(VecDiv(centerLight, VecSet1(texelSize)), 0.5f)), VecSet1(texelSize));
+    f32 casterReach = Maxf32(g_RenderSettings.shadowCameraDistance, 1.0f) + Maxf32(g_RenderSettings.shadowCasterDepthMargin, 1.0f);
+    mat4x4 proj = M44OrthoRH(VecGetX(centerLight) - range, VecGetX(centerLight) + range,
+                             VecGetY(centerLight) - range, VecGetY(centerLight) + range,
+                             centerDepth - range - casterReach, centerDepth + range);
+    return M44Multiply(view, proj);
+}
+
+// out: true when the distant map has to be drawn this frame, *matrix is what it is drawn and sampled with
+static bool UpdateDistantShadow(mat4x4* matrix, bool cacheValid)
+{
+    if (!g_RenderSettings.enableDistantShadows || !g_RenderState.distantShadowColor)
+    {
+        gDistantShadow.valid = false;
+        MemsetZero(matrix, sizeof(*matrix)); // w = 0 in the shaders: off
+        return false;
+    }
+    f32 range = Clampf32(g_RenderSettings.distantShadowDistance, 50.0f, 5000.0f);
+    float3 sun = GetRenderSunDirection();
+    float3 moved = F3Sub(g_Camera.position, gDistantShadow.center);
+    bool redraw = !gDistantShadow.valid || !cacheValid || range != gDistantShadow.range ||
+                  F3Dot(moved, moved) > Sqrf(range * DISTANT_SHADOW_MOVE_FRACTION) ||
+                  F3Dot(sun, gDistantShadow.sunDirection) < DISTANT_SHADOW_SUN_COS;
+    if (redraw)
+    {
+        gDistantShadow.valid        = true;
+        gDistantShadow.center       = g_Camera.position;
+        gDistantShadow.sunDirection = sun;
+        gDistantShadow.range        = range;
+        *matrix = DistantShadowMatrix(g_Camera.position, range);
+    }
+    return redraw;
+}
+
 ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
 {
     static ShadowCascadeData cachedShadowCascades;
     static u32 shadowFrameIndex = 0;
-    static bool shadowCacheValid = false;
 #ifdef IS_MOBILE
     // one bit per frame of an 8 frame loop: cascade 0 every 2nd frame, 1 every 4th, 2 every 8th.
     // exactly one cascade redraws per frame, the shadow pass cost is flat. sampling uses the cached
@@ -113,19 +207,21 @@ ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
     static const u8 cascadeCadance[] = { 0xFF, 0x55, 0x22 };
 #endif
     ShadowCascadeData shadowCascades = GetShadowCascades();
-    bool updateCascades[SHADOW_CASCADE_COUNT];
+    bool updateCascades[SHADOW_MATRIX_COUNT];
     u32 shadowFrame = (shadowFrameIndex++) & 7;
     u8 frameBit = (1u << shadowFrame);
 
     for (u32 cascade = 0; cascade < SHADOW_CASCADE_COUNT; cascade++)
     {
-        bool updateCascade = !shadowCacheValid || ((cascadeCadance[cascade] & frameBit) != 0);
+        bool updateCascade = !gShadowCacheValid || ((cascadeCadance[cascade] & frameBit) != 0);
         updateCascades[cascade] = updateCascade;
         if (!updateCascade) continue;
 
         cachedShadowCascades.lightViewProj[cascade] = shadowCascades.lightViewProj[cascade];
         cachedShadowCascades.splitDistances[cascade] = shadowCascades.splitDistances[cascade];
     }
+
+    updateCascades[SHADOW_DISTANT_INDEX] = UpdateDistantShadow(&cachedShadowCascades.lightViewProj[SHADOW_DISTANT_INDEX], gShadowCacheValid);
 
     UploadShadowCascadeBuffer(&cachedShadowCascades);
     RendererCullTerrainShadowDraws(cachedShadowCascades.lightViewProj, updateCascades);
@@ -155,7 +251,35 @@ ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
             .flags             = DepthPassFlag_ShadowCascades
         });
     }
-    shadowCacheValid = true;
+
+    // the distant map: same casters and pipelines as a cascade, its own targets, drawn only when it moved
+    if (updateCascades[SHADOW_DISTANT_INDEX])
+    {
+        mat4x4 distantViewProj = cachedShadowCascades.lightViewProj[SHADOW_DISTANT_INDEX];
+        FrustumPlanes distantFrustum = CreateFrustumPlanes(distantViewProj);
+        CullScene(cmd, distantFrustum, distantViewProj, CullDrawFlag_Shadow | CullDrawFlag_ExcludeTransparent);
+        CullFoliageShadowCasters(cmd, distantFrustum, distantViewProj, CullDrawFlag_Shadow, 1u, NULL);
+
+        SDL_GPUColorTargetInfo distantColor;
+        SDL_zero(distantColor);
+        distantColor.load_op       = SDL_GPU_LOADOP_CLEAR;
+        distantColor.store_op      = SDL_GPU_STOREOP_STORE;
+        distantColor.clear_color.r = 1.0f;
+        distantColor.texture       = g_RenderState.distantShadowColor;
+        SDL_GPUDepthStencilTargetInfo distantDepth = MakeDepthTarget(g_RenderState.distantShadowDepth, SDL_GPU_LOADOP_CLEAR, false);
+        distantDepth.store_op = SDL_GPU_STOREOP_DONT_CARE;
+        RenderDepth(cmd, &(DepthPassContext){
+            .colorTarget        = &distantColor,
+            .depthTarget        = &distantDepth,
+            .skinnedPipeline    = g_RenderState.skinned.shadowPipeline,
+            .surfacePipeline    = g_RenderState.surface.shadowPipeline,
+            .viewProj           = distantViewProj,
+            .shadowMatrixBuffer = g_RenderState.shadowCascadeBuffer,
+            .cascadeIndex       = SHADOW_DISTANT_INDEX,
+            .flags              = DepthPassFlag_ShadowCascades
+        });
+    }
+    gShadowCacheValid = true;
     return cachedShadowCascades;
 }
 
@@ -383,12 +507,15 @@ static void UploadSpotShadowMatrixBuffer(const ShadowData* data)
 
 void InitShadows()
 {
-    g_RenderState.shadowCascadeBuffer = CreateBuffer(NULL, sizeof(mat4x4) * SHADOW_CASCADE_COUNT + sizeof(float) * 4,
+    g_RenderState.shadowCascadeBuffer = CreateBuffer(NULL, sizeof(mat4x4) * SHADOW_MATRIX_COUNT + sizeof(float) * 4,
                                                      BReadRasterBit | BReadCompute | BWriteComputeBit, "ShadowCascadeBuffer");
     g_RenderState.pointShadowMatrixBuffer = CreateBuffer(NULL, sizeof(mat4x4) * POINT_SHADOW_LAYER_COUNT,
                                                          BReadRasterBit | BReadCompute | BWriteComputeBit, "PointShadowMatrixBuffer");
     g_RenderState.spotShadowMatrixBuffer = CreateBuffer(NULL, sizeof(mat4x4) * SPOT_SHADOW_MAX_LIGHTS,
                                                         BReadRasterBit | BReadCompute | BWriteComputeBit, "SpotShadowMatrixBuffer");
+    CreateDistantShadowTextures(gShadowMapSize);
+    gDistantShadow.valid = false;
+    gShadowCacheValid    = false;
 }
 
 void RenderShadows(SDL_GPUCommandBuffer* cmd)
@@ -485,7 +612,7 @@ ShadowCascadeData GetShadowCascades(void)
         // fit the bounding sphere, so the texel size does not change when the camera rotates
         float extent = radius * 2.0f + 2.0f;
         float halfExtent = extent * 0.5f;
-        float texelSize = extent / (float)Maxu32(SHADOW_MAP_SIZE >> cascade, 1u);
+        float texelSize = extent / (float)Maxu32(gShadowMapSize >> cascade, 1u);
         v128f centerLight = TransformPoint(view, center);
         float centerDepth = -VecGetZ(centerLight);
         centerLight = VecMul(VecFloor(VecAddf(VecDiv(centerLight, VecSet1(texelSize)), 0.5f)), VecSet1(texelSize));
@@ -505,6 +632,9 @@ void DestroyShadows()
     if (g_RenderState.shadowCascadeBuffer)     SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.shadowCascadeBuffer);
     if (g_RenderState.pointShadowMatrixBuffer) SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.pointShadowMatrixBuffer);
     if (g_RenderState.spotShadowMatrixBuffer)  SDL_ReleaseGPUBuffer(g_GPUDevice, g_RenderState.spotShadowMatrixBuffer);
+    if (g_RenderState.distantShadowColor)      SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.distantShadowColor);
+    if (g_RenderState.distantShadowDepth)      SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.distantShadowDepth);
+    g_RenderState.distantShadowColor = g_RenderState.distantShadowDepth = NULL;
     g_RenderState.shadowCascadeBuffer = NULL;
     g_RenderState.pointShadowMatrixBuffer = NULL;
     g_RenderState.spotShadowMatrixBuffer = NULL;

@@ -24,6 +24,7 @@ cbuffer vertex_lighting : register(b1, space1)
     float4 uSunDirection;    // xyz sun or moon direction
     float4 uSunColor;        // rgb direct light scale, w day / ambient scale (glow)
     float4 uSkyLight;        // x sky diffuse scale
+    float4 uAmbientFill;     // rgb flat light: night fill, plus the whole ambient while sky lighting is off. w 1 = sky lighting
     uint4  uLightCount;      // x number of entries in uLightIndices
     uint4  uLightIndices[4]; // VERTEX_LIGHT_COUNT indices into sLights
 };
@@ -51,10 +52,15 @@ float VertexSunShadow(float3 pos, float viewDepth)
 #endif
 }
 
-// diffuse sky light arriving along direction n, same source as the forward shaders' ambient
-float3 VertexSkyLight(float3 n)
+// diffuse ambient arriving along direction n: the flat fill, plus the sky like the forward shaders' ambient
+float3 VertexAmbientLight(float3 n)
 {
-    return SampleSkyIrradiance(SkyIrradiance, SkyIrradianceSampler, n) * uSkyLight.x;
+    float3 light = uAmbientFill.rgb;
+#if SKY_IBL
+    if (uAmbientFill.w > 0.5f)
+        light += SampleSkyIrradiance(SkyIrradiance, SkyIrradianceSampler, SkyEnvUV(n)) * uSkyLight.x;
+#endif
+    return light;
 }
 
 float3 VertexLocalLights(float3 worldPos)

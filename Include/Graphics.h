@@ -268,7 +268,6 @@ typedef struct RenderSetBuffers_
 {
     SDL_GPUBuffer* primitiveGroup;
     SDL_GPUBuffer* primitiveGroupLOD;
-    SDL_GPUBuffer* sparseToDense;
     SDL_GPUBuffer* entity;
     SDL_GPUBuffer* visibilityMask;
     SDL_GPUBuffer* visibleCount;
@@ -334,6 +333,16 @@ typedef struct RenderState
     SDL_GPUTexture*          skyNoise3D;
     SDL_GPUTexture*          skyEnvironment; // SKY_ENV_WIDTH x HEIGHT equirect sky radiance + SKY_ENV_MIP_COUNT-1 blur mips (image based lighting)
     SDL_GPUTexture*          skyIrradiance;  // cosine convolved skyEnvironment, the diffuse ambient
+    // reflection probes (ReflectionProbes.c): per probe layers in the sky environment layout, and the capture targets
+    SDL_GPUTexture*          probeEnvironment; // 2d array, MAX_REFLECTION_PROBES layers of SKY_ENV size + mips
+    SDL_GPUTexture*          probeIrradiance;  // 2d array, SKY_IRRADIANCE size per probe
+    SDL_GPUTexture*          probeFaces;       // 2d array of the 6 captured cube faces
+    SDL_GPUTexture*          probeFacePrepass; // r32 color target of the capture depth prepass
+    SDL_GPUTexture*          probeFaceDepth;   // capture depth, scene sample count
+    SDL_GPUTexture*          probeFaceMSAA;    // msaa capture color, resolves into probeFaces. NULL without msaa
+    SDL_GPUTexture*          neutralWhite;     // 1x1 r8 = 1, the capture's ao and contact shadow
+    SDL_GPUTexture*          distantShadowColor; // shadow map size r32 sun depth past the cascades (Shadow.c), sampled
+    SDL_GPUTexture*          distantShadowDepth;
     SDL_GPUTexture*          skyPanorama; // IS_MOBILE: sky and clouds per direction, the composite reads it
     SDL_GPUSampleCount       sceneSampleCount;
     u32                      numLights;
@@ -382,6 +391,10 @@ void GeometryHeapFree(GeometryBufferKind kind, void* raw);
 void Rendering_QueueGeometryUpload(GeometryBufferKind kind, u32 begin, u32 end);
 
 void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height);
+
+// Creates or recreates the sun shadow textures (cascades and distant map) at g_RenderSettings.shadowMapSize.
+// Returns true when they were recreated, the shadow cache is dropped so every map redraws
+bool GraphicsApplyShadowMapSize(void);
 
 // Applies g_RenderSettings.msaaSamples to the scene raster targets. Returns true when
 // the active sample count changed and scene pipelines/textures must be recreated.

@@ -118,6 +118,16 @@ typedef struct LightGPU_
 } LightGPU;
 GPU_STRIDE(LightGPU, 32)
 
+// box reflection probe: captured at the box center, the box also parallax corrects the reflection
+// (box projection) and its border blends into the neighbors and the sky over blend meters.
+// C edits position and halfExtents through the editor gizmo, the layout is the uniform the shaders read
+typedef struct ReflectionProbeGPU_
+{
+    GPU_F32X4(positionBlend);        // xyz box center and capture point, w blend distance (meters)
+    GPU_F32X4(halfExtentsIntensity); // xyz box half size, w radiance scale
+} ReflectionProbeGPU;
+GPU_STRIDE(ReflectionProbeGPU, 32)
+
 // stores 4x animation information and blending data of them
 typedef struct GPUAnimationInstance_
 {

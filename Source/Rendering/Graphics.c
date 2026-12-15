@@ -13,6 +13,9 @@
 #include "Include/DDSTexture.h"
 #include "Source/Terrain/TerrainInternal.h"
 
+void ReflectionProbes_CreateDevice(void);  // ReflectionProbes.c
+void ReflectionProbes_DestroyDevice(void);
+
 #if !defined(PLATFORM_MACOSX)
 #include "Extern/SDL3/src/video/khronos/vulkan/vulkan.h"
 #endif
@@ -405,8 +408,7 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
     GraphicsApplyMSAASettings();
     CreateWindowBuffers();
     WindowState* winstate = &g_WindowState;
-    winstate->tex_shadow_depth       = CreateTexture2D(SHADOW_MAP_SIZE  , SHADOW_MAP_SIZE  , TEX_FMT_D32_FLT, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, SHADOW_CASCADE_COUNT, "Shadow Depth Texture");
-    winstate->tex_shadow_color       = CreateTexture2D(SHADOW_MAP_SIZE  , SHADOW_MAP_SIZE  , TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, TEX_SMP_CNT1, SHADOW_CASCADE_COUNT, "Shadow Color Texture");
+    GraphicsApplyShadowMapSize();
     winstate->tex_point_shadow_depth = CreateTexture2D(POINT_SHADOW_ATLAS_WIDTH, POINT_SHADOW_SIZE, TEX_FMT_D32_FLT, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, 1, "Point Shadow Depth Texture");
     winstate->tex_spot_shadow_depth  = CreateTexture2D(SPOT_SHADOW_SIZE , SPOT_SHADOW_SIZE , TEX_FMT_D32_FLT, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, 1, "Spot Shadow Depth Texture");
     winstate->tex_point_shadow_color = CreateTexture2DArray(POINT_SHADOW_ATLAS_WIDTH, POINT_SHADOW_SIZE, POINT_SHADOW_MAX_LIGHTS, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, "Point Shadow Depth Texture");
@@ -416,10 +418,17 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
     GraphicsApplyVSync();
 
     g_RenderState.skyNoise3D = CreateNoise3DTexture(64u);
+#ifdef IS_MOBILE
+    // no sky lighting on mobile: 1x1 stand ins fill the shaders' declared slots, never written or sampled
+    g_RenderState.skyEnvironment = CreateTexture2D(1u, 1u, TEX_FMT_HALF4, TEX_SAMPLER, TEX_SMP_CNT1, 1u, "Sky Environment");
+    g_RenderState.skyIrradiance  = CreateTexture2D(1u, 1u, TEX_FMT_HALF4, TEX_SAMPLER, TEX_SMP_CNT1, 1u, "Sky Irradiance");
+#else
     g_RenderState.skyEnvironment = CreateTexture2D(SKY_ENV_WIDTH, SKY_ENV_HEIGHT, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE,
                                                    TEX_SMP_CNT1, SKY_ENV_MIP_COUNT, "Sky Environment");
     g_RenderState.skyIrradiance  = CreateTexture2D(SKY_IRRADIANCE_WIDTH, SKY_IRRADIANCE_HEIGHT, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE,
                                                    TEX_SMP_CNT1, 1u, "Sky Irradiance");
+#endif
+    ReflectionProbes_CreateDevice();
 #ifdef IS_MOBILE
     g_RenderState.skyPanorama = CreateTexture2D(SKY_PANORAMA_WIDTH, SKY_PANORAMA_HEIGHT, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE,
                                                 SDL_GPU_SAMPLECOUNT_1, 1u, "Sky Panorama");
@@ -1179,6 +1188,7 @@ void GraphicsDestroy()
     SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.skyNoise3D);
     SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.skyEnvironment);
     SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.skyIrradiance);
+    ReflectionProbes_DestroyDevice();
     if (g_RenderState.skyPanorama) SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.skyPanorama);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_froxel_scatter[0]);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_froxel_scatter[1]);

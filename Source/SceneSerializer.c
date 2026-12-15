@@ -292,6 +292,16 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
         }
     }
 
+    // last block: files from before probes simply end before it
+    CTexPushKey(&w, "probes");
+    CTexPushInt(&w, (s64)scene->numProbes);
+    for (u32 i = 0; i < scene->numProbes; i++)
+    {
+        CTexPushKey(&w, "probe");
+        CTexPushF32s(&w, scene->probes[i].positionBlend, 4u);
+        CTexPushF32s(&w, scene->probes[i].halfExtentsIntensity, 4u);
+    }
+
     if (!CTexWriterEnd(&w)) return 0;
     AX_LOG("scene saved: %s bundles=%d entities=%d lights=%d %.2fs",
            path, liveBundles, scene->surfaceSet.numEntities + scene->skinnedSet.numEntities,
@@ -516,6 +526,19 @@ static s32 ParseSceneFile(const char* path, SceneFileData* data)
         rec->sleepThreshold = CTexReadF32(&r);
     }
 
+    // optional trailing block, older files end above
+    data->numProbes = 0u;
+    if (!r.failed && CTexNextLine(&r) && CTexKeyIs(&r, "probes"))
+    {
+        u32 count = Minu32(CTexReadU32(&r), MAX_REFLECTION_PROBES);
+        for (u32 i = 0; i < count && CTexReadLine(&r, "probe"); i++)
+        {
+            CTexReadF32s(&r, data->probes[i].positionBlend, 4u);
+            CTexReadF32s(&r, data->probes[i].halfExtentsIntensity, 4u);
+            data->numProbes = i + 1u;
+        }
+    }
+
     bool ok = !r.failed;
     CTexReaderClose(&r);
     if (!ok) AX_ERROR("scene file parse failed: %s", path);
@@ -723,6 +746,9 @@ s32 SceneSerializer_Load(Scene* scene, const char* path, SceneFileData* data)
     if (data->numLights > 0)
         MemCopy(scene->lights, data->lights, data->numLights * sizeof(LightGPU));
     scene->numLights = data->numLights;
+    if (data->numProbes) MemCopy(scene->probes, data->probes, data->numProbes * sizeof(ReflectionProbeGPU));
+    scene->numProbes = data->numProbes;
+    RendererInvalidateReflectionProbes(); // same positions in another scene still need new captures
 
     g_RenderSettings.sunYaw   = data->sunYaw;
     g_RenderSettings.sunPitch = data->sunPitch;

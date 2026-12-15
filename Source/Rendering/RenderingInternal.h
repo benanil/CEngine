@@ -10,7 +10,7 @@
 
 typedef struct ShadowCascadeData_
 {
-    mat4x4 lightViewProj[SHADOW_CASCADE_COUNT];
+    mat4x4 lightViewProj[SHADOW_MATRIX_COUNT]; // the cascades, then the distant map (zero when off)
     float  splitDistances[SHADOW_CASCADE_COUNT];
 } ShadowCascadeData;
 
@@ -111,6 +111,8 @@ extern SDL_GPUComputePipeline* g_ContactShadowsComputePipeline;
 extern SDL_GPUComputePipeline* g_SSRComputePipeline;
 extern SDL_GPUComputePipeline* g_SkyEnvironmentComputePipeline;
 extern SDL_GPUComputePipeline* g_SkyIrradianceComputePipeline;
+extern SDL_GPUComputePipeline* g_ReflectionProbeFilterComputePipeline;
+extern SDL_GPUComputePipeline* g_ReflectionProbeIrradianceComputePipeline;
 extern SDL_GPUComputePipeline* g_MLAAEdgeMaskComputePipeline;
 extern SDL_GPUComputePipeline* g_MLAALineLengthComputePipeline;
 extern SDL_GPUComputePipeline* g_MLAABlendComputePipeline;
@@ -118,6 +120,7 @@ extern SDL_GPUComputePipeline* g_MLAABlendComputePipeline;
 extern SDL_GPUGraphicsPipeline* g_OutlinePipeline;
 extern SDL_GPUGraphicsPipeline* g_GizmoLinePipeline;
 extern SDL_GPUGraphicsPipeline* g_TerrainTrianglePipeline;
+extern SDL_GPUGraphicsPipeline* g_TerrainTriangleWirePipeline; // NULL when line fill is unsupported
 extern SDL_GPUGraphicsPipeline* g_TerrainTriangleDepthPipeline;
 extern SDL_GPUGraphicsPipeline* g_TerrainTriangleShadowPipeline;
 extern LineVertex g_GizmoVertices[MAX_GIZMO_VERTICES];
@@ -146,6 +149,7 @@ typedef struct VertexLighting_
     f32 sunDirection[4];
     f32 sunColor[4];
     f32 skyLight[4]; // x sky diffuse scale
+    f32 ambientFill[4]; // rgb flat fill, w 1 = sky lighting (VertexLighting.hlsl uAmbientFill)
     u32 lightCount[4];
     u32 lightIndices[VERTEX_LIGHT_COUNT];
 } VertexLighting;
@@ -153,6 +157,11 @@ typedef struct VertexLighting_
 void GetVertexLighting(VertexLighting* out);
 // 0 night, 1 day, continuous over twilight
 f32 GetDayFactor(void);
+// sky image based lighting is on: the setting, never on mobile builds (the shaders compile it out)
+bool SkyLightingActive(void);
+// uAmbientFill of the forward and vertex shaders. flatColor * the day ambient is the whole diffuse ambient
+// while sky lighting is off (the look before it), the night fill comes on top. boost scales both
+void GetAmbientFill(f32 out[4], const f32 flatColor[3], f32 boost);
 // fog constants shared by the sky composite and tonemap passes. weather: x cloud coverage, y fogginess
 void GetFogParams(f32 colorDensity[4], f32 params[4], f32 weather[4]);
 // advances the weather cycle, call once per frame
@@ -194,6 +203,22 @@ void DispatchSSRCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4x4 viewProj
 // sky image based lighting: g_RenderState.skyEnvironment (+ blur mips) and skyIrradiance from this frame's sky.
 // run before the forward pass, which reads both for the ambient
 void DispatchSkyEnvironmentCompute(SDL_GPUCommandBuffer* cmd);
+
+// ReflectionProbes.c. true while a probe face renders: the forward pass binds neutral screen space
+// textures, flags the shaders (no light clusters, SSR or probes) and skips grass and particles
+extern bool g_ReflectionProbeCapture;
+// the forward shaders' probe_params uniform (b1, space3)
+typedef struct ReflectionProbeUniform_
+{
+    f32 count[4];
+    ReflectionProbeGPU probes[MAX_REFLECTION_PROBES];
+} ReflectionProbeUniform;
+void GetReflectionProbeUniform(ReflectionProbeUniform* out);
+// renders one cube face of the next out of date probe, after the shadow maps and the sky environment
+// and before the main camera's cull (it reuses the draw buffers)
+void RenderReflectionProbeCaptures(SDL_GPUCommandBuffer** cmdInOut, ShadowCascadeData shadowCascades);
+void ReflectionProbes_CreateDevice(void);
+void ReflectionProbes_DestroyDevice(void);
 void DispatchReconstructNormalCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj, u32 width, u32 height);
 void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, u32 numLights);
 // updates g_RenderState.exposureBuffer: exposure from last frame's PostSPD luminance sums, dof focus and CoC
@@ -239,7 +264,7 @@ void RenderTerrainTrianglesDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* p
 
 SDL_GPUDepthStencilTargetInfo MakeDepthTarget(SDL_GPUTexture* texture, SDL_GPULoadOp loadOp, bool cycle);
 void UploadShadowCascadeBuffer(const ShadowCascadeData* cascades);
-void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_CASCADE_COUNT], const bool updateCascades[SHADOW_CASCADE_COUNT]);
+void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_MATRIX_COUNT], const bool updateCascades[SHADOW_MATRIX_COUNT]);
 void UpdateLightShadows(void);
 void CullScene(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags flags);
 

@@ -9,7 +9,18 @@
 #define SKY_IRRADIANCE_SOURCE_W   (SKY_ENV_WIDTH  >> SKY_IRRADIANCE_SOURCE_MIP)
 #define SKY_IRRADIANCE_SOURCE_H   (SKY_ENV_HEIGHT >> SKY_IRRADIANCE_SOURCE_MIP)
 
+#ifdef PROBE_IRRADIANCE
+// ReflectionProbeIrradianceCompute.hlsl: one layer of the probe equirect array
+cbuffer ProbeIrradianceParams : register(b0, space2)
+{
+    uint4 probeLayer; // x layer of ProbeEnvironment
+};
+Texture2DArray<float4> ProbeEnvironment : register(t0, space0);
+#define SKY_IRRADIANCE_FETCH(x, y) ProbeEnvironment.Load(int4(x, y, probeLayer.x, SKY_IRRADIANCE_SOURCE_MIP)).rgb
+#else
 Texture2D<float4> SkyEnvironment : register(t0, space0);
+#define SKY_IRRADIANCE_FETCH(x, y) SkyEnvironment.Load(int3(x, y, SKY_IRRADIANCE_SOURCE_MIP)).rgb
+#endif
 SamplerState      EnvSampler     : register(s0, space0);
 [[vk::image_format("rgba16f")]] RWTexture2D<float4> OutputIrradiance : register(u0, space1);
 
@@ -32,7 +43,7 @@ void main(uint3 tid : SV_DispatchThreadID)
             float cosine = dot(N, SkyEnvDirection(uv));
             if (cosine <= 0.0f) continue;
             float w = cosine * solidAngle;
-            sum += SkyEnvironment.Load(int3(x, y, SKY_IRRADIANCE_SOURCE_MIP)).rgb * w;
+            sum += SKY_IRRADIANCE_FETCH(x, y) * w;
             weightSum += w;
         }
     }

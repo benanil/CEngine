@@ -31,6 +31,7 @@ typedef struct RenderSettings_
     bool enableSoftParticles; // particles fade out near opaque geometry, needs the depth texture. off on low and mobile
     bool enableChromaticAberration; // lens color fringes toward the screen edges, done in the tonemap pass
     u32 msaaSamples;        // requested scene MSAA samples: 1, 2, 4, or 8. UI/post stay single-sample
+    u32 shadowMapSize;      // sun cascade and distant shadow map size: SHADOW_MAP_SIZE, or SHADOW_MAP_SIZE_ULTRA on the Ultra preset. recreated on change
     u32 vsyncMode;          // VSync_On, VSync_Half or VSync_Off
     f32 hbaoRadius;
     f32 hbaoBias;
@@ -45,6 +46,11 @@ typedef struct RenderSettings_
     f32 ssrIntensity;
     f32 skyDiffuseIntensity;  // sky irradiance scale for the diffuse ambient, the engine's sun is far brighter than its sky
     f32 skySpecularIntensity; // sky environment scale for the specular ambient, 1 matches the visible sky and SSR
+    bool enableTerrainProbes; // terrain scenes: a grid of reflection probes on the ground follows the camera
+    bool enableSkyLighting;   // sky image based lighting and reflection probes, else the old flat ambient. compiled out on mobile
+    bool enableNightAmbient;  // a flat moonlit fill added to the ambient at night, shadowed areas keep some light
+    f32 nightAmbientIntensity;
+    f32 terrainProbeSpacing;  // meters between the grid probes
     f32 mlaaThreshold;
     f32 bloomThreshold;
     f32 bloomKnee;
@@ -89,6 +95,8 @@ typedef struct RenderSettings_
     f32 cloudCoverage;      // 0 clear sky, 1 overcast
     f32 fogginess;          // 0 height fog only, 1 thick distance fog
     f32 shadowMaxDistance;
+    bool enableDistantShadows; // one low resolution sun shadow map past the cascades, redrawn when the camera or sun moved far
+    f32 distantShadowDistance; // meters around the camera it covers
     f32 shadowCameraDistance;
     f32 shadowCasterDepthMargin;
     f32 shadowCascadeOverlap;
@@ -99,6 +107,7 @@ typedef struct RenderSettings_
     f32 grassDensity;       // 0..1 share of the placed blades that gets drawn
     f32 grassDistance;      // meters, up to TERRAIN_GRASS_MAX_DISTANCE
     f32 windStrength;       // leaf sway in meters, 0 is still
+    bool terrainWireframe;  // terrain color pass draws triangle edges, debug view of the chunk lods
 } RenderSettings;
 
 // one outlined render set entity of the active scene
@@ -128,6 +137,8 @@ typedef struct TerrainChunkDraw_
     s32 baseVertex;  // vertex heap element offset, added to each (chunk-local) index
     u32 chunkXY;     // s16 chunk x | s16 chunk y, in this draw's lod grid
     u32 chunkZ;      // s16 chunk z
+    u32 shadowFirstIndex; // sun shadow cascades draw this range: the chunk's lod 1 set, or the full set without one
+    u32 shadowIndexCount;
 } TerrainChunkDraw;
 
 extern RenderSettings g_RenderSettings;
@@ -151,6 +162,10 @@ void InitBuffers();
 void RendererInit();
 
 void RendererSetLights(const LightGPU* lights, u32 count);
+// authored reflection probes of the active scene, every frame. a probe whose data changed recaptures, one cube face a frame
+void RendererSetReflectionProbes(const ReflectionProbeGPU* probes, u32 count);
+// recapture every probe, e.g. after the scene's lighting or geometry changed
+void RendererInvalidateReflectionProbes(void);
 
 // editor selection outlines, the gizmo submits every entity of the selection each frame
 void RendererSetOutlineTargets(const OutlineTarget* targets, u32 count);

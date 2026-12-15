@@ -914,6 +914,135 @@ static void T_Fuzz(void)
     FreeBundle(flat);
 }
 
+// shadow model of every sparse id: its position tag, group and liveness must survive any add,
+// staged remove, compact and unstaged remove, even though entity order inside a group changes
+typedef struct Shadow_
+{
+    f32  tag[512];
+    u32  group[512];
+    bool alive[512];
+} Shadow;
+
+static void ShadowRecord(Shadow* sh, const RenderSet* s, u32 sparse)
+{
+    u32 dense = s->sparseData[sparse].id;
+    sh->tag[sparse]   = EntityGetPos(&s->entities[dense]).x;
+    sh->group[sparse] = EntityGetPrimitiveID(&s->entities[dense]);
+    sh->alive[sparse] = true;
+}
+
+static bool ShadowCheck(const Shadow* sh, const RenderSet* s)
+{
+    bool ok = true;
+    u32 alive = 0;
+    for (u32 sp = 0; sp < s->maxEntities; sp++)
+    {
+        if (!sh->alive[sp]) continue;
+        alive++;
+        u32 dense = s->sparseData[sp].id;
+        if (dense >= s->numEntities) { ok = false; continue; }
+        const Entity* e = &s->entities[dense];
+        if (EntityGetSparseID(e) != sp) ok = false;
+        if (EntityGetPos(e).x != sh->tag[sp]) ok = false;
+        if (EntityGetPrimitiveID(e) != sh->group[sp]) ok = false;
+        const PrimitiveGroup* g = &s->primitiveGroups[sh->group[sp]];
+        if (dense < g->entityOffset || dense >= g->entityOffset + g->numEntities) ok = false;
+    }
+    return ok && alive == CountLive(s);
+}
+
+static void ShadowKillDense(Shadow* sh, const RenderSet* s, u32 dense)
+{
+    u32 sp = EntityGetSparseID(&s->entities[dense]);
+    if (sp != INVALID_ENTITY) sh->alive[sp] = false;
+}
+
+static void T_FuzzAddRemove(void)
+{
+    SceneBundle* tree = MakeTree();
+    SceneBundle* flat = MakeFlat(3, false);
+    RenderSet s;
+    InitTestSet(&s, false, 512, 32, 6);
+    u32 bTree = RenderSet_AddSceneBundle(&s, tree, 0);
+    u32 bFlat = RenderSet_AddSceneBundle(&s, flat, 0);
+    Shadow* sh = calloc(1, sizeof(Shadow));
+    bool stop = false;
+
+    for (u32 step = 0; step < 4000 && !stop; step++)
+    {
+        u32 op = Rand(10);
+        f32 tag = (f32)(step + 1);
+        if (op < 2)
+        {
+            u32 b = Rand(2) ? bTree : bFlat;
+            u32 n = 1 + Rand(3);
+            Entity roots[3] = { MakeRoot(tag), MakeRoot(tag), MakeRoot(tag) };
+            SparseData* r = RenderSet_AddSceneArray(&s, b, roots, n, false);
+            if (r)
+            {
+                u32 per = b == bTree ? TREE_ENTITIES : 2u + 1u;
+                u32 first = SparseIDFromSparseData(&s, r);
+                (void)per;
+                for (u32 sp = first; sp < s.maxEntities; sp++)
+                {
+                    if (!BitsetGet(s.sparseSlots, (s32)sp) || sh->alive[sp]) continue;
+                    if (s.sparseData[sp].id >= s.numEntities) continue;
+                    ShadowRecord(sh, &s, sp);
+                }
+            }
+        }
+        else if (op < 5)
+        {
+            u32 k = 1 + Rand(4);
+            u32 g = 1 + Rand(s.numGroups - 1);
+            u32 first = RenderSet_AllocateSparseIDRange(&s, (int)k);
+            if (first == INVALID_ENTITY) continue;
+            Entity batch[4];
+            for (u32 i = 0; i < k; i++)
+            {
+                batch[i] = MakeRoot(tag);
+                EntitySetSparseID(&batch[i], first + i);
+            }
+            SparseData* r = k == 1 ? RenderSet_AddEntity(&s, g, batch) : RenderSet_AddEntities(&s, g, k, batch);
+            if (r) for (u32 i = 0; i < k; i++) ShadowRecord(sh, &s, first + i);
+        }
+        else if (op < 7)
+        {
+            u32 g = Rand(s.numGroups);
+            if (s.primitiveGroups[g].numEntities == 0) continue;
+            u32 local = Rand(s.primitiveGroups[g].numEntities);
+            u32 n = 1 + Rand(3);
+            u32 base = s.primitiveGroups[g].entityOffset + local;
+            u32 maxN = Minu32(n, s.primitiveGroups[g].numEntities - local);
+            for (u32 i = 0; i < maxN; i++) ShadowKillDense(sh, &s, base + i);
+            RenderSet_RemoveEntities(&s, g, local, n);
+        }
+        else if (op < 9)
+        {
+            u32 sp = Rand(s.maxEntities);
+            if (!sh->alive[sp]) continue;
+            RenderSet_RemoveEntityStaged(&s, sp);
+            sh->alive[sp] = false;
+        }
+        else
+        {
+            RenderSet_CompactEntities(&s);
+        }
+
+        if (!CheckInvariants(&s) || !ShadowCheck(sh, &s))
+        {
+            printf("    fuzz add/remove broken at step %u (op %u)\n", step, op);
+            gFailures++;
+            stop = true;
+        }
+        gChecks++;
+    }
+    free(sh);
+    RenderSet_Destroy(&s);
+    FreeBundle(tree);
+    FreeBundle(flat);
+}
+
 typedef struct TestCase_ { const char* name; void (*fn)(void); } TestCase;
 
 #define TEST(fn) { #fn, fn }
@@ -951,6 +1080,7 @@ int main(void)
         TEST(T_DoubleStagedRemove),
         #endif
         TEST(T_Fuzz),
+        TEST(T_FuzzAddRemove),
     };
 
     int failedTests = 0;

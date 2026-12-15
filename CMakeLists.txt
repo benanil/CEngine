@@ -28,6 +28,7 @@ if(CENGINE_TESTS)
         Source/Platform.c
         Source/DataStructures/Array.c
         Source/FileSystem.c
+        Source/CTex.c
         Extern/tlsf.c
     )
 
@@ -48,6 +49,29 @@ if(CENGINE_TESTS)
     endif()
 
     set_property(TARGET RenderSetTests PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+
+    # miniperf comparison of RenderSet_CompactEntities, run from an admin shell
+    add_executable(RenderSetBench
+        Tests/RenderSetBench.c
+        Source/Rendering/RenderSet.c
+        Source/Memory.c
+        Source/Algorithm.c
+        Source/Platform.c
+        Source/DataStructures/Array.c
+        Source/FileSystem.c
+        Source/CTex.c
+        Extern/tlsf.c
+    )
+    target_include_directories(RenderSetBench PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/Source ${CMAKE_SOURCE_DIR}/Tests)
+    if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+        target_compile_options(RenderSetBench PRIVATE -mavx2 -mf16c -mfma -g -O2)
+    elseif(MSVC)
+        target_compile_options(RenderSetBench PRIVATE /arch:AVX2 /O2)
+    endif()
+    target_link_libraries(RenderSetBench PRIVATE SDL3::SDL3 box3d::box3d)
+    if(WIN32)
+        target_link_libraries(RenderSetBench PRIVATE Dbghelp dwmapi)
+    endif()
 
     enable_testing()
     add_test(NAME RenderSet COMMAND RenderSetTests)
@@ -241,6 +265,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Rendering/RenderingDraw.c
     Source/Rendering/Particles.c
     Source/Rendering/Shadow.c
+    Source/Rendering/ReflectionProbes.c
     Source/Rendering/ShaderPack.c
 
     Source/UI/KBTextShape.c

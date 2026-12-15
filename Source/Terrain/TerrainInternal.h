@@ -48,6 +48,17 @@
 #define T_CHUNK_INDEX_CAP  (T_CHUNK_CELLS_PER_VOLUME * 24u)
 // Non-indexed Marching Cubes needs one vertex for every triangle index.
 #define T_MARCHING_VERTEX_CAP (T_CHUNK_INDEX_CAP * 2u / 3u)
+// lod 1: meshopt simplify of the lod 0 index set over the same vertices (none added or moved),
+// chunk border locked so every neighbor matches without cracks
+#define T_LOD_TARGET_RATIO   0.25f // wanted index count relative to lod 0
+#define T_LOD_MAX_ERROR      0.75f // meters, simplify stops here even above the target
+#define T_LOD_MAX_KEEP_RATIO 0.8f  // no lod when simplify keeps more than this of lod 0
+#define T_LOD_MIN_INDICES    192u  // smaller meshes are mostly locked border
+// lod 1 is picked from the projected chunk size in pixels. RenderSettings.lodDistanceModifier
+// scales the distance (higher = lod 1 sooner, quality presets: low 3.0, ultra 0.5), lod 1 at or under T_LOD_PIXEL_DIAMETER (quantized to T_LOD_PIXEL_QUANTUM)
+#define T_LOD_PIXEL_DIAMETER 128.0f
+#define T_LOD_PIXEL_QUANTUM  8.0f
+#define T_LOD_CHUNK_DIAMETER (1.5f * (f32)T_CHUNK_CELLS) // typical projected extent of a chunk cube
 #define T_MAX_BUILDS_PER_FRAME        32u
 // bump buffer for buildVertices + buildIndices + mesher edgeCache; scales ~cubically
 // with T_CHUNK_CELLS. undersizing spills to the slow TLSF fallback (AX_WARN "arena spilled")
@@ -183,6 +194,7 @@ typedef struct tMeshHandle_
 {
     GeometryRange vertices;
     GeometryRange indices;
+    GeometryRange lodIndices; // coarse index set over the same vertices, empty when the chunk has no lod
     PhysicsMesh   physics;
 } tMeshHandle;
 
@@ -303,6 +315,8 @@ typedef struct tBuildJob_
     u32          buildVertexCount;
     u16*         buildIndices;    // chunk-relative, values always < T_MARCHING_VERTEX_CAP
     u32          buildIndexCount;
+    u16*         lodIndices;      // arena, indexes buildVertices, count 0 when the chunk stays lod 0
+    u32          lodIndexCount;
     // output, worker; mesh ranges are zero when empty or failed
     tMeshHandle  mesh;
     JobHandle    handle;

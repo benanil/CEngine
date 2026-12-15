@@ -69,12 +69,15 @@ typedef struct EditorSettings_
 {
     bool OpenLastScene;
     bool ContinueLastUI;
+    bool ShowLightIcons; // scene view icons of the local lights, also what picks them
+    bool ShowProbeIcons; // scene view icons of the reflection probes
     char LastScene[512];
 } EditorSettings;
 
 extern EditorSettings g_EditorSettings;
 void EditorSettingsLoad(void); // loads once, later calls return
 void EditorSettingsSetLastScene(const char* path);
+void EditorSettingsSave(void);
 void DrawSettingsWindow(bool* open);
 
 // implemented in GraphicsWindow.c
@@ -89,13 +92,22 @@ void   DrawSceneViewWindow(bool* open);
 void   EditorSceneViewEndFrame(void);           // sizes the scene to the view, draws its light gizmos
 bool   EditorSceneViewActive(void);
 float2 EditorSceneViewOrigin(void);            // content rect top left, zero when inactive
-float2 EditorSceneMouse(void);                 // mouse in scene coordinates
+float2 EditorSceneMouse(void);                 // mouse in camera viewport pixels, what ScreenPointToRay takes
+float2 EditorUIMouse(void);                    // mouse in ui units
+// world point -> ui units over the scene rect (icons), depth: distance along the camera forward. false off screen
+bool   EditorSceneProject(struct Camera_* camera, v128f world, float2* outUI, f32* outDepth);
 bool   EditorSceneInteractAllowed(void);       // mouse may pick or drag in the 3d scene
 bool   EditorSceneViewPointVisible(float2 point); // screen point shows the scene, not covered by other ui
 
 // implemented in EditorGizmo.c, update returns true while the gizmo owns the mouse.
 // AddTarget toggles the object in the multi selection (ctrl click)
 void EditorGizmoSetTarget(u32 id);
+// gizmo targets that are a bare scene owned position instead of entities (Lights.c resolves them)
+typedef enum EditorPointKind_ { EditorPoint_None, EditorPoint_Light, EditorPoint_Probe } EditorPointKind;
+void EditorGizmoSetPointTarget(u32 kind, u32 index);
+bool EditorGizmoPointTarget(u32* kind, u32* index); // false when the selection is entities or nothing
+// implemented in Lights.c: the position (and box half extents, NULL for lights) of a point target, false when gone
+bool EditorPointTargetResolve(u32 kind, u32 index, f32** position, f32** halfExtents);
 void EditorGizmoAddTarget(u32 id);
 void EditorGizmoClear(void);
 bool EditorGizmoDuplicateSelected(void);
@@ -129,6 +141,7 @@ void SceneTreeUI(struct Scene_* scene, Clay_ElementId windowId);
 void SceneInspectorUI(struct Scene_* scene);
 
 void SceneLightsUI(struct Scene_* scene);
+void SceneProbesUI(struct Scene_* scene); // Lights.c
 
 void SceneEventDeleteBundle(void* unused);
 void SceneEventDuplicateBundle(void* unused);

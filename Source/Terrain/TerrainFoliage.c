@@ -435,7 +435,7 @@ void Foliage_Init()
     gFoliage.scene.isFoliageScene = true;
     gFoliage.scene.leafShading = true;
     // foliage objects needs more light for faking outdoor GI
-    gFoliage.scene.ambientBoost = 8.0f;
+    gFoliage.scene.ambientBoost = 4.0f;
 
 #ifdef IS_WEB
     if (!FileExist(FOLIAGE_STREAM_MARKER))
@@ -619,7 +619,7 @@ void Foliage_Load(const char* filePath)
         // match with the live foliage types, params of missing ones are dropped
         FoliageParams* params = NULL;
         for (u32 t = 0; t < gFoliage.numTypes && !params; t++)
-            if (StringEqual(gFoliage.types[t].path, path, T_FOLIAGE_MAX_PATH))
+            if (SDL_strcmp(gFoliage.types[t].path, path) == 0) // whole string, bytes after the terminator differ
                 params = &gFoliage.types[t].params;
         if (!params) { AX_WARN("foliage type not found: %s", path); continue; }
 
@@ -637,6 +637,7 @@ void Foliage_Load(const char* filePath)
     }
     if (r.failed) AX_WARN("foliage params partially loaded: %s", filePath);
     CTexReaderClose(&r);
+    gFoliage.changedGroups = ~0ull; // chunks placed with the old params place again
 }
 
 void Foliage_RandomizeParams(void)

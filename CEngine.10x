@@ -632,6 +632,12 @@
 							<File>
 								<Path>Shaders/PostProcessing/SkyIrradianceCompute.hlsl</Path>
 							</File>
+							<File>
+								<Path>Shaders/PostProcessing/ReflectionProbeFilterCompute.hlsl</Path>
+							</File>
+							<File>
+								<Path>Shaders/PostProcessing/ReflectionProbeIrradianceCompute.hlsl</Path>
+							</File>
 						</Children>
 					</Folder>
 					<Folder>
@@ -797,6 +803,9 @@
 					<File>
 						<Path>Shaders/SkyEnvironment.hlsl</Path>
 					</File>
+					<File>
+						<Path>Shaders/ReflectionProbes.hlsl</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>
@@ -849,6 +858,9 @@
 							</File>
 							<File>
 								<Path>Source/Rendering/ShaderPack.c</Path>
+							</File>
+							<File>
+								<Path>Source/Rendering/ReflectionProbes.c</Path>
 							</File>
 						</Children>
 					</Folder>
@@ -1171,6 +1183,9 @@
 						<IncludeFilesWithoutExt>false</IncludeFilesWithoutExt>
 						<Children></Children>
 					</Folder>
+					<File>
+						<Path>Tests/RenderSetBench.c</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>

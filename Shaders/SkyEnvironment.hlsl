@@ -10,6 +10,14 @@
 
 #define SKY_ENV_PI 3.14159265f
 
+// mobile builds leave the sky image based lighting out entirely: no environment or probe taps, the
+// ambient is the flat uAmbientFill of the forward and vertex lighting params
+#ifdef IS_MOBILE
+    #define SKY_IBL 0
+#else
+    #define SKY_IBL 1
+#endif
+
 float2 SkyEnvUV(float3 dir)
 {
     float u = atan2(dir.x, dir.z) * (0.5f / SKY_ENV_PI) + 0.5f;
@@ -25,20 +33,35 @@ float3 SkyEnvDirection(float2 uv)
     return float3(c * sin(az), sin(el), c * cos(az));
 }
 
-// specular: the reflection leans toward the normal as the lobe widens (Lagarde's dominant direction),
-// the mip widens with it. sampler: linear mips, u repeats around the azimuth, v clamps at the poles
-float3 SampleSkySpecular(Texture2D<float4> env, SamplerState envSampler, float3 N, float3 V, float perceptualRoughness)
+// what the sky and the probes look up for one surface point, computed once per pixel.
+// the specular and the diffuse use different directions, so two equirect uvs are needed
+struct SkyLookup
 {
+    float3 specularDir; // the reflection leans toward the normal as the lobe widens (Lagarde's dominant direction)
+    float  lod;         // the environment mip widens with it
+    float2 normalUV;    // irradiance uv of the normal, shared by the sky and every probe
+};
+
+SkyLookup MakeSkyLookup(float3 N, float3 V, float perceptualRoughness)
+{
+    SkyLookup l;
     float3 R = reflect(-V, N);
     float smoothness = 1.0f - perceptualRoughness;
-    float3 dir = normalize(lerp(N, R, smoothness * (sqrt(smoothness) + perceptualRoughness)));
-    float lod = sqrt(perceptualRoughness) * float(SKY_ENV_MIP_COUNT - 1u);
-    return env.SampleLevel(envSampler, SkyEnvUV(dir), lod).rgb;
+    l.specularDir = normalize(lerp(N, R, smoothness * (sqrt(smoothness) + perceptualRoughness)));
+    l.lod = sqrt(perceptualRoughness) * float(SKY_ENV_MIP_COUNT - 1u);
+    l.normalUV = SkyEnvUV(N);
+    return l;
 }
 
-float3 SampleSkyIrradiance(Texture2D<float4> irradiance, SamplerState envSampler, float3 N)
+// sampler: linear mips, u repeats around the azimuth, v clamps at the poles
+float3 SampleSkySpecular(Texture2D<float4> env, SamplerState envSampler, SkyLookup l)
 {
-    return irradiance.SampleLevel(envSampler, SkyEnvUV(N), 0.0f).rgb;
+    return env.SampleLevel(envSampler, SkyEnvUV(l.specularDir), l.lod).rgb;
+}
+
+float3 SampleSkyIrradiance(Texture2D<float4> irradiance, SamplerState envSampler, float2 normalUV)
+{
+    return irradiance.SampleLevel(envSampler, normalUV, 0.0f).rgb;
 }
 
 #endif
