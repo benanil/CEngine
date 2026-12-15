@@ -87,13 +87,16 @@ static SDL_GPUColorTargetInfo MakeLocalShadowColorTarget(SDL_GPUTexture* texture
 static SDL_GPUDepthStencilTargetInfo MakeShadowDepthTarget(SDL_GPUTexture* texture, u32 layer)
 {
     SDL_GPUDepthStencilTargetInfo target = MakeDepthTarget(texture, SDL_GPU_LOADOP_CLEAR, false);
+    target.store_op  = SDL_GPU_STOREOP_DONT_CARE; // only z testing, the sampled depth is the color target
     target.mip_level = layer;
     return target;
 }
 
 static SDL_GPUDepthStencilTargetInfo MakeLocalShadowDepthTarget(SDL_GPUTexture* texture)
 {
-    return MakeDepthTarget(texture, SDL_GPU_LOADOP_CLEAR, false);
+    SDL_GPUDepthStencilTargetInfo target = MakeDepthTarget(texture, SDL_GPU_LOADOP_CLEAR, false);
+    target.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    return target;
 }
 
 static u32  gShadowMapSize;        // size the sun shadow textures were created with
@@ -106,9 +109,15 @@ static u32 RequestedShadowMapSize(void)
 
 static void CreateDistantShadowTextures(u32 size)
 {
+#ifdef IS_MOBILE
+    // no distant map on mobile: a 1x1 stand in fills the shaders' declared slot, never written or sampled
+    g_RenderState.distantShadowColor = CreateTexture2D(1u, 1u, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, TEX_SMP_CNT1, 1u, "Distant Shadow Color");
+    g_RenderState.distantShadowDepth = NULL;
+    return;
+#endif
     g_RenderState.distantShadowColor = CreateTexture2D(size, size, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER,
                                                        TEX_SMP_CNT1, 1u, "Distant Shadow Color");
-    g_RenderState.distantShadowDepth = CreateTexture2D(size, size, TEX_FMT_D32_FLT, TEX_DEPTH_STENCIL,
+    g_RenderState.distantShadowDepth = CreateTexture2D(size, size, g_ShadowDepthFormat, TEX_DEPTH_STENCIL,
                                                        TEX_SMP_CNT1, 1u, "Distant Shadow Depth");
 }
 
@@ -128,7 +137,7 @@ bool GraphicsApplyShadowMapSize(void)
         if (g_RenderState.distantShadowDepth) SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.distantShadowDepth);
         g_RenderState.distantShadowColor = g_RenderState.distantShadowDepth = NULL;
     }
-    winstate->tex_shadow_depth = CreateTexture2D(size, size, TEX_FMT_D32_FLT, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, SHADOW_CASCADE_COUNT, "Shadow Depth Texture");
+    winstate->tex_shadow_depth = CreateTexture2D(size, size, g_ShadowDepthFormat, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, SHADOW_CASCADE_COUNT, "Shadow Depth Texture");
     winstate->tex_shadow_color = CreateTexture2D(size, size, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, TEX_SMP_CNT1, SHADOW_CASCADE_COUNT, "Shadow Color Texture");
     if (recreate) CreateDistantShadowTextures(size);
     gShadowMapSize     = size;
@@ -169,7 +178,11 @@ static mat4x4 DistantShadowMatrix(float3 center, f32 range)
 // out: true when the distant map has to be drawn this frame, *matrix is what it is drawn and sampled with
 static bool UpdateDistantShadow(mat4x4* matrix, bool cacheValid)
 {
-    if (!g_RenderSettings.enableDistantShadows || !g_RenderState.distantShadowColor)
+    bool distantOff = !g_RenderSettings.enableDistantShadows || !g_RenderState.distantShadowColor;
+#ifdef IS_MOBILE
+    distantOff = true;
+#endif
+    if (distantOff)
     {
         gDistantShadow.valid = false;
         MemsetZero(matrix, sizeof(*matrix)); // w = 0 in the shaders: off
@@ -201,10 +214,16 @@ ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
     // exactly one cascade redraws per frame, the shadow pass cost is flat. sampling uses the cached
     // matrix of each cascade so a stale cascade stays consistent, it only lags moving casters a frame
     static const u8 cascadeCadance[] = { 0x55, 0x22, 0x88 };
+    // while the camera and sun hold still (a cascade's texel snapped matrix did not change) the rate drops again.
+    // only moving casters can change what a cascade shows, they lag a few frames
+    static const u8 cascadeCadanceStill[] = { 0x11, 0x44, 0x88 };
 #else
     // one bit per frame of an 8 frame loop: cascade 0 every frame, 1 every 2nd, 2 every 4th.
     // the two far cascades never redraw in the same frame
     static const u8 cascadeCadance[] = { 0xFF, 0x55, 0x22 };
+    // while the camera and sun hold still (a cascade's texel snapped matrix did not change) the far cascades redraw
+    // every 4th and 8th frame. only moving casters can change what they show, they lag a few frames
+    static const u8 cascadeCadanceStill[] = { 0xFF, 0x11, 0x80 };
 #endif
     ShadowCascadeData shadowCascades = GetShadowCascades();
     bool updateCascades[SHADOW_MATRIX_COUNT];
@@ -213,7 +232,9 @@ ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
 
     for (u32 cascade = 0; cascade < SHADOW_CASCADE_COUNT; cascade++)
     {
-        bool updateCascade = !gShadowCacheValid || ((cascadeCadance[cascade] & frameBit) != 0);
+        bool still = SDL_memcmp(&shadowCascades.lightViewProj[cascade], &cachedShadowCascades.lightViewProj[cascade], sizeof(mat4x4)) == 0;
+        u8 cadence = still ? cascadeCadanceStill[cascade] : cascadeCadance[cascade];
+        bool updateCascade = !gShadowCacheValid || ((cadence & frameBit) != 0);
         updateCascades[cascade] = updateCascade;
         if (!updateCascade) continue;
 

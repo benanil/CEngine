@@ -107,8 +107,9 @@ uint ShadowTapCount(uint cascadeIndex)
 
 float SampleShadow(Texture2D<float> shadowMap, SamplerState samp,
                    float4 shadowPos, uint cascadeIndex,
-                   float3 normal, float3 lightDir, float rotation, uint tapCount)
+                   float3 normal, float3 lightDir, float rotation)
 {
+    uint tapCount = ShadowTapCount(cascadeIndex);
     float3 proj  = shadowPos.xyz / shadowPos.w;
     float2 uv    = proj.xy * float2(0.5f, -0.5f) + 0.5f;
     float  depth = proj.z;
@@ -124,6 +125,8 @@ float SampleShadow(Texture2D<float> shadowMap, SamplerState samp,
     float cascadeBiasScale = 1.0 + (cascadeIndex * 0.15);
     float ndotl = saturate(dot(normal, lightDir));
     float bias  = max(0.00012f * (1.0f - ndotl), 0.00005f) * cascadeBiasScale;
+    // facing away from the sun the diffuse term is zero already, one tap keeps back lit translucency approximately right
+    if (ndotl <= 0.0f) tapCount = 1u;
 
     float shadow = 0.0f;
     float2 direction;
@@ -139,6 +142,12 @@ float SampleShadow(Texture2D<float> shadowMap, SamplerState samp,
         direction = float2(direction.x * SHADOW_GOLDEN_STEP.x - direction.y * SHADOW_GOLDEN_STEP.y,
                            direction.x * SHADOW_GOLDEN_STEP.y + direction.y * SHADOW_GOLDEN_STEP.x);
         shadow += ShadowCompareBilinear(shadowMap, samp, sampleUV, cascadeSize, float(cascadeIndex), depth - bias);
+        // the first 4 taps cover the kernel disk: all lit or all shadowed means no penumbra here, skip the rest
+        if (i == 3u && tapCount > 4u)
+        {
+            if (shadow >= 3.999f) return 1.0f;
+            if (shadow <= 0.001f) return 0.02f;
+        }
     }
     return max(shadow / float(tapCount), 0.02f);
 }
@@ -188,13 +197,6 @@ ShadowSelection SelectShadowCascade(float viewDepth, float3 splits, float2 pixel
     return selection;
 }
 
-float SampleSelectedShadow(Texture2D<float> shadowMap, SamplerState samp, ShadowSelection selection,
-                           float4 shadowPos, uint cascade, float3 normal, float3 lightDir)
-{
-    uint tapCount = selection.cheap != 0u ? 1u : ShadowTapCount(cascade);
-    return SampleShadow(shadowMap, samp, shadowPos, cascade, normal, lightDir, selection.rotation, tapCount);
-}
-
 #define DISTANT_SHADOW_BAND  0.15f // fraction of the last split cross faded from the cascades into the distant map
 #define DISTANT_SHADOW_BIAS  0.0004f
 
@@ -215,6 +217,9 @@ float SampleDistantShadow(Texture2D<float> distantMap, SamplerState samp, float4
 // how much of the distant map replaces the cascades at viewDepth: 0 before the band, 1 past the last split
 float DistantShadowWeight(float4 distantPos, float viewDepth, float lastSplit)
 {
+#ifdef IS_MOBILE
+    return 0.0f; // no distant map on mobile, the compiler drops every distant fetch
+#endif
     if (distantPos.w <= 0.0f) return 0.0f; // off: the cascades fade to unshadowed as before
     return saturate((viewDepth - lastSplit * (1.0f - DISTANT_SHADOW_BAND)) / (lastSplit * DISTANT_SHADOW_BAND));
 }
@@ -230,10 +235,10 @@ float SampleCascadedShadow(Texture2D<float> shadowMap, SamplerState samp, Textur
     float4 positions[3] = { shadowPos0, shadowPos1, shadowPos2 };
     ShadowSelection selection = SelectShadowCascade(viewDepth, splits, pixel, false);
     uint cascade = selection.cascade;
-    float shadow = SampleSelectedShadow(shadowMap, samp, selection, positions[cascade], cascade, normal, lightDir);
+    float shadow = SampleShadow(shadowMap, samp, positions[cascade], cascade, normal, lightDir, selection.rotation);
     if (selection.blend > 0.0f)
     {
-        float next = SampleSelectedShadow(shadowMap, samp, selection, positions[cascade + 1u], cascade + 1u, normal, lightDir);
+        float next = SampleShadow(shadowMap, samp, positions[cascade + 1u], cascade + 1u, normal, lightDir, selection.rotation);
         shadow = lerp(shadow, next, selection.blend);
     }
     if (distant > 0.0f) shadow = lerp(shadow, SampleDistantShadow(distantMap, samp, distantPos, normal, lightDir), distant);
@@ -262,10 +267,10 @@ float SampleCascadedShadowWorld(Texture2D<float> shadowMap, SamplerState samp, T
     ShadowSelection selection = SelectShadowCascade(viewDepth, cascades[0].splitDistances.xyz, pixel, cheap);
     uint cascade = selection.cascade;
     float4 world = float4(worldPos, 1.0f);
-    float shadow = SampleSelectedShadow(shadowMap, samp, selection, LoadShadowCascadePosition(cascades, cascade, world), cascade, normal, lightDir);
+    float shadow = SampleShadow(shadowMap, samp, LoadShadowCascadePosition(cascades, cascade, world), cascade, normal, lightDir, selection.rotation);
     if (selection.blend > 0.0f)
     {
-        float next = SampleSelectedShadow(shadowMap, samp, selection, LoadShadowCascadePosition(cascades, cascade + 1u, world), cascade + 1u, normal, lightDir);
+        float next = SampleShadow(shadowMap, samp, LoadShadowCascadePosition(cascades, cascade + 1u, world), cascade + 1u, normal, lightDir, selection.rotation);
         shadow = lerp(shadow, next, selection.blend);
     }
     if (distant > 0.0f) shadow = lerp(shadow, SampleDistantShadow(distantMap, samp, distantPos, normal, lightDir), distant);

@@ -298,6 +298,7 @@ static void InitTerrainTrianglePipeline(void)
     g_TerrainTriangleDepthPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &depthDesc);
     // shadow maps are standard-Z, unlike the reversed-Z camera depth
     depthDesc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+    depthDesc.target_info.depth_stencil_format = g_ShadowDepthFormat;
     SDL_GPUShader* shadow_fragment_shader = ShaderPackCreateShader("TerrainShadowFrag", SDL_GPU_SHADERSTAGE_FRAGMENT, "shadowFrag");
     depthDesc.fragment_shader = shadow_fragment_shader;
     g_TerrainTriangleShadowPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &depthDesc);
@@ -630,6 +631,7 @@ static void CreatePipelineWithDesc(RenderSetShared* buffers, SDL_GPUGraphicsPipe
     desc->depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
     buffers->depthPipeline  = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, desc);
     desc->depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+    desc->target_info.depth_stencil_format = g_ShadowDepthFormat; // the shadow maps' depth attachment
     desc->vertex_shader     = vertexShadow; desc->fragment_shader = fragmentShadow;
     buffers->shadowPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, desc);
     desc->vertex_shader     = pointShadowVertex; desc->fragment_shader = pointShadowFragment;
@@ -713,6 +715,7 @@ static void InitDepthOnlyPipelines(void)
     leaf_desc.vertex_shader   = leaf_shadow_ver;
     leaf_desc.fragment_shader = sur_shadow_frag;
     leaf_desc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+    leaf_desc.target_info.depth_stencil_format = g_ShadowDepthFormat;
     g_RenderState.leafShadowPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &leaf_desc);
     SDL_ReleaseGPUShader(g_GPUDevice, leaf_ver); SDL_ReleaseGPUShader(g_GPUDevice, leaf_shadow_ver);
 

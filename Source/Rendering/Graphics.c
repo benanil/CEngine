@@ -254,6 +254,8 @@ static u32 SampleCountValue(SDL_GPUSampleCount sampleCount)
     return 1u << (u32)sampleCount;
 }
 
+SDL_GPUTextureFormat g_ShadowDepthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+
 bool GraphicsApplyMSAASettings(void)
 {
     u32 requested = g_RenderSettings.msaaSamples;
@@ -403,14 +405,16 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
         AX_WARN("Failed to set GPU frames in flight: %s", SDL_GetError());
     }
     SDL_ClaimWindowForGPUDevice(g_GPUDevice, g_SDLWindow);
+    if (SDL_GPUTextureSupportsFormat(g_GPUDevice, SDL_GPU_TEXTUREFORMAT_D16_UNORM, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET))
+        g_ShadowDepthFormat = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
     
     if (!msaa) g_RenderSettings.msaaSamples = 1u;
     GraphicsApplyMSAASettings();
     CreateWindowBuffers();
     WindowState* winstate = &g_WindowState;
     GraphicsApplyShadowMapSize();
-    winstate->tex_point_shadow_depth = CreateTexture2D(POINT_SHADOW_ATLAS_WIDTH, POINT_SHADOW_SIZE, TEX_FMT_D32_FLT, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, 1, "Point Shadow Depth Texture");
-    winstate->tex_spot_shadow_depth  = CreateTexture2D(SPOT_SHADOW_SIZE , SPOT_SHADOW_SIZE , TEX_FMT_D32_FLT, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, 1, "Spot Shadow Depth Texture");
+    winstate->tex_point_shadow_depth = CreateTexture2D(POINT_SHADOW_ATLAS_WIDTH, POINT_SHADOW_SIZE, g_ShadowDepthFormat, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, 1, "Point Shadow Depth Texture");
+    winstate->tex_spot_shadow_depth  = CreateTexture2D(SPOT_SHADOW_SIZE , SPOT_SHADOW_SIZE , g_ShadowDepthFormat, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, 1, "Spot Shadow Depth Texture");
     winstate->tex_point_shadow_color = CreateTexture2DArray(POINT_SHADOW_ATLAS_WIDTH, POINT_SHADOW_SIZE, POINT_SHADOW_MAX_LIGHTS, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, "Point Shadow Depth Texture");
     winstate->tex_spot_shadow_color  = CreateTexture2DArray(SPOT_SHADOW_SIZE , SPOT_SHADOW_SIZE , POINT_SHADOW_LAYER_COUNT, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, "Spot Shadow Depth Texture");
     winstate->window = window;

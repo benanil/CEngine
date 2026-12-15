@@ -397,6 +397,10 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height);
 // Returns true when they were recreated, the shadow cache is dropped so every map redraws
 bool GraphicsApplyShadowMapSize(void);
 
+// depth attachment format of every shadow pass: D16 when the device renders to it (the sampled depth is the color target,
+// the depth buffer is only z tested), else D32. set by GraphicsInit before the pipelines are created
+extern SDL_GPUTextureFormat g_ShadowDepthFormat;
+
 // Applies g_RenderSettings.msaaSamples to the scene raster targets. Returns true when
 // the active sample count changed and scene pipelines/textures must be recreated.
 bool GraphicsApplyMSAASettings(void);
