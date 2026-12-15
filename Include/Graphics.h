@@ -333,6 +333,7 @@ typedef struct RenderState
     SDL_GPUTexture*          skyNoise3D;
     SDL_GPUTexture*          skyEnvironment; // SKY_ENV_WIDTH x HEIGHT equirect sky radiance + SKY_ENV_MIP_COUNT-1 blur mips (image based lighting)
     SDL_GPUTexture*          skyIrradiance;  // cosine convolved skyEnvironment, the diffuse ambient
+    SDL_GPUTexture*          envFilterSource; // unfiltered equirect + box mips the GGX prefilter samples (sky, then each probe). NULL on mobile
     // reflection probes (ReflectionProbes.c): per probe layers in the sky environment layout, and the capture targets
     SDL_GPUTexture*          probeEnvironment; // 2d array, MAX_REFLECTION_PROBES layers of SKY_ENV size + mips
     SDL_GPUTexture*          probeIrradiance;  // 2d array, SKY_IRRADIANCE size per probe

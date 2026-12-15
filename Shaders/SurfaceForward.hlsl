@@ -66,7 +66,7 @@ Texture2D<float4>      Reflection             : register(t8, space2); // SSRComp
 Texture2D<float4>      SkyEnvironment         : register(t9, space2);  // SkyEnvironmentCompute.hlsl, roughness mips
 Texture2D<float4>      SkyIrradiance          : register(t10, space2); // SkyIrradianceCompute.hlsl, diffuse ambient
 Texture2DArray<float4> ProbeEnvironment       : register(t11, space2); // ReflectionProbeFilterCompute.hlsl, layer per probe
-Texture2DArray<float4> ProbeIrradiance        : register(t12, space2); // ReflectionProbeIrradianceCompute.hlsl
+Texture2DArray<float4> ProbeIrradiance        : register(t12, space2); // SkyIrradianceCompute.hlsl per probe layer
 Texture2D<float>       DistantShadowMap       : register(t13, space2); // sun shadow past the cascades
 SamplerState           Sampler                : register(s0, space2);
 SamplerState           ShadowSampler          : register(s3, space2);

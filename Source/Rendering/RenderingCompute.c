@@ -1002,11 +1002,12 @@ void DispatchSkyEnvironmentCompute(SDL_GPUCommandBuffer* cmd)
 {
     SDL_GPUTexture* env = g_RenderState.skyEnvironment;
     SDL_GPUTexture* irradiance = g_RenderState.skyIrradiance;
-    if (!env || !irradiance || !g_RenderState.skyNoise3D) {
+    SDL_GPUTexture* source = g_RenderState.envFilterSource;
+    if (!env || !irradiance || !source || !g_RenderState.skyNoise3D) {
         AX_WARN("Sky environment resources are not ready");
         return;
     }
-    if (!g_SkyEnvironmentComputePipeline || !g_SkyIrradianceComputePipeline) {
+    if (!g_SkyEnvironmentComputePipeline || !g_SkyIrradianceComputePipeline || !g_EnvironmentPrefilterComputePipeline) {
         AX_WARN("Sky environment compute pipelines are missing");
         return;
     }
@@ -1020,7 +1021,7 @@ void DispatchSkyEnvironmentCompute(SDL_GPUCommandBuffer* cmd)
     SkyParams params = MakeSkyParams(SKY_ENV_WIDTH, SKY_ENV_HEIGHT, M44Multiply(g_Camera.view, g_Camera.projection));
     SDL_GPUStorageTextureReadWriteBinding envOutputs[SKY_ENV_MIP_COUNT];
     for (u32 mip = 0; mip < SKY_ENV_MIP_COUNT; mip++)
-        envOutputs[mip] = (SDL_GPUStorageTextureReadWriteBinding){ .texture = env, .mip_level = mip, .layer = 0, .cycle = mip == 0u };
+        envOutputs[mip] = (SDL_GPUStorageTextureReadWriteBinding){ .texture = source, .mip_level = mip, .layer = 0, .cycle = mip == 0u };
     SDL_GPUTextureSamplerBinding noise = { .texture = g_RenderState.skyNoise3D, .sampler = g_RenderState.sampler };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, envOutputs, SKY_ENV_MIP_COUNT, NULL, 0);
     SDL_BindGPUComputePipeline(pass, g_SkyEnvironmentComputePipeline);
@@ -1029,11 +1030,32 @@ void DispatchSkyEnvironmentCompute(SDL_GPUCommandBuffer* cmd)
     SDL_DispatchGPUCompute(pass, SKY_ENV_WIDTH / tile, SKY_ENV_HEIGHT / tile, 1);
     SDL_EndGPUComputePass(pass);
 
-    SDL_GPUStorageTextureReadWriteBinding irradianceOutput = { .texture = irradiance, .mip_level = 0, .layer = 0, .cycle = true };
-    SDL_GPUTextureSamplerBinding envInput = { .texture = env, .sampler = g_RenderState.skyEnvSampler };
+    FilterEnvironment(cmd, env, irradiance, 0u, true);
+}
+
+void FilterEnvironment(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* environment, SDL_GPUTexture* irradiance, u32 layer, bool cycle)
+{
+    STATIC_ASSERT(SKY_ENV_MIP_COUNT == 5u, "EnvironmentPrefilterCompute.hlsl binds OutputMip0..4");
+    SDL_GPUTextureSamplerBinding source = { .texture = g_RenderState.envFilterSource, .sampler = g_RenderState.skyEnvSampler };
+
+    // one thread per texel of the destination chain, every mip in one dispatch
+    u32 texels = 0u;
+    SDL_GPUStorageTextureReadWriteBinding outputs[SKY_ENV_MIP_COUNT];
+    for (u32 mip = 0; mip < SKY_ENV_MIP_COUNT; mip++)
+    {
+        texels += (SKY_ENV_WIDTH >> mip) * (SKY_ENV_HEIGHT >> mip);
+        outputs[mip] = (SDL_GPUStorageTextureReadWriteBinding){ .texture = environment, .mip_level = mip, .layer = layer, .cycle = cycle && mip == 0u };
+    }
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, outputs, SKY_ENV_MIP_COUNT, NULL, 0);
+    SDL_BindGPUComputePipeline(pass, g_EnvironmentPrefilterComputePipeline);
+    SDL_BindGPUComputeSamplers(pass, 0, &source, 1);
+    SDL_DispatchGPUCompute(pass, (texels + 63u) / 64u, 1, 1);
+    SDL_EndGPUComputePass(pass);
+
+    SDL_GPUStorageTextureReadWriteBinding irradianceOutput = { .texture = irradiance, .mip_level = 0, .layer = layer, .cycle = cycle };
     pass = SDL_BeginGPUComputePass(cmd, &irradianceOutput, 1, NULL, 0);
     SDL_BindGPUComputePipeline(pass, g_SkyIrradianceComputePipeline);
-    SDL_BindGPUComputeSamplers(pass, 0, &envInput, 1);
+    SDL_BindGPUComputeSamplers(pass, 0, &source, 1);
     SDL_DispatchGPUCompute(pass, (SKY_IRRADIANCE_WIDTH + 7u) / 8u, (SKY_IRRADIANCE_HEIGHT + 7u) / 8u, 1);
     SDL_EndGPUComputePass(pass);
 }

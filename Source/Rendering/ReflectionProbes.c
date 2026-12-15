@@ -295,10 +295,10 @@ static void FilterProbe(SDL_GPUCommandBuffer* cmd, u32 layer)
         params.forward[f][0] = kProbeFaces[f].forward.x; params.forward[f][1] = kProbeFaces[f].forward.y; params.forward[f][2] = kProbeFaces[f].forward.z;
         params.up[f][0]      = kProbeFaces[f].up.x;      params.up[f][1]      = kProbeFaces[f].up.y;      params.up[f][2]      = kProbeFaces[f].up.z;
     }
-    // no cycle: the other probes' layers must survive
+    // faces -> unfiltered equirect + box mips in the shared filter source
     SDL_GPUStorageTextureReadWriteBinding outputs[SKY_ENV_MIP_COUNT];
     for (u32 mip = 0; mip < SKY_ENV_MIP_COUNT; mip++)
-        outputs[mip] = (SDL_GPUStorageTextureReadWriteBinding){ .texture = g_RenderState.probeEnvironment, .mip_level = mip, .layer = layer, .cycle = false };
+        outputs[mip] = (SDL_GPUStorageTextureReadWriteBinding){ .texture = g_RenderState.envFilterSource, .mip_level = mip, .layer = 0, .cycle = mip == 0u };
     SDL_GPUTextureSamplerBinding inputs[2] = {
         { .texture = g_RenderState.probeFaces,     .sampler = g_RenderState.linearClampSampler },
         { .texture = g_RenderState.skyEnvironment, .sampler = g_RenderState.skyEnvSampler }
@@ -311,27 +311,20 @@ static void FilterProbe(SDL_GPUCommandBuffer* cmd, u32 layer)
     SDL_DispatchGPUCompute(pass, SKY_ENV_WIDTH / tile, SKY_ENV_HEIGHT / tile, 1);
     SDL_EndGPUComputePass(pass);
 
-    u32 layerParams[4] = { layer, 0u, 0u, 0u };
-    SDL_GPUStorageTextureReadWriteBinding irradianceOutput = { .texture = g_RenderState.probeIrradiance, .mip_level = 0, .layer = layer, .cycle = false };
-    SDL_GPUTextureSamplerBinding envInput = { .texture = g_RenderState.probeEnvironment, .sampler = g_RenderState.skyEnvSampler };
-    pass = SDL_BeginGPUComputePass(cmd, &irradianceOutput, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_ReflectionProbeIrradianceComputePipeline);
-    SDL_BindGPUComputeSamplers(pass, 0, &envInput, 1);
-    SDL_PushGPUComputeUniformData(cmd, 0, layerParams, sizeof(layerParams));
-    SDL_DispatchGPUCompute(pass, (SKY_IRRADIANCE_WIDTH + 7u) / 8u, (SKY_IRRADIANCE_HEIGHT + 7u) / 8u, 1);
-    SDL_EndGPUComputePass(pass);
+    // no cycle: the other probes' layers must survive
+    FilterEnvironment(cmd, g_RenderState.probeEnvironment, g_RenderState.probeIrradiance, layer, false);
 }
 
 void RenderReflectionProbeCaptures(SDL_GPUCommandBuffer** cmdInOut, ShadowCascadeData shadowCascades)
 {
     if (gProbes.numProbes == 0u) return;
     if (!g_RenderState.probeEnvironment || !g_RenderState.probeIrradiance || !g_RenderState.probeFaces ||
-        !g_RenderState.probeFacePrepass || !g_RenderState.neutralWhite || !EnsureCaptureTargets())
+        !g_RenderState.probeFacePrepass || !g_RenderState.neutralWhite || !g_RenderState.envFilterSource || !EnsureCaptureTargets())
     {
         AX_WARN("Reflection probe resources are not ready");
         return;
     }
-    if (!g_ReflectionProbeFilterComputePipeline || !g_ReflectionProbeIrradianceComputePipeline)
+    if (!g_ReflectionProbeFilterComputePipeline || !g_EnvironmentPrefilterComputePipeline || !g_SkyIrradianceComputePipeline)
     {
         AX_WARN("Reflection probe compute pipelines are missing");
         return;

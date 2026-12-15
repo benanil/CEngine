@@ -112,7 +112,7 @@ extern SDL_GPUComputePipeline* g_SSRComputePipeline;
 extern SDL_GPUComputePipeline* g_SkyEnvironmentComputePipeline;
 extern SDL_GPUComputePipeline* g_SkyIrradianceComputePipeline;
 extern SDL_GPUComputePipeline* g_ReflectionProbeFilterComputePipeline;
-extern SDL_GPUComputePipeline* g_ReflectionProbeIrradianceComputePipeline;
+extern SDL_GPUComputePipeline* g_EnvironmentPrefilterComputePipeline;
 extern SDL_GPUComputePipeline* g_MLAAEdgeMaskComputePipeline;
 extern SDL_GPUComputePipeline* g_MLAALineLengthComputePipeline;
 extern SDL_GPUComputePipeline* g_MLAABlendComputePipeline;
@@ -203,6 +203,11 @@ void DispatchSSRCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4x4 viewProj
 // sky image based lighting: g_RenderState.skyEnvironment (+ blur mips) and skyIrradiance from this frame's sky.
 // run before the forward pass, which reads both for the ambient
 void DispatchSkyEnvironmentCompute(SDL_GPUCommandBuffer* cmd);
+// GGX prefilter (Hammersley importance samples) of g_RenderState.envFilterSource into every mip of
+// environment's layer, and its cosine convolution into irradiance's layer. the sky and the probes
+// write their unfiltered equirect + box mips into envFilterSource first. cycle: only for textures
+// whose other layers do not matter (the sky's)
+void FilterEnvironment(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* environment, SDL_GPUTexture* irradiance, u32 layer, bool cycle);
 
 // ReflectionProbes.c. true while a probe face renders: the forward pass binds neutral screen space
 // textures, flags the shaders (no light clusters, SSR or probes) and skips grass and particles

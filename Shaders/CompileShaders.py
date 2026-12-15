@@ -103,7 +103,7 @@ COMPUTE_SHADERS = [
     ("PostProcessing/SkyEnvironmentCompute", "main"),
     ("PostProcessing/SkyIrradianceCompute", "main"),
     ("PostProcessing/ReflectionProbeFilterCompute", "main"),
-    ("PostProcessing/ReflectionProbeIrradianceCompute", "main"),
+    ("PostProcessing/EnvironmentPrefilterCompute", "main"),
     ("PostProcessing/MLAAEdgeMaskCompute", "main"),
     ("PostProcessing/MLAALineLengthCompute", "main"),
     ("PostProcessing/MLAABlendCompute", "main"),

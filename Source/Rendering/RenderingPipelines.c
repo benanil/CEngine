@@ -26,7 +26,7 @@ SDL_GPUComputePipeline* g_SSRComputePipeline             = NULL;
 SDL_GPUComputePipeline* g_SkyEnvironmentComputePipeline  = NULL;
 SDL_GPUComputePipeline* g_SkyIrradianceComputePipeline   = NULL;
 SDL_GPUComputePipeline* g_ReflectionProbeFilterComputePipeline     = NULL;
-SDL_GPUComputePipeline* g_ReflectionProbeIrradianceComputePipeline = NULL;
+SDL_GPUComputePipeline* g_EnvironmentPrefilterComputePipeline     = NULL;
 SDL_GPUComputePipeline* g_MLAAEdgeMaskComputePipeline    = NULL;
 SDL_GPUComputePipeline* g_MLAALineLengthComputePipeline  = NULL;
 SDL_GPUComputePipeline* g_MLAABlendComputePipeline       = NULL;
@@ -65,7 +65,7 @@ static void InitComputePipelines(void)
     g_SkyEnvironmentComputePipeline    = ShaderPackCreateCompute("PostProcessing/SkyEnvironmentCompute");
     g_SkyIrradianceComputePipeline     = ShaderPackCreateCompute("PostProcessing/SkyIrradianceCompute");
     g_ReflectionProbeFilterComputePipeline     = ShaderPackCreateCompute("PostProcessing/ReflectionProbeFilterCompute");
-    g_ReflectionProbeIrradianceComputePipeline = ShaderPackCreateCompute("PostProcessing/ReflectionProbeIrradianceCompute");
+    g_EnvironmentPrefilterComputePipeline     = ShaderPackCreateCompute("PostProcessing/EnvironmentPrefilterCompute");
     g_MLAAEdgeMaskComputePipeline      = ShaderPackCreateCompute("PostProcessing/MLAAEdgeMaskCompute");
     g_MLAALineLengthComputePipeline    = ShaderPackCreateCompute("PostProcessing/MLAALineLengthCompute");
     g_MLAABlendComputePipeline         = ShaderPackCreateCompute("PostProcessing/MLAABlendCompute");
@@ -799,7 +799,7 @@ void DestroyRenderPipelines(void)
     if (g_SkyEnvironmentComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyEnvironmentComputePipeline);
     if (g_SkyIrradianceComputePipeline)    SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyIrradianceComputePipeline);
     if (g_ReflectionProbeFilterComputePipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_ReflectionProbeFilterComputePipeline);
-    if (g_ReflectionProbeIrradianceComputePipeline) SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_ReflectionProbeIrradianceComputePipeline);
+    if (g_EnvironmentPrefilterComputePipeline)      SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_EnvironmentPrefilterComputePipeline);
     if (g_MLAAEdgeMaskComputePipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_MLAAEdgeMaskComputePipeline);
     if (g_MLAALineLengthComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_MLAALineLengthComputePipeline);
     if (g_MLAABlendComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_MLAABlendComputePipeline);

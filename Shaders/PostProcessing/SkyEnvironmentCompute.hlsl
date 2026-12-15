@@ -1,7 +1,8 @@
 // Sky environment for image based lighting: shades the sky and clouds (no sun or moon disc, the
 // direct light already has them) per direction into a small plain equirect (SkyEnvironment.hlsl),
 // the lower hemisphere becomes a dim ground lit by the horizon sky. The same dispatch box filters it
-// into SKY_ENV_MIP_COUNT mips, one 16x16 group per tile, so rough surfaces read a blurrier sky.
+// into SKY_ENV_MIP_COUNT mips, one 16x16 group per tile: the source EnvironmentPrefilterCompute.hlsl
+// samples to build the GGX roughness mips the shaders read.
 // same cbuffer as SkyCompositeCompute.hlsl, outputSize is SKY_ENV_WIDTH x SKY_ENV_HEIGHT
 #include "../../Include/RenderLimits.h"
 #include "../SkyEnvironment.hlsl"

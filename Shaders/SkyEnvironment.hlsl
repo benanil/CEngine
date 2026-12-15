@@ -38,7 +38,7 @@ float3 SkyEnvDirection(float2 uv)
 struct SkyLookup
 {
     float3 specularDir; // the reflection leans toward the normal as the lobe widens (Lagarde's dominant direction)
-    float  lod;         // the environment mip widens with it
+    float  lod;         // GGX prefiltered mip m holds roughness m / (SKY_ENV_MIP_COUNT - 1)
     float2 normalUV;    // irradiance uv of the normal, shared by the sky and every probe
 };
 
@@ -48,7 +48,7 @@ SkyLookup MakeSkyLookup(float3 N, float3 V, float perceptualRoughness)
     float3 R = reflect(-V, N);
     float smoothness = 1.0f - perceptualRoughness;
     l.specularDir = normalize(lerp(N, R, smoothness * (sqrt(smoothness) + perceptualRoughness)));
-    l.lod = sqrt(perceptualRoughness) * float(SKY_ENV_MIP_COUNT - 1u);
+    l.lod = perceptualRoughness * float(SKY_ENV_MIP_COUNT - 1u);
     l.normalUV = SkyEnvUV(N);
     return l;
 }

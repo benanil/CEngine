@@ -1,6 +1,7 @@
 // Reflection probe filter: the 6 captured cube faces (ReflectionProbes.c renders them with the forward
-// pipeline from the box center) become one layer of the probe equirect array, the same mapping and
-// mip chain as the sky environment (SkyEnvironment.hlsl) so the forward shaders sample both alike.
+// pipeline from the box center) become an equirect with box mips in envFilterSource, the same mapping
+// as the sky environment (SkyEnvironment.hlsl). EnvironmentPrefilterCompute.hlsl then builds the GGX
+// mips of the probe's layer from it, so the forward shaders sample sky and probes alike.
 // texels the capture left empty (alpha 0, no geometry) take the sky environment.
 // bound with the storage bindings on the probe's layer, one 16x16 group reduces a tile into 5 mips
 #include "../../Include/RenderLimits.h"
