@@ -11,7 +11,7 @@
 #define DEBRIS_MAX_PIECES  16u
 #define DEBRIS_MAX_BURSTS  8u
 #define DEBRIS_INVALID_SET (~0u)
-#define DEBRIS_MAX_FALLS   4u
+#define DEBRIS_MAX_FALLS   8u
 
 #define DEBRIS_SOLID_TIME 3.0f
 #define DEBRIS_FADE_TIME  1.5f
@@ -29,7 +29,7 @@ typedef void (*DebrisLandFn)(float3 base, float3 tip);
 // height of an upright foliage object above its origin
 f32 Debris_ObjectHeight(const Entity* source);
 
-// replaces source with a copy that topples around its origin towards dir, lies and dissolves
+// replaces source with a copy that topples around its origin towards dir as a rigid body, lies and dissolves
 void Debris_Fell(u32 bundleIdx, const Entity* source, float3 dir, DebrisLandFn onLand);
 
 // axe cuts. key identifies the tree, cut comes from Foliage_GetTreeCut, awayDir is horizontal from the
@@ -44,9 +44,15 @@ bool Debris_IsCutTree(u32 key);
 bool Debris_FindCutTree(u32 sparseIdx, FoliageInstance* out);
 // knocks out the count pieces closest to where the axe hit
 void Debris_CutHit(u32 key, float3 hitPoint, u32 count);
-// the band gives way: the stump stays, the rest tips away along awayDir and turns into logs when it lands.
-// onLand may be NULL. false when the tree is not being cut
+// the band gives way: the stump stays, the rest tips away along awayDir as a rigid body. it hinges on the stump,
+// lets go and falls, lands (onLand, may be NULL) and then lies there until it is split into logs.
+// false when the tree is not being cut
 bool Debris_FellCut(u32 key, float3 awayDir, DebrisLandFn onLand);
+
+// a fallen trunk that lies still and is touched by the tool sweep from..to (a sphere of radius). out: its tree key
+bool Debris_FindFallen(float3 from, float3 to, f32 radius, u32* outKey);
+// the lying trunk breaks into rigid logs and is gone. outCenter: the middle of the trunk, for effects
+bool Debris_SplitFallen(u32 key, float3* outCenter);
 
 void Debris_Update(f32 dt);
 

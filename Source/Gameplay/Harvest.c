@@ -12,6 +12,7 @@
 #include "Include/Random.h"
 
 #define HARVEST_MAX_DAMAGED  64u
+#define HARVEST_FALLEN_HITS    3u // axe hits that break a fallen trunk into logs
 #define HARVEST_PIECES_PER_HIT 2u // wedge pieces of a tree's cut band one axe hit knocks out
 #define HARVEST_MAX_PENDING  16u // delayed debris sounds
 #define HARVEST_MIN_DESCENT_SPEED 0.3f // m/s the contact point has to drop to count as a down swing
@@ -421,6 +422,25 @@ static void GlanceHit(const Gameplay* gp, u32 target, float3 point)
     AudioPlay3D(AudioEvent("tool_clank"), point);
 }
 
+// the fallen trunk of a cut tree: a few axe hits and it breaks into logs. its damage is kept under another key than
+// the standing tree's
+static void HitFallenTree(const Gameplay* gp, u32 treeKey, float3 point)
+{
+    float3 dir = PushDirection(gp, point);
+    Damage damage;
+    bool split = ApplyDamage(WangHash(treeKey ^ 0xFA11E7u) | 1u, HARVEST_FALLEN_HITS, dir, &damage);
+    EmitHitParticles(point, dir, HarvestTarget_Wood, split);
+    AudioPlay3D(AudioEvent(hitFx[HarvestTarget_Wood].sound), point);
+
+    float3 middle;
+    if (split && Debris_SplitFallen(treeKey, &middle))
+    {
+        EmitLeaves(middle, 3.0f, 60u);
+        AudioPlay3D(AudioEvent("tree_snap"), middle);
+    }
+    else EmitLeaves(point, 1.0f, 8u);
+}
+
 static void ApplyHit(const Gameplay* gp, const TargetDef* def, HarvestHit* hit, float3 point)
 {
     hit->point = point;
@@ -488,6 +508,14 @@ void Harvest_Update(Gameplay* gp, f32 dt)
     gp->toolTouching = touch.numFoliage > 0u || touch.terrain;
     if (!gHarvest.active || gHarvest.resolved) return;
     if (an->actionState != ActionState_Play || an->actionPhase < tool->hitDelay) return;
+    // a fallen trunk is not a physics collider of the foliage, the tool is tested against it directly
+    u32 fallenKey;
+    if (gHarvest.tool == ToolAxe && Debris_FindFallen(from, tip, tool->tipRadius, &fallenKey))
+    {
+        gHarvest.resolved = true;
+        HitFallenTree(gp, fallenKey, tip);
+        return;
+    }
     // looking up a target stops its shake, only do it when a hit can happen
     if (touch.numFoliage == 0u && !touch.terrain) return;
 
