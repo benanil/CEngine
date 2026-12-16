@@ -14,8 +14,6 @@ UIRenderer g_UIRenderer;
 UIContext g_UI;
 UILayoutContext g_UILayout;
 
-extern WindowState  g_WindowState;
-extern RenderState  g_RenderState;
 
 static char                 g_UISliderValueLabels[64][96];
 static u32                  g_UISliderValueLabelIndex;
@@ -1798,7 +1796,6 @@ bool UIEditIntNID(const char* labelS, s32 index, s32* values, u32 numComponents,
 
 #include "Math/Color.h"
 
-extern SDL_GPUDevice* g_GPUDevice;
 
 // hsv picker state, one picker open at a time like the dropdowns
 static u64    g_UIColorEditOpenId;

@@ -1,6 +1,7 @@
 #ifndef PLATFORM_H
 #define PLATFORM_H
 
+#include "Common.h"
 #include "Bitset.h"
 #include "Math/Vector.h"
 #include <SDL3/SDL_events.h>
@@ -160,6 +161,7 @@ void PlatformInit();
 void PlatformUpdate();
 
 extern PlatformContext PlatformCtx;
+AX_ENGINE_DATA SDL_Window* g_SDLWindow;
 
 void EventCallback(const SDL_Event* event);
 

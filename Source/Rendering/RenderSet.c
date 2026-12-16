@@ -11,7 +11,6 @@
 #include "Math/Bitpack.h"
 #include <box3d/types.h> // b3ShapeType
 
-extern Graphics gGFX;
 
 extern void PhysicsCreateEntityBody(struct Scene_* scene, const Entity* entity, void* data, b3ShapeType shapeType);
 extern void Physics_DestroyEntityBody(struct Scene_* scene, const Entity* entity);

@@ -35,9 +35,6 @@ typedef struct SlugVertexParams_
     f32 viewport[4];
 } SlugVertexParams;
 
-extern SDL_GPUDevice* g_GPUDevice;
-extern WindowState  g_WindowState;
-extern RenderState g_RenderState;
 
 static SlugFont g_SlugDemoFont;
 static SlugFont g_SlugDemo3DFont;

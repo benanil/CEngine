@@ -11,7 +11,6 @@
 
 #define SCENE_VIEW_TITLE "Scene View"
 
-extern Camera g_Camera;
 
 typedef struct SceneView_
 {

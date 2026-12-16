@@ -31,7 +31,6 @@ static f32  importDetailEuler[3];
 static char importDetailScaleText[32];
 
 static ImportDetailInfo importDetailInfo;
-extern WindowState    g_WindowState;
 
 extern Scene* EditorNewScene(void);
 

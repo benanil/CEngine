@@ -2,6 +2,7 @@
 
 #include "Include/Scene.h"
 #include "Include/Platform.h"
+#include "Include/Script.h"
 
 #define HIT_SHAKE_OFFSET     0.12f  // meters along the hit direction
 #define HIT_SHAKE_SIDE       0.05f  // meters sideways
@@ -18,7 +19,13 @@ typedef struct Shake_
     bool   active;
 } Shake;
 
-static Shake gShakes[HIT_SHAKE_MAX];
+typedef struct HitShakeState_
+{
+    Shake shakes[HIT_SHAKE_MAX];
+} HitShakeState;
+
+static HitShakeState* gState;
+const ScriptState HitShake_State = { "HitShake", (void**)&gState, sizeof(HitShakeState), 1, NULL };
 
 static void Finish(Shake* shake)
 {
@@ -30,8 +37,8 @@ static void Finish(Shake* shake)
 void HitShake_Stop(u32 sparseIdx)
 {
     for (u32 i = 0; i < HIT_SHAKE_MAX; i++)
-        if (gShakes[i].active && gShakes[i].instance.sparseIdx == sparseIdx)
-            Finish(&gShakes[i]);
+        if (gState->shakes[i].active && gState->shakes[i].instance.sparseIdx == sparseIdx)
+            Finish(&gState->shakes[i]);
 }
 
 void HitShake_Start(const FoliageInstance* instance, float3 dir)
@@ -40,7 +47,7 @@ void HitShake_Start(const FoliageInstance* instance, float3 dir)
     Shake* slot = NULL;
     for (u32 i = 0; i < HIT_SHAKE_MAX; i++)
     {
-        Shake* shake = &gShakes[i];
+        Shake* shake = &gState->shakes[i];
         if (shake->active && shake->instance.key == instance->key) {
             shake->age = 0.0f;
             return;
@@ -58,7 +65,7 @@ void HitShake_Update(f32 dt)
 {
     for (u32 i = 0; i < HIT_SHAKE_MAX; i++)
     {
-        Shake* shake = &gShakes[i];
+        Shake* shake = &gState->shakes[i];
         if (!shake->active) continue;
         shake->age += dt;
         if (shake->age >= HIT_SHAKE_DURATION) {

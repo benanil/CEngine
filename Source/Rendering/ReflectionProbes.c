@@ -12,7 +12,6 @@
 #include "Include/Scene.h"
 #include "Include/Terrain.h"
 
-extern Camera g_Camera;
 
 #define PROBE_CAPTURE_NEAR 0.05f
 // terrain probe grid: TERRAIN_PROBE_GRID x TERRAIN_PROBE_GRID probes on world aligned cells around the
@@ -305,7 +304,7 @@ static void FilterProbe(SDL_GPUCommandBuffer* cmd, u32 layer)
     };
     const u32 tile = 1u << (SKY_ENV_MIP_COUNT - 1u);
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, outputs, SKY_ENV_MIP_COUNT, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_ReflectionProbeFilterComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_ReflectionProbeFilter]);
     SDL_BindGPUComputeSamplers(pass, 0, inputs, 2);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
     SDL_DispatchGPUCompute(pass, SKY_ENV_WIDTH / tile, SKY_ENV_HEIGHT / tile, 1);
@@ -324,7 +323,7 @@ void RenderReflectionProbeCaptures(SDL_GPUCommandBuffer** cmdInOut, ShadowCascad
         AX_WARN("Reflection probe resources are not ready");
         return;
     }
-    if (!g_ReflectionProbeFilterComputePipeline || !g_EnvironmentPrefilterComputePipeline || !g_SkyIrradianceComputePipeline)
+    if (!g_Compute[Compute_ReflectionProbeFilter] || !g_Compute[Compute_EnvironmentPrefilter] || !g_Compute[Compute_SkyIrradiance])
     {
         AX_WARN("Reflection probe compute pipelines are missing");
         return;

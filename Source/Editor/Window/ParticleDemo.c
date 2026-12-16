@@ -18,7 +18,6 @@
 #define DEMO_MAX_LIGHTS   8u
 #define DEMO_EXPLOSION_PERIOD 3.5f
 
-extern Camera g_Camera;
 
 typedef struct DemoEmitter_
 {

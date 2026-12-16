@@ -87,7 +87,6 @@ static struct
 
 static const u32 kGizmoAxisColors[3] = { 0xFF0000FFu, 0xFF00FF00u, 0xFFFF0000u }; // r g b
 
-extern WindowState g_WindowState;
 /*//////////////////////////////////////////////////////////////////////////*/
 /*                                Targets                                   */
 /*//////////////////////////////////////////////////////////////////////////*/
@@ -432,7 +431,6 @@ void GizmoRing(v128f center, v128f axis, f32 radius, u32 color)
     }
 }
 
-extern Camera g_Camera;
 
 // two great circles: the horizontal one shows the radius on the ground plane, the vertical one faces the
 // camera so the outline reads as a sphere from any view direction

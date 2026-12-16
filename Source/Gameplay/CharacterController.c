@@ -5,7 +5,6 @@
 #include "Include/Scene.h"
 #include "Include/Camera.h"
 
-extern Camera g_Camera;
 
 static void GetCharacterSizeInfo(Character* ch, Scene* scene, Entity* entity)
 {

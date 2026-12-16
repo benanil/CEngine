@@ -7,6 +7,7 @@
 
 #include "Include/Platform.h"
 #include "Include/Profiler.h"
+#include "Include/Graphics.h"
 
 #define PROFILER_CPU_FRAMES 2048u
 #define PROFILER_GPU_FRAMES 64u
@@ -14,7 +15,6 @@
 
 enum { ProfilerMode_Off, ProfilerMode_Cpu, ProfilerMode_Gpu, ProfilerMode_Count };
 
-extern SDL_GPUDevice* g_GPUDevice;
 
 static const char* s_CpuNames[CpuZone_Count] = {
     "frame", "editor", "gameplay", "physics", "animation", "editor_ui",

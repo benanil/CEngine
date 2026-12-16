@@ -24,17 +24,8 @@ typedef struct EditorSceneFile_
     u16 nameOffset;
 } EditorSceneFile;
 
-extern SDL_GPUDevice* g_GPUDevice;
-extern WindowState g_WindowState;
-extern Graphics gGFX;
 
-extern s32  sceneSelectedLight;
 // PopupWindows.c
-extern bool sceneSavePopupOpen;
-extern bool sceneSaveConfirmOpen;
-extern bool sceneDeletePopupOpen;
-extern char sceneSaveName[128];
-extern char sceneDeletePath[512];
 
 // hierarchy selection, bundle row when node is -1, nothing when bundle is INVALID_BUNDLE
 static bool sceneInfoOpen       = true;

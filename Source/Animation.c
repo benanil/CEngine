@@ -23,7 +23,6 @@
 #include "Include/Bitset.h"
 #include "Math/Half.h"
 
-extern SDL_GPUDevice* g_GPUDevice;
 
 static void StoreHalf4(u32* dst, v128f src)
 {

@@ -2,8 +2,17 @@
 
 Texture2D<float4> SourceTexture : register(t0, space0);
 // SDL binds these as read-only storage textures (WGSL texture_storage_2d<fmt, read>, NonWritable = decoration 24)
+#ifdef IS_WEB
 [[vk::image_format("r32ui")]] [[vk::ext_decorate(24)]] [[vk::binding(1, 0)]] RWTexture2D<uint> EdgeMaskTexture;
 [[vk::image_format("rg32ui")]] [[vk::ext_decorate(24)]] [[vk::binding(2, 0)]] RWTexture2D<uint2> EdgeCountTexture;
+#else
+// Vulkan SDL binds read-only storage textures as sampled images
+// the _RO suffix marks a read-only storage texture slot for CompileShaders.py
+Texture2D<uint> EdgeMaskTexture_RO : register(t1, space0);
+Texture2D<uint2> EdgeCountTexture_RO : register(t2, space0);
+#define EdgeMaskTexture EdgeMaskTexture_RO
+#define EdgeCountTexture EdgeCountTexture_RO
+#endif
 #define LOAD_EDGE(tex, p) tex[p]
 [[vk::image_format("rgba8")]] RWTexture2D<float4> OutputTexture : register(u0, space1);
 

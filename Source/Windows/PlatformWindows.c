@@ -29,7 +29,6 @@ static void PlatformCrashLog(const char* format, ...)
 }
 
 #define PLATFORM_CRASH_LOG(format, ...) PlatformCrashLog(format, ##__VA_ARGS__)
-extern SDL_Window* g_SDLWindow;
 static HWND PlatformGetWin32WindowHandle(void)
 {
     if (!g_SDLWindow)

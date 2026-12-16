@@ -9,6 +9,8 @@
 
 #include <box3d/box3d.h>
 
+#include "Harvest.h"
+#include "Include/Script.h"
 #define DEBRIS_HULL_MAX_VERTS 32
 #define DEBRIS_END_SCALE      0.7f // pieces shrink towards this while dissolving
 #define DEBRIS_SPREAD_SPEED   2.5f
@@ -22,16 +24,21 @@
 #define FALL_GRAVITY         9.81f
 #define FALL_WOBBLE          0.012f // radians, the tree shaking while it still stands on the cut
 #define FALL_START_ANGLE     0.03f  // radians of hinge the trunk starts with
-#define FALL_START_SPEED     0.12f  // radians per second
+#define FALL_START_SPEED     0.08f  // radians per second
+#define FALL_HINGE_ACCEL     0.5f   // of a free rod, 1.5 would be the real swing, lower is a heavier tree
 #define FALL_RELEASE_ANGLE   0.55f  // the hinge holds the base this far, then the trunk lets go of the stump
-#define FALL_KICK_BACK       1.2f   // m/s the base kicks back when it lets go
-#define FALL_TWIST           0.5f   // rad/s of random yaw when it lets go
-#define FALL_TRUNK_DENSITY   500.0f
-#define FALL_CROWN_DENSITY   40.0f  // leaves are light, the trunk carries the weight
-#define FALL_CROWN_HEIGHT    0.65f  // of the tree height, where the crown ball sits
-#define FALL_CROWN_RADIUS    0.17f  // of the tree height
-#define FALL_FRICTION        0.9f
-#define FALL_RESTITUTION     0.05f
+#define FALL_KICK_BACK       0.0f   // m/s the base kicks back when it lets go, none so the trunk stays put
+#define FALL_TWIST           0.05f  // rad/s of random yaw when it lets go
+#define FALL_TRUNK_DENSITY   2000.0f
+#define FALL_FRICTION        1.2f
+#define FALL_LINEAR_DAMP     0.5f  // air drag so it does not fly
+#define FALL_ANGULAR_DAMP    1.6f
+#define FALL_LIFT            0.08f  // m the trunk body sits above the cut, clear of the stump collider
+#define FALL_MAX_RISE        1.5f   // m/s, a trunk never moves up faster than this, stops depenetration launches
+#define FALL_MAX_SPEED       4.0f   // m/s
+#define FALL_MAX_SPIN        1.5f   // rad/s
+#define FALL_HIT_MARGIN      0.2f   // extra reach of the axe against a trunk
+#define FALL_RESTITUTION     0.75f
 #define FALL_LAND_SPEED      3.0f   // m/s velocity change that counts as landing
 #define FALL_LAND_TILT       1.0f   // radians the trunk has to be tilted for a landing, not the kick off the stump
 #define FALL_SLEEP_SPEED     0.08f  // m/s, slower than this for FALL_SLEEP_TIME means lying
@@ -45,6 +52,7 @@
 #define DEBRIS_MAX_LOGS      64u
 #define DEBRIS_LOGS_PER_TREE 3u
 #define LOG_LENGTH           3.5f  // meters, a tree is cut into this many
+#define STUMP_LOG_LENGTH     1.5f  // meters, the one log a broken stump drops
 #define LOG_MAX_TRUNK        10.0f // trunk meters turned into logs
 #define LOG_MIN_RADIUS       0.1f
 #define LOG_FIT              0.65f // thinner than the trunk it replaces
@@ -90,7 +98,7 @@ typedef enum FallState_
     FallState_Lying     // dynamic body that has come to rest
 } FallState;
 
-// the rest of a cut tree after the band gave way, a rigid body (capsule trunk and a ball for the crown) that is first
+// the rest of a cut tree after the band gave way, a rigid body (a single capsule for the trunk) that is first
 // held on a hinge and then released. a tree without logs (no cut meshes) dissolves after it lies still
 typedef struct FallingTree_
 {
@@ -103,7 +111,7 @@ typedef struct FallingTree_
     float3       comLocal;   // center of mass of the body, relative to the pivot
     float3       velocity;   // last frame, a sudden change is an impact
     Range        sparse;
-    DebrisLandFn onLand;     // NULL once landed
+    DebrisLand   onLand;     // DebrisLand_None once landed
     u32          key;        // of the tree, 0 for none
     u32          logBundle;  // INVALID_BUNDLE: no logs, the tree dissolves
     f32          height;     // pivot to the top
@@ -130,8 +138,13 @@ typedef struct CutTree_
 
 typedef struct TreeStump_
 {
-    Range sparse;
-    bool  active;
+    Range  sparse;
+    float3 base;      // bottom of the stump collider axis
+    float3 up;        // axis of the stump
+    f32    height, radius;
+    u32    key;       // of the tree it was
+    u32    logBundle; // INVALID_BUNDLE: nothing to drop
+    bool   active;
 } TreeStump;
 
 typedef struct DebrisLog_
@@ -146,25 +159,36 @@ typedef struct DebrisLog_
 } DebrisLog;
 
 static FallingTree* AcquireFall(void);
-static CutTree     gCutTrees[DEBRIS_MAX_CUT_TREES];
-static TreeStump   gStumps[DEBRIS_MAX_STUMPS];
-static DebrisLog   gLogs[DEBRIS_MAX_LOGS];
-static u32         gCutSerial;
-static u32         gNextStump;
-static FallingTree gFalls[DEBRIS_MAX_FALLS];
-static DebrisSet   gSets[DEBRIS_MAX_SETS];
-static DebrisBurst gBursts[DEBRIS_MAX_BURSTS];
-static u32         gNumSets;
-static u32         gSeed = 0x2545F491u;
+typedef struct DebrisState_
+{
+    CutTree     cutTrees[DEBRIS_MAX_CUT_TREES];
+    TreeStump   stumps[DEBRIS_MAX_STUMPS];
+    DebrisLog   logs[DEBRIS_MAX_LOGS];
+    u32         cutSerial;
+    u32         nextStump;
+    FallingTree falls[DEBRIS_MAX_FALLS];
+    DebrisSet   sets[DEBRIS_MAX_SETS];
+    DebrisBurst bursts[DEBRIS_MAX_BURSTS];
+    u32         numSets;
+    u32         seed;
+} DebrisState;
+
+static DebrisState* gState;
+
+// by DebrisLand, a falling tree outlives a hot reload so it cannot keep a function pointer
+static const DebrisLandFn landFns[] = { [DebrisLand_None] = NULL, [DebrisLand_Tree] = Harvest_LandTree };
+
+static void InitState(void* data) { ((DebrisState*)data)->seed = 0x2545F491u; }
+const ScriptState Debris_State = { "Debris", (void**)&gState, sizeof(DebrisState), 1, InitState };
 
 u32 Debris_RegisterSet(u32 bundleIdx, const MeshBuilder* pieces, u32 numPieces)
 {
-    if (gNumSets >= DEBRIS_MAX_SETS || bundleIdx == INVALID_BUNDLE || numPieces == 0u) {
+    if (gState->numSets >= DEBRIS_MAX_SETS || bundleIdx == INVALID_BUNDLE || numPieces == 0u) {
         AX_WARN("debris set registration failed");
         return DEBRIS_INVALID_SET;
     }
 
-    DebrisSet* set = &gSets[gNumSets];
+    DebrisSet* set = &gState->sets[gState->numSets];
     MemSet(set, 0, sizeof(*set));
     set->bundleIdx = bundleIdx;
     set->numPieces = Minu32(numPieces, DEBRIS_MAX_PIECES);
@@ -179,7 +203,7 @@ u32 Debris_RegisterSet(u32 bundleIdx, const MeshBuilder* pieces, u32 numPieces)
         v128f mx = VecLoad(piece->primitive->max);
         set->centers[i] = Vec3Get(VecMulf(VecAdd(mn, mx), 0.5f));
     }
-    return gNumSets++;
+    return gState->numSets++;
 }
 
 static void DestroyBodies(DebrisBurst* burst)
@@ -204,11 +228,11 @@ static void RemoveBurst(DebrisBurst* burst)
 // free slot, otherwise the oldest burst gets recycled
 static DebrisBurst* AcquireBurst(void)
 {
-    DebrisBurst* oldest = &gBursts[0];
+    DebrisBurst* oldest = &gState->bursts[0];
     for (u32 i = 0; i < DEBRIS_MAX_BURSTS; i++)
     {
-        if (!gBursts[i].active) return &gBursts[i];
-        if (gBursts[i].age > oldest->age) oldest = &gBursts[i];
+        if (!gState->bursts[i].active) return &gState->bursts[i];
+        if (gState->bursts[i].age > oldest->age) oldest = &gState->bursts[i];
     }
     RemoveBurst(oldest);
     return oldest;
@@ -216,8 +240,8 @@ static DebrisBurst* AcquireBurst(void)
 
 static f32 NextRandom(f32 mn, f32 mx)
 {
-    gSeed = WangHash(gSeed + 0x9E3779B9u);
-    return RepeatMinMaxF32(gSeed, mn, mx);
+    gState->seed = WangHash(gState->seed + 0x9E3779B9u);
+    return RepeatMinMaxF32(gState->seed, mn, mx);
 }
 
 static b3BodyId CreatePieceBody(const DebrisSet* set, u32 piece, const Entity* entity, f32 scale, float3 hitPoint, float3 hitDir)
@@ -258,11 +282,11 @@ static b3BodyId CreatePieceBody(const DebrisSet* set, u32 piece, const Entity* e
 
 void Debris_Spawn(u32 setId, const Entity* source, float3 hitPoint, float3 hitDir)
 {
-    if (setId >= gNumSets) {
+    if (setId >= gState->numSets) {
         AX_WARN("debris spawn: invalid set");
         return;
     }
-    const DebrisSet* set = &gSets[setId];
+    const DebrisSet* set = &gState->sets[setId];
     Scene* scene = Foliage_GetScene();
     DebrisBurst* burst = AcquireBurst();
 
@@ -291,7 +315,7 @@ void Debris_Spawn(u32 setId, const Entity* source, float3 hitPoint, float3 hitDi
 
 static void SyncBurst(const DebrisBurst* burst, RenderSet* renderSet)
 {
-    const DebrisSet* set = &gSets[burst->setId];
+    const DebrisSet* set = &gState->sets[burst->setId];
     f32 fade = Saturatef32((burst->age - DEBRIS_SOLID_TIME) / DEBRIS_FADE_TIME);
     u32 level = fade > 0.0f ? Minu32(1u + (u32)(fade * ENTITY_FADE_MAX), ENTITY_FADE_MAX) : 0u;
     f32 shrink = 1.0f + (DEBRIS_END_SCALE - 1.0f) * fade;
@@ -346,7 +370,7 @@ static Range SpawnRange(u32 bundleIdx, v128f position, v128f rotation, v128f sca
 static CutTree* FindCutTree(u32 key)
 {
     for (u32 i = 0; i < DEBRIS_MAX_CUT_TREES; i++)
-        if (gCutTrees[i].active && gCutTrees[i].instance.key == key) return &gCutTrees[i];
+        if (gState->cutTrees[i].active && gState->cutTrees[i].instance.key == key) return &gState->cutTrees[i];
     return NULL;
 }
 
@@ -359,7 +383,7 @@ bool Debris_FindCutTree(u32 sparseIdx, FoliageInstance* out)
 {
     for (u32 i = 0; i < DEBRIS_MAX_CUT_TREES; i++)
     {
-        const CutTree* tree = &gCutTrees[i];
+        const CutTree* tree = &gState->cutTrees[i];
         if (!tree->active || sparseIdx < tree->sparse.start || sparseIdx >= tree->sparse.start + tree->sparse.count) continue;
         *out = tree->instance;
         out->sparseIdx = sparseIdx;
@@ -391,12 +415,16 @@ static void SetCutCollider(const CutTree* tree, f32 top)
     Physics_DestroyEntityBody(scene, root);
     EntityAddFlags(root, EntityFlags_ColliderEnabled);
     f32 scale = VecGetY(EntityGetScaleV(&tree->instance.entity));
+    // as wide as the collider of the whole tree was, the trunk is thinner at the cut than at its foot
+    f32 radius = Maxf32(tree->cut.radius, tree->cut.baseRadius) * scale;
     b3Capsule capsule = {
         .center1 = { tree->cut.axis.x * scale, 0.0f, tree->cut.axis.z * scale },
-        .center2 = { tree->cut.axis.x * scale, Maxf32(top - tree->cut.radius * scale, 0.0f), tree->cut.axis.z * scale },
-        .radius  = tree->cut.radius * scale
+        .center2 = { tree->cut.axis.x * scale, Maxf32(top - radius, 0.0f), tree->cut.axis.z * scale },
+        .radius  = radius
     };
     PhysicsCreateEntityBody(scene, root, &capsule, b3_capsuleShape);
+    if (B3_IS_NULL(scene->physics.bodies[EntityGetSparseID(root)]))
+        AX_WARN("cut tree collider not created, flags %x primitive %u", (u32)EntityGetFlags(root), (u32)EntityGetPrimitiveID(root));
 }
 
 bool Debris_BeginCut(const FoliageInstance* instance, const FoliageTreeCut* cut)
@@ -405,15 +433,15 @@ bool Debris_BeginCut(const FoliageInstance* instance, const FoliageTreeCut* cut)
 
     CutTree* slot = NULL;
     for (u32 i = 0; i < DEBRIS_MAX_CUT_TREES && !slot; i++)
-        if (!gCutTrees[i].active) slot = &gCutTrees[i];
+        if (!gState->cutTrees[i].active) slot = &gState->cutTrees[i];
     if (!slot)
     {
         // too many half cut trees, the oldest gives way
-        CutTree* oldest = &gCutTrees[0];
+        CutTree* oldest = &gState->cutTrees[0];
         for (u32 i = 1; i < DEBRIS_MAX_CUT_TREES; i++)
-            if (gCutTrees[i].serial < oldest->serial) oldest = &gCutTrees[i];
+            if (gState->cutTrees[i].serial < oldest->serial) oldest = &gState->cutTrees[i];
         float3 dir = { 1.0f, 0.0f, 0.0f };
-        Debris_FellCut(oldest->instance.key, dir, NULL);
+        Debris_FellCut(oldest->instance.key, dir, DebrisLand_None);
         slot = oldest;
     }
 
@@ -432,7 +460,7 @@ bool Debris_BeginCut(const FoliageInstance* instance, const FoliageTreeCut* cut)
         .cut        = *cut,
         .sparse     = sparse,
         .piecesLeft = (1u << TREE_CUT_PIECES) - 1u,
-        .serial     = ++gCutSerial,
+        .serial     = ++gState->cutSerial,
         .active     = true
     };
     f32 scale = VecGetY(EntityGetScaleV(source));
@@ -467,7 +495,7 @@ void Debris_CutHit(u32 key, float3 hitPoint, u32 count)
     }
 }
 
-bool Debris_FellCut(u32 key, float3 awayDir, DebrisLandFn onLand)
+bool Debris_FellCut(u32 key, float3 awayDir, DebrisLand onLand)
 {
     CutTree* tree = FindCutTree(key);
     if (!tree) return false;
@@ -479,18 +507,30 @@ bool Debris_FellCut(u32 key, float3 awayDir, DebrisLandFn onLand)
     f32 scale = VecGetY(EntityGetScaleV(source));
     const FoliageTreeCut* cut = &tree->cut;
     SetCutCollider(tree, cut->bandLow * scale); // only the stump is left standing
+    const Entity* stumpRoot = SparseEntity(&Foliage_GetScene()->surfaceSet, tree->sparse.start);
+    v128f stumpRotation = EntityGetRotation(stumpRoot);
+    float3 stumpBase = F3Add(EntityGetPos(stumpRoot), QMulVec3((float3){ cut->axis.x * scale, 0.0f, cut->axis.z * scale }, stumpRotation));
 
     // the stump and the hidden pieces stay
     u32 standing = cut->numStumpParts + TREE_CUT_PIECES * cut->numPieceParts;
     TreeStump* stump = NULL;
     for (u32 i = 0; i < DEBRIS_MAX_STUMPS && !stump; i++)
-        if (!gStumps[i].active) stump = &gStumps[i];
+        if (!gState->stumps[i].active) stump = &gState->stumps[i];
     if (!stump)
     {
-        stump = &gStumps[gNextStump++ % DEBRIS_MAX_STUMPS];
+        stump = &gState->stumps[gState->nextStump++ % DEBRIS_MAX_STUMPS];
         RemoveRange(stump->sparse);
     }
-    *stump = (TreeStump){ .sparse = { tree->sparse.start, standing }, .active = true };
+    *stump = (TreeStump){
+        .sparse    = { tree->sparse.start, standing },
+        .base      = stumpBase,
+        .up        = QMulVec3(F3Up(), stumpRotation),
+        .height    = cut->bandLow * scale,
+        .radius    = Maxf32(cut->radius, cut->baseRadius) * scale,
+        .key       = key,
+        .logBundle = cut->logBundle,
+        .active    = true
+    };
 
     // the rest of the tree tips over the upper edge of the band
     FallingTree* fall = AcquireFall();
@@ -545,7 +585,7 @@ static void SpawnLog(u32 bundleIdx, float3 center, float3 axis, f32 length, f32 
     DebrisLog* oldestSame = NULL;
     for (u32 i = 0; i < DEBRIS_MAX_LOGS && !log; i++)
     {
-        DebrisLog* l = &gLogs[i];
+        DebrisLog* l = &gState->logs[i];
         if (!l->active) { log = l; break; }
         if (!oldest || l->age > oldest->age) oldest = l;
         if (l->bundle == bundleIdx && (!oldestSame || l->age > oldestSame->age)) oldestSame = l;
@@ -610,7 +650,7 @@ static void UpdateLogs(f32 dt)
     RenderSet* set = &scene->surfaceSet;
     for (u32 i = 0; i < DEBRIS_MAX_LOGS; i++)
     {
-        DebrisLog* log = &gLogs[i];
+        DebrisLog* log = &gState->logs[i];
         if (!log->active) continue;
         log->age += dt;
         log->cooldown -= dt;
@@ -705,26 +745,27 @@ static void RemoveFall(FallingTree* fall, bool makeLogs)
 // free slot, otherwise the oldest tree gives way: a lying one turns into logs
 static FallingTree* AcquireFall(void)
 {
-    FallingTree* oldest = &gFalls[0];
+    FallingTree* oldest = &gState->falls[0];
     for (u32 i = 0; i < DEBRIS_MAX_FALLS; i++)
     {
-        if (!gFalls[i].active) return &gFalls[i];
-        if (gFalls[i].state > oldest->state || (gFalls[i].state == oldest->state && gFalls[i].time > oldest->time))
-            oldest = &gFalls[i];
+        if (!gState->falls[i].active) return &gState->falls[i];
+        if (gState->falls[i].state > oldest->state || (gState->falls[i].state == oldest->state && gState->falls[i].time > oldest->time))
+            oldest = &gState->falls[i];
     }
     RemoveFall(oldest, true);
     return oldest;
 }
 
-// the body of a falling tree: a trunk capsule and a ball for the crown, kinematic until the hinge lets go
+// the body of a falling tree: a single trunk capsule, kinematic until the hinge lets go
 static bool CreateFallBody(FallingTree* fall)
 {
     b3BodyDef bd = b3DefaultBodyDef();
     bd.type     = b3_kinematicBody;
-    bd.position = Float3ToB3Vec3(fall->base);
+    bd.position = Float3ToB3Vec3(F3Add(fall->base, F3MulF(F3Up(), FALL_LIFT)));
     bd.rotation = ToB3Quat(fall->rest);
     bd.userData = NULL; // debris, told apart by PhysBit_Debris
-    bd.angularDamping = 0.15f;
+    bd.angularDamping = FALL_ANGULAR_DAMP;
+    bd.linearDamping  = FALL_LINEAR_DAMP;
     fall->body = b3CreateBody(Physics_GetWorld(), &bd);
 
     b3ShapeDef sd          = b3DefaultShapeDef();
@@ -741,9 +782,6 @@ static bool CreateFallBody(FallingTree* fall)
                         .radius = radius };
     b3ShapeId shape = b3CreateCapsuleShape(fall->body, &sd, &trunk);
 
-    sd.density = FALL_CROWN_DENSITY;
-    b3Sphere crown = { .center = { 0.0f, fall->height * FALL_CROWN_HEIGHT, 0.0f }, .radius = fall->height * FALL_CROWN_RADIUS };
-    b3CreateSphereShape(fall->body, &sd, &crown);
 
     if (B3_IS_NULL(shape))
     {
@@ -763,8 +801,8 @@ static void ReleaseFall(FallingTree* fall)
     float3 center = QMulVec3(fall->comLocal, rotation);
     float3 spin = F3MulF(fall->hingeAxis, fall->hingeSpeed);
     float3 velocity = F3Add(F3Cross(spin, center), F3MulF(fall->dir, -FALL_KICK_BACK));
-    gSeed = WangHash(gSeed + 0x9E3779B9u);
-    spin.y += RepeatMinMaxF32(gSeed, -FALL_TWIST, FALL_TWIST);
+    gState->seed = WangHash(gState->seed + 0x9E3779B9u);
+    spin.y += RepeatMinMaxF32(gState->seed, -FALL_TWIST, FALL_TWIST);
 
     b3Body_SetType(fall->body, b3_dynamicBody);
     b3Body_SetLinearVelocity(fall->body, Float3ToB3Vec3(velocity));
@@ -778,10 +816,10 @@ static void ReleaseFall(FallingTree* fall)
 static void UpdateHinge(FallingTree* fall, f32 dt)
 {
     f32 reach = Maxf32(F3Len(fall->comLocal) * 2.0f, 1.0f);
-    fall->hingeSpeed += 1.5f * FALL_GRAVITY / reach * Sin(fall->hingeAngle) * dt;
+    fall->hingeSpeed += FALL_HINGE_ACCEL * FALL_GRAVITY / reach * Sin(fall->hingeAngle) * dt;
     fall->hingeAngle += fall->hingeSpeed * dt;
     v128f rotation = QNormEst(QMul(fall->rest, QFromAxisAngle(fall->hingeAxis, fall->hingeAngle)));
-    b3Body_SetTransform(fall->body, Float3ToB3Vec3(fall->base), ToB3Quat(rotation));
+    b3Body_SetTransform(fall->body, Float3ToB3Vec3(F3Add(fall->base, F3MulF(F3Up(), FALL_LIFT))), ToB3Quat(rotation));
     if (fall->hingeAngle >= FALL_RELEASE_ANGLE) ReleaseFall(fall);
 }
 
@@ -789,7 +827,7 @@ static void UpdateFalls(f32 dt)
 {
     for (u32 f = 0; f < DEBRIS_MAX_FALLS; f++)
     {
-        FallingTree* fall = &gFalls[f];
+        FallingTree* fall = &gState->falls[f];
         if (!fall->active) continue;
 
         f32 step = Minf32(dt, 1.0f / 30.0f);
@@ -811,11 +849,20 @@ static void UpdateFalls(f32 dt)
 
         // dynamic body: the landing thud, resting and the pose
         float3 velocity = B3VecToFloat3(b3Body_GetLinearVelocity(fall->body));
+        {
+            float3 spin = B3VecToFloat3(b3Body_GetAngularVelocity(fall->body));
+            f32 speed = F3Len(velocity), turn = F3Len(spin);
+            bool rising = velocity.y > FALL_MAX_RISE;
+            if (rising) velocity.y = FALL_MAX_RISE;
+            if (speed > FALL_MAX_SPEED) velocity = F3MulF(velocity, FALL_MAX_SPEED / speed);
+            if (rising || speed > FALL_MAX_SPEED) b3Body_SetLinearVelocity(fall->body, Float3ToB3Vec3(velocity));
+            if (turn > FALL_MAX_SPIN) b3Body_SetAngularVelocity(fall->body, Float3ToB3Vec3(F3MulF(spin, FALL_MAX_SPIN / turn)));
+        }
         if (fall->onLand && F3Len(F3Sub(velocity, fall->velocity)) > FALL_LAND_SPEED && FallAxis(fall).y < Cos(FALL_LAND_TILT))
         {
-            fall->onLand(B3VecToFloat3(b3Body_GetPosition(fall->body)),
+            landFns[fall->onLand](B3VecToFloat3(b3Body_GetPosition(fall->body)),
                          F3Add(B3VecToFloat3(b3Body_GetPosition(fall->body)), F3MulF(FallAxis(fall), fall->height)));
-            fall->onLand = NULL;
+            fall->onLand = DebrisLand_None;
         }
         fall->velocity = velocity;
 
@@ -836,7 +883,7 @@ static void UpdateFalls(f32 dt)
     }
 }
 
-void Debris_Fell(u32 bundleIdx, const Entity* source, float3 dir, DebrisLandFn onLand)
+void Debris_Fell(u32 bundleIdx, const Entity* source, float3 dir, DebrisLand onLand)
 {
     Scene* scene = Foliage_GetScene();
     f32 height = Debris_ObjectHeight(source);
@@ -873,8 +920,8 @@ void Debris_Fell(u32 bundleIdx, const Entity* source, float3 dir, DebrisLandFn o
 static FallingTree* FindLyingTree(u32 key)
 {
     for (u32 i = 0; i < DEBRIS_MAX_FALLS; i++)
-        if (gFalls[i].active && gFalls[i].key == key && gFalls[i].logBundle != INVALID_BUNDLE && gFalls[i].state == FallState_Lying)
-            return &gFalls[i];
+        if (gState->falls[i].active && gState->falls[i].key == key && gState->falls[i].logBundle != INVALID_BUNDLE && gState->falls[i].state >= FallState_Free)
+            return &gState->falls[i];
     return NULL;
 }
 
@@ -882,16 +929,16 @@ bool Debris_FindFallen(float3 from, float3 to, f32 radius, u32* outKey)
 {
     for (u32 i = 0; i < DEBRIS_MAX_FALLS; i++)
     {
-        const FallingTree* fall = &gFalls[i];
-        if (!fall->active || fall->logBundle == INVALID_BUNDLE || fall->state != FallState_Lying) continue;
+        const FallingTree* fall = &gState->falls[i];
+        if (!fall->active || fall->logBundle == INVALID_BUNDLE || fall->state < FallState_Free) continue;
 
         float3 base = B3VecToFloat3(b3Body_GetPosition(fall->body));
         float3 axis = FallAxis(fall);
-        f32 reach = radius + Maxf32(fall->radius, fall->topRadius);
+        f32 reach = radius + Maxf32(fall->radius, fall->topRadius) * 1.25f + FALL_HIT_MARGIN;
         // samples along the sweep of the tool against the trunk segment
-        for (u32 s = 0; s <= 4u; s++)
+        for (u32 s = 0; s <= 8u; s++)
         {
-            float3 p = F3Lerp(from, to, (f32)s * 0.25f);
+            float3 p = F3Lerp(from, to, (f32)s * 0.125f);
             f32 along = Clampf32(F3Dot(F3Sub(p, base), axis), 0.0f, fall->trunkLength);
             float3 d = F3Sub(p, F3Add(base, F3MulF(axis, along)));
             if (F3Dot(d, d) > reach * reach) continue;
@@ -900,6 +947,49 @@ bool Debris_FindFallen(float3 from, float3 to, f32 radius, u32* outKey)
         }
     }
     return false;
+}
+
+bool Debris_FindStump(float3 from, float3 to, f32 radius, u32* outKey)
+{
+    for (u32 i = 0; i < DEBRIS_MAX_STUMPS; i++)
+    {
+        const TreeStump* stump = &gState->stumps[i];
+        if (!stump->active || stump->logBundle == INVALID_BUNDLE) continue;
+
+        f32 reach = radius + stump->radius * 1.25f + FALL_HIT_MARGIN;
+        for (u32 s = 0; s <= 8u; s++)
+        {
+            float3 p = F3Lerp(from, to, (f32)s * 0.125f);
+            f32 along = Clampf32(F3Dot(F3Sub(p, stump->base), stump->up), 0.0f, stump->height);
+            float3 d = F3Sub(p, F3Add(stump->base, F3MulF(stump->up, along)));
+            if (F3Dot(d, d) > reach * reach) continue;
+            *outKey = stump->key;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Debris_BreakStump(u32 key, float3* outCenter)
+{
+    TreeStump* stump = NULL;
+    for (u32 i = 0; i < DEBRIS_MAX_STUMPS && !stump; i++)
+        if (gState->stumps[i].active && gState->stumps[i].key == key) stump = &gState->stumps[i];
+    if (!stump) return false;
+
+    float3 top = F3Add(stump->base, F3MulF(stump->up, stump->height));
+    *outCenter = top;
+    RemoveRange(stump->sparse);
+    stump->active = false;
+
+    // one log, lying in a random direction where the stump was
+    gState->seed = WangHash(gState->seed + 0x9E3779B9u);
+    f32 angle = RepeatMinMaxF32(gState->seed, 0.0f, 2.0f * MATH_PI);
+    float3 axis = { Cos(angle), 0.0f, Sin(angle) };
+    f32 radius = Maxf32(stump->radius * LOG_FIT, LOG_MIN_RADIUS);
+    float3 center = F3Add(top, F3MulF(F3Up(), radius + 0.05f));
+    SpawnLog(stump->logBundle, center, axis, STUMP_LOG_LENGTH, radius, F3MulF(F3Up(), 1.0f));
+    return true;
 }
 
 bool Debris_SplitFallen(u32 key, float3* outCenter)
@@ -918,7 +1008,7 @@ void Debris_Update(f32 dt)
     Scene* scene = Foliage_GetScene();
     for (u32 i = 0; i < DEBRIS_MAX_BURSTS; i++)
     {
-        DebrisBurst* burst = &gBursts[i];
+        DebrisBurst* burst = &gState->bursts[i];
         if (!burst->active) continue;
         burst->age += dt;
         if (burst->age >= DEBRIS_SOLID_TIME + DEBRIS_FADE_TIME)
@@ -950,7 +1040,7 @@ u32 Debris_GetPushers(v128f* out, u32 capacity, f32 radius, float3 from)
     u32 total = 0u;
     for (u32 b = 0; b < DEBRIS_MAX_BURSTS; b++)
     {
-        const DebrisBurst* burst = &gBursts[b];
+        const DebrisBurst* burst = &gState->bursts[b];
         if (!burst->active) continue;
         for (u32 i = 0; i < DEBRIS_MAX_PIECES; i++)
         {
@@ -960,15 +1050,15 @@ u32 Debris_GetPushers(v128f* out, u32 capacity, f32 radius, float3 from)
     }
     for (u32 i = 0; i < DEBRIS_MAX_FALLS; i++)
     {
-        const FallingTree* fall = &gFalls[i];
+        const FallingTree* fall = &gState->falls[i];
         if (!fall->active || fall->state < FallState_Free || B3_IS_NULL(fall->body)) continue;
         float3 middle = F3Add(B3VecToFloat3(b3Body_GetPosition(fall->body)), F3MulF(FallAxis(fall), fall->trunkLength * 0.5f));
         AddPusher(list, &total, middle, FALL_PUSH_RADIUS, from);
     }
     for (u32 i = 0; i < DEBRIS_MAX_LOGS; i++)
     {
-        if (!gLogs[i].active || B3_IS_NULL(gLogs[i].body) || !b3Body_IsValid(gLogs[i].body)) continue;
-        AddPusher(list, &total, B3VecToFloat3(b3Body_GetPosition(gLogs[i].body)), LOG_PUSH_RADIUS, from);
+        if (!gState->logs[i].active || B3_IS_NULL(gState->logs[i].body) || !b3Body_IsValid(gState->logs[i].body)) continue;
+        AddPusher(list, &total, B3VecToFloat3(b3Body_GetPosition(gState->logs[i].body)), LOG_PUSH_RADIUS, from);
     }
 
     // the closest ones win the limited slots, selection sort is fine for a handful of picks
@@ -988,34 +1078,34 @@ u32 Debris_GetPushers(v128f* out, u32 capacity, f32 radius, float3 from)
 void Debris_Reset(void)
 {
     for (u32 i = 0; i < DEBRIS_MAX_BURSTS; i++)
-        if (gBursts[i].active) DestroyBodies(&gBursts[i]);
+        if (gState->bursts[i].active) DestroyBodies(&gState->bursts[i]);
     for (u32 i = 0; i < DEBRIS_MAX_FALLS; i++)
-        if (gFalls[i].active && B3_IS_NON_NULL(gFalls[i].body)) b3DestroyBody(gFalls[i].body);
-    MemSet(gFalls, 0, sizeof(gFalls));
+        if (gState->falls[i].active && B3_IS_NON_NULL(gState->falls[i].body)) b3DestroyBody(gState->falls[i].body);
+    MemSet(gState->falls, 0, sizeof(gState->falls));
 
     // the entities are cleared by the caller, the log bodies belong to us
     for (u32 i = 0; i < DEBRIS_MAX_LOGS; i++)
-        if (gLogs[i].active && B3_IS_NON_NULL(gLogs[i].body)) b3DestroyBody(gLogs[i].body);
-    MemSet(gLogs, 0, sizeof(gLogs));
-    MemSet(gCutTrees, 0, sizeof(gCutTrees));
-    MemSet(gStumps, 0, sizeof(gStumps));
-    gNextStump = 0u;
+        if (gState->logs[i].active && B3_IS_NON_NULL(gState->logs[i].body)) b3DestroyBody(gState->logs[i].body);
+    MemSet(gState->logs, 0, sizeof(gState->logs));
+    MemSet(gState->cutTrees, 0, sizeof(gState->cutTrees));
+    MemSet(gState->stumps, 0, sizeof(gState->stumps));
+    gState->nextStump = 0u;
 }
 
 void Debris_Destroy(void)
 {
     Debris_Reset();
-    for (u32 s = 0; s < gNumSets; s++)
-        for (u32 i = 0; i < gSets[s].numPieces; i++)
-            if (gSets[s].hulls[i]) b3DestroyHull(gSets[s].hulls[i]);
-    MemSet(gSets, 0, sizeof(gSets));
-    gNumSets = 0;
+    for (u32 s = 0; s < gState->numSets; s++)
+        for (u32 i = 0; i < gState->sets[s].numPieces; i++)
+            if (gState->sets[s].hulls[i]) b3DestroyHull(gState->sets[s].hulls[i]);
+    MemSet(gState->sets, 0, sizeof(gState->sets));
+    gState->numSets = 0;
 }
 
 u32 Debris_NumBursts(void)
 {
     u32 count = 0;
     for (u32 i = 0; i < DEBRIS_MAX_BURSTS; i++)
-        count += gBursts[i].active;
+        count += gState->bursts[i].active;
     return count;
 }

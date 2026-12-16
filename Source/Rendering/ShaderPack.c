@@ -45,7 +45,6 @@ typedef struct ShaderPackEntry_
 // compile error when the entry size differs from PACK_ENTRY in CompileShaders.py
 typedef char ShaderPackEntrySizeCheck[sizeof(ShaderPackEntry) == 84 ? 1 : -1];
 
-extern SDL_GPUDevice* g_GPUDevice;
 
 static u8* g_ShaderPack;
 static u64 g_ShaderPackSize;

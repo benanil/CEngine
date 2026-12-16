@@ -345,6 +345,10 @@ def parse_spirv_resources(spv: Path) -> dict:
 
         if op == SPV_OP_TYPE_IMAGE:
             cls = "storage_texture" if type_ops[6] == 2 else "texture"
+            # Vulkan read-only storage textures are declared as Texture2D (SDL binds them as sampled images)
+            # but occupy a storage texture slot: HLSL names them *_RO to mark them
+            if cls == "texture" and names.get(var_id, "").endswith("_RO"):
+                cls = "storage_texture"
         elif op == SPV_OP_TYPE_SAMPLER:
             cls = "sampler"
         elif op == SPV_OP_TYPE_STRUCT:

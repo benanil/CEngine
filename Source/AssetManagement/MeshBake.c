@@ -21,7 +21,6 @@
 // a lod that keeps more than this fraction of the previous lod's indices isn't worth its memory
 #define LOD_MIN_REDUCTION 0.85f
 
-extern Graphics gGFX;
 
 static void JointsForPrimitive(APrimitive* primitive, ASkinedVertex* currVertex)
 {

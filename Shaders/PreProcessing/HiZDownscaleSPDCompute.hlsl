@@ -16,7 +16,13 @@ cbuffer HiZSPDParams : register(b0, space2)
 // the source is a read-only storage texture: a sampled view would cover every mip and conflict with the storage
 // writes to the other mips in the same pass (WebGPU binds a mip 0 only view). NonWritable = decoration 24.
 // Web has only 7 RW mips (Mip1..Mip7, mips <= 7), so its stage stays at 8 storage textures with the source.
+#ifdef IS_WEB
 [[vk::image_format("r32f")]] [[vk::ext_decorate(24)]] [[vk::binding(0, 0)]] RWTexture2D<float> SourceHiZ;
+#else
+// the _RO suffix marks a read-only storage texture slot for CompileShaders.py
+Texture2D<float> SourceHiZ_RO : register(t0, space0);
+#define SourceHiZ SourceHiZ_RO
+#endif
 #define LOAD_SOURCE_HIZ(p) SourceHiZ[p]
 
 [[vk::image_format("r32f")]] RWTexture2D<float> Mip1 : register(u0, space1);

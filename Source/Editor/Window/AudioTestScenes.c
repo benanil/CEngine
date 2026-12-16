@@ -19,7 +19,6 @@
 #define TEST_MAX_SOUNDS 32
 #define TEST_MAX_SCALE  10.0f // engine limit for an object's scale, larger boxes are tiled
 
-extern Camera g_Camera;
 
 typedef struct TestBuilder_
 {

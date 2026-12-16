@@ -70,7 +70,7 @@ static bool WriteRuntimeImage(const char* path, const void* rgba8Pixels, u32 wid
     *t = '\0';
     EnsurePath(path);
 
-    if (!SavePNG(tmpPath, rgba8Pixels, width, height) || RenameFile(tmpPath, path))
+    if (!SavePNG(tmpPath, rgba8Pixels, width, height) || !RenameFile(tmpPath, path))
     {
         AX_WARN("runtime image write failed: %s", path);
         return false;

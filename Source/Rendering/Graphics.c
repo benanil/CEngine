@@ -53,10 +53,6 @@ void ReflectionProbes_DestroyDevice(void);
 #include "Extern/stb/stb_image.h"
 #include "Extern/stb/stb_image_resize2.h"
 
-extern SDL_GPUDevice* g_GPUDevice;
-extern WindowState    g_WindowState;
-extern RenderState    g_RenderState;
-extern SDL_Window*    g_SDLWindow;
 
 f32 g_UIDpiScale = 1.0f;
 
@@ -367,6 +363,7 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
         .pNext = NULL,
         .shaderFloat16 = VK_TRUE,
+        .shaderSubgroupExtendedTypes = VK_TRUE, // WaveReadLaneAt on fp16 (SPD)
     };
 
     VkPhysicalDeviceVulkan11Features vk11_features = {

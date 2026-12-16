@@ -57,7 +57,6 @@ typedef struct BlendSet_
     u32 count;
 } BlendSet;
 
-extern Camera g_Camera;
 
 static f32 RandomRange(u32* state, f32 lo, f32 hi)
 {
@@ -188,6 +187,13 @@ void cPlayOnce(cAnim* an, u16 anim, f32 mixInTime, f32 speed, bool upperLower)
     else MemSet(an->actionJoints, 0xFF, sizeof(u32) * 3);
 
     an->actionState = an->actionWeight > 0.0f ? ActionState_MixIn : ActionState_Squeeze;
+}
+
+void cStopAction(cAnim* an, f32 mixOutTime)
+{
+    if (an->actionState != ActionState_Play && an->actionState != ActionState_MixIn) return;
+    an->actionFade  = 1.0f / Maxf32(mixOutTime, 0.001f);
+    an->actionState = ActionState_MixOut;
 }
 
 bool cAnimActionActive(const cAnim* an)

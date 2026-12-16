@@ -1,5 +1,6 @@
 #include "Include/BasisCompressWrapper.h"
 #include "Include/BasisBinding.h"
+#include "Include/GPUDevice.h"
 
 // BAKE_ASSETS (CMake CENGINE_BAKE_ASSETS, the web build): transcode and load only, the
 // basis_compress_* functions fail and callers fall back (prebaked .basis files, default textures)
@@ -27,7 +28,6 @@ using namespace basisu;
 #define BASISU_MAX_TRANSCODED_MIPS 16
 #endif
 
-extern "C" SDL_GPUDevice* g_GPUDevice;
 
 // -----------------------------------------------------------------------------
 // Internal helpers

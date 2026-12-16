@@ -12,7 +12,6 @@
 #include "Math/Bitpack.h"
 #include "Math/Half.h"
 
-extern Graphics gGFX;
 
 enum { BVH_BINS = 8 };
 enum { BVH_MAX_DEPTH_STACK = 128 };

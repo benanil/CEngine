@@ -56,8 +56,6 @@ typedef struct PageCopyRequest_
     u32 padding;
 } PageCopyRequest;
 
-extern RenderState g_RenderState;
-extern SDL_GPUDevice* g_GPUDevice;
 
 static SDL_GPUComputePipeline* gCopyRGBAPipeline;
 static SDL_GPUComputePipeline* gCopyRGPipeline;

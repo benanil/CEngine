@@ -22,6 +22,14 @@ typedef struct SceneObjectSelection_
 } SceneObjectSelection;
 
 extern u32 sceneSelectedEntity;
+extern s32 sceneSelectedBundle;
+extern s32 sceneSelectedLight;
+extern SceneObjectSelection sceneObjectSelection;
+extern bool sceneSavePopupOpen;
+extern bool sceneSaveConfirmOpen;
+extern bool sceneDeletePopupOpen;
+extern char sceneSaveName[128];
+extern char sceneDeletePath[512];
 
 struct Scene_* EditorNewScene(void);
 struct Camera_;

@@ -210,24 +210,24 @@ void DynamicMover_SetGravityScale( DynamicMover* mover, float gravityScale )
 
 bool DynamicMover_Jump( DynamicMover* mover )
 {
-	if ( mover->onGround == false || mover->walkable == false )
-		return false;
-
-	float surfaceVelocity = 0.0f;
-	if ( b3Body_IsValid( mover->castResult.bodyId ) )
-	{
-		b3Vec3 v = b3Body_GetWorldPointVelocity( mover->castResult.bodyId, mover->castResult.point );
-		surfaceVelocity = v.y;
-	}
-
-	float mass = b3Body_GetMass( mover->moverId );
-	float vy = b3Body_GetLinearVelocity( mover->moverId ).y;
-
-	float dv = b3MaxFloat( 0.0f, mover->jumpSpeed - vy ) + surfaceVelocity;
-	b3Body_ApplyLinearImpulseToCenter( mover->moverId, ( b3Vec3 ){ 0.0f, mass * dv, 0.0f }, true );
-	
+    if ( mover->onGround == false || mover->walkable == false )
+        return false;
+    
+    float surfaceVelocity = 0.0f;
+    if ( b3Body_IsValid( mover->castResult.bodyId ) )
+    {
+        b3Vec3 v = b3Body_GetWorldPointVelocity( mover->castResult.bodyId, mover->castResult.point );
+        surfaceVelocity = v.y;
+    }
+    
+    float mass = b3Body_GetMass( mover->moverId );
+    float vy = b3Body_GetLinearVelocity( mover->moverId ).y;
+    
+    float dv = b3MaxFloat( 0.0f, mover->jumpSpeed - vy ) + surfaceVelocity;
+    b3Body_ApplyLinearImpulseToCenter( mover->moverId, ( b3Vec3 ){ 0.0f, mass * dv, 0.0f }, true );
+    
     DynamicMover_Launch( mover );
-	return true;
+    return true;
 }
 
 void DynamicMover_Launch( DynamicMover* mover )

@@ -8,6 +8,13 @@
 #include <limits.h>
 #include "SIMD.h"
 
+// engine globals that gameplay code reads, imported when it is built as Gameplay.dll
+#if defined(AX_SCRIPT_MODULE)
+    #define AX_ENGINE_DATA extern __declspec(dllimport)
+#else
+    #define AX_ENGINE_DATA extern
+#endif
+
 #if defined(__cplusplus)
 extern "C" {
 #endif

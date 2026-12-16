@@ -46,7 +46,7 @@ typedef struct FrameTextureSet_
     u64 releaseFrame;
 } FrameTextureSet;
 
-WindowState    g_WindowState;
+WindowState    g_WindowState = {0}; // initialized so it is exported to Gameplay.dll
 RenderState    g_RenderState;
 SDL_GPUDevice* g_GPUDevice = NULL;
 LightGPU       g_RenderLights[MAX_LIGHT_COUNT];
@@ -161,6 +161,7 @@ RenderSettings RenderSettingsDefaults()
         .volumetricNoiseSpeed        = 0.8f,
         .hbaoDirections              = 8.0f,
         .lodDistanceModifier         = 1.0f,
+        .terrainLodDistance          = 1.8f,
         .windStrength                = 0.2f,
         .renderScale                 = 1.0f,
         .enableTimeOfDay             = true,
@@ -211,6 +212,7 @@ void ApplyQualityPreset(u32 quality)
             settings->msaaSamples           = 1u;
             settings->enableLocalLights     = false;
             settings->lodDistanceModifier   = 3.0f;
+            settings->terrainLodDistance    = 3.5f;
             settings->godRaySamples         = 0.0f;
             settings->hbaoDirections        = 4.0f;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE * 0.35f;
@@ -230,6 +232,7 @@ void ApplyQualityPreset(u32 quality)
             settings->msaaSamples           = 2u;
             settings->enableLocalLights     = true;
             settings->lodDistanceModifier   = 2.0f;
+            settings->terrainLodDistance    = 3.0f;
             settings->godRaySamples         = 32.0f;
             settings->hbaoDirections        = 4.0f;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE * 0.6f;
@@ -249,6 +252,7 @@ void ApplyQualityPreset(u32 quality)
             settings->msaaSamples           = 4u;
             settings->enableLocalLights     = true;
             settings->lodDistanceModifier   = 1.0f;
+            settings->terrainLodDistance    = 2.0f;
             settings->godRaySamples         = 48.0f;
             settings->hbaoDirections        = 8.0f;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE;
@@ -268,6 +272,7 @@ void ApplyQualityPreset(u32 quality)
             settings->msaaSamples           = 4u;
             settings->enableLocalLights     = true;
             settings->lodDistanceModifier   = 0.5f;
+            settings->terrainLodDistance    = 1.5f;
             settings->godRaySamples         = 64.0f;
             settings->hbaoDirections        = 12.0f;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE;

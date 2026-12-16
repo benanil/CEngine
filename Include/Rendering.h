@@ -107,6 +107,7 @@ typedef struct RenderSettings_
     f32 grassDensity;       // 0..1 share of the placed blades that gets drawn
     f32 grassDistance;      // meters, up to TERRAIN_GRASS_MAX_DISTANCE
     f32 windStrength;       // leaf sway in meters, 0 is still
+    f32 terrainLodDistance; // terrain chunk lod 1 distance scale, higher switches sooner (less detail)
     bool terrainWireframe;  // terrain color pass draws triangle edges, debug view of the chunk lods
 } RenderSettings;
 
@@ -140,6 +141,9 @@ typedef struct TerrainChunkDraw_
     u32 shadowFirstIndex; // sun shadow cascades draw this range: the chunk's lod 1 set, or the full set without one
     u32 shadowIndexCount;
 } TerrainChunkDraw;
+
+extern TerrainChunkDraw g_TerrainChunkDraws[MAX_TERRAIN_CHUNK_DRAWS];
+extern u32              g_NumTerrainChunkDraws;  // camera visible, first in the draw list
 
 extern RenderSettings g_RenderSettings;
 

@@ -32,7 +32,7 @@
 #include "Include/Profiler.h"
 #include "Include/ParallelFor.h"
 #include "Include/BVH.h"
-#include "Source/Gameplay/Gameplay.h"
+#include "Include/Script.h"
 #include "Math/Quaternion.h"
 
 #ifdef IS_WEB
@@ -49,9 +49,6 @@ static bool   s_Bench;
 static f32    s_BenchView[4] = { -6.0f, 0.0f, 0.0f, -5.0f }; // x, z, yaw, pitch
 
 Camera       g_Camera;
-extern Gameplay g_Gameplay;
-extern SDL_Window*  g_SDLWindow;
-extern WindowState g_WindowState;
 
 static void MainSyncWindowSize(void)
 {
@@ -218,6 +215,7 @@ static void MainLoopTick(void)
 
     g_MainLoopTicking = true;
     MainSyncWindowSize();
+    Script_Poll();
 
     SetPressedAndReleasedKeys();
     PlatformUpdate();
@@ -309,6 +307,6 @@ s32 main(s32 argc, char* argv[])
     PlatformInit();
     BasisuSetup();
     SceneManager_Init();
-    Gameplay_Init();
+    if (!Gameplay_Init()) return 1;
     return SDL_EnterAppMainCallbacks(argc, argv, MainAppInit, MainAppIterate, MainAppEvent, MainAppQuit);
 }

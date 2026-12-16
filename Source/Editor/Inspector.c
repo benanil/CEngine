@@ -29,9 +29,6 @@ static bool sceneInspectorOpen    = true;
 static bool scenePhysicsOpen      = true;
 static bool scenePhysicsLocksOpen = false;
 
-extern s32 sceneSelectedBundle;
-extern u32 sceneSelectedEntity;
-extern SceneObjectSelection sceneObjectSelection;
 
 void SceneEventDuplicateBundle(void* unused)
 {

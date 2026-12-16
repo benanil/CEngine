@@ -13,4 +13,7 @@ void Harvest_Swing(Character* ch, ToolID tool, u16 anim);
 // call every frame: a swing hits when the tool's contact point comes down onto a matching target
 void Harvest_Update(Gameplay* gp, f32 dt);
 
+// effects of a felled tree reaching the ground, DebrisLand_Tree
+void Harvest_LandTree(float3 base, float3 tip);
+
 #endif // HARVEST_H

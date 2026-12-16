@@ -65,8 +65,6 @@ typedef struct tMarchingTerrainState_
     bool   initialized;
 } tMarchingTerrain;
 
-extern Camera g_Camera;
-extern Graphics gGFX; // geometry heap CPU mirrors (defined in Graphics.c)
 
 static tMarchingTerrain gMarchingTerrain;
 
@@ -457,25 +455,43 @@ static bool GenerateChunkMesh(tBuildJob* job)
     return true;
 }
 
+// colliders use the lod 1 index set when the chunk has one. only the vertices it references
+// are copied, remapped to a dense range
 static bool BuildPhysicsMesh(tBuildJob* job, u32 vertexCount, u32 indexCount)
 {
+    const u16* indices = job->buildIndices;
+    if (job->lodIndexCount >= 3u)
+    {
+        indices = job->lodIndices;
+        indexCount = job->lodIndexCount;
+    }
     if (indexCount < 3u) return true;
 
-    job->mesh.physics.vertexCount = vertexCount;
+    u32* remap = (u32*)ArenaPushGlobal(sizeof(u32) * vertexCount);
+    MemSet(remap, 0xFF, sizeof(u32) * vertexCount);
+    u32 usedCount = 0;
+    for (u32 k = 0; k < indexCount; k++)
+    {
+        if (remap[indices[k]] == UINT32_MAX)
+            remap[indices[k]] = usedCount++;
+    }
+
+    job->mesh.physics.vertexCount = usedCount;
     job->mesh.physics.indexCount = indexCount;
-    job->mesh.physics.vertices = AllocTLSFArray(b3Vec3, vertexCount);
+    job->mesh.physics.vertices = AllocTLSFArray(b3Vec3, usedCount);
     job->mesh.physics.indices = AllocTLSFArray(s32, indexCount);
     if (job->mesh.physics.vertices && job->mesh.physics.indices)
     {
         f32 chunkSize = (f32)(T_CHUNK_CELLS);
         v128f offset = VecI32ToF32(VeciLoad((const u32*)&job->min.x));
         for (u32 v = 0; v < vertexCount; v++) {
+            if (remap[v] == UINT32_MAX) continue;
             v128f local = UnpackXY11Z10UnormFixed(job->buildVertices[v].position, chunkSize);
             v128f p = VecAdd(local, offset);
-            job->mesh.physics.vertices[v] = (b3Vec3){ VecGetX(p), VecGetY(p), VecGetZ(p) };
+            job->mesh.physics.vertices[remap[v]] = (b3Vec3){ VecGetX(p), VecGetY(p), VecGetZ(p) };
         }
         for (u32 k = 0; k < indexCount; k++)
-            job->mesh.physics.indices[k] = (s32)job->buildIndices[k];
+            job->mesh.physics.indices[k] = (s32)remap[indices[k]];
         return true;
     }
 
@@ -1170,7 +1186,7 @@ static void BeginTerrainFrame(void)
 
     f32 viewportHeight = Maxf32((f32)g_Camera.viewportSize.y, 1.0f);
     f32 pixelsPerMeterAtOne = viewportHeight * 0.5f / SDL_tanf(g_Camera.verticalFOV * MATH_DegToRad * 0.5f);
-    gMarchingTerrain.lodPixelScale = T_LOD_CHUNK_DIAMETER * pixelsPerMeterAtOne / Maxf32(g_RenderSettings.lodDistanceModifier, 0.001f);
+    gMarchingTerrain.lodPixelScale = T_LOD_CHUNK_DIAMETER * pixelsPerMeterAtOne / Maxf32(g_RenderSettings.terrainLodDistance, 0.001f);
 }
 
 bool tMarchingInit(void)
@@ -1260,7 +1276,10 @@ void tUpdate(void)
     ProfilerEnd(CpuZone_TerrainSubmit);
     s64 tSubmit = TimeNow();
     ProfilerBegin(CpuZone_Grass);
-    tUpdateGrass();
+    if (g_RenderSettings.terrainWireframe) // grass would hide the wires
+        gMarchingTerrain.grass.drawCount = 0u;
+    else
+        tUpdateGrass();
     ProfilerEnd(CpuZone_Grass);
 
     ProfilerBegin(CpuZone_TerrainPhysics);

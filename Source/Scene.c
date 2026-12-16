@@ -24,8 +24,6 @@
 #include <box3d/box3d.h>
 #include <SDL3/SDL_stdinc.h>
 
-extern Camera g_Camera;
-extern SDL_GPUDevice* g_GPUDevice;
 
 SceneManager g_SceneManager;
 

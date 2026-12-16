@@ -22,7 +22,6 @@
 #include "Include/FileSystem.h"
 #include "Include/Common.h"
 
-extern Graphics gGFX;
 
 // FBX.c
 extern s32 LoadFBX(const char* path, SceneBundle* fbxScene, f32 scale);

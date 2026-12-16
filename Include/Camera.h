@@ -52,8 +52,7 @@ typedef struct Camera_
     mat4x4 inverseView;
 } Camera;
 
-extern PlatformContext PlatformCtx;
-extern SDL_Window*     g_SDLWindow;
+AX_ENGINE_DATA Camera          g_Camera;
 
 static inline f32 Camera_SanitizeF32(f32 value, f32 fallback)
 {

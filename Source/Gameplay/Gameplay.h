@@ -69,18 +69,18 @@ typedef struct Gameplay_
     Character character;
 } Gameplay;
 
-void Gameplay_Init();
-
-void Gameplay_InitEvents();
-
-void Gameplay_Update(f32 dt);
-
-void Gameplay_Destroy();
-
-// dispatches animation and queues a bone readback, never waits on the GPU
-void Gameplay_UpdateBones(void);
-
-void Gameplay_UseBones(void);
+// entry points of the module, called through GameplayModule.c. the engine calls Include/Script.h
+void Game_Init(void);       // once per run, not after a reload
+void Game_InitDevice(void); // gpu resources, once per run
+void Game_Update(f32 dt);
+void Game_UpdateBones(void);
+void Game_UseBones(void);
+void Game_Destroy(void);
+void Game_OpenScene(void* ctx, void* scene);
+void Game_BeforeDestroyScene(void* ctx, void* scene);
+void Game_AfterPhysics(void* ctx, void* unused);
+void Game_Reload(void);
+bool Game_Busy(void);
 
 v128f Gameplay_GetCharacterPivot(Entity* character);
 

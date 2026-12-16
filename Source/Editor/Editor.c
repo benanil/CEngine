@@ -7,6 +7,7 @@
 #include "Include/FileSystem.h"
 #include "Include/Graphics.h"
 #include "Include/ShaderPack.h"
+#include "Include/Script.h"
 #include "Include/Random.h"
 #include "Include/Rendering.h"
 #include "Include/Algorithm.h"
@@ -18,12 +19,8 @@
 #define EDITOR_UI_LAYOUT_PATH "EditorUI.txt"
 #define EDITOR_TAB_BAR_HEIGHT 40.0f
 
-extern SDL_Window* g_SDLWindow;
-extern Camera g_Camera;
 
 #ifdef __ANDROID__
-extern TerrainChunkDraw g_TerrainChunkDraws[]; // perf log below
-extern u32 g_NumTerrainChunkDraws;
 int AndroidProp(const char* name, int fallback); // Main.c, adb shell setprop debug.cengine.<name>
 #endif
 
@@ -331,6 +328,16 @@ void EditorDrawUI(void)
             }
         #endif
 
+        #if defined(AX_HOT_RELOAD)
+            CLAY(CLAY_ID("TabBarCompileScripts"), { .layout = { .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } })
+            {
+                const bool compiling = Script_Compiling();
+                if (UIButtonFlags(compiling ? "Compiling..." : "Compile Scripts", (Clay_Dimensions){ UIGetFloat(UIFloat_ButtonSize), 25.0f }, compiling, UIButtonFlag_FitText))
+                    Script_Compile();
+                UICheckbox("Auto", Script_AutoCompile());
+            }
+        #endif
+
             UIPopFloat(UIFloat_CornerRadius);
             UIPopFloat(UIFloat_TextScale);
         }
@@ -374,6 +381,7 @@ void EditorDrawUI(void)
     for (u32 menu = 0u; menu < EditorMenu_Count; menu++)
         EditorCacheTabBarButtonBox(Clay_GetElementId(UIStr(kEditorMenuNames[menu])));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarCompileShaders"));
+    EditorCacheTabBarButtonBox(CLAY_ID("TabBarCompileScripts"));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarMinimizeProgram"));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarMaximizeProgram"));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarExitProgram"));

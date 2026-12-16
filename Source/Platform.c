@@ -30,8 +30,7 @@
 #endif
 
 PlatformContext PlatformCtx = {0};
-SDL_Window* g_SDLWindow;
-extern Camera g_Camera;
+SDL_Window* g_SDLWindow = NULL; // initialized: a tentative definition is not exported to Gameplay.dll
 static ALIGNAS(SIMD_NUM_BYTES) u64 DownKeys[8];
 static ALIGNAS(SIMD_NUM_BYTES) u64 LastKeys[8]; 
 static ALIGNAS(SIMD_NUM_BYTES) u64 PressedKeys[8];

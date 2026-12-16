@@ -428,7 +428,7 @@ static void SharedBasisCompressRange(u32 begin, u32 end, void* userData)
         job->result = basis_compress_file(job->srcPath, tmpPath, job->type, 16, 0, -1, false);
         SDL_SignalSemaphore(slots);
 
-        if (job->result || RenameFile(tmpPath, job->outPath))
+        if (job->result || !RenameFile(tmpPath, job->outPath))
         {
             AX_WARN("shared basis compress failed: %s (%d)", job->srcPath, job->result);
             RemoveFile(tmpPath);

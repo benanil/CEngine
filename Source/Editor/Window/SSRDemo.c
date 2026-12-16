@@ -24,7 +24,6 @@
 #define SSR_DEMO_CHESS     "Assets/Test/ABeautifulGame/ABeautifulGame.gltf" // 0.7 m board, 0.17 m tall
 #define SSR_DEMO_SPHERES   "Assets/Test/MetalRoughSpheres.glb"              // 9.6 x 9.3 m sphere grid facing +z, centered near y = -0.3
 
-extern Camera g_Camera;
 extern Scene* EditorNewScene(void);
 
 typedef enum SSRDemoMaterial_

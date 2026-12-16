@@ -1,9 +1,11 @@
 import functools
+import json
 import os
 import platform
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
@@ -555,7 +557,62 @@ def run_exe(config: str) -> None:
         subprocess.Popen([str(exe)])
 
 
+# vcvarsall takes seconds, the engine compiles scripts on every save
+def cached_msvc_env(build_dir: Path) -> Dict[str, str]:
+    cache = build_dir / "msvc_env.json"
+
+    try:
+        env = json.loads(cache.read_text(encoding="utf-8"))
+
+        if shutil.which("cl", path=env.get("PATH", "")):
+            return env
+    except (OSError, ValueError):
+        pass
+
+    env = get_msvc_env()
+    cache.write_text(json.dumps(env), encoding="utf-8")
+    return env
+
+
+# a debugger keeps the pdb of a loaded module open and the linker cannot write it, move it aside
+def free_gameplay_pdb(build_dir: Path) -> None:
+    for old in build_dir.glob("*/Gameplay_old*.pdb"):
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+    for pdb in build_dir.glob("*/Gameplay.pdb"):
+        try:
+            with open(pdb, "r+b"):
+                pass
+        except OSError:
+            try:
+                pdb.rename(pdb.with_name("Gameplay_old{}.pdb".format(int(time.time()))))
+            except OSError:
+                print("[WARNING] {} is locked".format(pdb))
+
+
+# Source/Gameplay only, the running engine calls this (Source/ScriptHost.c)
+def build_scripts(build_dir: Path) -> int:
+    env = cached_msvc_env(build_dir)
+    free_gameplay_pdb(build_dir)
+
+    result = subprocess.run(
+        ["cmake", "--build", str(build_dir), "--target", "Gameplay"], env=env
+    )
+
+    if result.returncode != 0:
+        print("a script compile cannot rebuild the engine: after engine changes "
+              "(or headers it shares with Gameplay) restart with a full build")
+
+    return result.returncode
+
+
 def main() -> int:
+    if len(sys.argv) > 2 and sys.argv[1] == "--scripts":
+        return build_scripts(Path(sys.argv[2]))
+
     config = get_config()
     mobile = "--mobile" in [a.lower() for a in sys.argv[1:]]
 

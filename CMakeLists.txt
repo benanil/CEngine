@@ -193,15 +193,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Extern/ExternAll.cpp
 
     Source/Animation.c
-    Source/Gameplay/Gameplay.c
-    Source/Gameplay/Harvest.c
-    Source/Gameplay/Tools.c
-    Source/Gameplay/HitShake.c
-    Source/Gameplay/Debris.c
-    Source/Gameplay/Placeables.c
-    Source/Gameplay/CharacterController.c
-    Source/Gameplay/CharacterAnimation.c
-    Source/Gameplay/DynamicMover.c
+    Source/ScriptHost.c
     Source/Algorithm.c
     Source/Async.c
     Source/JobSystem.c
@@ -295,6 +287,42 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
 
 if(WIN32)
     target_sources(${EXECUTABLE_NAME} PRIVATE Source/Windows/info.rc)
+endif()
+
+# ---------------------------------------------------------------------------------------------
+# Gameplay and native C scripts (Include/Script.h), new files are picked up by the next build
+# CENGINE_HOT_RELOAD: Source/Gameplay becomes Gameplay.dll, the running engine rebuilds and swaps it.
+# off: linked into the executable. use off for shipping builds
+if(WIN32 AND NOT ANDROID AND NOT EMSCRIPTEN)
+    set(CENGINE_HOT_RELOAD_DEFAULT ON)
+else()
+    set(CENGINE_HOT_RELOAD_DEFAULT OFF)
+endif()
+option(CENGINE_HOT_RELOAD "Build Source/Gameplay as a hot reloadable dll (Windows)" ${CENGINE_HOT_RELOAD_DEFAULT})
+
+file(GLOB_RECURSE CENGINE_GAMEPLAY_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Source/Gameplay/*.c")
+
+# every Scripts/Name.c defines Script_Name, the registry lists them
+file(GLOB CENGINE_SCRIPTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Source/Gameplay/Scripts/*.c")
+set(CENGINE_SCRIPT_DECLS "")
+set(CENGINE_SCRIPT_LIST "")
+foreach(script ${CENGINE_SCRIPTS})
+    get_filename_component(name "${script}" NAME_WE)
+    string(APPEND CENGINE_SCRIPT_DECLS "extern const ScriptDesc Script_${name};\n")
+    string(APPEND CENGINE_SCRIPT_LIST "    &Script_${name},\n")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/ScriptRegistry.gen.c" CONTENT
+"// written by CMakeLists.txt from Source/Gameplay/Scripts
+#include \"Include/Script.h\"
+@CENGINE_SCRIPT_DECLS@
+const ScriptDesc* const gScriptRegistry[] = {
+@CENGINE_SCRIPT_LIST@    NULL
+};
+" @ONLY)
+list(APPEND CENGINE_GAMEPLAY_SOURCES "${CMAKE_BINARY_DIR}/ScriptRegistry.gen.c")
+
+if(NOT CENGINE_HOT_RELOAD)
+    target_sources(${EXECUTABLE_NAME} PRIVATE ${CENGINE_GAMEPLAY_SOURCES})
 endif()
 
 set_property(TARGET ${EXECUTABLE_NAME} PROPERTY CXX_STANDARD 17)
@@ -426,7 +454,15 @@ endif()
 
 target_link_libraries(${EXECUTABLE_NAME} PUBLIC SDL3::SDL3) # If using satelite libraries, SDL must be the last item in the list.
 
-add_subdirectory(Extern/box3d)
+# the engine and Gameplay.dll have to share one set of physics worlds
+if(CENGINE_HOT_RELOAD)
+    set(CENGINE_SHARED_LIBS_BEFORE ${BUILD_SHARED_LIBS})
+    set(BUILD_SHARED_LIBS ON)
+    add_subdirectory(Extern/box3d)
+    set(BUILD_SHARED_LIBS ${CENGINE_SHARED_LIBS_BEFORE})
+else()
+    add_subdirectory(Extern/box3d)
+endif()
 
 # "C:/Program Files/LLVM/lib/libomp.lib"
 target_link_libraries(${EXECUTABLE_NAME} PRIVATE box3d::box3d)
@@ -530,6 +566,23 @@ if(EMSCRIPTEN)
     target_link_options(${EXECUTABLE_NAME} PRIVATE
         "SHELL:--preload-file \"${CMAKE_SOURCE_DIR}/${CENGINE_SHADER_PACK}@/${CENGINE_SHADER_PACK}\"")
     set_property(TARGET ${EXECUTABLE_NAME} APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/${CENGINE_SHADER_PACK}")
+endif()
+
+if(CENGINE_HOT_RELOAD)
+    # the dll imports the engine functions from the executable, engine data needs AX_ENGINE_DATA
+    set_target_properties(${EXECUTABLE_NAME} PROPERTIES ENABLE_EXPORTS ON WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE AX_HOT_RELOAD=1 CENGINE_BUILD_DIR="${CMAKE_BINARY_DIR}")
+
+    add_library(Gameplay SHARED ${CENGINE_GAMEPLAY_SOURCES})
+    target_compile_definitions(Gameplay PRIVATE AX_SCRIPT_MODULE=1
+        $<TARGET_PROPERTY:${EXECUTABLE_NAME},COMPILE_DEFINITIONS>)
+    target_compile_options(Gameplay PRIVATE $<TARGET_PROPERTY:${EXECUTABLE_NAME},COMPILE_OPTIONS>)
+    if(MSVC)
+        target_link_options(Gameplay PRIVATE $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
+    endif()
+    target_link_libraries(Gameplay PRIVATE ${EXECUTABLE_NAME} SDL3::SDL3 box3d::box3d)
+    # a plain build makes both, the script compile of the running engine builds only Gameplay
+    add_custom_target(GameplayModule ALL DEPENDS Gameplay)
 endif()
 
 set_property(TARGET ${EXECUTABLE_NAME} PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

@@ -63,7 +63,6 @@ typedef struct tFoliageType_
     u32   debrisSet;
 } FoliageType;
 
-extern Graphics gGFX; // cpu mega buffers, declared per translation unit as elsewhere (BVH.c, Physics.c)
 
 typedef struct tFoliagePlacement_
 {
@@ -1127,6 +1126,7 @@ static void FinishTreeCutJob(u32 tree, bool discard)
         .axis          = cut->axis,
         .pivot         = cut->pivot,
         .radius        = cut->radius,
+        .baseRadius    = gFoliage.types[gFoliage.firstTreeType + tree].params.colliderRadius,
         .topRadius     = cut->topRadius,
         .trunkLength   = cut->trunkLength,
         .upperHeight   = cut->upperHeight,

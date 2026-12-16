@@ -2,6 +2,7 @@
 #define _H_GRAPHICS_
 
 #include <SDL3/SDL_gpu.h>
+#include "GPUDevice.h"
 #include "Math/Half.h"
 #include "Math/Matrix.h"
 #include "Math/Vector.h"
@@ -246,10 +247,10 @@ typedef struct WindowState
 } WindowState;
 
 // ui layout space is the swapchain size divided by this (window display scale, phones are 2-3). set every frame by UIBeginFrame
-extern f32 g_UIDpiScale;
+AX_ENGINE_DATA f32 g_UIDpiScale;
 void GraphicsUpdateUIScale(void);
 void GraphicsLogTexture(const SDL_GPUTextureCreateInfo* info, const char* label); // android: logs big gpu textures with a running total
-extern WindowState g_WindowState;
+AX_ENGINE_DATA WindowState g_WindowState;
 static inline f32 UIScreenW(void) { return (f32)(g_WindowState.prev_width  > 0u ? g_WindowState.prev_width  : 1u) / g_UIDpiScale; }
 static inline f32 UIScreenH(void) { return (f32)(g_WindowState.prev_height > 0u ? g_WindowState.prev_height : 1u) / g_UIDpiScale; }
 
@@ -361,6 +362,9 @@ typedef struct Graphics_
     u32            NumSkinnedVertices;
     u32            NumSurfaceVertices;
 } Graphics;
+
+extern RenderState g_RenderState;
+extern Graphics    gGFX; // geometry heap, its cpu mirrors and the other engine wide buffers
 
 static inline s32 GetRootNodeIdx(SceneBundle* bundle)
 {

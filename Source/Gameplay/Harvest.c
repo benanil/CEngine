@@ -10,12 +10,15 @@
 #include "Include/Platform.h"
 #include "Include/Audio.h"
 #include "Include/Random.h"
+#include "Include/Script.h"
 
 #define HARVEST_MAX_DAMAGED  64u
 #define HARVEST_FALLEN_HITS    3u // axe hits that break a fallen trunk into logs
+#define HARVEST_STUMP_HITS     3u // axe hits that break a stump, it drops one log
 #define HARVEST_PIECES_PER_HIT 2u // wedge pieces of a tree's cut band one axe hit knocks out
 #define HARVEST_MAX_PENDING  16u // delayed debris sounds
 #define HARVEST_MIN_DESCENT_SPEED 0.3f // m/s the contact point has to drop to count as a down swing
+#define HARVEST_HIT_MIXOUT 0.12f // seconds the swing pose takes to blend back to idle after a hit
 
 // terrain voxels are 1m apart, a radius much below this misses them and digs nothing
 #define HARVEST_DIG_RADIUS   1.6f
@@ -68,16 +71,43 @@ static const HitFx hitFx[HarvestTarget_Count] = {
     [HarvestTarget_Terrain] = { "dirt_hit", { 0.42f, 0.32f, 0.22f }, { 0.35f, 0.25f, 0.15f }, false }
 };
 
-static struct
+typedef struct DebrisSounds_
 {
     PendingSound pending[HARVEST_MAX_PENDING];
     u32 numPending;
     PCG pcg;
-} gDebrisSound = { .pcg = { 0x853c49e6748fea9bULL, 0xda3e39cb94b95bdbULL } };
+} DebrisSounds;
+
+typedef struct Swing_
+{
+    Damage damaged[HARVEST_MAX_DAMAGED]; // ring, oldest half broken object forgets its damage
+    u32    nextDamaged;
+    float3 prevTip;
+    f32    prevTipHeight; // above the character, so walking downhill is not a down swing
+    ToolID tool;
+    u16    clip;
+    bool   active;
+    bool   resolved;
+    bool   hasPrevTip;
+} Swing;
+
+typedef struct HarvestState_
+{
+    DebrisSounds sounds;
+    Swing        swing;
+} HarvestState;
+
+static HarvestState* gState;
+
+static void InitState(void* data)
+{
+    ((HarvestState*)data)->sounds.pcg = (PCG){ 0x853c49e6748fea9bULL, 0xda3e39cb94b95bdbULL };
+}
+const ScriptState Harvest_State = { "Harvest", (void**)&gState, sizeof(HarvestState), 1, InitState };
 
 static f32 DebrisRandom(f32 min, f32 max)
 {
-    return RepeatMinMaxF32(PCGNext(&gDebrisSound.pcg), min, max);
+    return RepeatMinMaxF32(PCGNext(&gState->sounds.pcg), min, max);
 }
 
 // chunks hitting the ground after the break: a few quiet clatters at random places, times and pitches
@@ -85,12 +115,12 @@ static f32 DebrisRandom(f32 min, f32 max)
 static void QueueDebrisSounds(float3 point)
 {
     AudioEventID debris = AudioEvent("rock_debris");
-    u32 count = 5u + PCGNext(&gDebrisSound.pcg) % 5u;
+    u32 count = 5u + PCGNext(&gState->sounds.pcg) % 5u;
     f32 time = 0.0f;
-    for (u32 i = 0; i < count && gDebrisSound.numPending < HARVEST_MAX_PENDING; i++)
+    for (u32 i = 0; i < count && gState->sounds.numPending < HARVEST_MAX_PENDING; i++)
     {
         time += DebrisRandom(0.03f, 0.22f);
-        gDebrisSound.pending[gDebrisSound.numPending++] = (PendingSound){
+        gState->sounds.pending[gState->sounds.numPending++] = (PendingSound){
             .event    = debris,
             .position = { point.x + DebrisRandom(-1.2f, 1.2f), point.y, point.z + DebrisRandom(-1.2f, 1.2f) },
             .delay    = time
@@ -100,19 +130,19 @@ static void QueueDebrisSounds(float3 point)
 
 static void QueueSound(AudioEventID event, float3 position, f32 delay)
 {
-    if (gDebrisSound.numPending >= HARVEST_MAX_PENDING) return;
-    gDebrisSound.pending[gDebrisSound.numPending++] = (PendingSound){ .event = event, .position = position, .delay = delay };
+    if (gState->sounds.numPending >= HARVEST_MAX_PENDING) return;
+    gState->sounds.pending[gState->sounds.numPending++] = (PendingSound){ .event = event, .position = position, .delay = delay };
 }
 
 static void UpdateDebrisSounds(f32 dt)
 {
-    for (u32 i = 0; i < gDebrisSound.numPending;)
+    for (u32 i = 0; i < gState->sounds.numPending;)
     {
-        PendingSound* sound = &gDebrisSound.pending[i];
+        PendingSound* sound = &gState->sounds.pending[i];
         sound->delay -= dt;
         if (sound->delay > 0.0f) { i++; continue; }
         AudioPlay3D(sound->event, sound->position);
-        *sound = gDebrisSound.pending[--gDebrisSound.numPending];
+        *sound = gState->sounds.pending[--gState->sounds.numPending];
     }
 }
 
@@ -291,7 +321,7 @@ static void BreakRock(const HarvestHit* hit)
     QueueDebrisSounds(hit->point);
 }
 
-static void LandTree(float3 base, float3 tip)
+void Harvest_LandTree(float3 base, float3 tip)
 {
     float3 trunk = F3Sub(tip, base);
     float3 middle = F3Add(base, F3MulF(trunk, 0.5f));
@@ -315,9 +345,9 @@ static void FellTree(const HarvestHit* hit)
         FoliageTreeCut cut;
         bool cuttable = Foliage_GetTreeCut(&hit->instance, &cut) && Debris_BeginCut(&hit->instance, &cut);
         Foliage_RemoveInstance(&hit->instance);
-        if (!cuttable) Debris_Fell(hit->instance.bundleIdx, &hit->instance.entity, dir, LandTree);
+        if (!cuttable) Debris_Fell(hit->instance.bundleIdx, &hit->instance.entity, dir, DebrisLand_Tree);
     }
-    Debris_FellCut(hit->instance.key, dir, LandTree);
+    Debris_FellCut(hit->instance.key, dir, DebrisLand_Tree);
     AudioPlay3D(AudioEvent("tree_snap"), hit->point);
     QueueSound(AudioEvent("tree_creak"), hit->point, DEBRIS_FELL_DELAY * 0.4f);
 }
@@ -334,28 +364,15 @@ static const TargetDef targetDefs[HarvestTarget_Count] = {
     [HarvestTarget_Terrain] = { .tool = ToolShovel,  .health = 1, .onBreak = DigTerrain, .downSwing = true }
 };
 
-static struct
-{
-    Damage damaged[HARVEST_MAX_DAMAGED]; // ring, oldest half broken object forgets its damage
-    u32    nextDamaged;
-    float3 prevTip;
-    f32    prevTipHeight; // above the character, so walking downhill is not a down swing
-    ToolID tool;
-    u16    clip;
-    bool   active;
-    bool   resolved;
-    bool   hasPrevTip;
-} gHarvest;
-
 void Harvest_Swing(Character* ch, ToolID tool, u16 anim)
 {
-    if (gHarvest.active) return;
-    cPlayOnce(&ch->anim, anim, 0.35f, 1.0f, true);
+    if (gState->swing.active) return;
+    cPlayOnce(&ch->anim, anim, 0.35f, 2.0f, true);
     AudioPlay3D(AudioEvent("tool_swing"), B3VecToFloat3(ch->position));
-    gHarvest.tool     = tool;
-    gHarvest.clip     = anim;
-    gHarvest.active   = true;
-    gHarvest.resolved = false;
+    gState->swing.tool     = tool;
+    gState->swing.clip     = anim;
+    gState->swing.active   = true;
+    gState->swing.resolved = false;
 }
 
 // out: true when this hit used up the object's health. state is the damage including this hit
@@ -369,11 +386,11 @@ static bool ApplyDamage(u32 key, u32 health, float3 dir, Damage* state)
 
     Damage* damage = NULL;
     for (u32 i = 0; i < HARVEST_MAX_DAMAGED && !damage; i++)
-        if (gHarvest.damaged[i].key == key) damage = &gHarvest.damaged[i];
+        if (gState->swing.damaged[i].key == key) damage = &gState->swing.damaged[i];
 
     if (!damage)
     {
-        damage = &gHarvest.damaged[gHarvest.nextDamaged++ % HARVEST_MAX_DAMAGED];
+        damage = &gState->swing.damaged[gState->swing.nextDamaged++ % HARVEST_MAX_DAMAGED];
         *damage = (Damage){ key, 0u, dir };
     }
     damage->hits++;
@@ -441,6 +458,23 @@ static void HitFallenTree(const Gameplay* gp, u32 treeKey, float3 point)
     else EmitLeaves(point, 1.0f, 8u);
 }
 
+// the stump of a felled tree, its damage is kept under another key than the tree's and the fallen trunk's
+static void HitStump(const Gameplay* gp, u32 treeKey, float3 point)
+{
+    float3 dir = PushDirection(gp, point);
+    Damage damage;
+    bool broke = ApplyDamage(WangHash(treeKey ^ 0x57B0BBu) | 1u, HARVEST_STUMP_HITS, dir, &damage);
+    EmitHitParticles(point, dir, HarvestTarget_Wood, broke);
+    AudioPlay3D(AudioEvent(hitFx[HarvestTarget_Wood].sound), point);
+
+    float3 top;
+    if (broke && Debris_BreakStump(treeKey, &top))
+    {
+        EmitLeaves(top, 1.5f, 20u);
+        AudioPlay3D(AudioEvent("tree_snap"), top);
+    }
+}
+
 static void ApplyHit(const Gameplay* gp, const TargetDef* def, HarvestHit* hit, float3 point)
 {
     hit->point = point;
@@ -482,38 +516,46 @@ void Harvest_Update(Gameplay* gp, f32 dt)
     UpdateDebrisSounds(dt);
     const cAnim* an = &gp->character.anim;
     // another action (jump) or tool took over the swing, or it finished
-    if (gHarvest.active && (!gp->character.active || gp->currentTool != gHarvest.tool ||
-                            an->actionClip != gHarvest.clip || an->actionState == ActionState_None))
-        gHarvest.active = false;
+    if (gState->swing.active && (!gp->character.active || gp->currentTool != gState->swing.tool ||
+                            an->actionClip != gState->swing.clip || an->actionState == ActionState_None))
+        gState->swing.active = false;
 
     gp->toolTouching = false;
     if (!gp->toolTipValid || gp->currentTool == ToolNone) {
-        gHarvest.hasPrevTip = false;
+        gState->swing.hasPrevTip = false;
         return;
     }
 
     // sweep from last frame so a fast swing can't skip over a target
     float3 tip = gp->toolTip;
     f32 height = tip.y - gp->character.position.y;
-    float3 from = gHarvest.hasPrevTip ? gHarvest.prevTip : tip;
+    float3 from = gState->swing.hasPrevTip ? gState->swing.prevTip : tip;
     // a speed, not a per frame distance, so every frame rate judges the same swing alike
-    bool descending = gHarvest.hasPrevTip && gHarvest.prevTipHeight - height > HARVEST_MIN_DESCENT_SPEED * dt;
-    gHarvest.prevTip = tip;
-    gHarvest.prevTipHeight = height;
-    gHarvest.hasPrevTip = true;
+    bool descending = gState->swing.hasPrevTip && gState->swing.prevTipHeight - height > HARVEST_MIN_DESCENT_SPEED * dt;
+    gState->swing.prevTip = tip;
+    gState->swing.prevTipHeight = height;
+    gState->swing.hasPrevTip = true;
 
     const Tool* tool = &gp->tools[gp->currentTool - 1];
     PhysTouch touch;
     Physics_OverlapCapsule(from, tip, tool->tipRadius, PhysBit_Foliage | PhysBit_Terrain, &touch);
     gp->toolTouching = touch.numFoliage > 0u || touch.terrain;
-    if (!gHarvest.active || gHarvest.resolved) return;
+    if (!gState->swing.active || gState->swing.resolved) return;
     if (an->actionState != ActionState_Play || an->actionPhase < tool->hitDelay) return;
     // a fallen trunk is not a physics collider of the foliage, the tool is tested against it directly
     u32 fallenKey;
-    if (gHarvest.tool == ToolAxe && Debris_FindFallen(from, tip, tool->tipRadius, &fallenKey))
+    if (gState->swing.tool == ToolAxe && Debris_FindFallen(from, tip, tool->tipRadius, &fallenKey))
     {
-        gHarvest.resolved = true;
+        gState->swing.resolved = true;
+        cStopAction(&gp->character.anim, HARVEST_HIT_MIXOUT);
         HitFallenTree(gp, fallenKey, tip);
+        return;
+    }
+    u32 stumpKey;
+    if (gState->swing.tool == ToolAxe && Debris_FindStump(from, tip, tool->tipRadius, &stumpKey))
+    {
+        gState->swing.resolved = true;
+        HitStump(gp, stumpKey, tip);
         return;
     }
     // looking up a target stops its shake, only do it when a hit can happen
@@ -521,16 +563,18 @@ void Harvest_Update(Gameplay* gp, f32 dt)
 
     HarvestHit hit = {0};
     u32 fxTarget;
-    const TargetDef* def = FindTarget(&touch, gHarvest.tool, &hit, &fxTarget);
+    const TargetDef* def = FindTarget(&touch, gState->swing.tool, &hit, &fxTarget);
     if (!def)
     {
         if (fxTarget == HarvestTarget_None) return;
-        gHarvest.resolved = true;
+        gState->swing.resolved = true;
+        cStopAction(&gp->character.anim, HARVEST_HIT_MIXOUT);
         GlanceHit(gp, fxTarget, tip);
         return;
     }
     if (def->downSwing && !descending) return;
 
-    gHarvest.resolved = true;
+    gState->swing.resolved = true;
+    cStopAction(&gp->character.anim, HARVEST_HIT_MIXOUT);
     ApplyHit(gp, def, &hit, tip);
 }

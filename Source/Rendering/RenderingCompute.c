@@ -73,7 +73,7 @@ static SDL_GPUComputePass* BeginCullPass(SDL_GPUCommandBuffer* cmd, RenderSetBuf
 {
     SDL_GPUBuffer* roBuffers[3] = { buffers->entity, buffers->primitiveGroup, buffers->primitiveGroupLOD };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, NULL, 0, rwBindings, CULL_RW_BUFFERS);
-    SDL_BindGPUComputePipeline(pass, g_CullDrawArgsComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_CullDrawArgs]);
     SDL_BindGPUComputeStorageBuffers(pass, 0, roBuffers, SDL_arraysize(roBuffers));
     if (g_WindowState.tex_hiz) CullBindHiZ(pass, g_WindowState.tex_hiz);
     SDL_PushGPUComputeUniformData(cmd, 0, params, sizeof(*params));
@@ -90,7 +90,7 @@ void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet
                                  const f32         cullSphere[4])
 {
     if (renderSet->numGroups == 0) return;
-    CHECK_CREATE(g_CullDrawArgsComputePipeline, "Cull Draw Args Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_CullDrawArgs], "Cull Draw Args Compute Pipeline");
     // two phase occlusion needs the occluded list and the late args, other draw buffers bind placeholders
     bool twoPhase = drawBuffers->occludedList && drawBuffers->lateArgs;
     if (!twoPhase) flags &= ~CullDrawFlag_OccludedOutput;
@@ -146,7 +146,7 @@ void DispatchCullDrawArgsLate(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet,
                               CullDrawFlags     flags)
 {
     if (renderSet->numGroups == 0) return;
-    CHECK_CREATE(g_CullDrawArgsComputePipeline, "Cull Draw Args Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_CullDrawArgs], "Cull Draw Args Compute Pipeline");
     if (!earlyDraw->occludedList || !lateDraw->args)
     {
         AX_WARN("late cull needs draw buffers created with lateDraws");
@@ -202,8 +202,8 @@ void DispatchHiZBuildCompute(SDL_GPUCommandBuffer* cmd)
             { width, height }, { width, height }, 0u, 1u, { 0u, 0u }
         };
         SDL_GPUTextureSamplerBinding depthBinding = { .texture = depthTexture, .sampler = g_RenderState.hiZSampler };
-        CHECK_CREATE(g_HiZBuildComputePipeline, "Hi-Z Build Compute Pipeline")
-        SDL_BindGPUComputePipeline(pass, g_HiZBuildComputePipeline);
+        CHECK_CREATE(g_Compute[Compute_HiZBuild], "Hi-Z Build Compute Pipeline")
+        SDL_BindGPUComputePipeline(pass, g_Compute[Compute_HiZBuild]);
         SDL_BindGPUComputeSamplers(pass, 0, &depthBinding, 1);
         SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
         SDL_DispatchGPUCompute(pass, (width + 7u) / 8u, (height + 7u) / 8u, 1);
@@ -215,7 +215,7 @@ void DispatchHiZBuildCompute(SDL_GPUCommandBuffer* cmd)
         AX_WARN("Hi-Z SPD counter buffer is not ready");
         return;
     }
-    CHECK_CREATE(g_HiZDownscaleSPDComputePipeline, "Hi-Z Downscale SPD Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_HiZDownscaleSPD], "Hi-Z Downscale SPD Compute Pipeline");
 
     // Same SDL_GPU MAX_COMPUTE_WRITE_TEXTURES=8 ceiling as bloom, one fixed UAV slot per real
     // tex_hiz mip level (1..8). Full-screen Hi-Z chains almost always need <=8 reduction levels
@@ -268,7 +268,7 @@ void DispatchHiZBuildCompute(SDL_GPUCommandBuffer* cmd)
 
     SDL_GPUStorageBufferReadWriteBinding spdCounter = { .buffer = winstate->buf_hiz_spd_counter, .cycle = false };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, spdTextures, kHiZSPDMaxMips, &spdCounter, 1);
-    SDL_BindGPUComputePipeline(pass, g_HiZDownscaleSPDComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_HiZDownscaleSPD]);
     SDL_BindGPUComputeStorageTextures(pass, 0, &hiZTexture, 1); // mip 0, read-only source
     SDL_PushGPUComputeUniformData(cmd, 0, &spdParams, sizeof(spdParams));
     SDL_DispatchGPUCompute(pass, dispatchX, dispatchY, 1);
@@ -281,7 +281,7 @@ void DispatchReconstructNormalCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj
 {
     WindowState* winstate = &g_WindowState;
     if (!winstate->tex_hiz_depth || !winstate->tex_hbao_normal) return;
-    CHECK_CREATE(g_ReconstructNormalComputePipeline, "Reconstruct Normal Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_ReconstructNormal], "Reconstruct Normal Compute Pipeline");
 
     u32 aoWidth = Maxu32(width / 2u, 1u);
     u32 aoHeight = Maxu32(height / 2u, 1u);
@@ -305,7 +305,7 @@ void DispatchReconstructNormalCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj
         .texture = winstate->tex_hbao_normal, .mip_level = 0, .layer = 0, .cycle = true
     };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &output, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_ReconstructNormalComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_ReconstructNormal]);
     SDL_BindGPUComputeSamplers(pass, 0, &(SDL_GPUTextureSamplerBinding){
         .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler }, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
@@ -323,7 +323,7 @@ void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 hei
     if (!winstate->tex_hiz_depth || !g_RenderState.lightBuffer || !g_RenderState.lightGridBuffer ||
         !g_RenderState.lightIndexBuffer || !g_RenderState.lightVisibilityBuffer)
         return;
-    CHECK_CREATE(g_BuildLightGridComputePipeline, "Build Light Grid Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_BuildLightGrid], "Build Light Grid Compute Pipeline");
 
     struct {
         mat4x4 invViewProj;
@@ -356,7 +356,7 @@ void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 hei
     // reset pass: per light visibility
     params.resetMode = 1u;
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, NULL, 0, rw, SDL_arraysize(rw));
-    SDL_BindGPUComputePipeline(pass, g_BuildLightGridComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_BuildLightGrid]);
     SDL_BindGPUComputeSamplers(pass, 0, &depthBinding, 1);
     SDL_BindGPUComputeStorageBuffers(pass, 0, roBuffers, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
@@ -366,7 +366,7 @@ void DispatchBuildLightGridCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 hei
     // one workgroup per cluster column
     params.resetMode = 0u;
     pass = SDL_BeginGPUComputePass(cmd, NULL, 0, rw, SDL_arraysize(rw));
-    SDL_BindGPUComputePipeline(pass, g_BuildLightGridComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_BuildLightGrid]);
     SDL_BindGPUComputeSamplers(pass, 0, &depthBinding, 1);
     SDL_BindGPUComputeStorageBuffers(pass, 0, roBuffers, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
@@ -378,8 +378,8 @@ void DispatchHBAOCompute(SDL_GPUCommandBuffer* cmd, bool enabled, u32 width, u32
 {
     WindowState* winstate = &g_WindowState;
     if (!winstate->tex_hiz_depth || !winstate->tex_hbao || !winstate->tex_hbao_blur || !winstate->tex_hbao_normal) return;
-    CHECK_CREATE(g_HBAOComputePipeline, "HBAO Compute Pipeline");
-    CHECK_CREATE(g_HBAOBlurComputePipeline, "HBAO Blur Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_HBAO], "HBAO Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_HBAOBlur], "HBAO Blur Compute Pipeline");
 
     u32 aoWidth = Maxu32(width / 2u, 1u);
     u32 aoHeight = Maxu32(height / 2u, 1u);
@@ -421,7 +421,7 @@ void DispatchHBAOCompute(SDL_GPUCommandBuffer* cmd, bool enabled, u32 width, u32
         .cycle = true
     };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &hbaoOutput, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_HBAOComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_HBAO]);
     SDL_GPUTextureSamplerBinding hbaoInputs[2] = {
         { .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler },
         { .texture = winstate->tex_hbao_normal, .sampler = g_RenderState.hiZSampler }
@@ -438,7 +438,7 @@ void DispatchHBAOCompute(SDL_GPUCommandBuffer* cmd, bool enabled, u32 width, u32
         .cycle = true
     };
     pass = SDL_BeginGPUComputePass(cmd, &blurOutput, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_HBAOBlurComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_HBAOBlur]);
     SDL_GPUTextureSamplerBinding blurInputs[2] = {
         { .texture = winstate->tex_hbao, .sampler = g_RenderState.hiZSampler },
         { .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler }
@@ -453,7 +453,7 @@ void DispatchContactShadowsCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4
 {
     WindowState* winstate = &g_WindowState;
     if (!winstate->tex_hiz_depth || !winstate->tex_contact_shadow) return;
-    CHECK_CREATE(g_ContactShadowsComputePipeline, "Contact Shadows Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_ContactShadows], "Contact Shadows Compute Pipeline");
 
     u32 shadowWidth = Maxu32(width / 2u, 1u);
     u32 shadowHeight = Maxu32(height / 2u, 1u);
@@ -488,7 +488,7 @@ void DispatchContactShadowsCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4
         .cycle = true
     };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &output, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_ContactShadowsComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_ContactShadows]);
     SDL_BindGPUComputeSamplers(pass, 0, &(SDL_GPUTextureSamplerBinding){
         .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler }, 1);
 
@@ -565,7 +565,7 @@ void DispatchSSRCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4x4 viewProj
         AX_WARN("SSR resources are not ready");
         return;
     }
-    if (!g_SSRComputePipeline)
+    if (!g_Compute[Compute_SSR])
     {
         AX_WARN("SSR compute pipeline is missing");
         return;
@@ -619,7 +619,7 @@ void DispatchSSRCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4x4 viewProj
             .texture = winstate->tex_ssr, .mip_level = mip, .layer = 0, .cycle = mip == 0u
         };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, outputs, SDL_arraysize(outputs), NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_SSRComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_SSR]);
     SDL_GPUTextureSamplerBinding inputs[3] = {
         { .texture = winstate->tex_hiz_depth,   .sampler = g_RenderState.hiZSampler },
         { .texture = winstate->tex_hbao_normal, .sampler = g_RenderState.hiZSampler },
@@ -689,7 +689,7 @@ void DispatchAutoExposureAdaptCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 
         AX_WARN("Auto exposure resources are not ready");
         return;
     }
-    CHECK_CREATE(g_AutoExposureAdaptComputePipeline, "Auto Exposure Adapt Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_AutoExposureAdapt], "Auto Exposure Adapt Compute Pipeline");
 
     struct {
         u32 numGroups;
@@ -742,7 +742,7 @@ void DispatchAutoExposureAdaptCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 
     SDL_GPUStorageBufferReadWriteBinding exposureBinding = { .buffer = g_RenderState.exposureBuffer, .cycle = false };
     SDL_GPUTextureSamplerBinding depthBinding = { .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, NULL, 0, &exposureBinding, 1);
-    SDL_BindGPUComputePipeline(pass, g_AutoExposureAdaptComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_AutoExposureAdapt]);
     SDL_BindGPUComputeSamplers(pass, 0, &depthBinding, 1);
     SDL_BindGPUComputeStorageBuffers(pass, 0, &winstate->buf_lum_partial, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
@@ -762,7 +762,7 @@ void DispatchPostSPDCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
         AX_WARN("Post SPD buffers are not ready");
         return;
     }
-    CHECK_CREATE(g_PostSPDComputePipeline, "Post SPD Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_PostSPD], "Post SPD Compute Pipeline");
 
     u32 dispatchX = (width + 63u) / 64u;
     u32 dispatchY = (height + 63u) / 64u;
@@ -833,7 +833,7 @@ void DispatchPostSPDCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
     };
 
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, spdTextures, SDL_arraysize(spdTextures), spdBuffers, SDL_arraysize(spdBuffers));
-    SDL_BindGPUComputePipeline(pass, g_PostSPDComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_PostSPD]);
     SDL_BindGPUComputeSamplers(pass, 0, sources, SDL_arraysize(sources));
     SDL_BindGPUComputeStorageBuffers(pass, 0, &g_RenderState.exposureBuffer, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &spdParams, sizeof(spdParams));
@@ -845,7 +845,7 @@ void DispatchBloomUpsampleCompute(SDL_GPUCommandBuffer* cmd)
 {
     WindowState* winstate = &g_WindowState;
     if (!g_RenderSettings.enableBloom || winstate->bloom_mip_count <= 1u) return;
-    CHECK_CREATE(g_BloomUpsampleComputePipeline, "Bloom Upsample Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_BloomUpsample], "Bloom Upsample Compute Pipeline");
 
     struct {
         f32 lowTexelSize[2];
@@ -879,7 +879,7 @@ void DispatchBloomUpsampleCompute(SDL_GPUCommandBuffer* cmd)
             return;
         }
         SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &output, 1, NULL, 0);
-        SDL_BindGPUComputePipeline(pass, g_BloomUpsampleComputePipeline);
+        SDL_BindGPUComputePipeline(pass, g_Compute[Compute_BloomUpsample]);
         SDL_BindGPUComputeSamplers(pass, 0, inputs, SDL_arraysize(inputs));
         SDL_PushGPUComputeUniformData(cmd, 0, &upParams, sizeof(upParams));
         SDL_DispatchGPUCompute(pass, (upParams.outputSize[0] + 7u) / 8u, (upParams.outputSize[1] + 7u) / 8u, 1);
@@ -895,7 +895,7 @@ void DispatchDOFCompute(SDL_GPUCommandBuffer* cmd)
         AX_WARN("DOF resources are not ready");
         return;
     }
-    CHECK_CREATE(g_DOFGatherComputePipeline, "DOF Gather Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_DOFGather], "DOF Gather Compute Pipeline");
 
     u32 halfW = winstate->bloom_width;
     u32 halfH = winstate->bloom_height;
@@ -921,7 +921,7 @@ void DispatchDOFCompute(SDL_GPUCommandBuffer* cmd)
     };
     SDL_GPUTextureSamplerBinding halfBinding = { .texture = winstate->tex_dof_half, .sampler = g_RenderState.linearClampSampler };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, gatherOutputs, SDL_arraysize(gatherOutputs), NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_DOFGatherComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_DOFGather]);
     SDL_BindGPUComputeSamplers(pass, 0, &halfBinding, 1);
     SDL_BindGPUComputeStorageBuffers(pass, 0, &winstate->buf_dof_tile, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &gatherParams, sizeof(gatherParams));
@@ -1007,7 +1007,7 @@ void DispatchSkyEnvironmentCompute(SDL_GPUCommandBuffer* cmd)
         AX_WARN("Sky environment resources are not ready");
         return;
     }
-    if (!g_SkyEnvironmentComputePipeline || !g_SkyIrradianceComputePipeline || !g_EnvironmentPrefilterComputePipeline) {
+    if (!g_Compute[Compute_SkyEnvironment] || !g_Compute[Compute_SkyIrradiance] || !g_Compute[Compute_EnvironmentPrefilter]) {
         AX_WARN("Sky environment compute pipelines are missing");
         return;
     }
@@ -1024,7 +1024,7 @@ void DispatchSkyEnvironmentCompute(SDL_GPUCommandBuffer* cmd)
         envOutputs[mip] = (SDL_GPUStorageTextureReadWriteBinding){ .texture = source, .mip_level = mip, .layer = 0, .cycle = mip == 0u };
     SDL_GPUTextureSamplerBinding noise = { .texture = g_RenderState.skyNoise3D, .sampler = g_RenderState.sampler };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, envOutputs, SKY_ENV_MIP_COUNT, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_SkyEnvironmentComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_SkyEnvironment]);
     SDL_BindGPUComputeSamplers(pass, 0, &noise, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
     SDL_DispatchGPUCompute(pass, SKY_ENV_WIDTH / tile, SKY_ENV_HEIGHT / tile, 1);
@@ -1047,14 +1047,14 @@ void FilterEnvironment(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* environment, S
         outputs[mip] = (SDL_GPUStorageTextureReadWriteBinding){ .texture = environment, .mip_level = mip, .layer = layer, .cycle = cycle && mip == 0u };
     }
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, outputs, SKY_ENV_MIP_COUNT, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_EnvironmentPrefilterComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_EnvironmentPrefilter]);
     SDL_BindGPUComputeSamplers(pass, 0, &source, 1);
     SDL_DispatchGPUCompute(pass, (texels + 63u) / 64u, 1, 1);
     SDL_EndGPUComputePass(pass);
 
     SDL_GPUStorageTextureReadWriteBinding irradianceOutput = { .texture = irradiance, .mip_level = 0, .layer = layer, .cycle = cycle };
     pass = SDL_BeginGPUComputePass(cmd, &irradianceOutput, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_SkyIrradianceComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_SkyIrradiance]);
     SDL_BindGPUComputeSamplers(pass, 0, &source, 1);
     SDL_DispatchGPUCompute(pass, (SKY_IRRADIANCE_WIDTH + 7u) / 8u, (SKY_IRRADIANCE_HEIGHT + 7u) / 8u, 1);
     SDL_EndGPUComputePass(pass);
@@ -1067,7 +1067,7 @@ void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
         AX_WARN("Sky composite resources are not ready");
         return;
     }
-    CHECK_CREATE(g_SkyCompositeComputePipeline, "Sky Composite Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_SkyComposite], "Sky Composite Compute Pipeline");
 
     SkyParams params = MakeSkyParams(width, height, viewProj);
 
@@ -1075,7 +1075,7 @@ void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
     // sky and clouds per direction into the small panorama, the composite takes one tap per pixel from it
     // instead of the cloud noise octaves at full resolution (~512x256 vs the whole screen)
     SDL_GPUTexture* skyTexture = g_RenderState.skyPanorama;
-    if (!skyTexture || !g_SkyPanoramaComputePipeline) {
+    if (!skyTexture || !g_Compute[Compute_SkyPanorama]) {
         AX_WARN("Sky panorama resources are not ready");
         return;
     }
@@ -1085,7 +1085,7 @@ void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
         SDL_GPUStorageTextureReadWriteBinding panoTarget = { .texture = skyTexture, .cycle = true };
         SDL_GPUTextureSamplerBinding noise = { .texture = g_RenderState.skyNoise3D, .sampler = g_RenderState.sampler };
         SDL_GPUComputePass* panoPass = SDL_BeginGPUComputePass(cmd, &panoTarget, 1, NULL, 0);
-        SDL_BindGPUComputePipeline(panoPass, g_SkyPanoramaComputePipeline);
+        SDL_BindGPUComputePipeline(panoPass, g_Compute[Compute_SkyPanorama]);
         SDL_BindGPUComputeSamplers(panoPass, 0, &noise, 1);
         SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
         SDL_DispatchGPUCompute(panoPass, (SKY_PANORAMA_WIDTH + 7u) / 8u, (SKY_PANORAMA_HEIGHT + 7u) / 8u, 1);
@@ -1104,7 +1104,7 @@ void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
         { .texture = skyTexture,              .sampler = g_RenderState.sampler }
     };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rwTexture, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_SkyCompositeComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_SkyComposite]);
     SDL_BindGPUComputeSamplers(pass, 0, inputs, SDL_arraysize(inputs));
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
     SDL_DispatchGPUCompute(pass, (width + 7u) / 8u, (height + 7u) / 8u, 1);
@@ -1120,7 +1120,7 @@ bool DispatchGodRaysCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
     if (samples < 1.0f || intensity <= 0.0f) return false;
     if (sunPos.x < -0.5f || sunPos.x > 1.5f || sunPos.y < -0.5f || sunPos.y > 1.5f) return false;
     if (!winstate->tex_godray || !winstate->tex_hiz_depth) return false;
-    CHECK_CREATE(g_GodRayComputePipeline, "God Ray Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_GodRay], "God Ray Compute Pipeline");
 
     u32 w = Maxu32(winstate->render_width  / 2u, 1u);
     u32 h = Maxu32(winstate->render_height / 2u, 1u);
@@ -1135,7 +1135,7 @@ bool DispatchGodRaysCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
     SDL_GPUStorageTextureReadWriteBinding rwTexture = { .texture = winstate->tex_godray, .mip_level = 0, .layer = 0, .cycle = true };
     SDL_GPUTextureSamplerBinding depthBinding = { .texture = winstate->tex_hiz_depth, .sampler = g_RenderState.hiZSampler };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rwTexture, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_GodRayComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_GodRay]);
     SDL_BindGPUComputeSamplers(pass, 0, &depthBinding, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
     SDL_DispatchGPUCompute(pass, (w + 7u) / 8u, (h + 7u) / 8u, 1);
@@ -1167,8 +1167,8 @@ bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
         winstate->froxel_history_valid = false;
         return false;
     }
-    CHECK_CREATE(g_FroxelInjectComputePipeline, "Froxel Inject Compute Pipeline");
-    CHECK_CREATE(g_FroxelIntegrateComputePipeline, "Froxel Integrate Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_FroxelInject], "Froxel Inject Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_FroxelIntegrate], "Froxel Integrate Compute Pipeline");
 
     u32 current = winstate->froxel_frame & 1u;
     SDL_GPUTexture* scatter = winstate->tex_froxel_scatter[current];
@@ -1259,7 +1259,7 @@ bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
     };
     SDL_PushGPUDebugGroup(cmd, "froxel_inject");
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &scatterOutput, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_FroxelInjectComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_FroxelInject]);
     SDL_BindGPUComputeSamplers(pass, 0, injectInputs, SDL_arraysize(injectInputs));
     SDL_BindGPUComputeStorageBuffers(pass, 0, injectBuffers, SDL_arraysize(injectBuffers));
     SDL_PushGPUComputeUniformData(cmd, 0, &injectParams, sizeof(injectParams));
@@ -1282,7 +1282,7 @@ bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
     SDL_GPUTextureSamplerBinding scatterInput = { .texture = scatter, .sampler = g_RenderState.linearClampSampler };
     SDL_PushGPUDebugGroup(cmd, "froxel_integrate");
     pass = SDL_BeginGPUComputePass(cmd, &integratedOutput, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_FroxelIntegrateComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_FroxelIntegrate]);
     SDL_BindGPUComputeSamplers(pass, 0, &scatterInput, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &integrateParams, sizeof(integrateParams));
     SDL_DispatchGPUCompute(pass, (FROXEL_X + 7u) / 8u, (FROXEL_Y + 7u) / 8u, 1);
@@ -1310,7 +1310,7 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
     bool bloomReady             = bloom != NULL;
     if (!bloom) bloom = source;
     SDL_GPUTexture* destination = winstate->tex_post;
-    CHECK_CREATE(g_TonemapComputePipeline, "Tonemap Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_Tonemap], "Tonemap Compute Pipeline");
     SDL_GPUStorageTextureReadWriteBinding rwTexture = {
         .texture = destination,
         .mip_level = 0,
@@ -1318,7 +1318,7 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
         .cycle = true
     };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rwTexture, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_TonemapComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_Tonemap]);
     bool dofReady = g_RenderSettings.enableDOF && winstate->tex_dof_far && winstate->tex_dof_near && g_RenderState.exposureBuffer;
     SDL_GPUTextureSamplerBinding inputs[7] = {
         { .texture = source, .sampler = g_RenderState.sampler },
@@ -1395,9 +1395,9 @@ void DispatchMLAACompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, f32 t
         AX_WARN("MLAA resources are not ready");
         return;
     }
-    CHECK_CREATE(g_MLAAEdgeMaskComputePipeline, "MLAA Edge Mask Compute Pipeline");
-    CHECK_CREATE(g_MLAALineLengthComputePipeline, "MLAA Line Length Compute Pipeline");
-    CHECK_CREATE(g_MLAABlendComputePipeline, "MLAA Blend Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_MLAAEdgeMask], "MLAA Edge Mask Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_MLAALineLength], "MLAA Line Length Compute Pipeline");
+    CHECK_CREATE(g_Compute[Compute_MLAABlend], "MLAA Blend Compute Pipeline");
 
     struct {
         u32 outputSize[2];
@@ -1416,7 +1416,7 @@ void DispatchMLAACompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, f32 t
         .cycle = true
     };
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &edgeMaskOutput, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_MLAAEdgeMaskComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_MLAAEdgeMask]);
     SDL_GPUTextureSamplerBinding sourceBinding = { .texture = source, .sampler = g_RenderState.hiZSampler };
     SDL_BindGPUComputeSamplers(pass, 0, &sourceBinding, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
@@ -1430,7 +1430,7 @@ void DispatchMLAACompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, f32 t
         .cycle = true
     };
     pass = SDL_BeginGPUComputePass(cmd, &edgeCountOutput, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_MLAALineLengthComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_MLAALineLength]);
     SDL_BindGPUComputeStorageTextures(pass, 0, &winstate->tex_mlaa_edge_mask, 1);
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
     SDL_DispatchGPUCompute(pass, (width + 7u) / 8u, (height + 7u) / 8u, 1);
@@ -1443,7 +1443,7 @@ void DispatchMLAACompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, f32 t
         .cycle = true
     };
     pass = SDL_BeginGPUComputePass(cmd, &blendOutput, 1, NULL, 0);
-    SDL_BindGPUComputePipeline(pass, g_MLAABlendComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_MLAABlend]);
     SDL_BindGPUComputeSamplers(pass, 0, &sourceBinding, 1);
     SDL_GPUTexture* readonlyTextures[2] = { winstate->tex_mlaa_edge_mask, winstate->tex_mlaa_edge_count };
     SDL_BindGPUComputeStorageTextures(pass, 0, readonlyTextures, SDL_arraysize(readonlyTextures));
@@ -1455,7 +1455,7 @@ void DispatchMLAACompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, f32 t
 void DispatchAnimationCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet, RenderSetBuffers* setBuffers, AnimationSystem* anims)
 {
     if (renderSet->numEntities == 0 || !anims->poseBuffer) return;
-    CHECK_CREATE(g_AnimComputePipeline, "Animation Compute Pipeline")
+    CHECK_CREATE(g_Compute[Compute_Anim], "Animation Compute Pipeline")
 
     struct {
         int numInstances;
@@ -1476,7 +1476,7 @@ void DispatchAnimationCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet, R
     };
 
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, NULL, 0, rw_bindings, SDL_arraysize(rw_bindings));
-    SDL_BindGPUComputePipeline(pass, g_AnimComputePipeline);
+    SDL_BindGPUComputePipeline(pass, g_Compute[Compute_Anim]);
     SDL_BindGPUComputeStorageBuffers(pass, 0, buffers, SDL_arraysize(buffers));
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
     SDL_DispatchGPUComputeIndirect(pass, setBuffers->dispatchArgs, 0);

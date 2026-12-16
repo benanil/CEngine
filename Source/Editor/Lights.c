@@ -12,7 +12,6 @@
 // transform gizmo (EditorGizmoSetPointTarget), which moves it and scales its box
 #define SCENE_ICON_RADIUS 9.0f // ui units
 
-extern Camera g_Camera;
 
 s32  sceneSelectedLight  = -1;
 static s32  sceneSelectedProbe  = -1;

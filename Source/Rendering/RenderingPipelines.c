@@ -3,72 +3,53 @@
 #include "Source/Terrain/TerrainInternal.h"
 #include "Include/Slug.h"
 
-SDL_GPUComputePipeline* g_AnimComputePipeline            = NULL;
-SDL_GPUComputePipeline* g_CullDrawArgsComputePipeline    = NULL;
-SDL_GPUComputePipeline* g_BuildLightGridComputePipeline  = NULL;
-SDL_GPUComputePipeline* g_ReconstructNormalComputePipeline = NULL;
-SDL_GPUComputePipeline* g_TonemapComputePipeline         = NULL;
-SDL_GPUComputePipeline* g_PostSPDComputePipeline          = NULL;
-SDL_GPUComputePipeline* g_BloomUpsampleComputePipeline   = NULL;
-SDL_GPUComputePipeline* g_DOFGatherComputePipeline        = NULL;
-SDL_GPUComputePipeline* g_SkyCompositeComputePipeline = NULL;
-SDL_GPUComputePipeline* g_SkyPanoramaComputePipeline  = NULL;
-SDL_GPUComputePipeline* g_GodRayComputePipeline       = NULL;
-SDL_GPUComputePipeline* g_FroxelInjectComputePipeline    = NULL;
-SDL_GPUComputePipeline* g_FroxelIntegrateComputePipeline = NULL;
-SDL_GPUComputePipeline* g_AutoExposureAdaptComputePipeline   = NULL;
-SDL_GPUComputePipeline* g_HiZBuildComputePipeline        = NULL;
-SDL_GPUComputePipeline* g_HiZDownscaleSPDComputePipeline = NULL;
-SDL_GPUComputePipeline* g_HBAOComputePipeline            = NULL;
-SDL_GPUComputePipeline* g_HBAOBlurComputePipeline        = NULL;
-SDL_GPUComputePipeline* g_ContactShadowsComputePipeline  = NULL;
-SDL_GPUComputePipeline* g_SSRComputePipeline             = NULL;
-SDL_GPUComputePipeline* g_SkyEnvironmentComputePipeline  = NULL;
-SDL_GPUComputePipeline* g_SkyIrradianceComputePipeline   = NULL;
-SDL_GPUComputePipeline* g_ReflectionProbeFilterComputePipeline     = NULL;
-SDL_GPUComputePipeline* g_EnvironmentPrefilterComputePipeline     = NULL;
-SDL_GPUComputePipeline* g_MLAAEdgeMaskComputePipeline    = NULL;
-SDL_GPUComputePipeline* g_MLAALineLengthComputePipeline  = NULL;
-SDL_GPUComputePipeline* g_MLAABlendComputePipeline       = NULL;
+SDL_GPUComputePipeline*  g_Compute[Compute_Count];
+SDL_GPUGraphicsPipeline* g_Pipelines[Pipeline_Count];
+
+// NULL: not part of this build
+static const char* const computeShaders[Compute_Count] = {
+    [Compute_Anim]                  = "Animation/AnimationCompute",
+    [Compute_CullDrawArgs]          = "PreProcessing/CullDrawArgsCompute",
+    // clustered light culling for the forward shaders and the froxel fog: one workgroup per cluster column
+    [Compute_BuildLightGrid]        = "PreProcessing/BuildLightGridCompute",
+    // Forward+ AO helper: reconstructs world normals from the prepass depth for HBAO.
+    [Compute_ReconstructNormal]     = "ReconstructNormalCompute",
+    [Compute_HiZBuild]              = "PreProcessing/HiZBuildCompute",
+    // AMD FFX SPD: whole reduction chain (tex_hiz mip1..mipN) in one dispatch, wave/LDS min-reduction instead of a per-mip loop.
+    [Compute_HiZDownscaleSPD]       = "PreProcessing/HiZDownscaleSPDCompute",
+    [Compute_Tonemap]               = "PostProcessing/TonemapCompute",
+    // AMD FFX SPD: one read of the scene builds the bloom mip chain, the luminance sums and the DOF half res prefilter.
+    [Compute_PostSPD]               = "PostProcessing/PostSPDCompute",
+    [Compute_DOFGather]             = "PostProcessing/DOFGatherCompute",
+    [Compute_BloomUpsample]         = "PostProcessing/BloomUpsampleCompute",
+    // Sky is shaded here (not in the tonemap) so bloom and auto exposure can see it.
+    [Compute_SkyComposite]          = "PostProcessing/SkyCompositeCompute",
+#ifdef IS_MOBILE
+    [Compute_SkyPanorama]           = "PostProcessing/SkyPanoramaCompute",
+#endif
+    [Compute_GodRay]                = "PostProcessing/GodRayCompute",
+    // froxel fog: cascade, point, spot shadow maps, history volume, density noise in, lights / shadow matrices / cascades as buffers
+    [Compute_FroxelInject]          = "PostProcessing/FroxelInjectCompute",
+    [Compute_FroxelIntegrate]       = "PostProcessing/FroxelIntegrateCompute",
+    // Auto exposure adaptation from PostSPD's luminance sums + DOF focus, owns the persistent exposure buffer.
+    [Compute_AutoExposureAdapt]     = "PostProcessing/AutoExposureAdaptCompute",
+    [Compute_HBAO]                  = "PostProcessing/HBAOCompute",
+    [Compute_HBAOBlur]              = "PostProcessing/HBAOBlurCompute",
+    [Compute_ContactShadows]        = "PostProcessing/ContactShadowsCompute",
+    [Compute_SSR]                   = "PostProcessing/SSRCompute",
+    [Compute_SkyEnvironment]        = "PostProcessing/SkyEnvironmentCompute",
+    [Compute_SkyIrradiance]         = "PostProcessing/SkyIrradianceCompute",
+    [Compute_ReflectionProbeFilter] = "PostProcessing/ReflectionProbeFilterCompute",
+    [Compute_EnvironmentPrefilter]  = "PostProcessing/EnvironmentPrefilterCompute",
+    [Compute_MLAAEdgeMask]          = "PostProcessing/MLAAEdgeMaskCompute",
+    [Compute_MLAALineLength]        = "PostProcessing/MLAALineLengthCompute",
+    [Compute_MLAABlend]             = "PostProcessing/MLAABlendCompute",
+};
 
 static void InitComputePipelines(void)
 {
-    g_AnimComputePipeline              = ShaderPackCreateCompute("Animation/AnimationCompute");
-    g_CullDrawArgsComputePipeline      = ShaderPackCreateCompute("PreProcessing/CullDrawArgsCompute");
-    // clustered light culling for the forward shaders and the froxel fog: one workgroup per cluster column
-    g_BuildLightGridComputePipeline    = ShaderPackCreateCompute("PreProcessing/BuildLightGridCompute");
-    // Forward+ AO helper: reconstructs world normals from the prepass depth for HBAO.
-    g_ReconstructNormalComputePipeline = ShaderPackCreateCompute("ReconstructNormalCompute");
-    g_HiZBuildComputePipeline          = ShaderPackCreateCompute("PreProcessing/HiZBuildCompute");
-    // AMD FFX SPD: whole reduction chain (tex_hiz mip1..mipN) in one dispatch, wave/LDS min-reduction instead of a per-mip loop.
-    g_HiZDownscaleSPDComputePipeline   = ShaderPackCreateCompute("PreProcessing/HiZDownscaleSPDCompute");
-    g_TonemapComputePipeline           = ShaderPackCreateCompute("PostProcessing/TonemapCompute");
-    // AMD FFX SPD: one read of the scene builds the bloom mip chain, the luminance sums and the DOF half res prefilter.
-    g_PostSPDComputePipeline           = ShaderPackCreateCompute("PostProcessing/PostSPDCompute");
-    g_DOFGatherComputePipeline         = ShaderPackCreateCompute("PostProcessing/DOFGatherCompute");
-    g_BloomUpsampleComputePipeline     = ShaderPackCreateCompute("PostProcessing/BloomUpsampleCompute");
-    // Sky is shaded here (not in the tonemap) so bloom and auto exposure can see it.
-    g_SkyCompositeComputePipeline      = ShaderPackCreateCompute("PostProcessing/SkyCompositeCompute");
-#ifdef IS_MOBILE
-    g_SkyPanoramaComputePipeline       = ShaderPackCreateCompute("PostProcessing/SkyPanoramaCompute");
-#endif
-    g_GodRayComputePipeline            = ShaderPackCreateCompute("PostProcessing/GodRayCompute");
-    // froxel fog: cascade, point, spot shadow maps, history volume, density noise in, lights / shadow matrices / cascades as buffers
-    g_FroxelInjectComputePipeline      = ShaderPackCreateCompute("PostProcessing/FroxelInjectCompute");
-    g_FroxelIntegrateComputePipeline   = ShaderPackCreateCompute("PostProcessing/FroxelIntegrateCompute");
-    // Auto exposure adaptation from PostSPD's luminance sums + DOF focus, owns the persistent exposure buffer.
-    g_AutoExposureAdaptComputePipeline = ShaderPackCreateCompute("PostProcessing/AutoExposureAdaptCompute");
-    g_HBAOComputePipeline              = ShaderPackCreateCompute("PostProcessing/HBAOCompute");
-    g_HBAOBlurComputePipeline          = ShaderPackCreateCompute("PostProcessing/HBAOBlurCompute");
-    g_ContactShadowsComputePipeline    = ShaderPackCreateCompute("PostProcessing/ContactShadowsCompute");
-    g_SSRComputePipeline               = ShaderPackCreateCompute("PostProcessing/SSRCompute");
-    g_SkyEnvironmentComputePipeline    = ShaderPackCreateCompute("PostProcessing/SkyEnvironmentCompute");
-    g_SkyIrradianceComputePipeline     = ShaderPackCreateCompute("PostProcessing/SkyIrradianceCompute");
-    g_ReflectionProbeFilterComputePipeline     = ShaderPackCreateCompute("PostProcessing/ReflectionProbeFilterCompute");
-    g_EnvironmentPrefilterComputePipeline     = ShaderPackCreateCompute("PostProcessing/EnvironmentPrefilterCompute");
-    g_MLAAEdgeMaskComputePipeline      = ShaderPackCreateCompute("PostProcessing/MLAAEdgeMaskCompute");
-    g_MLAALineLengthComputePipeline    = ShaderPackCreateCompute("PostProcessing/MLAALineLengthCompute");
-    g_MLAABlendComputePipeline         = ShaderPackCreateCompute("PostProcessing/MLAABlendCompute");
+    for (u32 i = 0; i < Compute_Count; i++)
+        if (computeShaders[i]) g_Compute[i] = ShaderPackCreateCompute(computeShaders[i]);
 }
 
 static void InitSamplers(void)
@@ -194,7 +175,7 @@ static void InitGizmoLinePipeline(void)
         { .location = 1, .buffer_slot = 0, .format = VFORMAT_UINT, .offset = sizeof(f32) * 3 }
     };
 
-    g_GizmoLinePipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &(SDL_GPUGraphicsPipelineCreateInfo){
+    g_Pipelines[Pipeline_GizmoLine] = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &(SDL_GPUGraphicsPipelineCreateInfo){
         .vertex_shader   = vertex_shader,
         .fragment_shader = fragment_shader,
         .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
@@ -215,13 +196,6 @@ static void InitGizmoLinePipeline(void)
     SDL_ReleaseGPUShader(g_GPUDevice, vertex_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, fragment_shader);
 }
-
-SDL_GPUGraphicsPipeline* g_OutlinePipeline;
-SDL_GPUGraphicsPipeline* g_GizmoLinePipeline;
-SDL_GPUGraphicsPipeline* g_TerrainTrianglePipeline;
-SDL_GPUGraphicsPipeline* g_TerrainTriangleWirePipeline;
-SDL_GPUGraphicsPipeline* g_TerrainTriangleDepthPipeline;
-SDL_GPUGraphicsPipeline* g_TerrainTriangleShadowPipeline;
 
 static void InitTerrainTrianglePipeline(void)
 {
@@ -260,13 +234,13 @@ static void InitTerrainTrianglePipeline(void)
             .num_vertex_attributes = ARRAY_SIZE(vertex_attributes)
         }
     };
-    g_TerrainTrianglePipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &colorDesc);
+    g_Pipelines[Pipeline_TerrainTriangle] = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &colorDesc);
     // wireframe debug view: the depth prepass stays filled, so the edges get a depth bias toward the camera
     colorDesc.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_LINE;
     colorDesc.rasterizer_state.enable_depth_bias = true;
     colorDesc.rasterizer_state.depth_bias_constant_factor = 2.0f;
     colorDesc.rasterizer_state.depth_bias_slope_factor = 2.0f;
-    g_TerrainTriangleWirePipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &colorDesc);
+    g_Pipelines[Pipeline_TerrainTriangleWire] = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &colorDesc);
 
     SDL_GPUShader* depth_fragment_shader = ShaderPackCreateFragment("TerrainDepthOnlyFrag");
     SDL_GPUGraphicsPipelineCreateInfo depthDesc = {
@@ -295,13 +269,13 @@ static void InitTerrainTrianglePipeline(void)
             .num_vertex_attributes = ARRAY_SIZE(vertex_attributes)
         }
     };
-    g_TerrainTriangleDepthPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &depthDesc);
+    g_Pipelines[Pipeline_TerrainTriangleDepth] = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &depthDesc);
     // shadow maps are standard-Z, unlike the reversed-Z camera depth
     depthDesc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
     depthDesc.target_info.depth_stencil_format = g_ShadowDepthFormat;
     SDL_GPUShader* shadow_fragment_shader = ShaderPackCreateShader("TerrainShadowFrag", SDL_GPU_SHADERSTAGE_FRAGMENT, "shadowFrag");
     depthDesc.fragment_shader = shadow_fragment_shader;
-    g_TerrainTriangleShadowPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &depthDesc);
+    g_Pipelines[Pipeline_TerrainTriangleShadow] = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &depthDesc);
     SDL_ReleaseGPUShader(g_GPUDevice, shadow_fragment_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, vertex_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, fragment_shader);
@@ -321,7 +295,7 @@ static void InitOutlinePipeline(void)
         { .location = 2, .buffer_slot = 0, .format = VFORMAT_HALF2,  .offset = offsetof(AVertex, texCoord) }
     };
 
-    g_OutlinePipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &(SDL_GPUGraphicsPipelineCreateInfo){
+    g_Pipelines[Pipeline_Outline] = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &(SDL_GPUGraphicsPipelineCreateInfo){
         .vertex_shader   = vertex_shader,
         .fragment_shader = fragment_shader,
         .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
@@ -760,12 +734,6 @@ void DestroyRenderPipelines(void)
     DestroyRenderSetBufferPipelines(g_RenderState.skinned);
     
 	if (g_RenderState.linePipeline)          SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.linePipeline);
-    if (g_OutlinePipeline)                   SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_OutlinePipeline);
-    if (g_GizmoLinePipeline)                 SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_GizmoLinePipeline);
-    if (g_TerrainTrianglePipeline)           SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_TerrainTrianglePipeline);
-    if (g_TerrainTriangleWirePipeline)       SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_TerrainTriangleWirePipeline);
-    if (g_TerrainTriangleDepthPipeline)      SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_TerrainTriangleDepthPipeline);
-    if (g_TerrainTriangleShadowPipeline)     SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_TerrainTriangleShadowPipeline);
     if (g_RenderState.slugPipeline)          SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.slugPipeline);
     if (g_RenderState.slug2DPipeline)        SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.slug2DPipeline);
     if (g_RenderState.slugDepthPipeline)     SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.slugDepthPipeline);
@@ -779,31 +747,14 @@ void DestroyRenderPipelines(void)
     if (g_RenderState.foliageForwardPipeline)     SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.foliageForwardPipeline);
     g_RenderState.foliageDepthPipeline = g_RenderState.foliageForwardPipeline = NULL; // only recreated with msaa
     
-    if (g_AnimComputePipeline)             SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_AnimComputePipeline);
-    if (g_CullDrawArgsComputePipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_CullDrawArgsComputePipeline);
-    if (g_BuildLightGridComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_BuildLightGridComputePipeline);
-    if (g_ReconstructNormalComputePipeline) SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_ReconstructNormalComputePipeline);
-    if (g_TonemapComputePipeline)          SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_TonemapComputePipeline);
-    if (g_PostSPDComputePipeline)          SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_PostSPDComputePipeline);
-    if (g_BloomUpsampleComputePipeline)    SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_BloomUpsampleComputePipeline);
-    if (g_DOFGatherComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_DOFGatherComputePipeline);
-    if (g_AutoExposureAdaptComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_AutoExposureAdaptComputePipeline);
-    if (g_SkyCompositeComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyCompositeComputePipeline);
-    if (g_SkyPanoramaComputePipeline)         SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyPanoramaComputePipeline);
-    if (g_GodRayComputePipeline)              SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_GodRayComputePipeline);
-    if (g_FroxelInjectComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_FroxelInjectComputePipeline);
-    if (g_FroxelIntegrateComputePipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_FroxelIntegrateComputePipeline);
-    if (g_HiZBuildComputePipeline)         SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_HiZBuildComputePipeline);
-    if (g_HiZDownscaleSPDComputePipeline)  SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_HiZDownscaleSPDComputePipeline);
-    if (g_HBAOComputePipeline)             SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_HBAOComputePipeline);
-    if (g_HBAOBlurComputePipeline)         SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_HBAOBlurComputePipeline);
-    if (g_ContactShadowsComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_ContactShadowsComputePipeline);
-    if (g_SSRComputePipeline)              SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SSRComputePipeline);
-    if (g_SkyEnvironmentComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyEnvironmentComputePipeline);
-    if (g_SkyIrradianceComputePipeline)    SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_SkyIrradianceComputePipeline);
-    if (g_ReflectionProbeFilterComputePipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_ReflectionProbeFilterComputePipeline);
-    if (g_EnvironmentPrefilterComputePipeline)      SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_EnvironmentPrefilterComputePipeline);
-    if (g_MLAAEdgeMaskComputePipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_MLAAEdgeMaskComputePipeline);
-    if (g_MLAALineLengthComputePipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_MLAALineLengthComputePipeline);
-    if (g_MLAABlendComputePipeline)        SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_MLAABlendComputePipeline);
+    for (u32 i = 0; i < Pipeline_Count; i++)
+    {
+        if (g_Pipelines[i]) SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_Pipelines[i]);
+        g_Pipelines[i] = NULL;
+    }
+    for (u32 i = 0; i < Compute_Count; i++)
+    {
+        if (g_Compute[i]) SDL_ReleaseGPUComputePipeline(g_GPUDevice, g_Compute[i]);
+        g_Compute[i] = NULL;
+    }
 }

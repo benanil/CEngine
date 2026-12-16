@@ -7,7 +7,6 @@
 #include "Include/AssetManager.h"
 #include <SDL3/SDL_misc.h> // SDL_OpenURL
 
-extern WindowState g_WindowState;
 
 #define ASSET_ROOT          "Assets"
 #define ASSET_MAX_ENTRIES   (1024*16)

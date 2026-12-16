@@ -1,7 +1,13 @@
 #include "MLAACommon.hlsl"
 
 // SDL binds these as read-only storage textures (WGSL texture_storage_2d<fmt, read>, NonWritable = decoration 24)
+#ifdef IS_WEB
 [[vk::image_format("r32ui")]] [[vk::ext_decorate(24)]] [[vk::binding(0, 0)]] RWTexture2D<uint> EdgeMaskTexture;
+#else
+// the _RO suffix marks a read-only storage texture slot for CompileShaders.py
+Texture2D<uint> EdgeMaskTexture_RO : register(t0, space0);
+#define EdgeMaskTexture EdgeMaskTexture_RO
+#endif
 #define LOAD_EDGE_MASK(p) EdgeMaskTexture[p]
 [[vk::image_format("rg32ui")]] RWTexture2D<uint2> EdgeCountTexture : register(u0, space1);
 

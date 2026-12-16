@@ -21,8 +21,6 @@
 
 #include <SDL3/SDL_stdinc.h>
 
-extern Graphics gGFX;
-extern SceneManager g_SceneManager;
 
 typedef struct BundleCacheEntry_
 {

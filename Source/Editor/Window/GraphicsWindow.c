@@ -73,7 +73,8 @@ void DrawGraphicsWindow(bool* open)
                 UIDropdown("VSync", vsyncOptions, VSync_Count, &settings->vsyncMode);
                 UICheckbox("Show MLAA edge mask", &settings->showMLAAEdges);
                 UISliderFloatValue("LOD distance", &settings->lodDistanceModifier, 0.05f, 16.0f, 2);
-                UICheckbox("Terrain wireframe", &settings->terrainWireframe);
+                UISliderFloatValue("Terrain LOD distance", &settings->terrainLodDistance, 0.05f, 16.0f, 2);
+                UICheckbox("Terrain wireframe (hides grass)", &settings->terrainWireframe);
                 // scene resolution multiplier, the ui stays at native resolution
                 UIEditFloat("Render scale", &settings->renderScale, 0.25f, 2.0f, 0.25, 3);
             }

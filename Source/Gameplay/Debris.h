@@ -26,11 +26,17 @@ void Debris_Spawn(u32 setId, const Entity* source, float3 hitPoint, float3 hitDi
 // called once when a felled tree reaches the ground, tip is the top of the lying tree
 typedef void (*DebrisLandFn)(float3 base, float3 tip);
 
+typedef enum DebrisLand_
+{
+    DebrisLand_None,
+    DebrisLand_Tree // Harvest_LandTree
+} DebrisLand;
+
 // height of an upright foliage object above its origin
 f32 Debris_ObjectHeight(const Entity* source);
 
 // replaces source with a copy that topples around its origin towards dir as a rigid body, lies and dissolves
-void Debris_Fell(u32 bundleIdx, const Entity* source, float3 dir, DebrisLandFn onLand);
+void Debris_Fell(u32 bundleIdx, const Entity* source, float3 dir, DebrisLand onLand);
 
 // axe cuts. key identifies the tree, cut comes from Foliage_GetTreeCut, awayDir is horizontal from the
 // character to the tree
@@ -45,14 +51,19 @@ bool Debris_FindCutTree(u32 sparseIdx, FoliageInstance* out);
 // knocks out the count pieces closest to where the axe hit
 void Debris_CutHit(u32 key, float3 hitPoint, u32 count);
 // the band gives way: the stump stays, the rest tips away along awayDir as a rigid body. it hinges on the stump,
-// lets go and falls, lands (onLand, may be NULL) and then lies there until it is split into logs.
+// lets go and falls, lands (onLand, may be DebrisLand_None) and then lies there until it is split into logs.
 // false when the tree is not being cut
-bool Debris_FellCut(u32 key, float3 awayDir, DebrisLandFn onLand);
+bool Debris_FellCut(u32 key, float3 awayDir, DebrisLand onLand);
 
 // a fallen trunk that lies still and is touched by the tool sweep from..to (a sphere of radius). out: its tree key
 bool Debris_FindFallen(float3 from, float3 to, f32 radius, u32* outKey);
 // the lying trunk breaks into rigid logs and is gone. outCenter: the middle of the trunk, for effects
 bool Debris_SplitFallen(u32 key, float3* outCenter);
+
+// a stump left by a felled tree that is touched by the tool sweep from..to. out: its tree key
+bool Debris_FindStump(float3 from, float3 to, f32 radius, u32* outKey);
+// the stump is gone and drops one log. outCenter: the top of the stump, for effects
+bool Debris_BreakStump(u32 key, float3* outCenter);
 
 void Debris_Update(f32 dt);
 

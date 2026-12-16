@@ -54,7 +54,7 @@
 #define T_LOD_MAX_ERROR      0.75f // meters, simplify stops here even above the target
 #define T_LOD_MAX_KEEP_RATIO 0.8f  // no lod when simplify keeps more than this of lod 0
 #define T_LOD_MIN_INDICES    192u  // smaller meshes are mostly locked border
-// lod 1 is picked from the projected chunk size in pixels. RenderSettings.lodDistanceModifier
+// lod 1 is picked from the projected chunk size in pixels. RenderSettings.terrainLodDistance
 // scales the distance (higher = lod 1 sooner, quality presets: low 3.0, ultra 0.5), lod 1 at or under T_LOD_PIXEL_DIAMETER (quantized to T_LOD_PIXEL_QUANTUM)
 #define T_LOD_PIXEL_DIAMETER 128.0f
 #define T_LOD_PIXEL_QUANTUM  8.0f

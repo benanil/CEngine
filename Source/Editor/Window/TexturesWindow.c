@@ -18,7 +18,6 @@ static bool texInspectFoliage; // trees, rocks and props live in their own scene
 static SDL_GPUTexture* texPagePreview;
 static UIImageData texPagePreviewImage;
 
-extern SDL_GPUDevice* g_GPUDevice;
 
 static u32 TexturePageMemoryMB(const TextureSystem* ts)
 {

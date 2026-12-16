@@ -98,6 +98,7 @@ typedef struct FoliageTreeCut_
     float3 axis;
     float3 pivot;
     f32    radius;
+    f32    baseRadius; // of the whole tree collider, wider than radius at the cut because the trunk tapers
     f32    topRadius;
     f32    trunkLength;
     f32    upperHeight;

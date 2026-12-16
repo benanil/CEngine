@@ -72,12 +72,6 @@ typedef struct ScenePassContext_
     mat4x4 viewProj;
 } ScenePassContext;
 
-extern WindowState    g_WindowState;
-extern RenderState    g_RenderState;
-extern SDL_GPUDevice* g_GPUDevice;
-extern SDL_Window*    g_SDLWindow;
-extern Camera         g_Camera;
-extern Graphics       gGFX;
 extern LightGPU       g_RenderLights[MAX_LIGHT_COUNT];
 extern ShadowData pointShadows;
 extern ShadowData spotShadows;
@@ -89,46 +83,56 @@ extern ShadowData spotShadows;
 extern u32  g_LightVisiblePrev[MAX_LIGHT_COUNT];
 extern bool g_LightVisibilityGate;
 
-extern SDL_GPUComputePipeline* g_AnimComputePipeline;
-extern SDL_GPUComputePipeline* g_CullDrawArgsComputePipeline;
-extern SDL_GPUComputePipeline* g_BuildLightGridComputePipeline;
-extern SDL_GPUComputePipeline* g_ReconstructNormalComputePipeline;
-extern SDL_GPUComputePipeline* g_TonemapComputePipeline;
-extern SDL_GPUComputePipeline* g_PostSPDComputePipeline;
-extern SDL_GPUComputePipeline* g_BloomUpsampleComputePipeline;
-extern SDL_GPUComputePipeline* g_DOFGatherComputePipeline;
-extern SDL_GPUComputePipeline* g_AutoExposureAdaptComputePipeline;
-extern SDL_GPUComputePipeline* g_SkyCompositeComputePipeline;
-extern SDL_GPUComputePipeline* g_SkyPanoramaComputePipeline;
-extern SDL_GPUComputePipeline* g_GodRayComputePipeline;
-extern SDL_GPUComputePipeline* g_FroxelInjectComputePipeline;
-extern SDL_GPUComputePipeline* g_FroxelIntegrateComputePipeline;
-extern SDL_GPUComputePipeline* g_HiZBuildComputePipeline;
-extern SDL_GPUComputePipeline* g_HiZDownscaleSPDComputePipeline;
-extern SDL_GPUComputePipeline* g_HBAOComputePipeline;
-extern SDL_GPUComputePipeline* g_HBAOBlurComputePipeline;
-extern SDL_GPUComputePipeline* g_ContactShadowsComputePipeline;
-extern SDL_GPUComputePipeline* g_SSRComputePipeline;
-extern SDL_GPUComputePipeline* g_SkyEnvironmentComputePipeline;
-extern SDL_GPUComputePipeline* g_SkyIrradianceComputePipeline;
-extern SDL_GPUComputePipeline* g_ReflectionProbeFilterComputePipeline;
-extern SDL_GPUComputePipeline* g_EnvironmentPrefilterComputePipeline;
-extern SDL_GPUComputePipeline* g_MLAAEdgeMaskComputePipeline;
-extern SDL_GPUComputePipeline* g_MLAALineLengthComputePipeline;
-extern SDL_GPUComputePipeline* g_MLAABlendComputePipeline;
+typedef enum ComputePipeline_
+{
+    Compute_Anim,
+    Compute_CullDrawArgs,
+    Compute_BuildLightGrid,
+    Compute_ReconstructNormal,
+    Compute_HiZBuild,
+    Compute_HiZDownscaleSPD,
+    Compute_Tonemap,
+    Compute_PostSPD,
+    Compute_DOFGather,
+    Compute_BloomUpsample,
+    Compute_SkyComposite,
+    Compute_SkyPanorama,
+    Compute_GodRay,
+    Compute_FroxelInject,
+    Compute_FroxelIntegrate,
+    Compute_AutoExposureAdapt,
+    Compute_HBAO,
+    Compute_HBAOBlur,
+    Compute_ContactShadows,
+    Compute_SSR,
+    Compute_SkyEnvironment,
+    Compute_SkyIrradiance,
+    Compute_ReflectionProbeFilter,
+    Compute_EnvironmentPrefilter,
+    Compute_MLAAEdgeMask,
+    Compute_MLAALineLength,
+    Compute_MLAABlend,
+    Compute_Count
+} ComputePipeline;
 
-extern SDL_GPUGraphicsPipeline* g_OutlinePipeline;
-extern SDL_GPUGraphicsPipeline* g_GizmoLinePipeline;
-extern SDL_GPUGraphicsPipeline* g_TerrainTrianglePipeline;
-extern SDL_GPUGraphicsPipeline* g_TerrainTriangleWirePipeline; // NULL when line fill is unsupported
-extern SDL_GPUGraphicsPipeline* g_TerrainTriangleDepthPipeline;
-extern SDL_GPUGraphicsPipeline* g_TerrainTriangleShadowPipeline;
+// the graphics pipelines that are not part of g_RenderState
+typedef enum GraphicsPipeline_
+{
+    Pipeline_Outline,
+    Pipeline_GizmoLine,
+    Pipeline_TerrainTriangle,
+    Pipeline_TerrainTriangleWire, // NULL when line fill is unsupported
+    Pipeline_TerrainTriangleDepth,
+    Pipeline_TerrainTriangleShadow,
+    Pipeline_Count
+} GraphicsPipeline;
+
+extern SDL_GPUComputePipeline*  g_Compute[Compute_Count];
+extern SDL_GPUGraphicsPipeline* g_Pipelines[Pipeline_Count];
 extern LineVertex g_GizmoVertices[MAX_GIZMO_VERTICES];
-extern u32         g_NumGizmoVertices;
-extern TerrainChunkDraw g_TerrainChunkDraws[MAX_TERRAIN_CHUNK_DRAWS];
-extern u32              g_NumTerrainChunkDraws;  // camera visible, first in the draw list
-extern u32              g_NumTerrainShadowDraws; // visible + off screen shadow casters
-extern f32              g_TerrainBrushPosRadius[4];
+extern u32        g_NumGizmoVertices;
+extern u32        g_NumTerrainShadowDraws; // visible + off screen shadow casters
+extern f32        g_TerrainBrushPosRadius[4];
 
 extern OutlineTarget g_OutlineTargets[MAX_OUTLINE_TARGETS];
 extern u32           g_NumOutlineTargets;

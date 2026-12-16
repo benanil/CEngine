@@ -234,7 +234,7 @@ uint64_t FileSize(const char* file)
 
 bool RenameFile(const char* oldFile, const char* newFile)
 {
-    return rename(oldFile, newFile) != 0;
+    return rename(oldFile, newFile) == 0;
 }
 
 bool CreateFolder(const char* folderName) 
@@ -247,7 +247,7 @@ bool CreateFolder(const char* folderName)
 }
 
 bool RemoveFile(const char* file) {
-    return remove(file);
+    return remove(file) == 0;
 }
 
 bool IsFolder(const char* path)

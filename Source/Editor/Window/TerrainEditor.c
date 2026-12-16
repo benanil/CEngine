@@ -10,7 +10,6 @@
 #include "Include/Platform.h"
 #include "Include/Rendering.h"
 
-extern WindowState g_WindowState;
 
 typedef enum TerrainEditorMode_
 {

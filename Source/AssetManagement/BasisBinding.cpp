@@ -3,6 +3,7 @@
 #include <SDL3/SDL_log.h>
 #include "Include/Memory.h"
 #include "Include/BasisBinding.h"
+#include "Include/GPUDevice.h"
 #include "Extern/basis_universal/transcoder/basisu_transcoder.h"
 
 static basist::transcoder_texture_format SDLFormatToBasisTranscoderFormat(SDL_GPUTextureFormat format)
@@ -75,7 +76,6 @@ static bool IsBlockCompressedSDLFormat(SDL_GPUTextureFormat format)
 
 extern "C"
 {
-extern SDL_GPUDevice* g_GPUDevice;
 
 static bool DeviceSamples2D(SDL_GPUTextureFormat format)
 {

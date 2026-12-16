@@ -44,7 +44,6 @@ typedef struct UITextLayout_
     bool valid;
 } UITextLayout;
 
-extern SDL_Window* g_SDLWindow;
 
 static u32 UIStringLength(const char* text, u32 capacity)
 {

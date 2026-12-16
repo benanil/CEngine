@@ -83,5 +83,7 @@ struct Character_;
 void cAnimate(Scene* scene, struct Character_* ch, f32 dt);
 
 void cPlayOnce(cAnim* an, u16 anim, f32 mixInTime, f32 speed, bool upperLower);
+// freezes the pose and blends back to idle/locomotion, used when a tool hits something
+void cStopAction(cAnim* an, f32 mixOutTime);
 
 #endif

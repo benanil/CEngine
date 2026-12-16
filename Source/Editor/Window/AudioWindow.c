@@ -17,7 +17,6 @@
 #define AUDIO_UI_MAX_PLACED   32
 #define AUDIO_UI_MAX_EVENTS   512
 
-extern Camera g_Camera;
 
 typedef struct PlacedSound_
 {

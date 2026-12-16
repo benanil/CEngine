@@ -89,6 +89,8 @@ typedef struct SceneManager_
     char   ActiveScenePath[512];
 } SceneManager;
 
+extern SceneManager g_SceneManager;
+
 void SceneManager_Init();
 void Scene_Init(Scene* scene);
 void Scene_Destroy(Scene* scene);

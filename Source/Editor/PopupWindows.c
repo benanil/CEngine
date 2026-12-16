@@ -7,7 +7,6 @@ bool sceneSavePopupOpen;
 bool sceneSaveConfirmOpen;
 bool sceneDeletePopupOpen;
 
-extern WindowState g_WindowState;
 char sceneSaveName[128];
 char sceneDeletePath[512];
 // sceneeditor.c

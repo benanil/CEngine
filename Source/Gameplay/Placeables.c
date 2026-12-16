@@ -6,6 +6,7 @@
 #include "Include/Physics.h"
 #include "Include/Platform.h"
 #include "Include/Random.h"
+#include "Include/Script.h"
 #include "Math/Quaternion.h"
 
 #define PLACE_MAX_ITEMS      24u
@@ -47,10 +48,23 @@ typedef struct PlacedItem_
 
 static FireDef  gFireDefs[Fire_Count];
 static bool     gFireDefsBuilt;
-static PlacedItem gItems[PLACE_MAX_ITEMS];
-static Scene*   gScene;
-static u32      gBundles[Fire_Count] = { INVALID_BUNDLE, INVALID_BUNDLE };
-static u32      gNextSerial;
+
+typedef struct PlaceablesState_
+{
+    PlacedItem items[PLACE_MAX_ITEMS];
+    Scene*     scene;
+    u32        bundles[Fire_Count];
+    u32        nextSerial;
+} PlaceablesState;
+
+static PlaceablesState* gState;
+
+static void InitState(void* data)
+{
+    PlaceablesState* state = data;
+    state->bundles[Fire_Torch] = state->bundles[Fire_Campfire] = INVALID_BUNDLE;
+}
+const ScriptState Placeables_State = { "Placeables", (void**)&gState, sizeof(PlaceablesState), 1, InitState };
 
 static void SetColor(f32* out, f32 r, f32 g, f32 b, f32 a)
 {
@@ -233,16 +247,16 @@ void Fire_MakeLight(FireKind kind, float3 pos, f32 time, LightGPU* out)
 
 void Placeables_SetBundles(u32 torchBundle, u32 campfireBundle)
 {
-    if (torchBundle != INVALID_BUNDLE) gBundles[Fire_Torch] = torchBundle;
-    if (campfireBundle != INVALID_BUNDLE) gBundles[Fire_Campfire] = campfireBundle;
+    if (torchBundle != INVALID_BUNDLE) gState->bundles[Fire_Torch] = torchBundle;
+    if (campfireBundle != INVALID_BUNDLE) gState->bundles[Fire_Campfire] = campfireBundle;
 }
 
 static void RemoveItem(PlacedItem* item)
 {
-    if (!item->active || !gScene) return;
-    RenderSet_RemoveEntityRangeStaged(&gScene->surfaceSet, item->sparse);
-    RenderSet_CompactEntities(&gScene->surfaceSet);
-    gScene->renderDataDirty = 1;
+    if (!item->active || !gState->scene) return;
+    RenderSet_RemoveEntityRangeStaged(&gState->scene->surfaceSet, item->sparse);
+    RenderSet_CompactEntities(&gState->scene->surfaceSet);
+    gState->scene->renderDataDirty = 1;
     item->active = false;
 }
 
@@ -271,7 +285,7 @@ static PlacedItem* AcquireItem(FireKind kind)
     u32 count = 0u;
     for (u32 i = 0; i < PLACE_MAX_ITEMS; i++)
     {
-        PlacedItem* item = &gItems[i];
+        PlacedItem* item = &gState->items[i];
         if (!item->active) { if (!free) free = item; continue; }
         if (item->kind != kind) continue;
         count++;
@@ -284,7 +298,7 @@ static PlacedItem* AcquireItem(FireKind kind)
 
 static void PlaceItem(FireKind kind, float3 ground)
 {
-    u32 bundle = gBundles[kind];
+    u32 bundle = gState->bundles[kind];
     if (bundle == INVALID_BUNDLE) { AX_WARN("model of the placed item is not loaded yet"); return; }
     PlacedItem* item = AcquireItem(kind);
     if (!item) { AX_WARN("no free slot for the placed item"); return; }
@@ -303,29 +317,29 @@ static void PlaceItem(FireKind kind, float3 ground)
     }
     else
     {
-        rotation = QFromAxisAngle(F3Up(), RepeatMinMaxF32(WangHash(gNextSerial * 2654435761u + 7u), 0.0f, MATH_PI * 2.0f));
+        rotation = QFromAxisAngle(F3Up(), RepeatMinMaxF32(WangHash(gState->nextSerial * 2654435761u + 7u), 0.0f, MATH_PI * 2.0f));
         scale = VecSet1(1.0f);
     }
 
-    SpawnResult spawned = Scene_Spawn(gScene, bundle, VecSetR(origin.x, origin.y, origin.z, 0.0f), rotation, scale,
+    SpawnResult spawned = Scene_Spawn(gState->scene, bundle, VecSetR(origin.x, origin.y, origin.z, 0.0f), rotation, scale,
                                       EntityFlags_Transient);
     if (!spawned.sparse) { AX_WARN("placed item spawn failed"); return; }
 
     *item = (PlacedItem){
-        .sparse   = { SparseIDFromSparseData(&gScene->surfaceSet, spawned.sparse), spawned.numEntityAdded },
+        .sparse   = { SparseIDFromSparseData(&gState->scene->surfaceSet, spawned.sparse), spawned.numEntityAdded },
         .position = flame,
         .ground   = ground,
-        .serial   = ++gNextSerial,
+        .serial   = ++gState->nextSerial,
         .kind     = (u8)kind,
         .active   = true
     };
-    gScene->renderDataDirty = 1;
+    gState->scene->renderDataDirty = 1;
 }
 
 bool Placeables_Toggle(FireKind kind, Scene* scene, float3 characterPos, float3 eye, float3 dir)
 {
     if (!scene || kind >= Fire_Count) return false;
-    gScene = scene;
+    gState->scene = scene;
 
     float3 point, normal;
     if (!AimPoint(characterPos, eye, dir, &point, &normal)) return false;
@@ -335,7 +349,7 @@ bool Placeables_Toggle(FireKind kind, Scene* scene, float3 characterPos, float3 
     f32 best = PLACE_PICKUP_RADIUS * PLACE_PICKUP_RADIUS;
     for (u32 i = 0; i < PLACE_MAX_ITEMS; i++)
     {
-        PlacedItem* item = &gItems[i];
+        PlacedItem* item = &gState->items[i];
         if (!item->active || item->kind != kind) continue;
         float3 d = F3Sub(item->ground, point);
         f32 d2 = F3Dot(d, d);
@@ -351,7 +365,7 @@ void Placeables_Update(f32 dt, float3 viewer)
 {
     for (u32 i = 0; i < PLACE_MAX_ITEMS; i++)
     {
-        PlacedItem* item = &gItems[i];
+        PlacedItem* item = &gState->items[i];
         if (!item->active) continue;
         float3 d = F3Sub(item->position, viewer);
         if (F3Dot(d, d) > PLACE_EMIT_DISTANCE * PLACE_EMIT_DISTANCE) continue;
@@ -366,8 +380,8 @@ u32 Placeables_Lights(LightGPU* out, u32 capacity, float3 viewer, f32 time)
     u32 total = 0u;
     for (u32 i = 0; i < PLACE_MAX_ITEMS; i++)
     {
-        if (!gItems[i].active) continue;
-        float3 d = F3Sub(gItems[i].position, viewer);
+        if (!gState->items[i].active) continue;
+        float3 d = F3Sub(gState->items[i].position, viewer);
         list[total++] = (Candidate){ i, F3Dot(d, d) };
     }
 
@@ -379,7 +393,7 @@ u32 Placeables_Lights(LightGPU* out, u32 capacity, float3 viewer, f32 time)
             if (list[i].distance < list[best].distance) best = i;
         Candidate chosen = list[best];
         list[best] = list[pick];
-        const PlacedItem* item = &gItems[chosen.index];
+        const PlacedItem* item = &gState->items[chosen.index];
         Fire_MakeLight((FireKind)item->kind, item->position, time + (f32)chosen.index * 1.7f, &out[pick]);
     }
     return count;
@@ -387,6 +401,6 @@ u32 Placeables_Lights(LightGPU* out, u32 capacity, float3 viewer, f32 time)
 
 void Placeables_Reset(void)
 {
-    MemSet(gItems, 0, sizeof(gItems));
-    gScene = NULL;
+    MemSet(gState->items, 0, sizeof(gState->items));
+    gState->scene = NULL;
 }

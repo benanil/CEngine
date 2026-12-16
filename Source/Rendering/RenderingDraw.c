@@ -323,12 +323,12 @@ void RenderDepth(SDL_GPUCommandBuffer* cmd, const DepthPassContext* ctx)
     {
         // this cascade's culled list, see RendererCullTerrainShadowDraws
         u32 offset = ctx->cascadeIndex * g_NumTerrainShadowDraws * sizeof(SDL_GPUIndexedIndirectDrawCommand);
-        RenderTerrainTrianglesDepth(cmd, pass, g_TerrainTriangleShadowPipeline, ctx->viewProj,
+        RenderTerrainTrianglesDepth(cmd, pass, g_Pipelines[Pipeline_TerrainTriangleShadow], ctx->viewProj,
                                     g_RenderState.terrainShadowArgsBuffer, offset, g_NumTerrainShadowDraws);
     }
     else if ((ctx->flags & DepthPassFlag_AnyShadow) == 0)
     {
-        RenderTerrainTrianglesDepth(cmd, pass, g_TerrainTriangleDepthPipeline, ctx->viewProj,
+        RenderTerrainTrianglesDepth(cmd, pass, g_Pipelines[Pipeline_TerrainTriangleDepth], ctx->viewProj,
                                     g_RenderState.terrainDrawArgsBuffer, 0, g_NumTerrainChunkDraws);
     }
 
@@ -619,13 +619,13 @@ void RenderLines(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget,
 // everything (no depth target)
 void RenderGizmo(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, mat4x4 viewProj)
 {
-    if (g_NumGizmoVertices == 0 || !g_GizmoLinePipeline) return;
+    if (g_NumGizmoVertices == 0 || !g_Pipelines[Pipeline_GizmoLine]) return;
 
     UpdateGPUBufferCycle(g_RenderState.gizmoLineBuffer, g_GizmoVertices, g_NumGizmoVertices * sizeof(LineVertex), 0, true);
 
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, colorTarget, 1, NULL);
     SDL_GPUBufferBinding vertex_binding = { g_RenderState.gizmoLineBuffer, 0 };
-    SDL_BindGPUGraphicsPipeline(pass, g_GizmoLinePipeline);
+    SDL_BindGPUGraphicsPipeline(pass, g_Pipelines[Pipeline_GizmoLine]);
     SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
     SDL_PushGPUVertexUniformData(cmd, 0, &viewProj, sizeof(viewProj));
     SDL_DrawGPUPrimitives(pass, g_NumGizmoVertices, 1, 0, 0);
@@ -652,14 +652,14 @@ static void RenderTerrainChunkRanges(SDL_GPURenderPass* pass, SDL_GPUBuffer* dra
 void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 viewProj,
                    u32 width, u32 height, u32 tilesX, u32 tileSize)
 {
-    if (g_NumTerrainChunkDraws == 0 || !g_TerrainTrianglePipeline) return;
+    if (g_NumTerrainChunkDraws == 0 || !g_Pipelines[Pipeline_TerrainTriangle]) return;
     SDL_GPUTexture* albedo = NULL;
     SDL_GPUTexture* normal = NULL;
     SDL_GPUTexture* arm = NULL;
     if (!tGetMaterialTextures(&albedo, &normal, &arm)) return;
 
-    bool wireframe = g_RenderSettings.terrainWireframe && g_TerrainTriangleWirePipeline;
-    SDL_BindGPUGraphicsPipeline(pass, wireframe ? g_TerrainTriangleWirePipeline : g_TerrainTrianglePipeline);
+    bool wireframe = g_RenderSettings.terrainWireframe && g_Pipelines[Pipeline_TerrainTriangleWire];
+    SDL_BindGPUGraphicsPipeline(pass, wireframe ? g_Pipelines[Pipeline_TerrainTriangleWire] : g_Pipelines[Pipeline_TerrainTriangle]);
     SDL_GPUTextureSamplerBinding samplers[11] = {
         { .texture = albedo, .sampler = g_RenderState.sampler },
         { .texture = normal, .sampler = g_RenderState.sampler },
@@ -746,7 +746,7 @@ void RenderTerrainTrianglesDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* p
 // re-draws every selected primitive as a grown inverted hull on top of the lit scene
 void RenderOutline(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, SDL_GPUDepthStencilTargetInfo* depthTarget, mat4x4 viewProj)
 {
-    if (g_NumOutlineTargets == 0 || !g_OutlinePipeline) return;
+    if (g_NumOutlineTargets == 0 || !g_Pipelines[Pipeline_Outline]) return;
     Scene* scene = GetActiveScene();
     if (!scene) return;
 
@@ -784,7 +784,7 @@ void RenderOutline(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarge
             pass = SDL_BeginGPURenderPass(cmd, colorTarget, 1, depthTarget);
             SDL_GPUBufferBinding vertex_binding = { g_RenderState.surface.vertexBuffer, 0 };
             SDL_GPUBufferBinding index_binding = { g_RenderState.indexBuffer, 0 };
-            SDL_BindGPUGraphicsPipeline(pass, g_OutlinePipeline);
+            SDL_BindGPUGraphicsPipeline(pass, g_Pipelines[Pipeline_Outline]);
             SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
             SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
         }

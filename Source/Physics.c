@@ -15,7 +15,6 @@
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 
-extern Graphics gGFX; // cpu mega buffers, declared per translation unit as elsewhere (BVH.c)
 
 // finite segment length for picking rays; the ray dir is unit length so fraction*length is world t
 #define PHYSICS_SETTINGS_PATH    "PhysicsSettings.txt"
@@ -32,8 +31,6 @@ static void PhysicsDestroyMeshStorage(Scene* scene);
 static void PhysicsDestroyLiveStaticColliders(Scene* scene);
 static u32  PhysicsCountMeshes(Scene* scene);
 static void BuildCollidersForScene(Scene* scene);
-
-extern bool b3IsValidMesh(const b3MeshData* meshData);
 
 b3WorldId Physics_GetWorld(void) { return gPhysicsWorld; }
 
@@ -432,12 +429,23 @@ static u32 PhysicsColliderLOD(const PrimitiveGroup* group, bool foliage)
     return lod;
 }
 
+static bool box3dIsValidMesh(const b3MeshData* meshData)
+{
+    if (meshData == NULL)
+        return false;
+    if (meshData->version != B3_MESH_VERSION)
+        return false;
+    if (meshData->byteCount < (int)sizeof(b3MeshData))
+        return false;
+    return true;
+}
+
 static b3MeshData* PhysicsEnsureGroupMesh(Scene* scene, u32 groupIdx)
 {
     RenderSet* renderset = &scene->surfaceSet;
     if (groupIdx >= renderset->numGroups || groupIdx == 0) return NULL;
     b3MeshData** meshes = scene->physics.meshes;
-    if (b3IsValidMesh(meshes[groupIdx])) return meshes[groupIdx];
+    if (box3dIsValidMesh(meshes[groupIdx])) return meshes[groupIdx];
     
     PrimitiveGroup* group = &renderset->primitiveGroups[groupIdx];
     if (group->lodNumIndices[0] < 3 || group->lodNumVertices[0] == 0) return NULL;
@@ -523,7 +531,7 @@ void PhysicsCreateEntityBody(Scene* scene, const Entity* entity, const void* dat
     if (primitiveIdx >= scene->surfaceSet.numGroups || primitiveIdx == 0) return;
     
     b3MeshData* mesh = PhysicsEnsureGroupMesh(scene, primitiveIdx);
-    if (!b3IsValidMesh(mesh) && !data) return; // if there is data this is not mesh collider don't return
+    if (!box3dIsValidMesh(mesh) && !data) return; // if there is data this is not mesh collider don't return
     
     b3BodyDef bd  = b3DefaultBodyDef();
     bd.type       = b3_staticBody;

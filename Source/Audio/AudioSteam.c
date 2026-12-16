@@ -335,12 +335,12 @@ static u32 CreateMesh(u64 key, const IPLVector3* vertices, u32 numVertices, cons
         MemCopy(m->vertices, vertices, numVertices * sizeof(IPLVector3));
         MemCopy(m->triangles, triangles, numTriangles * sizeof(IPLTriangle));
     }
-    float3 mn = { FLT_MAX, FLT_MAX, FLT_MAX }, mx = { -FLT_MAX, -FLT_MAX, -FLT_MAX };
+    v128f mn = VecSet1(1.0e30f), mx = VecSet1(-1.0e30f);
     for (u32 i = 0; i < numVertices; i++)
     {
-        float3 p = { vertices[i].x, vertices[i].y, vertices[i].z };
-        mn = F3Min(mn, p);
-        mx = F3Max(mx, p);
+        v128f p = Vec3Load(&vertices[i].x);
+        mn = VecMin(mn, p);
+        mx = VecMax(mx, p);
     }
     m->key           = key;
     m->refs          = 1u;
@@ -351,8 +351,8 @@ static u32 CreateMesh(u64 key, const IPLVector3* vertices, u32 numVertices, cons
     m->category      = category;
     m->numVertices   = numVertices;
     m->triangleCount = numTriangles;
-    m->boundsMin     = mn;
-    m->boundsMax     = mx;
+    m->boundsMin     = Vec3Get(mn);
+    m->boundsMax     = Vec3Get(mx);
     gSteam.numMeshes++;
     gSteam.numProxies   += proxy;
     gSteam.numTriangles += numTriangles;

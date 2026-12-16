@@ -24,11 +24,8 @@
 
 #include "Include/UIWindow.h"
 #include "Include/UIRenderer.h"
-
-extern Camera g_Camera;
-extern SDL_GPUDevice* g_GPUDevice;
-extern SDL_Window*     g_SDLWindow;
-Gameplay g_Gameplay;
+#include "Include/Graphics.h"
+#include "Include/Script.h"
 
 // the tools, then models that are only placed in the world
 #define ModelCampfire NumTools
@@ -54,21 +51,29 @@ static const char* toolNames[NumModels] = {
     "Character", "Axe", "Pickaxe", "Shovel", "Torch", "Campfire"
 };
 
-static SceneBundleStage* loadedModels[NumModels] = { 0 };
-// generated bundles, freed one scene later when no scene uses them anymore
-static SceneBundle* generatedModels[NumModels];
-static SceneBundle* retiredModels[NumModels];
-static FireState gHeldTorchFire;
-static f32 gFrameTime;  // seconds of the last Gameplay_Update, torch effects use it
-static f32 gFireTime;   // flicker phase of the fires
+typedef struct GameState_
+{
+    Gameplay game;
+    SceneBundleStage* loadedModels[NumModels];
+    // generated bundles, freed one scene later when no scene uses them anymore
+    SceneBundle* generatedModels[NumModels];
+    SceneBundle* retiredModels[NumModels];
+    FireState heldTorchFire;
+    f32 frameTime;  // seconds of the last Game_Update, torch effects use it
+    f32 fireTime;   // flicker phase of the fires
+    SDL_AtomicInt pendingLoads; // LoadObjectAsync jobs, a reload waits for them
+} GameState;
+
+static GameState* gState;
+const ScriptState Gameplay_State = { "Gameplay", (void**)&gState, sizeof(GameState), 1, NULL };
 
 static void UpdateFires(Gameplay* gp, f32 dt);
 
 static void OnObjectLoaded(ToolID modelId)
 {
-    SceneBundleStage* stage = loadedModels[modelId];
-    loadedModels[modelId] = NULL;
-    Gameplay* gp = (Gameplay*)&g_Gameplay;
+    SceneBundleStage* stage = gState->loadedModels[modelId];
+    gState->loadedModels[modelId] = NULL;
+    Gameplay* gp = (Gameplay*)&gState->game;
     Character* ch = &gp->character;
     Scene* scene = gp->scene;
     if (!stage) {
@@ -122,9 +127,10 @@ static void ResetBoneReadback(Gameplay* gp)
     gp->bonesValid = false;
 }
 
-static void OnBeforeDestroyScene(void* ctx, void* scene)
+void Game_BeforeDestroyScene(void* ctx, void* scene)
 {
-    Gameplay* gp = (Gameplay*)ctx;
+    (void)ctx;
+    Gameplay* gp = &gState->game;
     Scene_RemoveEntity((Scene*)scene, gp->character.entity);
     for (s32 i = 1; i < NumTools; i++)
         Scene_RemoveEntity((Scene*)scene, gp->tools[i-1].id);
@@ -144,30 +150,36 @@ static s32 LoadObjectAsync(void* userData)
         if (!ArenaBeginScratch(&genArena, ARENA_SCRATCH_SIZE, toolNames[idx]))
         {
             AX_WARN("model generation failed: scratch arena allocation failed: %s", toolNames[idx]);
-            loadedModels[idx] = NULL;
+            gState->loadedModels[idx] = NULL;
+            SDL_AddAtomicInt(&gState->pendingLoads, -1);
             return 0;
         }
-        generatedModels[idx] = modelGenerators[idx]();
+        gState->generatedModels[idx] = modelGenerators[idx]();
         ArenaEndScratch(&genArena);
-        desc = (BundleDesc){ .path = toolNames[idx], .runtime = generatedModels[idx], .transient = true };
+        desc = (BundleDesc){ .path = toolNames[idx], .runtime = gState->generatedModels[idx], .transient = true };
     }
-    loadedModels[idx] = Scene_StageBundle(&desc);
+    gState->loadedModels[idx] = Scene_StageBundle(&desc);
+    SDL_AddAtomicInt(&gState->pendingLoads, -1);
     return 1;
 }
 
-static void OnOpenScene(void* g, void* sc)
+void Game_OpenScene(void* ctx, void* sc)
 {
-    Gameplay* gp = (Gameplay*)g;
+    (void)ctx;
+    Gameplay* gp = &gState->game;
     gp->scene = (Scene*)sc;
 
     for (u32 i = 0; i < NumModels; i++)
     {
-        FreeRuntimeBundle(retiredModels[i]);
-        retiredModels[i] = generatedModels[i];
-        generatedModels[i] = NULL;
+        FreeRuntimeBundle(gState->retiredModels[i]);
+        gState->retiredModels[i] = gState->generatedModels[i];
+        gState->generatedModels[i] = NULL;
     }
     for (u64 i = 0; i < NumModels; i++)
+    {
+        SDL_AddAtomicInt(&gState->pendingLoads, 1);
         AsyncRun(toolNames[i], LoadObjectAsync, NULL, (void*)i);
+    }
 }
 
 static mat4x4 GetBone(void* mapped, u32 joint, Character* ch, Entity* character)
@@ -358,9 +370,9 @@ static void ConsumeBoneReadbacks(Gameplay* gp, Entity* character)
     }
 }
 
-void Gameplay_UpdateBones(void)
+void Game_UpdateBones(void)
 {
-    Gameplay* gp = &g_Gameplay;
+    Gameplay* gp = &gState->game;
     Entity* character = RenderSet_GetEntity(&gp->scene->skinnedSet, gp->character.entity);
     if (character) ConsumeBoneReadbacks(gp, character);
 
@@ -374,9 +386,9 @@ void Gameplay_UpdateBones(void)
     gp->boneWrite = (slot + 1u) % BONE_READBACK_COUNT;
 }
 
-void Gameplay_UseBones(void)
+void Game_UseBones(void)
 {
-    Gameplay* gp = &g_Gameplay;
+    Gameplay* gp = &gState->game;
     Character* ch = &gp->character;
     Entity* character = RenderSet_GetEntity(&gp->scene->skinnedSet, gp->character.entity);
     if (!character) return;
@@ -410,43 +422,40 @@ void Gameplay_UseBones(void)
                                       Vec3Load(&ch->position.x), gp->toolTouching, &gp->toolTip);
     }
 
-    UpdateFires(gp, gFrameTime);
+    UpdateFires(gp, gState->frameTime);
 }
 
-static void OnAfterPhysicsUpdate(void* ctx, void* unused)
+void Game_AfterPhysics(void* ctx, void* unused)
 {
+    (void)ctx;
     (void)unused;
-    CharacterApplyTransform((Gameplay*)ctx);
+    CharacterApplyTransform(&gState->game);
 }
 
-void Gameplay_InitEvents()
+void Game_InitDevice(void)
 {
-    SceneManager* sm = GetSceneManager();
-    EventAdd(&sm->OpenEvent, OnOpenScene, &g_Gameplay);
-    EventAdd(&sm->BeforeDestroyEvent, OnBeforeDestroyScene, &g_Gameplay);
-    Physics_AddOnAfterUpdateEvent(OnAfterPhysicsUpdate, &g_Gameplay);
     for (u32 i = 0; i < BONE_READBACK_COUNT; i++)
     {
-        g_Gameplay.boneTransfer[i] = SDL_CreateGPUTransferBuffer(g_GPUDevice, &(SDL_GPUTransferBufferCreateInfo){
+        gState->game.boneTransfer[i] = SDL_CreateGPUTransferBuffer(g_GPUDevice, &(SDL_GPUTransferBufferCreateInfo){
             .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,
             .size  = sizeof(u32) * AnimMtxNumF32 * MAX_BONES
         });
     }
 }
 
-void Gameplay_Init()
+void Game_Init(void)
 {
-    g_Gameplay.gravity            = -25.0f;
-    g_Gameplay.groundMinNormalY   = 0.7f;
-    g_Gameplay.moveTolerance      = 0.001f;
-    g_Gameplay.cameraOffset       = (float3){ 0.0f, -0.0, 0.3f };
-    g_Gameplay.cameraXRotation    = MATH_HalfPI;
-    g_Gameplay.character.scale    = 1.8f;
-    g_Gameplay.character.rotation = QIdentity();
-    g_Gameplay.character.entity   = INVALID_ENTITY;
-    g_Gameplay.currentTool  = ToolNone;
+    gState->game.gravity            = -25.0f;
+    gState->game.groundMinNormalY   = 0.7f;
+    gState->game.moveTolerance      = 0.001f;
+    gState->game.cameraOffset       = (float3){ 0.0f, -0.0, 0.3f };
+    gState->game.cameraXRotation    = MATH_HalfPI;
+    gState->game.character.scale    = 1.8f;
+    gState->game.character.rotation = QIdentity();
+    gState->game.character.entity   = INVALID_ENTITY;
+    gState->game.currentTool  = ToolNone;
     
-    Tools_Init(g_Gameplay.tools);
+    Tools_Init(gState->game.tools);
 }
 
 // the flame of the torch in the hand and the lights of the torch and the fires set down in the world.
@@ -456,15 +465,15 @@ static void UpdateFires(Gameplay* gp, f32 dt)
     LightGPU lights[SCENE_MAX_DYNAMIC_LIGHTS];
     u32 count = 0u;
     float3 viewer = g_Camera.position;
-    gFireTime += dt;
+    gState->fireTime += dt;
 
     if (gp->currentTool == ToolTorch && gp->toolTipValid)
     {
-        Fire_Emit(Fire_Torch, gp->toolTip, dt, &gHeldTorchFire);
-        Fire_MakeLight(Fire_Torch, gp->toolTip, gFireTime, &lights[count++]);
+        Fire_Emit(Fire_Torch, gp->toolTip, dt, &gState->heldTorchFire);
+        Fire_MakeLight(Fire_Torch, gp->toolTip, gState->fireTime, &lights[count++]);
     }
     Placeables_Update(dt, viewer);
-    count += Placeables_Lights(lights + count, SCENE_MAX_DYNAMIC_LIGHTS - count, viewer, gFireTime);
+    count += Placeables_Lights(lights + count, SCENE_MAX_DYNAMIC_LIGHTS - count, viewer, gState->fireTime);
     Scene_SetDynamicLights(lights, count);
 }
 
@@ -486,42 +495,65 @@ static void UpdateGrassPushers(const Character* ch)
     tSetGrassPushers(pushers, count);
 }
 
-void Gameplay_Update(f32 dt)
+void Game_Update(f32 dt)
 {
-    gFrameTime = Minf32(dt, 0.1f);
+    gState->frameTime = Minf32(dt, 0.1f);
     Foliage_UpdateTreeCuts();
     Debris_Update(dt);
     HitShake_Update(dt);
     for (s32 i = 0; i < NumModels; i++)
-        if (loadedModels[i]) OnObjectLoaded(i);
+        if (gState->loadedModels[i]) OnObjectLoaded(i);
     
-    Gameplay* gp = &g_Gameplay;
+    Gameplay* gp = &gState->game;
     Entity* character = RenderSet_GetEntity(&gp->scene->skinnedSet, gp->character.entity);
     if (character == NULL) { UpdateGrassPushers(NULL); return; }
     Character* ch = &gp->character;
     
-    CharacterUI(ch, &g_Gameplay);
-    HandleInputs(ch, &g_Gameplay);
+    CharacterUI(ch, &gState->game);
+    HandleInputs(ch, &gState->game);
     
-    CharacterMovement(&g_Gameplay, character, dt);
-    Harvest_Update(&g_Gameplay, dt);
+    CharacterMovement(&gState->game, character, dt);
+    Harvest_Update(&gState->game, dt);
     UpdateGrassPushers(ch);
 
     // DynamicMover_Draw(&ch->mover);
     // GizmoSetLineWidth(0.02f);
     // GizmoDrawCapsuleAt(B3VecTov128f(ch->position), VecGetY(ch->size), VecGetZ(ch->size), 0xFF0000FFu);
-    // DebugLight(&g_Gameplay, character);
+    // DebugLight(&gState->game, character);
 }
 
-void Gameplay_Destroy()
+bool Game_Busy(void)
 {
-    SceneManager* sm = GetSceneManager();
-    sm->OpenEvent.numAction = sm->BeforeDestroyEvent.numAction = 0;
+    return SDL_GetAtomicInt(&gState->pendingLoads) != 0;
+}
 
-    ResetBoneReadback(&g_Gameplay);
+// the tool table is code, apply it again and keep what is spawned
+void Game_Reload(void)
+{
+    Gameplay* gp = &gState->game;
+    EntityID ids[NumTools - 1];
+    u32 numEntity[NumTools - 1];
+    for (u32 i = 0; i < NumTools - 1; i++)
+    {
+        ids[i] = gp->tools[i].id;
+        numEntity[i] = gp->tools[i].numEntity;
+    }
+    Tools_Init(gp->tools);
+    for (u32 i = 0; i < NumTools - 1; i++)
+    {
+        gp->tools[i].id = ids[i];
+        gp->tools[i].numEntity = numEntity[i];
+    }
+    if (gp->character.entity != INVALID_ENTITY && gp->character.bundle)
+        Tools_LoadSockets(gp->tools, gp->character.bundle, gp->character.scale);
+}
+
+void Game_Destroy(void)
+{
+    ResetBoneReadback(&gState->game);
     for (u32 i = 0; i < BONE_READBACK_COUNT; i++)
     {
-        if (g_Gameplay.boneTransfer[i]) SDL_ReleaseGPUTransferBuffer(g_GPUDevice, g_Gameplay.boneTransfer[i]);
-        g_Gameplay.boneTransfer[i] = NULL;
+        if (gState->game.boneTransfer[i]) SDL_ReleaseGPUTransferBuffer(g_GPUDevice, gState->game.boneTransfer[i]);
+        gState->game.boneTransfer[i] = NULL;
     }
 }

@@ -37,7 +37,6 @@ typedef struct GeometryCounts_
     u32 surface, skinned, indices;
 } GeometryCounts;
 
-extern Graphics gGFX;
 
 static u32 gNumChecks;
 static u32 gNumFailures;

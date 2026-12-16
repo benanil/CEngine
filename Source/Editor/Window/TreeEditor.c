@@ -17,7 +17,6 @@
 #define TREE_PREVIEW_COUNT   3u
 #define TREE_PREVIEW_SPACING 40.0f
 
-extern Camera g_Camera;
 
 static struct
 {
