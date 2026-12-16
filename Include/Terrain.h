@@ -77,6 +77,8 @@ typedef enum HarvestTarget_
 } HarvestTarget;
 
 // snapshot of one placed foliage object, invalid after the next foliage change
+#define DEBRIS_INVALID_SET (~0u) // FoliageInstance.debrisSet of a type that cannot shatter
+
 typedef struct FoliageInstance_
 {
     Entity entity;

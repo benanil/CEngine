@@ -12,6 +12,7 @@
 #include "Include/Memory.h"
 #include "Include/Platform.h"
 #include "Include/Physics.h"
+#include "Include/Terrain.h" // DEBRIS_INVALID_SET
 
 #define SCRIPT_MAX_BLOCKS 64u
 #define SCRIPT_MAX_NAME   48u
@@ -119,7 +120,7 @@ static void UpdateScripts(f32 dt)
 
 #if defined(AX_HOT_RELOAD)
 
-#define SCRIPT_SOURCE_DIR  "Source/Gameplay"
+#define SCRIPT_SOURCE_DIR  CENGINE_GAMEPLAY_DIR // of CMakeLists.txt
 #define SCRIPT_COPY_DIR    "Cache/Scripts"
 #define SCRIPT_POLL_MS     500u
 // old modules are never unloaded, the engine keeps pointers into them (names, titles, paths)
@@ -283,7 +284,7 @@ void Script_Poll(void)
     SDL_Time time = FileTime(gDllPath);
     bool stable = time == gDllSeen;
     gDllSeen = time;
-    if (!time || time == gDllTime || !stable || gModule->busy()) return;
+    if (!time || time == gDllTime || !stable || (gModule->busy && gModule->busy())) return;
 
     gDllTime = time;
     if (gNumLoads >= SCRIPT_MAX_LOADS)
@@ -293,7 +294,7 @@ void Script_Poll(void)
     }
     if (!LoadModule()) return;
 
-    gModule->reload();
+    if (gModule->reload) gModule->reload();
     for (u32 i = 0; gModule->scripts[i]; i++)
         if (gScriptBlocks[i]->started && gModule->scripts[i]->reload)
             gModule->scripts[i]->reload(gScriptBlocks[i]->data);
@@ -307,25 +308,6 @@ static void StopCompiler(void)
     SDL_DestroyProcess(gCompiler);
     gCompiler = NULL;
 }
-
-// Terrain and the self test call these gameplay functions directly
-u32 Debris_RegisterSet(u32 bundleIdx, const MeshBuilder* pieces, u32 numPieces)
-{
-    return gModule->debrisRegisterSet(bundleIdx, pieces, numPieces);
-}
-
-void Debris_Spawn(u32 setId, const Entity* source, float3 hitPoint, float3 hitDir)
-{
-    gModule->debrisSpawn(setId, source, hitPoint, hitDir);
-}
-
-void Debris_Update(f32 dt) { gModule->debrisUpdate(dt); }
-u32  Debris_NumBursts(void) { return gModule->debrisNumBursts(); }
-void Debris_Reset(void) { gModule->debrisReset(); }
-void Debris_Destroy(void) { gModule->debrisDestroy(); }
-
-void HitShake_Start(const FoliageInstance* instance, float3 dir) { gModule->hitShakeStart(instance, dir); }
-void HitShake_Update(f32 dt) { gModule->hitShakeUpdate(dt); }
 
 #else // static link
 
@@ -342,23 +324,32 @@ bool* Script_AutoCompile(void) { static bool off; return &off; }
 //------------------------------------------------------------------------
 // engine events, registered here so they never point into a module
 
-static void HostOpenScene(void* ctx, void* scene) { gModule->openScene(ctx, scene); }
-static void HostBeforeDestroyScene(void* ctx, void* scene) { gModule->beforeDestroyScene(ctx, scene); }
-static void HostAfterPhysics(void* ctx, void* unused) { gModule->afterPhysics(ctx, unused); }
+static void HostOpenScene(void* ctx, void* scene) { if (gModule->openScene) gModule->openScene(ctx, scene); }
+static void HostBeforeDestroyScene(void* ctx, void* scene) { if (gModule->beforeDestroyScene) gModule->beforeDestroyScene(ctx, scene); }
+static void HostAfterPhysics(void* ctx, void* unused) { if (gModule->afterPhysics) gModule->afterPhysics(ctx, unused); }
 
 void Gameplay_Update(f32 dt)
 {
-    gModule->update(dt);
+    if (gModule->update) gModule->update(dt);
     UpdateScripts(dt);
 }
 
-void Gameplay_UpdateBones(void) { gModule->updateBones(); }
-void Gameplay_UseBones(void) { gModule->useBones(); }
+void Gameplay_UpdateBones(void) { if (gModule->updateBones) gModule->updateBones(); }
+void Gameplay_UseBones(void) { if (gModule->useBones) gModule->useBones(); }
+
+u32 Gameplay_RegisterDebrisSet(u32 bundleIdx, const MeshBuilder* pieces, u32 numPieces)
+{
+    return gModule->debrisRegisterSet ? gModule->debrisRegisterSet(bundleIdx, pieces, numPieces) : DEBRIS_INVALID_SET;
+}
+
+void Gameplay_ResetDebris(void) { if (gModule->debrisReset) gModule->debrisReset(); }
+void Gameplay_DestroyDebris(void) { if (gModule->debrisDestroy) gModule->debrisDestroy(); }
+void Gameplay_SelfTest(ScriptCheckFn check) { if (gModule->selfTest) gModule->selfTest(check); }
 
 bool Gameplay_Init(void)
 {
     if (!StartModule()) return false;
-    gModule->init();
+    if (gModule->init) gModule->init();
     return true;
 }
 
@@ -368,7 +359,7 @@ void Gameplay_InitEvents(void)
     EventAdd(&sm->OpenEvent, HostOpenScene, NULL);
     EventAdd(&sm->BeforeDestroyEvent, HostBeforeDestroyScene, NULL);
     Physics_AddOnAfterUpdateEvent(HostAfterPhysics, NULL);
-    gModule->initDevice();
+    if (gModule->initDevice) gModule->initDevice();
 }
 
 void Gameplay_Destroy(void)
@@ -380,5 +371,5 @@ void Gameplay_Destroy(void)
     for (u32 i = 0; gModule->scripts[i]; i++)
         if (gScriptBlocks[i]->started && gModule->scripts[i]->stop)
             gModule->scripts[i]->stop(gScriptBlocks[i]->data);
-    gModule->destroy();
+    if (gModule->destroy) gModule->destroy();
 }

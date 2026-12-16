@@ -83,6 +83,10 @@ Install a C/C++ toolchain and CMake 3.16+.
 Recomended way is using blender:
 we need one mesh with skin and mesh, the other animations don't have to have skin. first import skinned mesh to blender, import first animation to blender rename the animation from mixamo.com to whatever click to main skin armature node then open action editor click 3 dots at the left of the "+ new" then click to newly added animation then "Action" "Push Down Action" you have to see that animation below NLA Tracks export the animation Transform.+yUp : uncheck
 
+## Gameplay
+`Source/Gameplay` is a small template module, see its [README](Source/Gameplay/README.md). To build your own
+gameplay, clone your repository to `Source/Game` (git ignored), CMake picks it up.
+
 ## How to Compile
 python 3.9 and above
 ```bash

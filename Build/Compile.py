@@ -593,7 +593,7 @@ def free_gameplay_pdb(build_dir: Path) -> None:
                 print("[WARNING] {} is locked".format(pdb))
 
 
-# Source/Gameplay only, the running engine calls this (Source/ScriptHost.c)
+# the gameplay module only, the running engine calls this (Source/ScriptHost.c)
 def build_scripts(build_dir: Path) -> int:
     env = cached_msvc_env(build_dir)
     free_gameplay_pdb(build_dir)

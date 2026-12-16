@@ -294,19 +294,34 @@ endif()
 
 # ---------------------------------------------------------------------------------------------
 # Gameplay and native C scripts (Include/Script.h), new files are picked up by the next build
-# CENGINE_HOT_RELOAD: Source/Gameplay becomes Gameplay.dll, the running engine rebuilds and swaps it.
+# the gameplay folder: Source/Gameplay is the template. a repository cloned to Source/Game (git ignored)
+# replaces it, -DCENGINE_GAMEPLAY_DIR=path picks any other folder
+# CENGINE_HOT_RELOAD: the gameplay becomes Gameplay.dll, the running engine rebuilds and swaps it.
 # off: linked into the executable. use off for shipping builds
 if(WIN32 AND NOT ANDROID AND NOT EMSCRIPTEN)
     set(CENGINE_HOT_RELOAD_DEFAULT ON)
 else()
     set(CENGINE_HOT_RELOAD_DEFAULT OFF)
 endif()
-option(CENGINE_HOT_RELOAD "Build Source/Gameplay as a hot reloadable dll (Windows)" ${CENGINE_HOT_RELOAD_DEFAULT})
+option(CENGINE_HOT_RELOAD "Build the gameplay as a hot reloadable dll (Windows)" ${CENGINE_HOT_RELOAD_DEFAULT})
 
-file(GLOB_RECURSE CENGINE_GAMEPLAY_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Source/Gameplay/*.c")
+set(CENGINE_GAMEPLAY_DIR "" CACHE PATH "gameplay sources, empty: Source/Game when it has a module, else Source/Gameplay")
+# watched so that cloning or removing Source/Game reconfigures
+file(GLOB CENGINE_GAME_PROBE CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Source/Game/GameplayModule.c")
+if(CENGINE_GAMEPLAY_DIR)
+    get_filename_component(CENGINE_GAMEPLAY_PATH "${CENGINE_GAMEPLAY_DIR}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+elseif(CENGINE_GAME_PROBE)
+    set(CENGINE_GAMEPLAY_PATH "${CMAKE_SOURCE_DIR}/Source/Game")
+else()
+    set(CENGINE_GAMEPLAY_PATH "${CMAKE_SOURCE_DIR}/Source/Gameplay")
+endif()
+file(RELATIVE_PATH CENGINE_GAMEPLAY_RELATIVE "${CMAKE_SOURCE_DIR}" "${CENGINE_GAMEPLAY_PATH}")
+message(STATUS "CEngine gameplay: ${CENGINE_GAMEPLAY_RELATIVE}")
+
+file(GLOB_RECURSE CENGINE_GAMEPLAY_SOURCES CONFIGURE_DEPENDS "${CENGINE_GAMEPLAY_PATH}/*.c")
 
 # every Scripts/Name.c defines Script_Name, the registry lists them
-file(GLOB CENGINE_SCRIPTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Source/Gameplay/Scripts/*.c")
+file(GLOB CENGINE_SCRIPTS CONFIGURE_DEPENDS "${CENGINE_GAMEPLAY_PATH}/Scripts/*.c")
 set(CENGINE_SCRIPT_DECLS "")
 set(CENGINE_SCRIPT_LIST "")
 foreach(script ${CENGINE_SCRIPTS})
@@ -315,7 +330,7 @@ foreach(script ${CENGINE_SCRIPTS})
     string(APPEND CENGINE_SCRIPT_LIST "    &Script_${name},\n")
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/ScriptRegistry.gen.c" CONTENT
-"// written by CMakeLists.txt from Source/Gameplay/Scripts
+"// written by CMakeLists.txt from @CENGINE_GAMEPLAY_RELATIVE@/Scripts
 #include \"Include/Script.h\"
 @CENGINE_SCRIPT_DECLS@
 const ScriptDesc* const gScriptRegistry[] = {
@@ -574,7 +589,8 @@ endif()
 if(CENGINE_HOT_RELOAD)
     # the dll imports the engine functions from the executable, engine data needs AX_ENGINE_DATA
     set_target_properties(${EXECUTABLE_NAME} PROPERTIES ENABLE_EXPORTS ON WINDOWS_EXPORT_ALL_SYMBOLS ON)
-    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE AX_HOT_RELOAD=1 CENGINE_BUILD_DIR="${CMAKE_BINARY_DIR}")
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE AX_HOT_RELOAD=1 CENGINE_BUILD_DIR="${CMAKE_BINARY_DIR}"
+        CENGINE_GAMEPLAY_DIR="${CENGINE_GAMEPLAY_RELATIVE}")
 
     add_library(Gameplay SHARED ${CENGINE_GAMEPLAY_SOURCES})
     target_compile_definitions(Gameplay PRIVATE AX_SCRIPT_MODULE=1

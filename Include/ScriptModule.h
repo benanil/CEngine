@@ -4,10 +4,10 @@
 #include "Include/Script.h"
 #include "Include/AssetManager.h"
 #include "Include/Scene.h"
-#include "Include/Terrain.h"
 
-// everything the engine calls in Source/Gameplay goes through this table, so it can be swapped.
-// only ScriptHost.c and GameplayModule.c include it
+// everything the engine calls in the gameplay goes through this table, so it can be swapped.
+// only ScriptHost.c and GameplayModule.c include it.
+// states and scripts are required, every function may be NULL
 typedef struct ScriptModule_
 {
     const ScriptState* const* states;  // NULL terminated
@@ -25,14 +25,11 @@ typedef struct ScriptModule_
     void (*reload)(void);
     bool (*busy)(void); // a worker thread runs module code, do not swap yet
 
+    // see the Gameplay_ functions of the same names in Include/Script.h
     u32  (*debrisRegisterSet)(u32 bundleIdx, const MeshBuilder* pieces, u32 numPieces);
-    void (*debrisSpawn)(u32 setId, const Entity* source, float3 hitPoint, float3 hitDir);
-    void (*debrisUpdate)(f32 dt);
-    u32  (*debrisNumBursts)(void);
     void (*debrisReset)(void);
     void (*debrisDestroy)(void);
-    void (*hitShakeStart)(const FoliageInstance* instance, float3 dir);
-    void (*hitShakeUpdate)(f32 dt);
+    void (*selfTest)(ScriptCheckFn check);
 } ScriptModule;
 
 typedef const ScriptModule* (*ScriptModuleGetFn)(void);

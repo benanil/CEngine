@@ -14,7 +14,7 @@
 #include "Include/Terrain.h"
 #include "Include/Random.h"
 #include "Include/Algorithm.h"
-#include "Source/Gameplay/Debris.h"
+#include "Include/Script.h"
 #include "Source/Terrain/TerrainInternal.h"
 #include "Include/Profiler.h"
 
@@ -263,7 +263,7 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex)
         Range pieceRange = set->bundlePrimRange[Scene_BundleRenderIdx(&gFoliage.scene, piecesIdx)];
         for (u32 g = pieceRange.start; g < pieceRange.start + pieceRange.count; g++)
             set->primitiveGroups[g].materialIndex = material;
-        debrisSet = Debris_RegisterSet(piecesIdx, meshes.pieces, meshes.pieceCount);
+        debrisSet = Gameplay_RegisterDebrisSet(piecesIdx, meshes.pieces, meshes.pieceCount);
     }
     else AX_WARN("rock pieces add failed");
 
@@ -696,7 +696,7 @@ void Foliage_Destroy()
     }
     for (u32 i = 0; i < gFoliage.numTypes; i++)
         if (gFoliage.types[i].hull) b3DestroyHull(gFoliage.types[i].hull);
-    Debris_Destroy();
+    Gameplay_DestroyDebris();
     Scene_Destroy(&gFoliage.scene);
     MemSet(&gFoliage, 0, sizeof(gFoliage));
 }
@@ -1019,7 +1019,7 @@ static void DiscardPendingFoliage(void)
 void Foliage_ClearEntities()
 {
     DiscardPendingFoliage();
-    Debris_Reset();
+    Gameplay_ResetDebris();
     RenderSet_ClearEntities(&gFoliage.scene.surfaceSet);
 }
 

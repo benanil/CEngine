@@ -7,8 +7,7 @@
 #include "Include/Graphics.h"
 #include "Include/Terrain.h"
 #include "Source/Terrain/TerrainInternal.h"
-#include "Source/Gameplay/Debris.h"
-#include "Source/Gameplay/HitShake.h"
+#include "Include/Script.h"
 #include "Include/Physics.h"
 #include "Include/Particles.h"
 #include "Include/FileSystem.h"
@@ -358,7 +357,6 @@ static void TestRockBreaking(void)
     Scene* scene = GetActiveScene();
     FoliageInstance rock;
     if (!CHECK(FindRock(&rock))) return;
-    CHECK(rock.debrisSet != DEBRIS_INVALID_SET);
 
     const RenderSet* set = &Foliage_GetScene()->surfaceSet;
     u32 withKey;
@@ -378,41 +376,9 @@ static void TestRockBreaking(void)
     Physics_OverlapCapsule(above, center, 0.1f, PhysBit_Foliage, &touch); // swept
     CHECK(touch.numFoliage > 0u);
 
-    // a hit shake moves the object and ends exactly at the rest transform, also when restarted
-    HitShake_Start(&rock, (float3){ 1.0f, 0.0f, 0.0f });
-    HitShake_Update(HIT_SHAKE_DURATION * 0.1f);
-    FoliageInstance shaken;
-    CHECK(Foliage_FindInstance(rock.sparseIdx, &shaken) && shaken.entity.scale != rock.entity.scale);
-    HitShake_Start(&shaken, (float3){ 0.0f, 0.0f, 1.0f });
-    HitShake_Update(HIT_SHAKE_DURATION);
-    CHECK(Foliage_FindInstance(rock.sparseIdx, &shaken) && shaken.entity.scale == rock.entity.scale);
-    CHECK(Vec3Get(shaken.entity.position).x == Vec3Get(rock.entity.position).x);
-    HitShake_Start(&rock, (float3){ 1.0f, 0.0f, 0.0f });
     Foliage_RemoveInstance(&rock);
-    HitShake_Update(0.01f); // object gone while shaking
     CHECK(CountRocks(rock.key, &withKey) == numRocks - 1u && withKey == 0u);
-
-    u32 numEntities = set->numEntities;
-    float3 point = EntityGetPos(&rock.entity);
-    Debris_Spawn(rock.debrisSet, &rock.entity, point, (float3){ 1.0f, 0.0f, 0.0f });
-    CHECK(Debris_NumBursts() == 1u);
-    CHECK(set->numEntities > numEntities + 1u);
-    for (u32 i = 0; i < 60; i++)
-    {
-        Physics_Update(scene, 1.0f / 60.0f);
-        Debris_Update(1.0f / 60.0f);
-    }
-    Debris_Update(DEBRIS_SOLID_TIME);
-    CHECK(Debris_NumBursts() == 1u);
-    Debris_Update(DEBRIS_FADE_TIME);
-    CHECK(Debris_NumBursts() == 0u && set->numEntities == numEntities);
-
-    for (u32 i = 0; i < DEBRIS_MAX_BURSTS + 3u; i++)
-        Debris_Spawn(rock.debrisSet, &rock.entity, point, (float3){ 0.0f, 0.0f, 1.0f });
-    CHECK(Debris_NumBursts() == DEBRIS_MAX_BURSTS);
-    Debris_Update(DEBRIS_SOLID_TIME + DEBRIS_FADE_TIME);
-    CHECK(Debris_NumBursts() == 0u && set->numEntities == numEntities);
-    CHECK(RenderSet_Validate(set, "debris"));
+    CHECK(RenderSet_Validate(set, "breaking"));
 
     // a full foliage rebuild must not bring the broken rock back
     for (u32 i = 0; i < Foliage_NumTypes(); i++)
@@ -444,10 +410,6 @@ static void TestFoliageUploadRequest(void)
     set->layoutDirty = 0;
     RenderSet_CompactEntities(set); // nothing left to compact, so no gpu upload is requested
     CHECK(set->layoutDirty == 0);
-    set->layoutDirty = 0;
-    Debris_Spawn(rock.debrisSet, &rock.entity, EntityGetPos(&rock.entity), (float3){ 1.0f, 0.0f, 0.0f });
-    CHECK(set->layoutDirty != 0);
-    Debris_Update(DEBRIS_SOLID_TIME + DEBRIS_FADE_TIME);
 }
 
 // every placed object has to be found back from nothing but its sparse id and position
@@ -482,13 +444,14 @@ static void TestFoliageWorld(void)
 
     SDL_Log("SELFTEST foliage lookup");
     TestFoliageLookup();
+    SDL_Log("SELFTEST gameplay");
+    Gameplay_SelfTest(SelfTestCheck); // first, it needs the rocks the tests below remove
     SDL_Log("SELFTEST rock breaking");
     TestRockBreaking();
     SDL_Log("SELFTEST foliage upload request");
     TestFoliageUploadRequest();
 
     Terrain_DeleteWorld();
-    CHECK(Debris_NumBursts() == 0u);
 }
 
 static void TestTerrainFiles(void)

@@ -61,3 +61,6 @@ __pycache__/
 # baked texture page dumps (TextureSystem_SaveBakedClass): per platform editor cache, regenerated on load.
 # big scenes reach 500+ MB, past the GitHub file limit. the ones already in the repo stay tracked
 *.ctex
+
+# private gameplay repository, cloned here (see Source/Gameplay/README.md)
+/Source/Game/
