@@ -36,7 +36,7 @@
 #define FALL_LIFT            0.08f  // m the trunk body sits above the cut, clear of the stump collider
 #define FALL_MAX_RISE        1.5f   // m/s, a trunk never moves up faster than this, stops depenetration launches
 #define FALL_MAX_SPEED       4.0f   // m/s
-#define FALL_MAX_SPIN        1.5f   // rad/s
+#define FALL_MAX_SPIN        1.0f   // rad/s
 #define FALL_HIT_MARGIN      0.2f   // extra reach of the axe against a trunk
 #define FALL_RESTITUTION     0.75f
 #define FALL_LAND_SPEED      3.0f   // m/s velocity change that counts as landing

@@ -471,10 +471,11 @@ static void T_SkinnedMultiPrim(void)
     InitTestSet(&s, true, 64, 8, 2);
     u32 b = RenderSet_AddSceneBundle(&s, skinned, 0);
     CHECK_EQ(b, 0);
+    // every primitive keeps its own bind pose bounds (MakeFlat: +-1, +-2)
     for (u32 g = 1; g <= 2; g++)
     {
-        CHECK(VecGetX(s.primitiveGroups[g].aabbMin) == VecGetX(s.primitiveGroups[1].aabbMin));
-        CHECK(VecGetX(s.primitiveGroups[g].aabbMax) == VecGetX(s.primitiveGroups[1].aabbMax));
+        CHECK(VecGetX(s.primitiveGroups[g].aabbMin) == -(f32)g);
+        CHECK(VecGetX(s.primitiveGroups[g].aabbMax) == (f32)g);
     }
     Entity roots[2] = { MakeRoot(100.0f), MakeRoot(200.0f) };
     SparseData* r = RenderSet_AddSceneArray(&s, b, roots, 2, true);
