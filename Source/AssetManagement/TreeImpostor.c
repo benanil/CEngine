@@ -1,28 +1,26 @@
-// Tree impostor: the lod 0 tree rendered on the cpu from three sides into an atlas, drawn as crossed planes.
-// the views are split into bands of rows that rasterize in parallel (Include/SoftRaster.h). cpu, not gpu: it runs
-// on loader threads, the basis compressor wants the pixels, and web and android load the atlas the desktop baked
+// Tree impostor: the lod 0 tree rendered from three sides into a color and a normal atlas, drawn as crossed
+// planes. the desktop bakes the atlases on the gpu (Include/MeshCapture.h) when the tree or its textures changed,
+// web and android load what the desktop baked
 #include "TreeGenInternal.h"
-#include "Include/ParallelFor.h"
-#include "Include/SoftRaster.h"
+#include "Include/MeshCapture.h"
+#include "Include/GPUDevice.h"
+#include "Include/FileSystem.h"
+#include "Include/String.h"
+#include "Include/Random.h"
 #include "Extern/stb/stb_image.h"
 
-#define IMPOSTOR_BANDS     8u   // row bands of a view, the parallel work items with the views
-#define IMPOSTOR_CAPTURE   (TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_SUPER)
+#include <SDL3/SDL_filesystem.h>
 
-typedef struct ImpostorCapture_
+#define IMPOSTOR_SUPER      4u   // per side
+#define IMPOSTOR_DILATE     3u   // pixels of color around the silhouette, the mips average it in
+#define IMPOSTOR_VERSION    1u   // bump when the bake itself changes, the atlases are then rendered again
+#define IMPOSTOR_ALPHA_CUT  0.5f // of the leaf textures
+#define IMPOSTOR_WIDTH      (TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS)
+
+typedef struct ImpostorFrame_
 {
-    u32* color[TREE_IMPOSTOR_VIEWS]; // rgb of covered samples, alpha 255
-    f32* depth[TREE_IMPOSTOR_VIEWS];
-    u32  average[TREE_IMPOSTOR_VIEWS]; // color of empty texels, so mips do not bleed dark edges
-    const TreePart* bark;            // NULL for a bare tree
-    const TreePart* leaves;
-    RasterTexture barkTexture, leafTexture; // texels NULL when the load failed
-    f32  barkTint[3];
-    f32  radius, bottom, top;
-    u32* atlas;
-} ImpostorCapture;
-
-static const f32 white[3] = { 1.0f, 1.0f, 1.0f };
+    f32 radius, bottom, top;
+} ImpostorFrame;
 
 static float3 ViewRight(u32 view)
 {
@@ -36,99 +34,7 @@ static float3 ViewForward(u32 view)
     return (float3){ -Sin(angle), 0.0f, Cos(angle) };
 }
 
-static RasterTarget ViewTarget(const ImpostorCapture* capture, u32 view)
-{
-    return (RasterTarget){ capture->color[view], capture->depth[view], IMPOSTOR_CAPTURE, IMPOSTOR_CAPTURE };
-}
-
-static void RasterPart(const ImpostorCapture* capture, u32 view, s32 rowBegin, s32 rowEnd, const TreePart* part,
-                       const RasterTexture* texture, const f32 tint[3])
-{
-    if (!texture->texels) return;
-    RasterTarget target = ViewTarget(capture, view);
-    float3 right = ViewRight(view), forward = ViewForward(view);
-    f32 size = (f32)IMPOSTOR_CAPTURE;
-    f32 bottom = capture->bottom, top = capture->top, radius = capture->radius;
-    for (u32 i = 0; i + 2u < part->lodIndices[0]; i += 3u)
-    {
-        RasterVertex vertices[3] = { 0 };
-        f32 shade = 0.0f;
-        for (u32 k = 0; k < 3u; k++)
-        {
-            u32 v = part->indices[i + k];
-            float3 pos = part->positions[v];
-            vertices[k].position.x = (F3Dot(pos, right) / (2.0f * radius) + 0.5f) * size;
-            vertices[k].position.y = (top - pos.y) / (top - bottom) * size;
-            vertices[k].position.z = F3Dot(pos, forward);
-            vertices[k].uv = part->texCoords[v];
-            shade += part->colors ? (f32)(part->colors[v] & 0xFFu) * (1.0f / (255.0f * 3.0f)) : 1.0f / 3.0f;
-        }
-        RasterMaterial material = {
-            .tint     = VecMulf(VecSetR(tint[0], tint[1], tint[2], 0.0f), shade), // linear, like the shade
-            .texture  = texture,
-            .alphaCut = 128u,
-            .linear   = true
-        };
-        Raster_Triangle(&target, rowBegin, rowEnd, vertices, &material);
-    }
-}
-
-// one work item is a band of supersampled rows of one view
-static void RasterBands(u32 begin, u32 end, void* userData)
-{
-    const ImpostorCapture* capture = (const ImpostorCapture*)userData;
-    u32 rows = IMPOSTOR_CAPTURE / IMPOSTOR_BANDS;
-    for (u32 item = begin; item < end; item++)
-    {
-        u32 view = item / IMPOSTOR_BANDS;
-        s32 rowBegin = (s32)((item % IMPOSTOR_BANDS) * rows);
-        s32 rowEnd = rowBegin + (s32)rows;
-        RasterTarget target = ViewTarget(capture, view);
-        Raster_Clear(&target, (u32)rowBegin, (u32)rowEnd);
-        if (capture->bark) RasterPart(capture, view, rowBegin, rowEnd, capture->bark, &capture->barkTexture, capture->barkTint);
-        RasterPart(capture, view, rowBegin, rowEnd, capture->leaves, &capture->leafTexture, white);
-    }
-}
-
-static u32 AverageColor(const u32* color)
-{
-    v128f sum = VecZero();
-    u32 covered = 0u;
-    for (u32 i = 0; i < IMPOSTOR_CAPTURE * IMPOSTOR_CAPTURE; i++)
-    {
-        if (!(color[i] >> 24u)) continue;
-        sum = VecAdd(sum, UnpackColor4Uint(color[i]));
-        covered++;
-    }
-    return PackColor4PtrToUintV(VecMulf(sum, 1.0f / (f32)Maxu32(covered, 1u))) & 0x00FFFFFFu;
-}
-
-// box filters a band of atlas rows of one view. alpha is the coverage
-static void ResolveBands(u32 begin, u32 end, void* userData)
-{
-    const ImpostorCapture* capture = (const ImpostorCapture*)userData;
-    u32 rows = TREE_IMPOSTOR_SIZE / IMPOSTOR_BANDS;
-    for (u32 item = begin; item < end; item++)
-    {
-        u32 view = item / IMPOSTOR_BANDS;
-        u32 rowBegin = (item % IMPOSTOR_BANDS) * rows;
-        Raster_Resolve(capture->color[view], IMPOSTOR_CAPTURE, TREE_IMPOSTOR_SUPER, TREE_IMPOSTOR_SIZE, rowBegin,
-                       rowBegin + rows, capture->average[view], capture->atlas + view * TREE_IMPOSTOR_SIZE,
-                       TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS);
-    }
-}
-
-static RasterTexture LoadTexture(const char* path)
-{
-    RasterTexture texture = { 0 };
-    s32 channels = 0;
-    texture.texels = stbi_load(path, &texture.width, &texture.height, &channels, 4);
-    if (!texture.texels) AX_WARN("impostor texture load failed: %s", path);
-    return texture;
-}
-
-void BuildImpostor(TreePart* impostor, u32* atlas, const TreePart* bark, const char* barkPath, const f32 barkTint[3],
-                   const TreePart* leaves, const char* leafPath, float3 mn, float3 mx)
+static ImpostorFrame FrameOf(const TreePart* leaves, float3 mn, float3 mx)
 {
     // furthest leaf from the trunk axis, every view direction has to fit it
     f32 radiusSqr = 1.0e-4f;
@@ -137,31 +43,13 @@ void BuildImpostor(TreePart* impostor, u32* atlas, const TreePart* bark, const c
         float3 p = leaves->positions[v];
         radiusSqr = Maxf32(radiusSqr, p.x * p.x + p.z * p.z);
     }
+    return (ImpostorFrame){ Sqrtf(radiusSqr), mn.y, Maxf32(mx.y, mn.y + 0.01f) };
+}
 
-    ImpostorCapture capture = {
-        .bark   = bark,
-        .leaves = leaves,
-        .radius = Sqrtf(radiusSqr),
-        .bottom = mn.y,
-        .top    = Maxf32(mx.y, mn.y + 0.01f),
-        .atlas  = atlas
-    };
-    for (u32 c = 0; c < 3u; c++) capture.barkTint[c] = barkTint[c];
-    for (u32 view = 0; view < TREE_IMPOSTOR_VIEWS; view++)
-    {
-        capture.color[view] = (u32*)TreeAlloc(sizeof(u32) * IMPOSTOR_CAPTURE * IMPOSTOR_CAPTURE);
-        capture.depth[view] = (f32*)TreeAlloc(sizeof(f32) * IMPOSTOR_CAPTURE * IMPOSTOR_CAPTURE);
-    }
-    // loaded once, the bands only read them
-    if (bark) capture.barkTexture = LoadTexture(barkPath);
-    capture.leafTexture = LoadTexture(leafPath);
-
-    ParallelFor(TREE_IMPOSTOR_VIEWS * IMPOSTOR_BANDS, 1u, RasterBands, &capture);
-    for (u32 view = 0; view < TREE_IMPOSTOR_VIEWS; view++) capture.average[view] = AverageColor(capture.color[view]);
-    ParallelFor(TREE_IMPOSTOR_VIEWS * IMPOSTOR_BANDS, 1u, ResolveBands, &capture);
-
-    if (capture.barkTexture.texels) stbi_image_free((void*)capture.barkTexture.texels);
-    if (capture.leafTexture.texels) stbi_image_free((void*)capture.leafTexture.texels);
+void BuildImpostor(TreePart* impostor, const TreePart* leaves, float3 mn, float3 mx)
+{
+    ImpostorFrame frame = FrameOf(leaves, mn, mx);
+    impostor->tangents = (float3*)TreeAlloc(sizeof(float3) * impostor->maxVertices); // for the normal atlas
 
     // lod 0 and 1 draw nothing
     AppendDegenerate(impostor);
@@ -177,15 +65,14 @@ void BuildImpostor(TreePart* impostor, u32* atlas, const TreePart* bark, const c
             // 0 bottom left, 1 bottom right, 2 top right, 3 top left
             f32 side = (k == 1u || k == 2u) ? 1.0f : -1.0f;
             bool upper = k >= 2u;
-            float3 p = F3MulF(right, side * capture.radius);
-            p.y = upper ? capture.top : mn.y;
+            float3 p = F3MulF(right, side * frame.radius);
+            p.y = upper ? frame.top : mn.y;
             impostor->positions[first + k] = p;
-            // rounded like the canopy so the planes are not lit flat
-            float3 rounded = F3MulF(right, side * 0.6f);
-            rounded.y = upper ? 1.0f : 0.3f;
-            impostor->normals[first + k] = F3NormSafe(rounded);
+            // the plane's own frame: the normal atlas holds the canopy normals in it
+            impostor->normals[first + k] = ViewForward(view);
+            impostor->tangents[first + k] = right;
             // half a texel inside the view, so the neighbours do not bleed in
-            f32 inset = 0.5f / (f32)(TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS);
+            f32 inset = 0.5f / (f32)IMPOSTOR_WIDTH;
             f32 u = ((f32)view + (side > 0.0f ? 1.0f : 0.0f)) / (f32)TREE_IMPOSTOR_VIEWS - side * inset;
             impostor->texCoords[first + k] = (float2){ u, upper ? 0.0f : 1.0f };
             impostor->colors[first + k] = 0xFFFFFFFFu;
@@ -194,4 +81,189 @@ void BuildImpostor(TreePart* impostor, u32* atlas, const TreePart* bark, const c
         AppendQuadIndices(impostor, first);
     }
     impostor->lodIndices[2] = 6u * TREE_IMPOSTOR_VIEWS;
+}
+
+//------------------------------------------------------------------------
+// bake
+
+static u64 HashBytes(u64 hash, const void* data, size_t size)
+{
+    const u8* bytes = (const u8*)data;
+    size_t words = size / 4u;
+    for (size_t i = 0; i < words; i++)
+    {
+        u32 word;
+        MemCopy(&word, bytes + i * 4u, 4u);
+        hash = (hash ^ word) * 0x100000001B3ull;
+    }
+    return hash;
+}
+
+static u64 HashFile(u64 hash, const char* path)
+{
+    SDL_PathInfo info = { 0 };
+    SDL_GetPathInfo(path, &info);
+    hash = HashBytes(hash, &info.modify_time, sizeof(info.modify_time));
+    u32 name = StringToHash(path, 5381u);
+    return HashBytes(hash, &name, sizeof(name));
+}
+
+static u64 HashPart(u64 hash, const TreePart* part)
+{
+    hash = HashBytes(hash, part->positions, sizeof(float3) * part->numVertices);
+    hash = HashBytes(hash, part->normals, sizeof(float3) * part->numVertices);
+    hash = HashBytes(hash, part->texCoords, sizeof(float2) * part->numVertices);
+    if (part->colors) hash = HashBytes(hash, part->colors, sizeof(u32) * part->numVertices);
+    return HashBytes(hash, part->indices, sizeof(u32) * part->lodIndices[0]);
+}
+
+// png with mips. transparent texels take the average visible color, so the smaller mips do not darken
+static SDL_GPUTexture* LoadTexture(const char* path, bool cutout)
+{
+    int width = 0, height = 0, channels = 0;
+    u8* pixels = stbi_load(path, &width, &height, &channels, 4);
+    if (!pixels) { AX_WARN("impostor texture load failed: %s", path); return NULL; }
+
+    if (cutout)
+    {
+        u64 sum[3] = { 0, 0, 0 }, count = 0;
+        for (size_t i = 0; i < (size_t)width * height; i++)
+        {
+            if (pixels[i * 4u + 3u] < 128u) continue;
+            for (u32 c = 0; c < 3u; c++) sum[c] += pixels[i * 4u + c];
+            count++;
+        }
+        for (size_t i = 0; i < (size_t)width * height && count; i++)
+        {
+            if (pixels[i * 4u + 3u] >= 8u) continue;
+            for (u32 c = 0; c < 3u; c++) pixels[i * 4u + c] = (u8)(sum[c] / count);
+        }
+    }
+    SDL_GPUTexture* texture = MeshCapture_CreateTexture(pixels, (u32)width, (u32)height);
+    stbi_image_free(pixels);
+    return texture;
+}
+
+static CaptureDraw DrawOfPart(const TreePart* part)
+{
+    CaptureVertex* vertices = (CaptureVertex*)TreeAlloc(sizeof(CaptureVertex) * part->numVertices);
+    for (u32 v = 0; v < part->numVertices; v++)
+    {
+        float3 tangent = part->tangents ? part->tangents[v] : F3Zero();
+        vertices[v] = (CaptureVertex){
+            .position = part->positions[v],
+            .normal   = part->normals[v],
+            .tangent  = { tangent.x, tangent.y, tangent.z, 1.0f },
+            .uv       = part->texCoords[v],
+            .color    = part->colors ? part->colors[v] | 0xFF000000u : 0xFFFFFFFFu // r: the canopy's shade
+        };
+    }
+    return (CaptureDraw){ .vertices = vertices, .indices = part->indices, .numVertices = part->numVertices,
+                          .numIndices = part->lodIndices[0], .tint = 0xFFFFFFFFu };
+}
+
+// texels further from the silhouette than the dilation reaches get the view's average, mips reach that far
+static void FillEmpty(u32* atlas)
+{
+    for (u32 view = 0; view < TREE_IMPOSTOR_VIEWS; view++)
+    {
+        u64 sum[3] = { 0, 0, 0 }, count = 0;
+        for (u32 y = 0; y < TREE_IMPOSTOR_SIZE; y++)
+            for (u32 x = view * TREE_IMPOSTOR_SIZE; x < (view + 1u) * TREE_IMPOSTOR_SIZE; x++)
+            {
+                u32 texel = atlas[y * IMPOSTOR_WIDTH + x];
+                if (!(texel >> 24u)) continue;
+                for (u32 c = 0; c < 3u; c++) sum[c] += (texel >> (c * 8u)) & 255u;
+                count++;
+            }
+        if (!count) continue;
+        u32 average = (u32)(sum[0] / count) | (u32)(sum[1] / count) << 8u | (u32)(sum[2] / count) << 16u;
+        for (u32 y = 0; y < TREE_IMPOSTOR_SIZE; y++)
+            for (u32 x = view * TREE_IMPOSTOR_SIZE; x < (view + 1u) * TREE_IMPOSTOR_SIZE; x++)
+                if (atlas[y * IMPOSTOR_WIDTH + x] == 0u) atlas[y * IMPOSTOR_WIDTH + x] = average;
+    }
+}
+
+static bool Render(u8* color, u8* normal, const TreePart* bark, const char* barkPath, const char* barkNormalPath,
+                   u32 barkTint, const TreePart* leaves, const char* leafPath, ImpostorFrame frame)
+{
+    SDL_GPUTexture* leafMap = LoadTexture(leafPath, true);
+    SDL_GPUTexture* barkMap = bark ? LoadTexture(barkPath, false) : NULL;
+    SDL_GPUTexture* barkNormal = bark ? LoadTexture(barkNormalPath, false) : NULL;
+
+    CaptureDraw draws[2];
+    u32 numDraws = 0u;
+    if (bark && barkMap)
+    {
+        draws[numDraws] = DrawOfPart(bark);
+        draws[numDraws].albedo = barkMap;
+        draws[numDraws].normal = barkNormal;
+        draws[numDraws++].tint = barkTint;
+    }
+    draws[numDraws] = DrawOfPart(leaves);
+    draws[numDraws].albedo = leafMap;
+    draws[numDraws++].alphaCut = IMPOSTOR_ALPHA_CUT;
+
+    CapturePass passes[TREE_IMPOSTOR_VIEWS];
+    for (u32 view = 0; view < TREE_IMPOSTOR_VIEWS; view++)
+    {
+        passes[view] = (CapturePass){
+            .view = {
+                .right      = ViewRight(view),
+                .up         = F3Up(),
+                .forward    = ViewForward(view),
+                .center     = { 0.0f, (frame.top + frame.bottom) * 0.5f, 0.0f },
+                .halfExtent = { frame.radius, (frame.top - frame.bottom) * 0.5f, frame.radius * 1.5f }
+            },
+            .draws = draws,
+            .numDraws = numDraws
+        };
+    }
+    CaptureJob job = {
+        .passes = passes, .numPasses = TREE_IMPOSTOR_VIEWS, .width = TREE_IMPOSTOR_SIZE, .height = TREE_IMPOSTOR_SIZE,
+        .superSample = IMPOSTOR_SUPER, .dilate = IMPOSTOR_DILATE, .outColor = color, .outNormal = normal
+    };
+    bool ok = leafMap && MeshCapture_Run(&job);
+
+    if (leafMap) SDL_ReleaseGPUTexture(g_GPUDevice, leafMap);
+    if (barkMap) SDL_ReleaseGPUTexture(g_GPUDevice, barkMap);
+    if (barkNormal) SDL_ReleaseGPUTexture(g_GPUDevice, barkNormal);
+    return ok;
+}
+
+void BakeImpostorTextures(SceneBundle* bundle, const char* name, const TreePart* bark, const char* barkPath,
+                          const char* barkNormalPath, u32 barkTint, const TreePart* leaves, const char* leafPath,
+                          float3 mn, float3 mx, TextureRef* outColor, TextureRef* outNormal)
+{
+    char normalName[96];
+    SDL_snprintf(normalName, sizeof(normalName), "%s_n", name);
+
+    u64 key = HashPart(0xcbf29ce484222325ull ^ IMPOSTOR_VERSION ^ (IMPOSTOR_SUPER << 8u), leaves);
+    key = HashFile(key, leafPath);
+    if (bark)
+    {
+        key = HashPart(key, bark);
+        key = HashFile(HashFile(key, barkPath), barkNormalPath);
+        key = HashBytes(key, &barkTint, sizeof(barkTint));
+    }
+
+    u8* color = NULL;
+    u8* normal = NULL;
+#ifndef BAKE_ASSETS
+    if (!SceneBundle_NamedImageIsCurrent(name, IMPOSTOR_WIDTH, TREE_IMPOSTOR_SIZE, key) ||
+        !SceneBundle_NamedImageIsCurrent(normalName, IMPOSTOR_WIDTH, TREE_IMPOSTOR_SIZE, key))
+    {
+        color = (u8*)TreeAlloc((size_t)IMPOSTOR_WIDTH * TREE_IMPOSTOR_SIZE * 4u);
+        normal = (u8*)TreeAlloc((size_t)IMPOSTOR_WIDTH * TREE_IMPOSTOR_SIZE * 4u);
+        if (Render(color, normal, bark, barkPath, barkNormalPath, barkTint, leaves, leafPath, FrameOf(leaves, mn, mx)))
+            FillEmpty((u32*)color);
+        else
+        {
+            AX_WARN("impostor bake failed: %s", name);
+            color = normal = NULL; // an earlier atlas is used when there is one
+        }
+    }
+#endif
+    *outColor = SceneBundle_AddImageMemoryNamed(bundle, name, color, IMPOSTOR_WIDTH, TREE_IMPOSTOR_SIZE, key);
+    *outNormal = SceneBundle_AddImageMemoryNamed(bundle, normalName, normal, IMPOSTOR_WIDTH, TREE_IMPOSTOR_SIZE, key);
 }

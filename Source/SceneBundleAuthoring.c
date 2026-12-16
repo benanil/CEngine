@@ -143,45 +143,56 @@ TextureRef SceneBundle_AddImageMemory(SceneBundle* bundle, const void* rgba8Pixe
     return SceneBundle_AddImageFile(bundle, path);
 }
 
-TextureRef SceneBundle_AddImageMemoryNamed(SceneBundle* bundle, const char* name, const void* rgba8Pixels, u32 width, u32 height)
+// cache file of an image kept under a name, <path>.hash holds the key it was written with
+static void NamedImagePath(const char* name, u32 width, u32 height, char path[256])
 {
-    if (!name || !rgba8Pixels || width == 0u || height == 0u) return TEXTURE_REF_NONE;
-
     u64 key = XXH3_64bits_withSeed(name, (size_t)StringLength(name), MurmurHash(((u64)width << 32) | height));
-    char path[256];
     char* p = WStr(path, RUNTIME_IMAGE_DIR "/named_");
     p = WriteU63(p, key);
     p = WStr(p, ".png");
     *p = '\0';
+}
 
-#ifndef BAKE_ASSETS
-    // <path>.hash holds the hash of the pixels the png was written from: rewritten only when they change, the
-    // newer png then makes BakeSharedBasisImages compress it again
-    u64 pixelHash = XXH3_64bits(rgba8Pixels, (size_t)width * height * 4u);
-    char hashPath[272];
+bool SceneBundle_NamedImageIsCurrent(const char* name, u32 width, u32 height, u64 key)
+{
+    char path[256], hashPath[272];
+    NamedImagePath(name, width, height, path);
     char* h = WStr(hashPath, path);
     h = WStr(h, ".hash");
     *h = '\0';
 
-    u64 storedHash = 0;
-    bool current = FileExist(path) && FileSize(hashPath) == sizeof(storedHash) &&
-                   ReadAllFile(hashPath, (char*)&storedHash, sizeof(storedHash)) && storedHash == pixelHash;
-    if (!current)
+    u64 stored = 0;
+    return FileExist(path) && FileSize(hashPath) == sizeof(stored) &&
+           ReadAllFile(hashPath, (char*)&stored, sizeof(stored)) && stored == key;
+}
+
+TextureRef SceneBundle_AddImageMemoryNamed(SceneBundle* bundle, const char* name, const void* rgba8Pixels, u32 width,
+                                           u32 height, u64 key)
+{
+    if (!name || width == 0u || height == 0u) return TEXTURE_REF_NONE;
+    char path[256];
+    NamedImagePath(name, width, height, path);
+
+#ifndef BAKE_ASSETS
+    // a rewritten png is newer than its basis entry, which makes BakeSharedBasisImages compress it again
+    if (rgba8Pixels && WriteRuntimeImage(path, rgba8Pixels, width, height))
     {
-        if (WriteRuntimeImage(path, rgba8Pixels, width, height))
+        char hashPath[272];
+        char* h = WStr(hashPath, path);
+        h = WStr(h, ".hash");
+        *h = '\0';
+        AFile file = AFileOpen(hashPath, AOpenFlag_WriteBinary);
+        if (AFileExist(file))
         {
-            AFile file = AFileOpen(hashPath, AOpenFlag_WriteBinary);
-            if (AFileExist(file))
-            {
-                AFileWrite(&pixelHash, sizeof(pixelHash), file, 1);
-                AFileClose(file);
-            }
+            AFileWrite(&key, sizeof(key), file, 1);
+            AFileClose(file);
         }
-        // an out of date image looks better than none, a missing one is drawn as opaque white
-        else if (!FileExist(path)) return TEXTURE_REF_NONE;
     }
+    // without pixels, or when the write failed, the image on disk is used. a missing one is drawn as opaque white
+    else if (!FileExist(path)) return TEXTURE_REF_NONE;
+#else
+    (void)rgba8Pixels; (void)key; // prebaked assets: nothing reads the png, the basis cache entry is found by this path
 #endif
-    // prebaked assets (web): nothing reads the png, the basis cache entry is found by this path
     return SceneBundle_AddImageFile(bundle, path);
 }
 

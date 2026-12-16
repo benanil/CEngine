@@ -250,6 +250,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Editor/Window/SceneViewWindow.c
 
     Source/Rendering/Graphics.c
+    Source/Rendering/MeshCapture.c
     Source/Rendering/Rendering.c
     Source/Rendering/RenderSet.c
     Source/Rendering/RenderingPipelines.c
@@ -266,8 +267,6 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/UI/UIText.c
     Source/UI/UIWindow.c
     Source/UI/TouchControls.c
-    Source/SoftRaster.c
-    Source/UI/IconRaster.c
     Source/UI/IconAtlas.c
 
     Source/AssetManagement/GLTFParser.c

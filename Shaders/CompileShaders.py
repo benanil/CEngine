@@ -48,6 +48,8 @@ GRAPHICS_SHADERS = [
     ("UI/Slug", "vert", "frag"),
     ("UI/UIShape", "vert", "frag"),
     ("UI/UIImage", "vert", "frag"),
+    ("MeshCapture", "vert", "frag"),
+    ("CaptureResolve", "vert", "frag"),
     ("Shadow/SurfaceShadowDepthOnly", "vert", "frag"),
     ("Shadow/SkinnedShadowDepthOnly", "vert", "frag"),
     ("Shadow/SurfacePointShadowDepthOnly", "vert", "frag"),

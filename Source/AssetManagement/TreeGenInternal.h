@@ -20,7 +20,6 @@
 #define TREE_LEAF_KEEP         0.4f    // leaves kept on lod 1
 #define TREE_IMPOSTOR_VIEWS    3u      // crossed planes, 60 degrees apart
 #define TREE_IMPOSTOR_SIZE     256u    // texels of one view
-#define TREE_IMPOSTOR_SUPER    3u      // supersampling, gives the alpha its coverage
 #define TREE_GOLDEN_ANGLE      2.39996323f
 #define TREE_GOLDEN_CONJUGATE  0.61803399f
 #define TREE_ASSET_DIR         "Assets/Foliage/CosmoTree/"
@@ -85,8 +84,11 @@ void CopyPart(MeshBuilder* out, const TreePart* part, f32 scale);
 u32  AddBarkMaterial(SceneBundle* bundle, const TreeDesc* desc);
 u32  AddLeafMaterial(SceneBundle* bundle, const TreeDesc* desc);
 
-// TreeImpostor.c: fills the impostor part and renders its atlas from three sides. bark may be NULL
-void BuildImpostor(TreePart* impostor, u32* atlas, const TreePart* bark, const char* barkPath, const f32 barkTint[3],
-                   const TreePart* leaves, const char* leafPath, float3 mn, float3 mx);
+// TreeImpostor.c: the crossed planes of the impostor part
+void BuildImpostor(TreePart* impostor, const TreePart* leaves, float3 mn, float3 mx);
+// their color and normal atlas, baked when out of date. bark may be NULL
+void BakeImpostorTextures(SceneBundle* bundle, const char* name, const TreePart* bark, const char* barkPath,
+                          const char* barkNormalPath, u32 barkTint, const TreePart* leaves, const char* leafPath,
+                          float3 mn, float3 mx, TextureRef* outColor, TextureRef* outNormal);
 
 #endif // TREE_GEN_INTERNAL_H

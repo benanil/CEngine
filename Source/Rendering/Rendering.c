@@ -3,6 +3,7 @@
 #include "RenderingInternal.h"
 #include "Include/Slug.h"
 #include "Include/ShaderPack.h"
+#include "Include/MeshCapture.h"
 #include "Include/UIRenderer.h"
 
 // Tiled Forward+ opaque path. Set to 0 to fall back to the deferred renderer (the two
@@ -800,6 +801,7 @@ static void ApplyRuntimeGraphicsSettings(WindowState* winstate) {
         TextureSystem_InitDevice();
         TerrainGrass_ReloadShaders();
         UIReloadShaders();
+        MeshCapture_ReloadShaders();
     }
     if (!msaaChanged) return;
     ReleaseQueuedResizeTextures(true);

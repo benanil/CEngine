@@ -940,16 +940,11 @@ SceneBundle* GenerateTree(const TreeDesc* desc, const char* name)
 
     // a bare tree gets no impostor, it disappears on the last lod
     u32 impostorPart = TREE_MAX_PARTS;
-    u32* atlas = NULL;
     if (leafPart < TREE_MAX_PARTS)
     {
         impostorPart = numParts++;
         AllocPart(&parts[impostorPart], true);
-        atlas = (u32*)TreeAlloc(sizeof(u32) * TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS);
-        ALIGNSIMD f32 barkTint[4];
-        VecStore(barkTint, UnpackColor4Uint(BarkColor(desc)));
-        BuildImpostor(&parts[impostorPart], atlas, desc->createTrunk ? &parts[0] : NULL, bark[0], barkTint,
-                      &parts[leafPart], leafPath, mn, mx);
+        BuildImpostor(&parts[impostorPart], &parts[leafPart], mn, mx);
     }
     ShareBounds(parts, numParts, mn, mx);
 
@@ -978,7 +973,10 @@ SceneBundle* GenerateTree(const TreeDesc* desc, const char* name)
         if (i != impostorPart) { SetBarkMaterial(bundle, desc, i); continue; }
 
         MaterialDesc material = MaterialDesc_Default();
-        material.baseColorTexture = SceneBundle_AddImageMemoryNamed(bundle, name, atlas, TREE_IMPOSTOR_SIZE * TREE_IMPOSTOR_VIEWS, TREE_IMPOSTOR_SIZE);
+        BakeImpostorTextures(bundle, name, desc->createTrunk ? &parts[0] : NULL, bark[0], bark[1], BarkColor(desc),
+                             &parts[leafPart], leafPath, mn, mx, &material.baseColorTexture, &material.normalTexture);
+        material.metallic    = 0.0f;
+        material.roughness   = 1.0f;
         material.alphaMode   = AMaterialAlphaMode_MaskAllLods;
         material.alphaCutoff = 0.35f; // mips thin the coverage out
         material.doubleSided = true;

@@ -13,6 +13,7 @@
 #endif
 
 #define LOD_VISUALIZE 0
+#define DEFAULT_TEXTURE_DESCRIPTORS 4u // TextureSystem.c, lower ids: the material has no map of its own
 #define LEAF_TRANSMISSION  float3(0.45f, 0.5f, 0.25f) // sunlight coming through a leaf
 #define LEAF_IMPOSTOR_AO    0.5f  // impostor planes get no screen space ao, a real canopy darkens itself
 #define LEAF_SSS_DISTORTION 0.2f // how much the leaf normal bends the glow
@@ -191,7 +192,12 @@ float4 frag(VSOutput input) : SV_Target0
     float alpha = float(albedoSample.a * baseFactor.a * vertexColor.a);
     // lod is constant over a primitive, so the implicit derivatives inside the branch stay valid
 #ifdef FOLIAGE_SHADING
-    bool detailMaps = (input.materialIndexLod >> 30) < FOLIAGE_SIMPLE_LOD;
+    // a tree impostor (alpha tested on every lod, with a normal map of its own) is all normal map: without it the
+    // planes would be lit flat
+    u32 materialFlags = material.metallicRoughnessDescriptorAndFlags >> 16;
+    bool impostor = (materialFlags & MATERIAL_FLAG_ALPHA_ALL_LODS) != 0u &&
+                    (material.AlbedoNormalDescriptor >> 16) >= DEFAULT_TEXTURE_DESCRIPTORS;
+    bool detailMaps = impostor || (input.materialIndexLod >> 30) < FOLIAGE_SIMPLE_LOD;
 #else
     bool detailMaps = true;
 #endif
