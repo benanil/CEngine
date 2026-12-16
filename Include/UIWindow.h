@@ -73,6 +73,10 @@ bool UIBeginWindow(const char* title, float2 position, float2 scale, bool* open,
 void UIEndWindow(void);
 bool UIAnyWindowHovered(void);
 bool UIPointOverUI(float2 windowPoint); // touch hit test in window coordinates
+// ui that is not a window (gameplay hud and screens) reports its rect every frame, in ui units, so
+// UIAnyWindowHovered and UIPointOverUI see it
+void UIBlockRect(float2 position, float2 size);
+bool UIPointInBlockRect(float2 point);
 UIWindow* UIGetWindow(Clay_ElementId id);
 
 // true when point hits this window and no other window covers it there

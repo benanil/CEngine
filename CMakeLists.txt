@@ -266,6 +266,9 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/UI/UIText.c
     Source/UI/UIWindow.c
     Source/UI/TouchControls.c
+    Source/SoftRaster.c
+    Source/UI/IconRaster.c
+    Source/UI/IconAtlas.c
 
     Source/AssetManagement/GLTFParser.c
     Source/AssetManagement/FBX.c

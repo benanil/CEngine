@@ -325,6 +325,52 @@ void TerrainEdit_SculptSphere(float3 center, f32 radius, f32 strength, f32 softn
     TerrainBrushWalk(center, radius, softness, strength, 0.0f, TerrainBrushSculpt, outMin, outMax);
 }
 
+// pulls the surface toward the plane y = height inside a vertical cylinder: bumps are cut and hollows filled. each
+// call closes strength (0..1) of the gap in the core and less toward the rim, so repeated strokes converge smoothly
+void TerrainEdit_Flatten(float3 center, f32 radius, f32 height, f32 strength, f32 softness,
+                         float3* outMin, float3* outMax)
+{
+    TerrainEdit_Init();
+    // the band that is touched: taller above, a hoe cuts more than it fills
+    s32 mn[3] = { (s32)Floorf32(center.x - radius), (s32)Floorf32(height - 4.0f), (s32)Floorf32(center.z - radius) };
+    s32 mx[3] = { (s32)Ceilf(center.x + radius), (s32)Ceilf(height + 6.0f), (s32)Ceilf(center.z + radius) };
+    mn[1] = Maxs32(mn[1], (s32)Floorf32(TERRAIN_BEDROCK_Y) + 1);
+    f32 core = radius * (1.0f - Clampf32(softness, 0.0f, 1.0f));
+
+    SDL_LockMutex(g_TerrainEdit.lock); // recursive, TD_At reads the edits under it
+    for (s32 wz = mn[2]; wz <= mx[2]; wz++)
+    for (s32 wx = mn[0]; wx <= mx[0]; wx++)
+    {
+        f32 dx = (f32)wx - center.x, dz = (f32)wz - center.z;
+        f32 dist = Sqrtf(dx * dx + dz * dz);
+        if (dist > radius) continue;
+        f32 weight = strength;
+        if (dist > core && radius > core)
+        {
+            f32 t = (dist - core) / (radius - core);
+            weight *= 1.0f - (t * t * (3.0f - 2.0f * t));
+        }
+        for (s32 wy = mn[1]; wy <= mx[1]; wy++)
+        {
+            TerrainEditChunk* chunk = TerrainEditGetOrCreate(wx >> TERRAIN_EDIT_SHIFT, wy >> TERRAIN_EDIT_SHIFT, wz >> TERRAIN_EDIT_SHIFT);
+            if (!chunk) continue;
+            u32 idx = (u32)(((wz & TERRAIN_EDIT_MASK) * TERRAIN_EDIT_CELLS + (wy & TERRAIN_EDIT_MASK)) * TERRAIN_EDIT_CELLS + (wx & TERRAIN_EDIT_MASK));
+            f32 delta = (f32)chunk->delta[idx] * T_SDF_DECODE;
+            // the meshes read the clamped field plus the delta, level that value
+            f32 base = Clampf32(TD_At((f32)wx, (f32)wy, (f32)wz) - delta, -TERRAIN_SDF_CLAMP, TERRAIN_SDF_CLAMP);
+            f32 current = Clampf32(base + delta, -TERRAIN_SDF_CLAMP, TERRAIN_SDF_CLAMP);
+            f32 target = Clampf32((f32)wy - height, -TERRAIN_SDF_CLAMP, TERRAIN_SDF_CLAMP);
+            f32 d = (Lerpf32(current, target, weight) - base) * T_SDF_ENCODE;
+            chunk->delta[idx] = (s16)Clamps32((s32)(d >= 0.0f ? d + 0.5f : d - 0.5f), -32767, 32767);
+        }
+    }
+    TerrainEditGrowBounds((int3){mn[0], mn[1], mn[2]}, (int3){mx[0], mx[1], mx[2]});
+    SDL_UnlockMutex(g_TerrainEdit.lock);
+
+    outMin->x = (f32)mn[0]; outMin->y = (f32)mn[1]; outMin->z = (f32)mn[2];
+    outMax->x = (f32)mx[0]; outMax->y = (f32)mx[1]; outMax->z = (f32)mx[2];
+}
+
 void TerrainEdit_PaintSphere(float3 center, f32 radius, u8 material, f32 strength, f32 softness,
                              float3* outMin, float3* outMax)
 {

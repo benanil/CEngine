@@ -14,13 +14,13 @@
 #define TREE_MAX_PART_VERTICES (1u << 17)
 #define TREE_MAX_PART_INDICES  (TREE_MAX_PART_VERTICES * 3u)
 #define TREE_FLARE_RINGS       4u
-#define TREE_MAX_PARTS         3u      // bark, leaves, impostor
+#define TREE_MAX_PARTS         4u      // bark, leaves, berries, impostor
 // lods switch like a mesh of this many indices: lod 1 around 45 m, the impostor around 90 m
 #define TREE_LOD_REFERENCE     12000u
 #define TREE_LEAF_KEEP         0.4f    // leaves kept on lod 1
 #define TREE_IMPOSTOR_VIEWS    3u      // crossed planes, 60 degrees apart
 #define TREE_IMPOSTOR_SIZE     256u    // texels of one view
-#define TREE_IMPOSTOR_SUPER    2u      // supersampling, gives the alpha its coverage
+#define TREE_IMPOSTOR_SUPER    3u      // supersampling, gives the alpha its coverage
 #define TREE_GOLDEN_ANGLE      2.39996323f
 #define TREE_GOLDEN_CONJUGATE  0.61803399f
 #define TREE_ASSET_DIR         "Assets/Foliage/CosmoTree/"

@@ -7,7 +7,7 @@
 #include "Include/Slug.h"
 
 #define TOUCH_COLOR_FILL   0x8C141418u
-#define TOUCH_COLOR_DOWN   0x99F0B44Cu
+#define TOUCH_COLOR_DOWN   0x9986A4B0u
 #define TOUCH_COLOR_BORDER 0x66FFFFFFu
 #define TOUCH_COLOR_STICK  0x24FFFFFFu
 #define TOUCH_COLOR_KNOB   0x66FFFFFFu
@@ -16,7 +16,7 @@
 void TouchControlsDraw(void)
 {
     const TouchControlsState* touch = TouchControlsGetState();
-    if (!touch->enabled || PlatformCtx.WindowWidth <= 0 || PlatformCtx.WindowHeight <= 0) return;
+    if (!touch->enabled || touch->modal || PlatformCtx.WindowWidth <= 0 || PlatformCtx.WindowHeight <= 0) return;
 
     f32 w = (f32)PlatformCtx.WindowWidth, h = (f32)PlatformCtx.WindowHeight;
     // layout is in window coordinates, the ui draws in ui units

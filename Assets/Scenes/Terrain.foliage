@@ -5,8 +5,8 @@ type "Assets/Foliage/Plants/s3dplants_mountainflower01red.gltf" density=9.482717
 type "Assets/Foliage/Plants/s3dplants_pineshrub03.gltf" density=7.781981 rarity=0.86479884 size=1 groupIndex=0 frequency=0.5 enabled=1 collider=6 sizeVariance=1 colliderEntity=0 colliderRadius=1
 type "Assets/Foliage/Plants/s3dplants_swordfern01.gltf" density=8.49725 rarity=0.8286066 size=1 groupIndex=0 frequency=0.5 enabled=1 collider=6 sizeVariance=1 colliderEntity=0 colliderRadius=1
 type "Assets/Foliage/Plants/s3dplants_swordfern06.gltf" density=9.296018 rarity=0.89047724 size=1 groupIndex=0 frequency=0.5 enabled=1 collider=6 sizeVariance=1 colliderEntity=0 colliderRadius=1
-type "Assets/Foliage/Bark/s3dtrees_coastdriftwood02.gltf" density=9.352519 rarity=0.8275876 size=1 groupIndex=0 frequency=0.5 enabled=1 collider=0 sizeVariance=1 colliderEntity=0 colliderRadius=0
-type "Assets/Foliage/Bark/s3dtrees_treepineforestlog02blank.gltf" density=9.576162 rarity=0.8552172 size=1 groupIndex=0 frequency=0.5 enabled=1 collider=6 sizeVariance=1 colliderEntity=0 colliderRadius=1
+type "ProcDriftwood" density=9.352519 rarity=0.8275876 size=1 groupIndex=0 frequency=0.5 enabled=1 collider=6 sizeVariance=1 colliderEntity=0 colliderRadius=1
+type "ProcLog" density=9.576162 rarity=0.8552172 size=1 groupIndex=0 frequency=0.5 enabled=1 collider=3 sizeVariance=1 colliderEntity=0 colliderRadius=1
 type "ProcRock0" density=6 rarity=0.9 size=1 groupIndex=8 frequency=0.5 enabled=1 collider=3 sizeVariance=1 colliderEntity=0 colliderRadius=1
 type "ProcRock1" density=6 rarity=0.9 size=1 groupIndex=8 frequency=0.5 enabled=1 collider=3 sizeVariance=1 colliderEntity=0 colliderRadius=1
 type "ProcRock2" density=6 rarity=0.9 size=1 groupIndex=8 frequency=0.5 enabled=1 collider=3 sizeVariance=1 colliderEntity=0 colliderRadius=1

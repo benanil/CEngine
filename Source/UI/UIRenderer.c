@@ -8,6 +8,7 @@
 #include "Include/Algorithm.h"
 #include "Include/Rendering.h"
 #include "Include/UIWindow.h"
+#include "Include/IconRender.h"
 #include "Extern/kb/kb_text_shape.h"
 
 UIRenderer g_UIRenderer;
@@ -2270,5 +2271,6 @@ void UIDestroy(void)
 {
     UILayoutDestroy();
     UIDestroyTextShape();
+    IconAtlas_Destroy();
     g_UIRenderer = (UIRenderer){0};
 }

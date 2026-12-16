@@ -23,6 +23,7 @@ typedef enum TouchButton_
     TouchButton_Next,
     TouchButton_Camera,
     TouchButton_Play,
+    TouchButton_Bag,
     TouchButton_Count
 } TouchButton;
 
@@ -42,6 +43,7 @@ typedef struct TouchControlsState_
 {
     bool enabled;     // a finger touched the screen (always on android), a real mouse turns it off on the web
     bool playing;     // gameplay buttons visible
+    bool modal;       // a gameplay screen covers everything: no buttons or stick, fingers are ui taps
     bool moveActive;
     float2 moveOrigin, movePos; // window coordinates
     f32 moveRadius;
@@ -64,12 +66,14 @@ static inline void TouchControlsLayout(TouchButtonLayout out[TouchButton_Count],
     out[TouchButton_Next]   = (TouchButtonLayout){ { bx - 6.0f * r, by - 2.9f * r }, sr, sr, ">",     SDL_GAMEPAD_BUTTON_DPAD_RIGHT,     true };
     out[TouchButton_Camera] = (TouchButtonLayout){ { bx - 1.8f * r, top },  0.5f * r, 1.8f * r, "Camera", SDL_GAMEPAD_BUTTON_GUIDE,     true };
     out[TouchButton_Play]   = (TouchButtonLayout){ { 0.5f * w, top },       0.5f * r, 2.0f * r, "Play / Stop", SDL_GAMEPAD_BUTTON_START, false };
+    out[TouchButton_Bag]    = (TouchButtonLayout){ { bx - 6.0f * r, by - 4.6f * r }, sr, sr, "Bag",  SDL_GAMEPAD_BUTTON_NORTH,          true };
 }
 
 static inline f32 TouchControlsMoveRadius(f32 w, f32 h) { return 0.12f * (w < h ? w : h); }
 
 const TouchControlsState* TouchControlsGetState(void); // Platform.c
 void TouchControlsSetPlaying(bool playing);           // Platform.c, gameplay calls it every frame
+void TouchControlsSetModal(bool modal);               // Platform.c, the gameplay ui while a screen is open
 void TouchControlsDraw(void);                         // TouchControls.c, inside the ui frame
 
 #endif

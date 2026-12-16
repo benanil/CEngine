@@ -94,7 +94,8 @@ bool EditorSceneInteractAllowed(void)
 {
     float2 uiMouse = EditorUIMouse();
     f32 mx = uiMouse.x, my = uiMouse.y;
-    if (gSceneView.Visible) return EditorSceneViewPointVisible((float2){ mx, my });
+    // the gameplay hud and screens lie over the scene view
+    if (gSceneView.Visible) return EditorSceneViewPointVisible((float2){ mx, my }) && !UIPointInBlockRect((float2){ mx, my });
     if (my < 42.0f) return false; // editor tab bar
     return !UIAnyWindowHovered();
 }

@@ -168,14 +168,17 @@ TextureRef SceneBundle_AddImageMemoryNamed(SceneBundle* bundle, const char* name
                    ReadAllFile(hashPath, (char*)&storedHash, sizeof(storedHash)) && storedHash == pixelHash;
     if (!current)
     {
-        if (!WriteRuntimeImage(path, rgba8Pixels, width, height))
-            return TEXTURE_REF_NONE;
-        AFile file = AFileOpen(hashPath, AOpenFlag_WriteBinary);
-        if (AFileExist(file))
+        if (WriteRuntimeImage(path, rgba8Pixels, width, height))
         {
-            AFileWrite(&pixelHash, sizeof(pixelHash), file, 1);
-            AFileClose(file);
+            AFile file = AFileOpen(hashPath, AOpenFlag_WriteBinary);
+            if (AFileExist(file))
+            {
+                AFileWrite(&pixelHash, sizeof(pixelHash), file, 1);
+                AFileClose(file);
+            }
         }
+        // an out of date image looks better than none, a missing one is drawn as opaque white
+        else if (!FileExist(path)) return TEXTURE_REF_NONE;
     }
 #endif
     // prebaked assets (web): nothing reads the png, the basis cache entry is found by this path

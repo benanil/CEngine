@@ -411,6 +411,11 @@ static bool BuildSharedBasisPath(const char* src, s32 type, const char* cacheDir
     return true;
 }
 
+bool SharedBasisImagePath(const char* imagePath, int type, const char* cacheDir, char out[2048])
+{
+    return BuildSharedBasisPath(imagePath, type, cacheDir, out);
+}
+
 // compresses into outPath.tmp and renames, so a reader never sees a half written file
 static void SharedBasisCompressRange(u32 begin, u32 end, void* userData)
 {

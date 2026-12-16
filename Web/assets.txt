@@ -22,5 +22,6 @@ Assets/Textures/Grass0.png
 Assets/Textures/Grass1.png
 Assets/Fonts/maple-mono-latin-400-normal.ttf
 Assets/Fonts/JetBrainsMono-Regular.ttf
+Assets/Fonts/NotoEmoji-Regular.ttf
 Assets/Audio
 Assets/Icons/CLogo.png

@@ -19,5 +19,7 @@ int LoadBundleImagesFromCache(const char* gltfPath, struct SceneBundle_* bundle,
 // load result: 1 fine, 2 some image failed (placeholder texture written)
 void BakeSharedBasisImages(struct SceneBundle_* bundle, const char* cacheDir);
 int  LoadSharedBasisImages(struct SceneBundle_* bundle, const char* cacheDir, struct Texture_* textures);
+// where the entry of an image lives, type 0: albedo. false for an empty source path
+bool SharedBasisImagePath(const char* imagePath, int type, const char* cacheDir, char out[2048]);
 
 #endif

@@ -294,3 +294,87 @@ clip Assets/Audio/button-click.wav
 volume 0.7
 spatial 0
 priority 255
+
+#---------------------------------------------------------------- gameplay ui (GameUI.c)
+
+event ui_pick
+bus ui
+clip Assets/Audio/Kenney/cloth1.ogg
+volume 0.45
+pitch 1.15 1.3
+spatial 0
+priority 230
+maxInstances 2
+cooldown 0.04
+
+event ui_place
+bus ui
+clip Assets/Audio/Kenney/cloth2.ogg
+volume 0.45
+pitch 0.9 1.0
+spatial 0
+priority 230
+maxInstances 2
+cooldown 0.04
+
+event ui_open
+bus ui
+clip Assets/Audio/Kenney/cloth3.ogg
+volume 0.4
+pitch 0.95 1.05
+spatial 0
+priority 230
+maxInstances 2
+cooldown 0.04
+
+event ui_craft
+bus ui
+clip Assets/Audio/Kenney/impactWood_heavy_000.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_001.ogg
+volume 0.4
+pitch 1.2 1.35
+spatial 0
+priority 230
+maxInstances 2
+cooldown 0.04
+
+event ui_repair
+bus ui
+clip Assets/Audio/Kenney/metalPot1.ogg
+volume 0.3
+pitch 1.3 1.45
+spatial 0
+priority 230
+maxInstances 2
+cooldown 0.04
+
+event ui_error
+bus ui
+clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
+volume 0.35
+pitch 1.5 1.6
+spatial 0
+priority 230
+maxInstances 2
+cooldown 0.04
+
+event ui_eat
+bus ui
+clip Assets/Audio/Kenney/footstep_grass_001.ogg
+clip Assets/Audio/Kenney/footstep_grass_002.ogg
+volume 0.5
+pitch 1.4 1.6
+spatial 0
+priority 230
+maxInstances 2
+cooldown 0.04
+
+event ui_notice
+bus ui
+clip Assets/Audio/pluck_001.ogg
+volume 0.45
+pitch 1.0 1.0
+spatial 0
+priority 230
+maxInstances 2
+cooldown 0.04

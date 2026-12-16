@@ -145,6 +145,13 @@ void Terrain_SculptSphere(float3 center, f32 radius, f32 strength, f32 softness)
     tInvalidateRegion(mn, mx);
 }
 
+void Terrain_Flatten(float3 center, f32 radius, f32 height, f32 strength, f32 softness) {
+    if (!tGetEnabled()) return;
+    float3 mn, mx;
+    TerrainEdit_Flatten(center, radius, height, strength, softness, &mn, &mx);
+    tInvalidateRegion(mn, mx);
+}
+
 void Terrain_PaintSphere(float3 center, f32 radius, u32 layer, f32 strength, f32 softness) {
     if (!tGetEnabled()) return;
     float3 mn, mx;

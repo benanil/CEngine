@@ -72,6 +72,7 @@ typedef enum HarvestTarget_
     HarvestTarget_Rock,
     HarvestTarget_Wood,
     HarvestTarget_Terrain,
+    HarvestTarget_Pickup, // taken by hand, tools pass it by (Pickups.c)
     HarvestTarget_Count
 } HarvestTarget;
 
@@ -86,7 +87,34 @@ typedef struct FoliageInstance_
     u32    typeIndex; // foliage type
     int3   chunkMin;  // owning chunk, its array index is not stable
     u32    sparseIdx;
+    u32    berry;     // FoliageBerry, what grows on a berry bush
 } FoliageInstance;
+
+// a berry bush is picked with FoliagePickup_Berry, this tells the two kinds apart
+typedef enum FoliageBerry_
+{
+    FoliageBerry_None,
+    FoliageBerry_Red,
+    FoliageBerry_Blue
+} FoliageBerry;
+
+// what a foliage object gives when picked by hand
+typedef enum FoliagePickup_
+{
+    FoliagePickup_None,
+    FoliagePickup_Stone,
+    FoliagePickup_Stick,
+    FoliagePickup_Branch,
+    FoliagePickup_Plant,
+    FoliagePickup_Berry
+} FoliagePickup;
+
+typedef struct FoliagePickable_
+{
+    FoliageInstance instance; // for Foliage_RemoveInstance
+    float3 position;
+    u32    pickup;            // FoliagePickup
+} FoliagePickable;
 
 // a tree variant split for the axe (TreeCutInfo has the details): the bundle of the stump, the wedge pieces around
 // the cut and the rest of the tree, and the log bundle. lengths are at scale 1
@@ -146,6 +174,8 @@ void Terrain_DeleteWorld(void);
 // into the terrain's sibling .chunks file
 void Terrain_SetBrushCursor(float3 position, f32 radius, bool active);
 void Terrain_SculptSphere(float3 center, f32 radius, f32 strength, f32 softness);
+// levels the ground inside radius toward the world height, strength 0..1 of the gap per call
+void Terrain_Flatten(float3 center, f32 radius, f32 height, f32 strength, f32 softness);
 // paint accumulates pressure into the voxels' two-slot blend weight, strength is
 // weight units (0..255) per apply, call every frame while the brush drags
 void Terrain_PaintSphere(float3 center, f32 radius, u32 layer, f32 strength, f32 softness);
@@ -188,6 +218,10 @@ bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out);
 bool Foliage_SetInstanceTransform(const FoliageInstance* instance, v128f position, v128f scale);
 // removes the object and keeps it gone for the rest of the session
 void Foliage_RemoveInstance(const FoliageInstance* instance);
+// hand pickable objects whose origin is within radius of center, returns how many were written
+u32 Foliage_GatherPickups(float3 center, f32 radius, FoliagePickable* out, u32 capacity);
+// foliage scene bundle of a small item model (ItemProp in AssetManager.h) for Scene_Spawn, INVALID_BUNDLE until loaded
+u32 Foliage_ItemBundle(u32 prop);
 // meshes for chopping a tree. the first request of a tree type starts building them on a worker thread and returns
 // false until they are in the scene. false for objects without a trunk
 bool Foliage_GetTreeCut(const FoliageInstance* instance, FoliageTreeCut* out);

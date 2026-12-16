@@ -86,7 +86,7 @@ static void TouchHandle(const SDL_Event* event)
         case SDL_EVENT_FINGER_DOWN: {
             for (u32 i = 0u; i < TouchButton_Count; i++)
             {
-                if (layout[i].gameplayOnly && !g_Touch.playing) continue;
+                if (g_Touch.modal || (layout[i].gameplayOnly && !g_Touch.playing)) continue;
                 if ((g_Touch.buttonsDown & (1u << i)) || !TouchHitButton(&layout[i], p)) continue;
                 if (g_TouchButtonReleasePending & (1u << i)) g_TouchButtonReleasePending &= ~(1u << i);
                 g_Touch.buttonsDown |= 1u << i;
@@ -186,11 +186,23 @@ void TouchControlsSetPlaying(bool playing)
         if (layout[i].gameplayOnly && (g_Touch.buttonsDown & (1u << i))) TouchReleaseButton(layout, i);
 }
 
+void TouchControlsSetModal(bool modal)
+{
+    if (g_Touch.modal == modal) return;
+    g_Touch.modal = modal;
+    if (!modal) return;
+    TouchButtonLayout layout[TouchButton_Count];
+    TouchControlsLayout(layout, (f32)PlatformCtx.WindowWidth, (f32)PlatformCtx.WindowHeight);
+    for (u32 i = 0u; i < TouchButton_Count; i++)
+        if (g_Touch.buttonsDown & (1u << i)) TouchReleaseButton(layout, i);
+}
+
 bool TouchControlsActive(void) { return g_Touch.moveActive || g_TouchLookActive; }
 bool TouchControlsEnabled(void) { return g_Touch.enabled; }
 #else
 const TouchControlsState* TouchControlsGetState(void) { static TouchControlsState off; return &off; }
 void TouchControlsSetPlaying(bool playing) { (void)playing; }
+void TouchControlsSetModal(bool modal) { (void)modal; }
 bool TouchControlsActive(void) { return false; }
 bool TouchControlsEnabled(void) { return false; }
 #endif

@@ -23,9 +23,9 @@
 #define BARK_NORMAL    "Assets/Foliage/CosmoTree/PineBark_Normal.png"
 #define BARK_ROUGHNESS "Assets/Foliage/CosmoTree/PineBark_RoughnessSmall.png"
 #define WOOD_RINGS     "Assets/Foliage/CosmoTree/WoodRings.png"
-#define ROCK_ALBEDO    "Assets/Foliage/Rocks/Rocks011_Albedo.png"
-#define ROCK_NORMAL    "Assets/Foliage/Rocks/Rocks011_Normal.png"
-#define ROCK_MR        "Assets/Foliage/Rocks/Rocks011_MR.png"
+#define ROCK_ALBEDO    "Assets/Foliage/Textures/RockGranite_Albedo.png"
+#define ROCK_NORMAL    "Assets/Foliage/Textures/RockGranite_Normal.png"
+#define ROCK_MR        "Assets/Foliage/Textures/RockGranite_MR.png"
 
 typedef struct PropPart_
 {
@@ -365,5 +365,263 @@ SceneBundle* GenerateCampfire(void)
                                                                      PackColorToUint(204, 204, 204, 255)));
     SceneBundle_SetPrimitiveMaterial(bundle, 0u, Ash, AddMaterial(bundle, NULL, NULL, NULL, PackColorToUint(13, 11, 10, 255)));
     for (u32 i = 0; i < NumParts; i++) PartFree(&parts[i]);
+    return bundle;
+}
+
+//------------------------------------------------------------------------
+// dead wood, in world units
+
+#define LIMB_SIDES      18u
+#define LIMB_MAX_POINTS 12u
+#define DRIFT_ALBEDO    "Assets/Foliage/Textures/Driftwood_Albedo.png"
+#define DRIFT_NORMAL    "Assets/Foliage/Textures/Driftwood_Normal.png"
+
+typedef struct LimbDesc_
+{
+    const float3* points;
+    const f32*    radii;
+    u32 numPoints;
+    f32 ridges; // bark or grain ridges, relative to the radius
+    f32 twist;  // radians the ridges turn per unit of length
+    f32 jagged; // how far the broken ends stick out, relative to the radius
+    u32 seed;
+} LimbDesc;
+
+// a tube along a polyline with ridges around it and a broken cap on both ends
+static void AddLimb(PropPart* side, PropPart* caps, const LimbDesc* limb)
+{
+    u32 n = Minu32(limb->numPoints, LIMB_MAX_POINTS);
+    u32 row = LIMB_SIDES + 1u;
+    u32 first = side->numVertices;
+    float3 basis[LIMB_MAX_POINTS][3];
+    float3 ring[2][LIMB_SIDES];
+    f32 length = 0.0f;
+    f32 offset[LIMB_SIDES];
+    u32 rng = WangHash(limb->seed * 977u + 5u);
+    for (u32 s = 0; s < LIMB_SIDES; s++) offset[s] = PropRand(&rng, -1.0f, 1.0f);
+
+    for (u32 r = 0; r < n; r++)
+    {
+        float3 axis = F3Sub(limb->points[Minu32(r + 1u, n - 1u)], limb->points[r ? r - 1u : 0u]);
+        BasisFromY(axis, basis[r]);
+        // keep the frame from flipping between rings
+        if (r)
+        {
+            float3 x = F3Sub(basis[r - 1u][0], F3MulF(basis[r][1], F3Dot(basis[r - 1u][0], basis[r][1])));
+            basis[r][0] = F3NormSafe(x);
+            basis[r][2] = F3Cross(basis[r][0], basis[r][1]);
+            length += F3Len(F3Sub(limb->points[r], limb->points[r - 1u]));
+        }
+        for (u32 s = 0; s <= LIMB_SIDES; s++)
+        {
+            u32 w = s % LIMB_SIDES;
+            f32 angle = 2.0f * MATH_PI * (f32)w / (f32)LIMB_SIDES;
+            f32 turned = angle + length * limb->twist;
+            f32 wave = 1.0f + limb->ridges * (Sin(turned * 4.0f + (f32)limb->seed) + 0.6f * Sin(turned * 7.0f - length * 2.0f) +
+                                              0.7f * offset[(w + r * 3u) % LIMB_SIDES]);
+            float3 around = F3Add(F3MulF(basis[r][0], Cos(angle)), F3MulF(basis[r][2], Sin(angle)));
+            float3 position = F3Add(limb->points[r], F3MulF(around, limb->radii[r] * wave));
+            // broken ends: splinters stick out along the axis
+            if (r == 0u || r == n - 1u)
+            {
+                f32 out = (r ? 1.0f : -1.0f) * limb->jagged * limb->radii[r] * offset[(w * 5u + r) % LIMB_SIDES];
+                position = F3Add(position, F3MulF(basis[r][1], out));
+                ring[r ? 1 : 0][w] = position;
+            }
+            AddVertex(side, position, around, (float2){ 2.0f * (f32)s / (f32)LIMB_SIDES, length * 0.45f });
+        }
+    }
+    for (u32 r = 0; r + 1u < n; r++)
+    {
+        for (u32 s = 0; s < LIMB_SIDES; s++)
+        {
+            u32 a = first + r * row + s;
+            AddTriangle(side, a, a + row, a + row + 1u);
+            AddTriangle(side, a, a + row + 1u, a + 1u);
+        }
+    }
+
+    for (u32 e = 0; e < 2u; e++)
+    {
+        u32 r = e ? n - 1u : 0u;
+        float3 normal = F3MulF(basis[r][1], e ? 1.0f : -1.0f);
+        u32 center = AddVertex(caps, limb->points[r], normal, (float2){ 0.5f, 0.5f });
+        u32 rim = caps->numVertices;
+        for (u32 s = 0; s < LIMB_SIDES; s++)
+        {
+            f32 angle = 2.0f * MATH_PI * (f32)s / (f32)LIMB_SIDES;
+            AddVertex(caps, ring[e][s], normal, (float2){ 0.5f + 0.5f * Cos(angle), 0.5f + 0.5f * Sin(angle) });
+        }
+        for (u32 s = 0; s < LIMB_SIDES; s++) AddTriangle(caps, center, rim + s, rim + (s + 1u) % LIMB_SIDES);
+    }
+}
+
+// a fallen trunk with the stubs of its broken branches
+static void BuildFallenLog(PropPart* bark, PropPart* ends)
+{
+    static const float3 spine[] = {
+        { -3.20f, 0.52f, 0.00f }, { -2.45f, 0.50f, 0.06f }, { -1.40f, 0.47f, 0.10f }, { -0.30f, 0.45f, 0.03f },
+        { 0.80f, 0.45f, -0.08f }, { 1.90f, 0.43f, -0.10f }, { 2.75f, 0.43f, -0.02f }, { 3.25f, 0.42f, 0.05f }
+    };
+    static const f32 radii[] = { 0.64f, 0.53f, 0.49f, 0.47f, 0.45f, 0.43f, 0.42f, 0.40f };
+    AddLimb(bark, ends, &(LimbDesc){ spine, radii, ARRAY_SIZE(spine), 0.045f, 0.12f, 0.35f, 3u });
+
+    static const float3 stubs[4][3] = {
+        { { -1.7f, 0.60f,  0.10f }, { -1.55f, 0.95f,  0.50f }, { -1.35f, 1.20f,  0.72f } },
+        { { -0.2f, 0.60f,  0.00f }, {  0.00f, 1.00f, -0.30f }, {  0.30f, 1.28f, -0.45f } },
+        { {  1.2f, 0.45f, -0.10f }, {  1.45f, 0.55f, -0.60f }, {  1.75f, 0.60f, -1.00f } },
+        { {  2.3f, 0.55f,  0.00f }, {  2.55f, 0.80f,  0.35f }, {  2.70f, 0.95f,  0.50f } }
+    };
+    static const f32 stubRadii[3] = { 0.19f, 0.13f, 0.10f };
+    for (u32 i = 0; i < 4u; i++)
+        AddLimb(bark, ends, &(LimbDesc){ stubs[i], stubRadii, 3u, 0.06f, 0.0f, 0.8f, 11u + i });
+}
+
+// a bleached, twisted branch with a spread of roots on the thick end
+static void BuildDriftwood(PropPart* wood)
+{
+    static const float3 spine[] = {
+        { -1.10f, 0.22f, 0.05f }, { -0.70f, 0.20f, -0.04f }, { -0.25f, 0.17f, -0.08f }, { 0.22f, 0.17f, 0.04f },
+        { 0.65f, 0.22f, 0.14f }, { 1.05f, 0.18f, 0.08f }, { 1.45f, 0.10f, -0.06f }
+    };
+    static const f32 radii[] = { 0.26f, 0.19f, 0.15f, 0.13f, 0.11f, 0.08f, 0.025f };
+    AddLimb(wood, wood, &(LimbDesc){ spine, radii, ARRAY_SIZE(spine), 0.11f, 3.2f, 0.5f, 7u });
+
+    static const float3 limbs[6][4] = {
+        { { -0.95f, 0.24f,  0.03f }, { -1.30f, 0.36f,  0.22f }, { -1.52f, 0.30f,  0.46f }, { -1.78f, 0.12f,  0.55f } },
+        { { -0.95f, 0.22f,  0.00f }, { -1.34f, 0.24f, -0.20f }, { -1.60f, 0.14f, -0.30f }, { -1.90f, 0.06f, -0.52f } },
+        { { -0.90f, 0.26f,  0.00f }, { -1.20f, 0.48f, -0.04f }, { -1.36f, 0.66f,  0.06f }, { -1.58f, 0.70f,  0.04f } },
+        { { -0.20f, 0.18f, -0.07f }, {  0.12f, 0.32f, -0.34f }, {  0.30f, 0.52f, -0.52f }, {  0.58f, 0.60f, -0.62f } },
+        { {  0.55f, 0.21f,  0.12f }, {  0.80f, 0.24f,  0.40f }, {  1.08f, 0.16f,  0.55f }, {  1.34f, 0.06f,  0.72f } },
+        { {  0.20f, 0.19f,  0.03f }, {  0.34f, 0.40f,  0.10f }, {  0.52f, 0.50f,  0.22f }, {  0.56f, 0.64f,  0.30f } }
+    };
+    static const f32 limbRadii[6] = { 0.12f, 0.11f, 0.11f, 0.085f, 0.07f, 0.05f };
+    for (u32 i = 0; i < 6u; i++)
+    {
+        f32 taper[4] = { limbRadii[i], limbRadii[i] * 0.72f, limbRadii[i] * 0.45f, limbRadii[i] * 0.12f };
+        AddLimb(wood, wood, &(LimbDesc){ limbs[i], taper, 4u, 0.09f, 4.0f, 0.4f, 21u + i });
+    }
+}
+
+SceneBundle* GenerateDeadwood(u32 kind)
+{
+    if (kind >= Deadwood_Count) { AX_WARN("unknown dead wood %u", kind); return NULL; }
+    PropPart parts[2];
+    for (u32 i = 0; i < 2u; i++) PartInit(&parts[i]);
+    u32 numParts = 1u;
+    SceneBundle* bundle;
+
+    if (kind == Deadwood_Log)
+    {
+        numParts = 2u;
+        BuildFallenLog(&parts[0], &parts[1]);
+        bundle = BuildBundle(parts, numParts, "FallenLog");
+        SceneBundle_SetPrimitiveMaterial(bundle, 0u, 0u, AddMaterial(bundle, BARK_ALBEDO, BARK_NORMAL, BARK_ROUGHNESS,
+                                                                     PackColorToUint(190, 170, 150, 255)));
+        SceneBundle_SetPrimitiveMaterial(bundle, 0u, 1u, AddMaterial(bundle, WOOD_RINGS, NULL, NULL,
+                                                                     PackColorToUint(215, 195, 165, 255)));
+    }
+    else
+    {
+        BuildDriftwood(&parts[0]);
+        bundle = BuildBundle(parts, numParts, "Driftwood");
+        SceneBundle_SetPrimitiveMaterial(bundle, 0u, 0u, AddMaterial(bundle, DRIFT_ALBEDO, DRIFT_NORMAL, NULL, UCOLOR_WHITE));
+    }
+    for (u32 i = 0; i < 2u; i++) PartFree(&parts[i]);
+    return bundle;
+}
+
+// The shapes below are written in meters. The character model stands about 3.5 world units tall, so a meter next to
+// it is about 1.8 units, and the items are made larger still to read from the third person camera in the grass
+static const f32 itemSizes[ItemProp_Count] = {
+    [ItemProp_Stone] = 2.4f, [ItemProp_Stick]   = 2.5f, [ItemProp_Branch] = 2.5f, [ItemProp_Wood] = 2.2f,
+    [ItemProp_Clay]  = 2.2f, [ItemProp_Berries] = 2.2f, [ItemProp_Fiber]  = 2.2f, [ItemProp_Sack] = 2.0f
+};
+
+// the bottom of every item sits at y = 0, sticks lie along x
+SceneBundle* GenerateItemProp(u32 prop)
+{
+    static const char* names[ItemProp_Count] = {
+        "ItemStone", "ItemStick", "ItemBranch", "ItemWood", "ItemClay", "ItemBerries", "ItemFiber", "ItemSack"
+    };
+    if (prop >= ItemProp_Count) { AX_WARN("unknown item prop %u", prop); return NULL; }
+
+    PropPart parts[2];
+    for (u32 i = 0; i < 2u; i++) PartInit(&parts[i]);
+    u32 numParts = 1u;
+
+    switch (prop)
+    {
+        case ItemProp_Stone: AddStone(&parts[0], (float3){ 0.0f, 0.06f, 0.0f }, (float3){ 0.15f, 0.1f, 0.13f }, 3u); break;
+        case ItemProp_Clay:  AddStone(&parts[0], (float3){ 0.0f, 0.04f, 0.0f }, (float3){ 0.17f, 0.08f, 0.15f }, 11u); break;
+        case ItemProp_Sack:  AddStone(&parts[0], (float3){ 0.0f, 0.11f, 0.0f }, (float3){ 0.16f, 0.13f, 0.16f }, 29u); break;
+        case ItemProp_Stick:
+            numParts = 2u;
+            AddLog(&parts[0], &parts[1], (float3){ -0.36f, 0.035f, 0.0f }, (float3){ 0.36f, 0.05f, 0.03f }, 0.042f, 1u);
+            AddLog(&parts[0], &parts[1], (float3){ 0.04f, 0.04f, 0.01f }, (float3){ 0.22f, 0.055f, -0.16f }, 0.026f, 2u);
+            break;
+        case ItemProp_Branch:
+            numParts = 2u;
+            AddLog(&parts[0], &parts[1], (float3){ -0.65f, 0.055f, 0.0f }, (float3){ 0.6f, 0.08f, 0.05f }, 0.068f, 4u);
+            AddLog(&parts[0], &parts[1], (float3){ -0.1f, 0.06f, 0.02f }, (float3){ 0.25f, 0.095f, -0.34f }, 0.04f, 5u);
+            AddLog(&parts[0], &parts[1], (float3){ 0.2f, 0.065f, 0.04f }, (float3){ 0.55f, 0.11f, 0.3f }, 0.034f, 6u);
+            break;
+        case ItemProp_Wood:
+            numParts = 2u;
+            AddLog(&parts[0], &parts[1], (float3){ -0.25f, 0.085f, -0.09f }, (float3){ 0.25f, 0.085f, -0.08f }, 0.085f, 7u);
+            AddLog(&parts[0], &parts[1], (float3){ -0.22f, 0.075f, 0.09f }, (float3){ 0.28f, 0.075f, 0.11f }, 0.075f, 8u);
+            break;
+        case ItemProp_Berries:
+            for (u32 i = 0; i < 6u; i++)
+            {
+                f32 angle = 2.0f * MATH_PI * (f32)i / 6.0f;
+                f32 ring = i ? 0.075f : 0.0f;
+                AddStone(&parts[0], (float3){ Cos(angle) * ring, i ? 0.045f : 0.1f, Sin(angle) * ring },
+                         (float3){ 0.045f, 0.045f, 0.045f }, 41u + i);
+            }
+            break;
+        case ItemProp_Fiber:
+            numParts = 2u;
+            for (u32 i = 0; i < 5u; i++)
+            {
+                f32 z = ((f32)i - 2.0f) * 0.035f;
+                AddLog(&parts[0], &parts[1], (float3){ -0.26f, 0.025f + 0.008f * (f32)(i & 1u), z * 1.6f },
+                       (float3){ 0.26f, 0.025f, z * 0.5f }, 0.015f, 50u + i);
+            }
+            break;
+        default: break;
+    }
+
+    for (u32 i = 0; i < numParts; i++)
+        for (u32 v = 0; v < parts[i].numVertices; v++)
+            parts[i].positions[v] = F3MulF(parts[i].positions[v], itemSizes[prop]);
+    // bark and rock keep their grain size, the second part is the log ends with one ring texture each
+    for (u32 v = 0; v < parts[0].numVertices; v++)
+        parts[0].uvs[v] = (float2){ parts[0].uvs[v].x * itemSizes[prop], parts[0].uvs[v].y * itemSizes[prop] };
+
+    SceneBundle* bundle = BuildBundle(parts, numParts, names[prop]);
+    u32 first, second = 0u;
+    if (prop == ItemProp_Stone)
+        first = AddMaterial(bundle, ROCK_ALBEDO, ROCK_NORMAL, ROCK_MR, UCOLOR_WHITE);
+    else if (prop == ItemProp_Clay)
+        first = AddMaterial(bundle, ROCK_ALBEDO, ROCK_NORMAL, ROCK_MR, PackColorToUint(230, 135, 100, 255));
+    else if (prop == ItemProp_Sack)
+        first = AddMaterial(bundle, NULL, NULL, NULL, PackColorToUint(120, 92, 58, 255));
+    else if (prop == ItemProp_Berries)
+        first = AddMaterial(bundle, NULL, NULL, NULL, PackColorToUint(150, 30, 70, 255));
+    else if (prop == ItemProp_Fiber)
+    {
+        first  = AddMaterial(bundle, NULL, NULL, NULL, PackColorToUint(118, 150, 66, 255));
+        second = AddMaterial(bundle, NULL, NULL, NULL, PackColorToUint(150, 170, 90, 255));
+    }
+    else
+    {
+        first  = AddMaterial(bundle, BARK_ALBEDO, BARK_NORMAL, BARK_ROUGHNESS, PackColorToUint(225, 200, 170, 255));
+        second = AddMaterial(bundle, WOOD_RINGS, NULL, NULL, UCOLOR_WHITE);
+    }
+    SceneBundle_SetPrimitiveMaterial(bundle, 0u, 0u, first);
+    if (numParts > 1u) SceneBundle_SetPrimitiveMaterial(bundle, 0u, 1u, second);
+
+    for (u32 i = 0; i < 2u; i++) PartFree(&parts[i]);
     return bundle;
 }

@@ -198,6 +198,7 @@ typedef struct TreeDesc_
     f32  scale;      // uniform size of the whole tree
     f32  barkColor[3]; // linear tint of the bark texture, each seed varies it
     u32  barkTexture;  // index of TreeBarkTextureNames
+    u32  berryColor;   // rgba8 of the berries in the foliage, 0 grows none
     bool createTrunk;
     bool hasRoots;
     u32  numLevels;
@@ -266,8 +267,24 @@ typedef struct TreeCutBundles_
 } TreeCutBundles;
 
 // PropGen.c: props built from textures the project already has, free with FreeRuntimeBundle
+// dead wood lying on the ground, its origin is at the middle of the underside and it lies along x
+typedef enum Deadwood_
+{
+    Deadwood_Log,
+    Deadwood_Driftwood,
+    Deadwood_Count
+} Deadwood;
+SceneBundle* GenerateDeadwood(u32 kind);
 SceneBundle* GenerateTorch(void);
 SceneBundle* GenerateCampfire(void);
+// small things that lie in the world and can be picked up
+typedef enum ItemProp_
+{
+    ItemProp_Stone, ItemProp_Stick, ItemProp_Branch, ItemProp_Wood, ItemProp_Clay, ItemProp_Berries, ItemProp_Fiber,
+    ItemProp_Sack, // anything without a model of its own
+    ItemProp_Count
+} ItemProp;
+SceneBundle* GenerateItemProp(u32 prop);
 
 // false for trees without a trunk. the bundles still need to be added to a scene
 bool GenerateTreeCut(const TreeDesc* desc, const char* name, TreeCutBundles* out);

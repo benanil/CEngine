@@ -1,45 +1,57 @@
-# Builds rock texture sets (albedo, normal, metallicRoughness).
-# Rocks011/Rocks016: converts the downloaded PBR sets (DX normal -> GL, fake metallic from the color).
-# RockBasalt: procedural.
+# Builds the procedural rock texture sets (albedo, normal, metallicRoughness) and the driftwood set.
+# Everything is generated from noise, no source images. All textures tile.
 # usage: python Scripts/GenerateRockAssets.py   (run from repo root)
 import os
 import numpy as np
 from PIL import Image
 
 N = 1024
-OUT = "Assets/Foliage/Rocks/"
+OUT = "Assets/Foliage/Textures/"
 
-def tile_noise(rng, cells, n=N):
-    # tileable value noise via bicubic-ish smooth interpolation of a wrapped lattice
-    g = rng.random((cells, cells))
-    xs = np.linspace(0, cells, n, endpoint=False)
-    i = xs.astype(int); f = xs - i
-    f = f * f * (3 - 2 * f)
-    i1 = (i + 1) % cells
-    a = g[np.ix_(i, i)]; b = g[np.ix_(i, i1)]; c = g[np.ix_(i1, i)]; d = g[np.ix_(i1, i1)]
-    fx = f[None, :]; fy = f[:, None]
+def tile_noise(rng, cells_x, cells_y, u, v):
+    # tileable value noise, u and v are in texture space (any range, the lattice wraps)
+    g = rng.random((cells_y, cells_x))
+    x = (u % 1.0) * cells_x
+    y = (v % 1.0) * cells_y
+    ix = x.astype(int) % cells_x; iy = y.astype(int) % cells_y
+    fx = x - np.floor(x); fy = y - np.floor(y)
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy)
+    jx = (ix + 1) % cells_x; jy = (iy + 1) % cells_y
+    a = g[iy, ix]; b = g[iy, jx]; c = g[jy, ix]; d = g[jy, jx]
     return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
 
-def fbm(rng, base, octaves, pers=0.5):
+V, U = np.mgrid[0:N, 0:N] / N
+
+def fbm(rng, base, octaves, pers=0.5, u=U, v=V, stretch=1):
     s = np.zeros((N, N)); amp = 1.0; tot = 0.0
     for o in range(octaves):
-        s += amp * tile_noise(rng, base * 2 ** o); tot += amp; amp *= pers
+        s += amp * tile_noise(rng, base * 2 ** o, base * stretch * 2 ** o, u, v); tot += amp; amp *= pers
     return s / tot
 
-def ridged(rng, base, octaves):
-    return 1.0 - np.abs(fbm(rng, base, octaves) * 2 - 1)
+def stretch01(a):
+    lo, hi = np.percentile(a, 1), np.percentile(a, 99)
+    return np.clip((a - lo) / max(hi - lo, 1e-6), 0, 1)
 
-def cracks(rng, count=3000):
-    # voronoi cell edges (tileable) -> thin dark cracks mask
-    pts = rng.random((48, 2))
-    yy, xx = np.mgrid[0:N, 0:N] / N
-    d1 = np.full((N, N), 9.0); d2 = np.full((N, N), 9.0)
-    for p in pts:
-        dx = np.abs(xx - p[0]); dx = np.minimum(dx, 1 - dx)
-        dy = np.abs(yy - p[1]); dy = np.minimum(dy, 1 - dy)
+def smooth(lo, hi, a):
+    t = np.clip((a - lo) / (hi - lo), 0, 1)
+    return t * t * (3 - 2 * t)
+
+def voronoi(rng, count, u, v):
+    # distance to the nearest and second nearest of wrapped random points, and the nearest point's random value
+    pts = rng.random((count, 2)); ids = rng.random(count)
+    d1 = np.full((N, N), 9.0); d2 = np.full((N, N), 9.0); cell = np.zeros((N, N))
+    for p, i in zip(pts, ids):
+        dx = np.abs((u - p[0]) % 1.0); dx = np.minimum(dx, 1 - dx)
+        dy = np.abs((v - p[1]) % 1.0); dy = np.minimum(dy, 1 - dy)
         d = np.sqrt(dx * dx + dy * dy)
-        d2 = np.minimum(d2, np.maximum(d, d1)); d1 = np.minimum(d1, d)
-    return np.clip((d2 - d1) * 18.0, 0, 1)  # 0 on the cell edge
+        closer = d < d1
+        d2 = np.where(closer, d1, np.minimum(d2, d))
+        cell = np.where(closer, i, cell)
+        d1 = np.where(closer, d, d1)
+    return d1, d2, cell
+
+def warp(rng, amount, cells=6):
+    return U + (fbm(rng, cells, 4) - 0.5) * amount, V + (fbm(rng, cells, 4) - 0.5) * amount
 
 def normal_from_height(h, strength):
     dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * strength
@@ -48,79 +60,107 @@ def normal_from_height(h, strength):
     l = np.sqrt(dx * dx + dy * dy + nz * nz)
     return np.stack([-dx / l, -dy / l, nz / l], -1) * 0.5 + 0.5
 
-def lerp(a, b, t): return a + (b - a) * t[..., None]
+def cavity_shade(h, strength):
+    k = 12
+    b = h
+    for axis in (0, 1):
+        c = np.cumsum(np.concatenate([b[-k - 1:] if axis == 0 else b[:, -k - 1:], b,
+                                      b[:k] if axis == 0 else b[:, :k]], axis), axis)
+        n = 2 * k + 1
+        b = (c[n:n + N] - c[:N]) / n if axis == 0 else (c[:, n:n + N] - c[:, :N]) / n
+    return 1.0 - np.clip((b - h) * strength, 0, 0.55)
+
+def ramp(tone, colors):
+    colors = np.array(colors, dtype=float)
+    x = np.clip(tone, 0, 1) * (len(colors) - 1)
+    i = np.minimum(x.astype(int), len(colors) - 2)
+    f = (x - i)[..., None]
+    return colors[i] * (1 - f) + colors[i + 1] * f
+
+def mix(a, color, mask):
+    return a + (np.array(color) - a) * mask[..., None]
 
 def save(name, rgb):
-    Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8), "RGB").save(OUT + name)
+    Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB").save(OUT + name)
 
-def make(name, seed, lo, hi, height_fn, rough, metal_flecks, normal_strength, tint=None):
-    rng = np.random.default_rng(seed)
-    h, mask, tone = height_fn(rng)
-    col = lerp(np.array(lo), np.array(hi), tone)
-    col *= (0.75 + 0.25 * mask[..., None])
-    if tint is not None:
-        col = col * 0.8 + np.array(tint) * 0.2 * fbm(rng, 3, 3)[..., None]
+def save_set(name, col, h, roughness, metal, normal_strength):
     mr = np.zeros((N, N, 3))
-    r = rough[0] + (rough[1] - rough[0]) * (1 - h) + 0.08 * (fbm(rng, 64, 2) - 0.5)
-    mr[..., 1] = np.clip(r, 0.2, 1.0)                       # G roughness
-    flecks = (fbm(rng, 96, 1) > 0.8).astype(float) if metal_flecks > 0 else np.zeros((N, N))
-    mr[..., 2] = flecks * metal_flecks                      # B metallic
-    mr[..., 1] = np.where(flecks > 0, mr[..., 1] * 0.55, mr[..., 1])
-    col = np.where(flecks[..., None] > 0, col * 1.35, col)
+    mr[..., 1] = np.clip(roughness, 0.2, 1.0)   # G roughness
+    mr[..., 2] = np.clip(metal, 0, 1)           # B metallic
     save(name + "_Albedo.png", col)
     save(name + "_Normal.png", normal_from_height(h, normal_strength))
     save(name + "_MR.png", mr)
 
-def granite(rng):
-    h = fbm(rng, 16, 5) * 0.6 + fbm(rng, 96, 2) * 0.4
-    return h, np.clip(h * 1.4, 0, 1), fbm(rng, 48, 3)
-def sandstone(rng):
-    layers = 0.5 + 0.5 * np.sin((np.linspace(0, 1, N)[:, None] * 14 + fbm(rng, 6, 3) * 3) * 2 * np.pi)
-    h = layers * 0.45 + fbm(rng, 24, 4) * 0.55
-    return h, np.clip(0.4 + h * 0.6, 0, 1), layers * 0.6 + fbm(rng, 12, 3) * 0.4
-def basalt(rng):
-    c = cracks(rng); h = c * 0.55 + fbm(rng, 32, 4) * 0.45
-    return h, c, fbm(rng, 20, 4)
-def limestone(rng):
-    h = ridged(rng, 6, 5) * 0.55 + fbm(rng, 64, 3) * 0.45
-    return h, np.clip(0.5 + h * 0.5, 0, 1), fbm(rng, 10, 5)
+def granite(seed):
+    rng = np.random.default_rng(seed)
+    u, v = warp(rng, 0.12)
+    body = stretch01(fbm(rng, 4, 6, 0.55, u, v))
+    d1, d2, cell = voronoi(rng, 26, u, v)
+    crack = (1 - smooth(0.0, 0.008, d2 - d1)) * smooth(0.45, 0.7, fbm(rng, 5, 3))
+    _, _, grain = voronoi(rng, 7000, *warp(rng, 0.006, 64))
+    h = body * 0.7 + stretch01(fbm(rng, 32, 3)) * 0.2 + grain * 0.04 - crack * 0.25
+    col = ramp(body * 0.75 + stretch01(fbm(rng, 24, 3)) * 0.25,
+               [(0.24, 0.23, 0.22), (0.40, 0.38, 0.35), (0.55, 0.52, 0.47)])
+    col = mix(col, (0.12, 0.11, 0.11), smooth(0.88, 0.96, grain) * 0.55)   # mica
+    col = mix(col, (0.72, 0.69, 0.64), smooth(0.91, 0.97, 1 - grain) * 0.4) # quartz
+    lichen = smooth(0.62, 0.72, fbm(rng, 6, 6, 0.65, u, v))
+    col = mix(col, (0.45, 0.47, 0.34), lichen * 0.55)
+    col = col * (cavity_shade(h, 3.0) * (1 - crack * 0.45))[..., None]
+    glint = smooth(0.90, 0.96, 1 - grain)
+    save_set("RockGranite", col, h, 0.82 - glint * 0.3 + lichen * 0.1, glint * 0.25, 14.0)
 
-make("RockBasalt", 33, (0.08, 0.08, 0.09), (0.30, 0.30, 0.32), basalt, (0.35, 0.75), 0.18, 9.0)
+def sandstone(seed):
+    rng = np.random.default_rng(seed)
+    u, v = warp(rng, 0.1, 4)
+    band = v * 9 + (fbm(rng, 3, 4, 0.5, u, v) - 0.5) * 2.5
+    layer = 0.5 + 0.5 * np.sin(band * 2 * np.pi)
+    fine = 0.5 + 0.5 * np.sin((v * 31 + (fbm(rng, 6, 3, 0.5, u, v) - 0.5) * 3) * 2 * np.pi)
+    body = stretch01(fbm(rng, 8, 5, 0.6, u, v))
+    ledge = smooth(0.3, 0.6, layer)
+    d1, _, cell = voronoi(rng, 600, u, v)
+    pit = (1 - smooth(0.004, 0.012, d1)) * smooth(0.85, 0.9, cell)
+    h = ledge * 0.35 + body * 0.5 + fine * 0.07 - pit * 0.15
+    col = ramp(layer * 0.5 + fine * 0.15 + body * 0.35,
+               [(0.34, 0.24, 0.17), (0.55, 0.41, 0.27), (0.68, 0.55, 0.38), (0.74, 0.65, 0.50)])
+    col = mix(col, (0.30, 0.20, 0.15), smooth(0.6, 0.75, fbm(rng, 4, 5)) * 0.45)
+    col = col * (cavity_shade(h, 2.5) * (1 - pit * 0.35))[..., None]
+    save_set("RockSandstone", col, h, 0.92 - body * 0.1, np.zeros((N, N)), 11.0)
 
-def blur(a, r):
-    k = np.ones(2 * r + 1) / (2 * r + 1)
-    for ax in (0, 1):
-        a = sum(np.roll(a, i, ax) * k[i + r] for i in range(-r, r + 1))
-    return a
+def basalt(seed):
+    rng = np.random.default_rng(seed)
+    u, v = warp(rng, 0.09)
+    d1, d2, cell = voronoi(rng, 40, u, v)
+    edge = d2 - d1
+    crack = 1 - smooth(0.0, 0.012, edge)
+    body = stretch01(fbm(rng, 8, 6, 0.6, u, v))
+    p1, _, pid = voronoi(rng, 1400, u, v)
+    pore = (1 - smooth(0.003, 0.008, p1)) * smooth(0.6, 0.7, pid)
+    h = smooth(0.0, 0.04, edge) * 0.3 + cell * 0.12 + body * 0.5 - pore * 0.12
+    col = ramp(body * 0.65 + cell * 0.35, [(0.07, 0.075, 0.085), (0.17, 0.17, 0.18), (0.29, 0.28, 0.27)])
+    col = mix(col, (0.30, 0.22, 0.14), smooth(0.64, 0.78, fbm(rng, 5, 6, 0.65)) * 0.4)  # rust stains
+    col = col * (cavity_shade(h, 3.0) * (1 - crack * 0.5) * (1 - pore * 0.4))[..., None]
+    fleck = smooth(0.82, 0.9, fbm(rng, 192, 1))
+    col = col * (1 + fleck * 0.5)[..., None]
+    save_set("RockBasalt", col, h, 0.68 - fleck * 0.3 + (1 - body) * 0.15, fleck * 0.35, 12.0)
 
-AO_STRENGTH = 0.6  # slight darkening, 0 = none, 1 = full AO
+# weathered wood, the grain runs along v
+def driftwood(seed):
+    rng = np.random.default_rng(seed)
+    u = U + (fbm(rng, 3, 4) - 0.5) * 0.12
+    grain = fbm(rng, 48, 4, 0.6, u, V, 1) * 0.3 + tile_noise(rng, 96, 4, u, V) * 0.45 + tile_noise(rng, 24, 3, u, V) * 0.25
+    grain = stretch01(grain)
+    crack = smooth(0.78, 0.9, tile_noise(rng, 64, 5, u, V)) * smooth(0.4, 0.65, tile_noise(rng, 12, 6, u, V))
+    blotch = stretch01(fbm(rng, 4, 5))
+    h = grain * 0.45 - crack * 0.4 + blotch * 0.15
+    col = ramp(grain * 0.6 + blotch * 0.4,
+               [(0.30, 0.26, 0.22), (0.50, 0.45, 0.39), (0.66, 0.61, 0.53), (0.76, 0.72, 0.64)])
+    col = col * (cavity_shade(h, 2.0) * (1 - crack * 0.55))[..., None]
+    save("Driftwood_Albedo.png", col)
+    save("Driftwood_Normal.png", normal_from_height(h, 7.0))
 
-def convert(name):
-    d = OUT + name + "/" + name + "_1K-PNG_"
-    col = np.asarray(Image.open(d + "Color.png").convert("RGB"), dtype=np.float32) / 255
-    nrm = np.asarray(Image.open(d + "NormalDX.png").convert("RGB"), dtype=np.float32) / 255
-    rgh = np.asarray(Image.open(d + "Roughness.png").convert("L"), dtype=np.float32) / 255
-    nrm[..., 1] = 1.0 - nrm[..., 1]                       # DirectX -> OpenGL green
-    lum = col @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
-    flecks = np.clip((lum - blur(lum, 6) - 0.06) * 8.0, 0, 1)   # bright mineral glints only
-    # ambient occlusion: Rocks011 ships one, others get a cavity estimate from displacement
-    aoPath = d + "AmbientOcclusion.png"
-    if os.path.exists(aoPath):
-        ao = np.asarray(Image.open(aoPath).convert("L"), dtype=np.float32) / 255
-    else:
-        disp = np.asarray(Image.open(d + "Displacement.png"), dtype=np.float32)
-        disp = (disp - disp.min()) / max(float(disp.max() - disp.min()), 1e-6)
-        cavity = np.clip(blur(disp, 8) - disp, 0, None)
-        ao = 1.0 - np.clip(cavity / max(float(np.percentile(cavity, 99)), 1e-6), 0, 1)
-    mr = np.zeros(col.shape, np.float32)
-    mr[..., 1] = rgh                                       # G roughness
-    mr[..., 2] = flecks * 0.35                             # B fake metallic
-    col = col * (1.0 - AO_STRENGTH * (1.0 - ao))[..., None]   # fake metallic above used the unshaded color
-    save(name + "_Albedo.png", col)
-    save(name + "_Normal.png", nrm)
-    save(name + "_MR.png", mr)
-
-convert("Rocks011")
-convert("Rocks016")
-
+os.makedirs(OUT, exist_ok=True)
+granite(11)
+sandstone(22)
+basalt(33)
+driftwood(44)
 print("done")

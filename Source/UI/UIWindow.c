@@ -964,8 +964,38 @@ static void UIWindowRemapToWorkArea(void)
     g_UIWindowLayoutChanged = true;
 }
 
+#define UI_MAX_BLOCK_RECTS 8u
+
+typedef struct UIBlockRects_
+{
+    float2 position[UI_MAX_BLOCK_RECTS];
+    float2 size[UI_MAX_BLOCK_RECTS];
+    u32 count;
+} UIBlockRects;
+
+// [0] is being filled, [1] is the previous frame's: events and hit tests run before this frame's ui is built
+static UIBlockRects g_UIBlockRects[2];
+
+void UIBlockRect(float2 position, float2 size)
+{
+    UIBlockRects* rects = &g_UIBlockRects[0];
+    if (rects->count >= UI_MAX_BLOCK_RECTS) { AX_WARN("too many ui block rects"); return; }
+    rects->position[rects->count] = position;
+    rects->size[rects->count++] = size;
+}
+
+bool UIPointInBlockRect(float2 point)
+{
+    for (u32 b = 0u; b < 2u; b++)
+        for (u32 i = 0u; i < g_UIBlockRects[b].count; i++)
+            if (UIHitRect(g_UIBlockRects[b].position[i], g_UIBlockRects[b].size[i], point)) return true;
+    return false;
+}
+
 void UIWindowBeginFrame(void)
 {
+    g_UIBlockRects[1] = g_UIBlockRects[0];
+    g_UIBlockRects[0].count = 0u;
     UIWindowRemapToWorkArea();
     g_UIWindowCurrent = -1;
     g_UIWindowContentOpen = false;
@@ -1221,6 +1251,7 @@ bool UIPointOverUI(float2 windowPoint)
     f32 sy = PlatformCtx.WindowHeight > 0 ? UIScreenH() / (f32)PlatformCtx.WindowHeight : 1.0f;
     float2 p = { windowPoint.x * sx, windowPoint.y * sy };
     if (p.y < g_UIWindowTopInset) return true;
+    if (UIPointInBlockRect(p)) return true;
     for (u32 i = 0u; i < g_UIWindowCount; i++)
     {
         UIWindow* window = &g_UIWindows[i];
@@ -1231,6 +1262,7 @@ bool UIPointOverUI(float2 windowPoint)
 
 bool UIAnyWindowHovered(void)
 {
+    if (UIPointInBlockRect(g_UI.mouse)) return true;
     for (u32 i = 0u; i < g_UIWindowCount; i++)
     {
         UIWindow* window = &g_UIWindows[i];

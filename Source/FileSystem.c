@@ -9,6 +9,8 @@
 #include "Include/FileSystem.h"
 #include "Include/Algorithm.h" // ParseInt
 
+#include <SDL3/SDL_filesystem.h> // SDL_RenamePath
+
 #include <stdio.h>
 #include <sys/stat.h>
 
@@ -232,9 +234,10 @@ uint64_t FileSize(const char* file)
     #endif
 }
 
+// replaces newFile when it exists, C rename() refuses that on windows
 bool RenameFile(const char* oldFile, const char* newFile)
 {
-    return rename(oldFile, newFile) == 0;
+    return SDL_RenamePath(oldFile, newFile);
 }
 
 bool CreateFolder(const char* folderName) 

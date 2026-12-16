@@ -670,6 +670,87 @@ void BuildLeaves(TreePart* part, const TreeSkeleton* skeleton, const TreeDesc* d
     part->lodIndices[2] = 3u;
 }
 
+#define BERRY_CLUSTERS     48u
+#define BERRY_PER_CLUSTER  4u
+#define BERRY_RADIUS       0.055f // world units, the character is about 3.5 tall
+
+static void AppendBerry(TreePart* part, float3 center, f32 radius, u32 shade)
+{
+    static const u8 faces[20][3] = {
+        { 0, 11, 5 }, { 0, 5, 1 }, { 0, 1, 7 }, { 0, 7, 10 }, { 0, 10, 11 }, { 1, 5, 9 }, { 5, 11, 4 },
+        { 11, 10, 2 }, { 10, 7, 6 }, { 7, 1, 8 }, { 3, 9, 4 }, { 3, 4, 2 }, { 3, 2, 6 }, { 3, 6, 8 },
+        { 3, 8, 9 }, { 4, 9, 5 }, { 2, 4, 11 }, { 6, 2, 10 }, { 8, 6, 7 }, { 9, 8, 1 }
+    };
+    const f32 g = 1.61803398875f;
+    const float3 corners[12] = {
+        { -1.0f, g, 0.0f }, { 1.0f, g, 0.0f }, { -1.0f, -g, 0.0f }, { 1.0f, -g, 0.0f },
+        { 0.0f, -1.0f, g }, { 0.0f, 1.0f, g }, { 0.0f, -1.0f, -g }, { 0.0f, 1.0f, -g },
+        { g, 0.0f, -1.0f }, { g, 0.0f, 1.0f }, { -g, 0.0f, -1.0f }, { -g, 0.0f, 1.0f }
+    };
+    if (part->numVertices + 12u > part->maxVertices || part->numIndices + 60u > part->maxIndices) return;
+    u32 first = part->numVertices;
+    for (u32 i = 0; i < 12u; i++)
+    {
+        float3 n = F3Norm(corners[i]);
+        part->positions[first + i] = F3Add(center, F3MulF(n, radius));
+        part->normals[first + i]   = n;
+        part->texCoords[first + i] = (float2){ 0.0f, 0.0f };
+        part->colors[first + i]    = MakeRGBGrayScale((u8)shade);
+    }
+    for (u32 f = 0; f < 20u; f++)
+        for (u32 k = 0; k < 3u; k++) part->indices[part->numIndices++] = first + faces[f][k];
+    part->numVertices += 12u;
+}
+
+// bunches of berries on the outside of the leaf cloud, so they show
+static void BuildBerries(TreePart* part, const TreePart* leaves, const TreeDesc* desc)
+{
+    u32 numCards = leaves->lodIndices[0] / 6u;
+    if (numCards == 0u) return;
+    float3 mn, mx;
+    PartBounds(leaves, 1u, &mn, &mx);
+    float3 center = F3MulF(F3Add(mn, mx), 0.5f);
+    float3 radii = F3MulF(F3Sub(mx, mn), 0.5f);
+    f32 radius = BERRY_RADIUS / Maxf32(desc->scale, 0.01f);
+    u32 rng = WangHash(desc->seed ^ 0xBE55135u);
+
+    u32 numClusters = 0u;
+    u32 clusterStart[BERRY_CLUSTERS];
+    for (u32 attempt = 0; attempt < BERRY_CLUSTERS * 8u && numClusters < BERRY_CLUSTERS; attempt++)
+    {
+        u32 card = Minu32((u32)(TreeRand01(&rng) * (f32)numCards), numCards - 1u);
+        const float3* p = leaves->positions + card * 4u;
+        float3 mid = F3MulF(F3Add(p[0], p[2]), 0.5f);
+        float3 out = F3Sub(mid, center);
+        float3 unit = { out.x / Maxf32(radii.x, 0.01f), out.y / Maxf32(radii.y, 0.01f), out.z / Maxf32(radii.z, 0.01f) };
+        // the outer shell, not under the bush
+        if (F3Dot(unit, unit) < 0.4f || unit.y < -0.45f) continue;
+        mid = F3Add(mid, F3MulF(F3NormSafe(out), radius * 2.0f));
+
+        clusterStart[numClusters++] = part->numVertices;
+        for (u32 b = 0; b < BERRY_PER_CLUSTER; b++)
+        {
+            float3 offset = { TreeRandRange(&rng, -1.4f, 1.4f), TreeRandRange(&rng, -1.4f, 0.6f), TreeRandRange(&rng, -1.4f, 1.4f) };
+            AppendBerry(part, F3Add(mid, F3MulF(offset, radius)), radius * TreeRandRange(&rng, 0.8f, 1.15f),
+                        (u32)TreeRandRange(&rng, 190.0f, 255.0f));
+        }
+    }
+    if (part->numIndices == 0u) return;
+    part->lodIndices[0] = part->numIndices;
+
+    // lod 1 keeps the first two berries of every bunch, they reuse the vertices
+    u32 start = part->numIndices;
+    for (u32 c = 0; c < numClusters; c++)
+    {
+        u32 firstBerry = (clusterStart[c] / 12u) * 60u;
+        for (u32 i = 0; i < 2u * 60u && firstBerry + i < part->lodIndices[0] && part->numIndices < part->maxIndices; i++)
+            part->indices[part->numIndices++] = part->indices[firstBerry + i];
+    }
+    part->lodIndices[1] = part->numIndices - start;
+    AppendDegenerate(part);
+    part->lodIndices[2] = 3u;
+}
+
 void AllocPartSized(TreePart* part, bool colored, u32 maxVertices, u32 maxIndices)
 {
     MemSet(part, 0, sizeof(*part));
@@ -839,6 +920,14 @@ SceneBundle* GenerateTree(const TreeDesc* desc, const char* name)
     }
     else numParts++;
 
+    u32 berryPart = TREE_MAX_PARTS;
+    if (desc->berryColor && leafPart < TREE_MAX_PARTS)
+    {
+        AllocPart(&parts[numParts], true);
+        BuildBerries(&parts[numParts], &parts[leafPart], desc);
+        if (parts[numParts].numVertices) berryPart = numParts++;
+    }
+
     if (numParts == 0u)
     {
         AX_WARN("tree has no geometry: %s", name);
@@ -877,6 +966,15 @@ SceneBundle* GenerateTree(const TreeDesc* desc, const char* name)
     {
         CopyPart(&builders[i], &parts[i], desc->scale);
         if (i == leafPart) { SetLeafMaterial(bundle, desc, i); continue; }
+        if (i == berryPart)
+        {
+            MaterialDesc berry = MaterialDesc_Default();
+            berry.baseColor = desc->berryColor;
+            berry.metallic  = 0.0f;
+            berry.roughness = 0.3f;
+            SceneBundle_SetPrimitiveMaterial(bundle, 0u, i, SceneBundle_AddMaterial(bundle, &berry));
+            continue;
+        }
         if (i != impostorPart) { SetBarkMaterial(bundle, desc, i); continue; }
 
         MaterialDesc material = MaterialDesc_Default();

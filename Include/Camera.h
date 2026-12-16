@@ -45,6 +45,7 @@ typedef struct Camera_
     CameraMode mode;
     
     u8 wasPressing;
+    u8 lookLocked; // a gameplay screen is open: mouse, stick and wheel leave the fps / tps camera alone
 
     FrustumPlanes frustumPlanes;
 
@@ -174,6 +175,7 @@ static inline float2 InfiniteMouse(float2 point)
 
 static inline void CameraHandleYawPitch(Camera* camera)
 {
+    if (camera->lookLocked && camera->mode != CameraMode_Fly) return;
     if (F2LenSq(camera->mouseDiff) < 130.0f * 130.0f)
     {
         camera->pitch -= camera->mouseDiff.y * 0.01f * camera->sensitivity;
@@ -237,7 +239,7 @@ static inline void CameraUpdateTPS(Camera* camera, f32 dt, float2 mousePos)
 {
     camera->mouseDiff = GetLookAxis();
     CameraHandleYawPitch(camera);
-    camera->distance = Clampf32(camera->distance - GetMouseWheelDelta(), 1.5f, 50.0f);
+    if (!camera->lookLocked) camera->distance = Clampf32(camera->distance - GetMouseWheelDelta(), 1.5f, 50.0f);
     camera->pitch = MCLAMP(camera->pitch, -89.0f, TPS_MAX_UP_PITCH);
 
     // below the horizon the camera swings under the target and slides in toward the feet
