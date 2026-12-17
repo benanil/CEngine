@@ -147,6 +147,11 @@ extern u32              g_NumTerrainChunkDraws;  // camera visible, first in the
 
 extern RenderSettings g_RenderSettings;
 
+// the clock of the sun, hours 0..24, 6 = sunrise. gameplay (save games) reads and sets it
+f32  Renderer_GetTimeOfDay(void);
+void Renderer_SetTimeOfDay(f32 hours);
+f32  Renderer_GetDayLength(void); // real seconds per 24h, 0: the clock stands still
+
 // post processed scene texture of the current frame, displayed by the editor scene view
 SDL_GPUTexture* RenderGetFinalTexture(void);
 

@@ -240,6 +240,10 @@ bool Terrain_DeserializeEdits(const void* data, u64 size) {
     return TerrainEdit_Deserialize(data, size);
 }
 
+void Terrain_ClearEdits(void) {
+    TerrainEdit_Clear();
+}
+
 bool Terrain_LoadEditChunks(const char* path) {
     if (!tp.initialized) tInit();
     return TerrainEdit_LoadChunks(path);

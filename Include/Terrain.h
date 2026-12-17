@@ -194,6 +194,8 @@ bool Terrain_SaveEditChunks(const char* path);
 u64  Terrain_EditsBound(void);
 u64  Terrain_SerializeEdits(void* dst, u64 capacity);
 bool Terrain_DeserializeEdits(const void* data, u64 size);
+// forgets every sculpt and paint edit (a new world), the chunks remesh with the next Terrain_ApplyGenParams
+void Terrain_ClearEdits(void);
 bool Terrain_LoadEditChunks(const char* path);
 bool Terrain_SaveWorld(const char* path);
 void Terrain_LoadWorld(const char* path);

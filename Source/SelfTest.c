@@ -480,6 +480,63 @@ static void TestTerrainFiles(void)
     Terrain_DeleteWorld();
 }
 
+// edit deltas are 8 bit in files: exact up to 127 field steps, off by at most one step above, and a second round
+// trip changes nothing
+#define QUANT_RADIUS 8
+#define QUANT_SIDE   (2 * QUANT_RADIUS + 1)
+#define QUANT_VALUES (2 * QUANT_SIDE * QUANT_SIDE * QUANT_SIDE) // two places: x 0 and x 40
+
+// out: the deltas now. reference: compared against them, NULL to only read. returns the largest difference
+static f32 QuantScan(f32* values, const f32* reference)
+{
+    f32 maxError = 0.0f;
+    u32 at = 0u;
+    for (s32 place = 0; place < 2; place++)
+    for (s32 z = -QUANT_RADIUS; z <= QUANT_RADIUS; z++)
+    for (s32 y = -QUANT_RADIUS; y <= QUANT_RADIUS; y++)
+    for (s32 x = -QUANT_RADIUS; x <= QUANT_RADIUS; x++, at++)
+    {
+        values[at] = TerrainEdit_DeltaAt(x + place * 40, y, z);
+        if (reference) maxError = Maxf32(maxError, Absf32(values[at] - reference[at]));
+    }
+    return maxError;
+}
+
+static void TestTerrainEditQuantization(void)
+{
+    static f32 reference[QUANT_VALUES], loaded[QUANT_VALUES];
+    TerrainGenParams params = Terrain_DefaultGenParams();
+    Terrain_CreateWorld(&params);
+    Terrain_DeleteWorld();
+    Terrain_CreateWorld(&params);
+
+    // a shallow dig stays under 127 steps, a deep pile of strokes goes over and gets the scale of 2
+    Terrain_SculptSphere((float3){ 0.0f, 0.0f, 0.0f }, 5.0f, -0.55f, 0.5f);
+    for (u32 i = 0; i < 2u; i++) Terrain_SculptSphere((float3){ 40.0f, 0.0f, 0.0f }, 5.0f, 3.9f, 0.5f); // 2 * 124 steps
+    for (u32 i = 0; i < 6u; i++) Terrain_Flatten((float3){ 0.0f, 0.0f, 0.0f }, 4.0f, 2.0f, 0.7f, 0.6f);
+
+    u32 numEdited = Terrain_NumEditedRegions();
+    for (u32 pass = 0; pass < 2u; pass++)
+    {
+        QuantScan(reference, NULL);
+
+        u64 capacity = Terrain_EditsBound();
+        void* image = SDL_malloc((size_t)capacity);
+        if (!CHECK(image != NULL)) break;
+        u64 size = Terrain_SerializeEdits(image, capacity);
+        CHECK(size > 0u);
+        CHECK(Terrain_DeserializeEdits(image, size));
+        SDL_free(image);
+        CHECK(Terrain_NumEditedRegions() == numEdited);
+
+        f32 error = QuantScan(loaded, reference);
+        SDL_Log("SELFTEST terrain edit 8 bit round trip %u: max error %.5f m (field step %.5f)", pass, error, T_SDF_DECODE);
+        if (pass == 0u) CHECK(error <= T_SDF_DECODE * 1.001f);
+        else CHECK(error == 0.0f); // already on the 8 bit grid, saving again changes nothing
+    }
+    Terrain_DeleteWorld();
+}
+
 bool SelfTest_Requested(int argc, char* argv[])
 {
     for (int i = 1; i < argc; i++)
@@ -508,6 +565,8 @@ bool SelfTest_Run(void)
     CHECK(Particles_SelfTest());
     SDL_Log("SELFTEST terrain files");
     TestTerrainFiles();
+    SDL_Log("SELFTEST terrain edit quantization");
+    TestTerrainEditQuantization();
 
     SDL_Log("SELFTEST done: %u checks, %u failures", gNumChecks, gNumFailures);
     return gNumFailures == 0u;

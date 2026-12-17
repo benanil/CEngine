@@ -50,6 +50,10 @@ float3 GetRenderSunDirection(void)
     return (float3){ hx * scale, minElevation, hz * scale };
 }
 
+f32  Renderer_GetTimeOfDay(void) { return g_RenderSettings.timeOfDay; }
+void Renderer_SetTimeOfDay(f32 hours) { g_RenderSettings.timeOfDay = Clampf32(hours, 0.0f, 24.0f); }
+f32  Renderer_GetDayLength(void) { return g_RenderSettings.dayLengthSeconds; }
+
 void UpdateTimeOfDay(f32 deltaTime)
 {
     RenderSettings* settings = &g_RenderSettings;
