@@ -199,7 +199,7 @@ static void DrawPasses(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const
                                    (f32)((draw->tint >> 16) & 255u) / 255.0f, 1.0f },
                 .keyDirection  = { -0.47f, 0.66f, 0.59f, 0.68f },
                 .fillDirection = { 0.80f, -0.10f, 0.59f, 0.20f },
-                .mode          = { job->lit ? 1.0f : 0.0f, draw->alphaCut, draw->normal ? 1.0f : 0.0f, job->exposure },
+                .mode          = { job->lit ? 1.0f : 0.0f, draw->alphaCut, draw->normal ? 1.0f : 0.0f, draw->albedo ? job->exposure : 1.0f },
                 .ambient       = { 0.40f }
             };
             SDL_GPUTextureSamplerBinding maps[2] = {

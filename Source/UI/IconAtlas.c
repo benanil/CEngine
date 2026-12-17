@@ -290,7 +290,11 @@ static bool DecodePrimitive(const APrimitive* primitive, float3 offset, CaptureD
             offset.z + min.z + extent.z * (f32)((packed >> 32u) & 0xFFFFu) * unorm
         };
         Half2ToFloat2(&vertices[v].uv.x, source[v].texCoord);
-        vertices[v].color = 0xFFFFFFFFu;
+        // the vertex color the model was painted with: rgb 5 bits each (white when it has none), see MeshBake.c
+        u32 painted = (u32)(packed >> 48u);
+        u32 r = ((painted & 31u) * 255u + 15u) / 31u, g = (((painted >> 5u) & 31u) * 255u + 15u) / 31u;
+        u32 b = (((painted >> 10u) & 31u) * 255u + 15u) / 31u;
+        vertices[v].color = 0xFF000000u | (b << 16u) | (g << 8u) | r;
     }
 
     u32 base = (u32)(source - gGFX.SurfaceVertexBuffer);

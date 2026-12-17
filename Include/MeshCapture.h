@@ -25,7 +25,7 @@ typedef struct CaptureDraw_
     u32 numVertices, numIndices;
     SDL_GPUTexture* albedo; // NULL: white
     SDL_GPUTexture* normal; // tangent space, x y in rg. NULL: the vertex normals alone
-    u32 tint;               // 0xAABBGGRR
+    u32 tint;               // 0xAABBGGRR, multiplies the vertex colors
     f32 alphaCut;           // texels of the top mip with a lower alpha are holes, 0: opaque
 } CaptureDraw;
 
@@ -53,7 +53,7 @@ typedef struct CaptureJob_
     u32 superSample;              // per side
     u32 dilate;                   // pixels the colors spread into the transparent surroundings
     bool lit;                     // icons: the built in key and fill light. false: albedo
-    f32  exposure;                // of lit color
+    f32  exposure;                // of lit color on textured draws (their albedo is dark), flat colors are not scaled
     // either textures to write into (usage must include color target), at targetX, targetY
     SDL_GPUTexture* target;
     u32 targetX, targetY;
