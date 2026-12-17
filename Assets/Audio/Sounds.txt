@@ -266,6 +266,40 @@ clip Assets/Audio/Kenney/metalPot1.ogg
 pitch 0.9 1.1
 distance 1 40
 
+#---------------------------------------------------------------- building
+
+# no door clips in the project: the creak of a hinge, and wood hitting wood when it latches
+# a furnace that is smelting: the fire loop, quieter and closer than a campfire. no furnace roar clip exists
+event furnace_fire
+bus ambient
+clip Assets/Audio/Ambient/Fire.ogg
+loop 1
+volume 0.7
+pitch 0.85 0.85
+distance 1 26
+priority 140
+maxInstances 8
+fadeIn 0.6
+
+event door_open
+bus sfx
+clip Assets/Audio/Kenney/creak1.ogg
+volume 0.8
+pitch 0.85 1.05
+distance 2 45
+maxInstances 4
+cooldown 0.1
+
+event door_close
+bus sfx
+clip Assets/Audio/Kenney/impactWood_heavy_001.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_003.ogg
+volume 0.55
+pitch 1.1 1.35
+distance 2 45
+maxInstances 4
+cooldown 0.1
+
 #---------------------------------------------------------------- 2D
 
 event music_forest
@@ -460,3 +494,63 @@ spatial 0
 priority 220
 maxInstances 4
 cooldown 0.05
+
+#---------------------------------------------------------------- tool on building pieces (Harvest.c)
+# feedback only, a tool never damages a placed piece. placeholders, see Source/Game/sound-wishlist.md
+
+event build_hit_wood
+bus sfx
+clip Assets/Audio/Kenney/impactWood_heavy_000.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_001.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_002.ogg
+volume 0.85
+pitch 0.8 0.95
+distance 2 50
+priority 150
+maxInstances 4
+cooldown 0.05
+
+event build_hit_stone
+bus sfx
+clip Assets/Audio/Kenney/impactMining_000.ogg
+clip Assets/Audio/Kenney/impactMining_002.ogg
+clip Assets/Audio/Kenney/impactMining_004.ogg
+volume 0.85
+pitch 1.05 1.3
+distance 2 50
+priority 150
+maxInstances 4
+cooldown 0.05
+
+event build_hit_metal
+bus sfx
+clip Assets/Audio/Kenney/metalPot1.ogg
+clip Assets/Audio/Kenney/impactMining_001.ogg
+volume 0.8
+pitch 0.9 1.2
+distance 2 50
+priority 150
+maxInstances 4
+cooldown 0.05
+
+event build_hit_cloth
+bus sfx
+clip Assets/Audio/Kenney/cloth1.ogg
+clip Assets/Audio/Kenney/cloth2.ogg
+clip Assets/Audio/Kenney/cloth3.ogg
+volume 0.7
+pitch 0.7 0.9
+distance 2 40
+priority 140
+maxInstances 3
+cooldown 0.05
+
+event craft_done
+bus sfx
+clip Assets/Audio/pluck_001.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_004.ogg
+volume 0.5
+pitch 1.2 1.35
+spatial 0
+priority 230
+maxInstances 2

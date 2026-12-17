@@ -108,7 +108,7 @@ struct VSOutput
 #ifdef CAMERA_DITHER_SURFACE
     float3   toCamera    : TEXCOORD12; // same math as the depth prepass, so near camera dissolve holes match
 #endif
-    nointerpolation f16_4_io vertexColor : COLOR0;
+    f16_4_io vertexColor : COLOR0; // interpolated, like the depth prepass that alpha tests with it
     nointerpolation uint     materialIndexLod : TEXCOORD8;
 };
 

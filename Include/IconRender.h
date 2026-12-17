@@ -9,7 +9,7 @@
 
 #define ICON_SIZE          128u
 #define ICON_SUPERSAMPLE   4u
-#define ICON_ATLAS_COLUMNS 10u // 100 cells
+#define ICON_ATLAS_COLUMNS 12u // 144 cells
 
 typedef struct IconVertex_
 {
