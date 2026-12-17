@@ -45,7 +45,7 @@ const char* GetFileExtension(const char* path, s32 size);
 bool  FileExist         (const char* file); // works fine with file and folders
 u64   FileSize          (const char* file);
 bool  RemoveFile        (const char* file); // true on success
-bool  RenameFile        (const char* old , const char* newFile); // true on success, fails when newFile exists
+bool  RenameFile        (const char* old , const char* newFile); // true on success, replaces newFile when it exists
 void  ChangeExtAndCopy  (const char* path, const char* ext, char* out, u32 outSize);
 void  GetBaseDir        (const char* path, char* out);
 s32   GetFileNameNoExt  (const char* path, char* out);

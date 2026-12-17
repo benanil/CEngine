@@ -21,7 +21,11 @@
 #define TERRAIN_EDIT_MASK  (TERRAIN_EDIT_CELLS - 1)  // world coord -> local voxel index
 STATIC_ASSERT((1 << TERRAIN_EDIT_SHIFT) == TERRAIN_EDIT_CELLS, "TERRAIN_EDIT_SHIFT out of sync with TERRAIN_EDIT_CELLS");
 #define TERRAIN_EDIT_CHUNKS_MAGIC 0x4B4E4843u // "CHNK"
-#define TERRAIN_EDIT_CHUNKS_VERSION 2u
+// 2: s16 deltas. 3: s8 deltas with a per chunk scale (see TerrainEditQuantize), both load
+#define TERRAIN_EDIT_CHUNKS_VERSION 3u
+#define TERRAIN_EDIT_CHUNKS_VERSION_S16 2u
+// the field is s8 (+-127), so a delta beyond +-254 never changes the result and is not stored
+#define TERRAIN_EDIT_DELTA_LIMIT 254
 
 typedef struct TerrainEditChunk_
 {
@@ -42,12 +46,23 @@ typedef struct TerrainEditChunkFileHeader_
     u64 compressedSize;
 } TerrainEditChunkFileHeader;
 
+// version 3 record. delta * scale is the s16 delta of the runtime grid, scale is 1 (exact) or 2
 typedef struct TerrainEditChunkFileRecord_
+{
+    s32 x, y, z;
+    u8  scale;
+    u8  pad[3];
+    s8  delta[TERRAIN_EDIT_VALUES];
+    u16 material[TERRAIN_EDIT_VALUES];
+} TerrainEditChunkFileRecord;
+
+// version 2 record, read only
+typedef struct TerrainEditChunkFileRecordS16_
 {
     s32 x, y, z;
     s16 delta[TERRAIN_EDIT_VALUES];
     u16 material[TERRAIN_EDIT_VALUES];
-} TerrainEditChunkFileRecord;
+} TerrainEditChunkFileRecordS16;
 
 typedef struct TerrainEditState_
 {
@@ -379,28 +394,68 @@ void TerrainEdit_PaintSphere(float3 center, f32 radius, u8 material, f32 strengt
 }
 
 // ---------------------------------------------------------------------------------
-// persistence: binary .chunks file with deflated 16^3 density/material payloads
+// persistence: binary .chunks file with deflated 16^3 density/material payloads.
+// the runtime grid keeps s16 deltas so repeated digging and levelling accumulate at full
+// precision, only the file is 8 bit. a delta is stored as delta / scale with scale 1 when
+// the chunk fits in +-127 (lossless) and 2 otherwise: error at most one field step
+// (T_SDF_DECODE, 4 / 127 = 0.0315 m), the same step the s8 field itself has. values that
+// come back from a file are multiples of the scale, so save and load again does not drift
 // ---------------------------------------------------------------------------------
 
-bool TerrainEdit_SaveChunks(const char* path)
+static u32 TerrainEditChooseScale(const s16* delta)
+{
+    s32 peak = 0;
+    for (u32 i = 0; i < TERRAIN_EDIT_VALUES; i++)
+    {
+        s32 v = delta[i] < 0 ? -(s32)delta[i] : (s32)delta[i];
+        peak = Maxs32(peak, v);
+    }
+    return peak > 127 ? 2u : 1u;
+}
+
+static void TerrainEditQuantize(const s16* delta, u32 scale, s8* out)
+{
+    for (u32 i = 0; i < TERRAIN_EDIT_VALUES; i++)
+    {
+        s32 v = Clamps32((s32)delta[i], -TERRAIN_EDIT_DELTA_LIMIT, TERRAIN_EDIT_DELTA_LIMIT);
+        if (scale == 2u) v = v >= 0 ? (v + 1) >> 1 : -((-v + 1) >> 1); // round half away from zero
+        out[i] = (s8)Clamps32(v, -127, 127);
+    }
+}
+
+u64 TerrainEdit_SerializeBound(void)
 {
     TerrainEdit_Init();
-    if (!path || !path[0]) { AX_WARN("terrain chunks save skipped: empty path"); return false; }
+    SDL_LockMutex(g_TerrainEdit.lock);
+    u64 rawSize = (u64)g_TerrainEdit.map.count * sizeof(TerrainEditChunkFileRecord);
+    SDL_UnlockMutex(g_TerrainEdit.lock);
+    return sizeof(TerrainEditChunkFileHeader) + (rawSize ? (u64)sdefl_bound((int)rawSize) : 0u);
+}
 
+// writes the whole file image (header + deflated records) into dst. returns the size, 0 on failure
+u64 TerrainEdit_Serialize(void* dst, u64 capacity)
+{
+    TerrainEdit_Init();
     SDL_LockMutex(g_TerrainEdit.lock);
     u32 chunkCount = g_TerrainEdit.map.count;
     u64 rawSize = (u64)chunkCount * sizeof(TerrainEditChunkFileRecord);
     if (rawSize > (u64)INT32_MAX) {
         SDL_UnlockMutex(g_TerrainEdit.lock);
         AX_WARN("terrain chunks save failed: too much edit data");
-        return false;
+        return 0u;
+    }
+    u64 totalMax = sizeof(TerrainEditChunkFileHeader) + (rawSize ? (u64)sdefl_bound((int)rawSize) : 0u);
+    if (!dst || capacity < totalMax) {
+        SDL_UnlockMutex(g_TerrainEdit.lock);
+        AX_WARN("terrain chunks save failed: buffer too small");
+        return 0u;
     }
 
     TerrainEditChunkFileRecord* records = rawSize ? (TerrainEditChunkFileRecord*)SDL_malloc((size_t)rawSize) : NULL;
     if (rawSize && !records) {
         SDL_UnlockMutex(g_TerrainEdit.lock);
         AX_WARN("terrain chunks save failed: out of memory");
-        return false;
+        return 0u;
     }
 
     for (u32 i = 0; i < chunkCount; i++)
@@ -408,20 +463,15 @@ bool TerrainEdit_SaveChunks(const char* path)
         TerrainEditChunkFileRecord* record = &records[i];
         tCoordsFromKey(g_TerrainEdit.map.keys[i], &record->x, &record->y, &record->z);
         TerrainEditChunk* chunk = ((TerrainEditChunk**)g_TerrainEdit.map.values)[i];
-        MemCopy(record->delta, chunk->delta, sizeof(record->delta));
+        u32 scale = TerrainEditChooseScale(chunk->delta);
+        record->scale = (u8)scale;
+        record->pad[0] = record->pad[1] = record->pad[2] = 0u;
+        TerrainEditQuantize(chunk->delta, scale, record->delta);
         MemCopy(record->material, chunk->material, sizeof(record->material));
     }
     SDL_UnlockMutex(g_TerrainEdit.lock);
 
-    u64 compressBound = rawSize ? (u64)sdefl_bound((int)rawSize) : 0u;
-    u64 totalSize = sizeof(TerrainEditChunkFileHeader) + compressBound;
-    u8* bytes = (u8*)SDL_malloc((size_t)totalSize);
-    if (!bytes) {
-        SDL_free(records);
-        AX_WARN("terrain chunks save failed: out of memory");
-        return false;
-    }
-
+    u8* bytes = (u8*)dst;
     TerrainEditChunkFileHeader* header = (TerrainEditChunkFileHeader*)bytes;
     header->magic = TERRAIN_EDIT_CHUNKS_MAGIC;
     header->version = TERRAIN_EDIT_CHUNKS_VERSION;
@@ -434,11 +484,100 @@ bool TerrainEdit_SaveChunks(const char* path)
         static struct sdefl sdfl;
         header->compressedSize = (u64)zsdeflate(&sdfl, bytes + sizeof(*header), records, (int)rawSize, 5);
     }
-
-    WriteAllBytes(path, (const char*)bytes, (unsigned long)(sizeof(*header) + header->compressedSize));
     SDL_free(records);
+    return sizeof(*header) + header->compressedSize;
+}
+
+bool TerrainEdit_Deserialize(const void* data, u64 size)
+{
+    TerrainEdit_Init();
+    TerrainEdit_Clear();
+    if (!data || size < sizeof(TerrainEditChunkFileHeader)) { AX_WARN("terrain chunks load failed: too small"); return false; }
+
+    const u8* bytes = (const u8*)data;
+    TerrainEditChunkFileHeader header;
+    MemCopy(&header, bytes, sizeof(header));
+    bool ok = header.magic == TERRAIN_EDIT_CHUNKS_MAGIC &&
+              (header.version == TERRAIN_EDIT_CHUNKS_VERSION || header.version == TERRAIN_EDIT_CHUNKS_VERSION_S16) &&
+              header.valuesPerChunk == TERRAIN_EDIT_VALUES;
+    u64 recordSize = 0u;
+    if (ok)
+    {
+        recordSize = header.version == TERRAIN_EDIT_CHUNKS_VERSION ? sizeof(TerrainEditChunkFileRecord) : sizeof(TerrainEditChunkFileRecordS16);
+        ok = header.rawSize == (u64)header.chunkCount * recordSize &&
+             header.rawSize <= (u64)INT32_MAX &&
+             size == sizeof(TerrainEditChunkFileHeader) + header.compressedSize;
+    }
+    if (!ok) {
+        AX_WARN("terrain chunks load failed: invalid data");
+        return false;
+    }
+
+    u8* records = NULL;
+    if (header.rawSize)
+    {
+        records = (u8*)SDL_malloc((size_t)header.rawSize + 16u);
+        if (!records)
+        {
+            AX_WARN("terrain chunks load failed: out of memory");
+            return false;
+        }
+        size_t inflated = zsinflate(records, (size_t)header.rawSize, bytes + sizeof(header), (size_t)header.compressedSize);
+        if (inflated != header.rawSize)
+        {
+            AX_WARN("terrain chunks load failed: inflate failed");
+            SDL_free(records);
+            return false;
+        }
+    }
+
+    SDL_LockMutex(g_TerrainEdit.lock);
+    for (u32 i = 0; i < header.chunkCount && ok; i++)
+    {
+        const u8* record = records + (u64)i * recordSize;
+        s32 x, y, z;
+        MemCopy(&x, record, 4); MemCopy(&y, record + 4, 4); MemCopy(&z, record + 8, 4);
+
+        TerrainEditChunk* chunk = TerrainEditGetOrCreate(x, y, z);
+        ok = chunk != NULL;
+        if (!ok) break;
+        if (header.version == TERRAIN_EDIT_CHUNKS_VERSION)
+        {
+            const TerrainEditChunkFileRecord* r = (const TerrainEditChunkFileRecord*)record;
+            s32 scale = r->scale == 2u ? 2 : 1;
+            for (u32 v = 0; v < TERRAIN_EDIT_VALUES; v++) chunk->delta[v] = (s16)((s32)r->delta[v] * scale);
+            MemCopy(chunk->material, r->material, sizeof(r->material));
+        }
+        else
+        {
+            const TerrainEditChunkFileRecordS16* r = (const TerrainEditChunkFileRecordS16*)record;
+            MemCopy(chunk->delta, r->delta, sizeof(r->delta));
+            MemCopy(chunk->material, r->material, sizeof(r->material));
+        }
+        int3 mn = (int3){ x * TERRAIN_EDIT_CELLS, y * TERRAIN_EDIT_CELLS, z * TERRAIN_EDIT_CELLS };
+        int3 mx = (int3){ x * TERRAIN_EDIT_CELLS + TERRAIN_EDIT_MASK, y * TERRAIN_EDIT_CELLS + TERRAIN_EDIT_MASK, z * TERRAIN_EDIT_CELLS + TERRAIN_EDIT_MASK };
+        TerrainEditGrowBounds(mn, mx);
+    }
+    SDL_UnlockMutex(g_TerrainEdit.lock);
+    SDL_free(records);
+
+    if (!ok) AX_WARN("terrain chunks load failed: out of memory");
+    return ok;
+}
+
+bool TerrainEdit_SaveChunks(const char* path)
+{
+    if (!path || !path[0]) { AX_WARN("terrain chunks save skipped: empty path"); return false; }
+    u64 capacity = TerrainEdit_SerializeBound();
+    u8* bytes = (u8*)SDL_malloc((size_t)capacity);
+    if (!bytes) {
+        AX_WARN("terrain chunks save failed: out of memory");
+        return false;
+    }
+    u64 size = TerrainEdit_Serialize(bytes, capacity);
+    if (size) WriteAllBytes(path, (const char*)bytes, (unsigned long)size);
     SDL_free(bytes);
-    return FileExist(path);
+    return size != 0u && FileExist(path);
 }
 
 bool TerrainEdit_LoadChunks(const char* path)
@@ -451,64 +590,7 @@ bool TerrainEdit_LoadChunks(const char* path)
     u64 fileSize = FileSize(path);
     char* bytes = ReadAllFileAlloc(path);
     if (!bytes) { AX_WARN("terrain chunks load failed: %s", path); return false; }
-
-    TerrainEditChunkFileHeader* header = (TerrainEditChunkFileHeader*)bytes;
-    bool ok = fileSize >= sizeof(TerrainEditChunkFileHeader);
-    if (ok)
-        ok = header->magic == TERRAIN_EDIT_CHUNKS_MAGIC &&
-             header->version == TERRAIN_EDIT_CHUNKS_VERSION &&
-             header->valuesPerChunk == TERRAIN_EDIT_VALUES;
-    if (ok)
-        ok = header->rawSize == (u64)header->chunkCount * sizeof(TerrainEditChunkFileRecord) &&
-             fileSize == sizeof(TerrainEditChunkFileHeader) + header->compressedSize;
-
-    if (!ok) {
-        AX_WARN("terrain chunks load failed: invalid file %s", path);
-        FreeAllText(bytes);
-        return false;
-    }
-
-    void* records = NULL;
-    if (header->rawSize)
-    {
-        records = SDL_malloc((size_t)header->rawSize + 16u);
-        if (!records)
-        {
-            AX_WARN("terrain chunks load failed: out of memory");
-            FreeAllText(bytes);
-            return false;
-        }
-        size_t inflated = zsinflate(records, (size_t)header->rawSize, bytes + sizeof(*header), (size_t)header->compressedSize);
-        if (inflated != header->rawSize)
-        {
-            AX_WARN("terrain chunks load failed: inflate failed %s", path);
-            SDL_free(records);
-            FreeAllText(bytes);
-            return false;
-        }
-    }
-
-    SDL_LockMutex(g_TerrainEdit.lock);
-    for (u32 i = 0; i < header->chunkCount && ok; i++)
-    {
-        const TerrainEditChunkFileRecord* record = &((const TerrainEditChunkFileRecord*)records)[i];
-        s32 x = record->x;
-        s32 y = record->y;
-        s32 z = record->z;
-
-        TerrainEditChunk* chunk = TerrainEditGetOrCreate(x, y, z);
-        ok = chunk != NULL;
-        if (!ok) break;
-        MemCopy(chunk->delta, record->delta, sizeof(record->delta));
-        MemCopy(chunk->material, record->material, sizeof(record->material));
-        int3 mn = (int3){ x * TERRAIN_EDIT_CELLS, y * TERRAIN_EDIT_CELLS, z * TERRAIN_EDIT_CELLS };
-        int3 mx = (int3){ x * TERRAIN_EDIT_CELLS + TERRAIN_EDIT_MASK, y * TERRAIN_EDIT_CELLS + TERRAIN_EDIT_MASK, z * TERRAIN_EDIT_CELLS + TERRAIN_EDIT_MASK };
-        TerrainEditGrowBounds(mn, mx);
-    }
-    SDL_UnlockMutex(g_TerrainEdit.lock);
-    SDL_free(records);
+    bool ok = TerrainEdit_Deserialize(bytes, fileSize);
     FreeAllText(bytes);
-
-    if (!ok) AX_WARN("terrain chunks load failed: out of memory");
     return ok;
 }

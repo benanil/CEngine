@@ -1389,6 +1389,27 @@ void Foliage_RemoveInstance(const FoliageInstance* instance)
     chunk->foliageEntities[slotInChunk] = chunk->foliageEntities[--chunk->foliageCount]; // unordered remove
 }
 
+u32 Foliage_GetBroken(u32* out, u32 capacity)
+{
+    u32 count = 0u;
+    for (u32 i = 0; i < T_BROKEN_CAPACITY && count < capacity; i++)
+        if (gFoliage.broken[i]) out[count++] = gFoliage.broken[i];
+    return count;
+}
+
+void Foliage_SetBroken(const u32* keys, u32 count)
+{
+    MemSet(gFoliage.broken, 0, sizeof(gFoliage.broken));
+    gFoliage.numBroken = 0u;
+    for (u32 i = 0; i < count && gFoliage.numBroken < T_BROKEN_CAPACITY - T_BROKEN_CAPACITY / 4u; i++)
+    {
+        if (!keys[i]) continue;
+        u32 slot = BrokenSlot(keys[i]);
+        gFoliage.numBroken += gFoliage.broken[slot] == 0u;
+        gFoliage.broken[slot] = keys[i];
+    }
+}
+
 // Runs once per batch, after all of its jobs are done.
 // Bulk-adds dirty placements via RenderSet_AddEntities per (type, render group).
 static void IntegrateFinishedFoliage(u32 scheduledCount)

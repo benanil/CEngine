@@ -227,6 +227,19 @@ bool Terrain_SaveEditChunks(const char* path) {
     return tp.initialized && TerrainEdit_SaveChunks(path);
 }
 
+u64 Terrain_EditsBound(void) {
+    return TerrainEdit_SerializeBound();
+}
+
+u64 Terrain_SerializeEdits(void* dst, u64 capacity) {
+    return TerrainEdit_Serialize(dst, capacity);
+}
+
+bool Terrain_DeserializeEdits(const void* data, u64 size) {
+    if (!tp.initialized) tInit();
+    return TerrainEdit_Deserialize(data, size);
+}
+
 bool Terrain_LoadEditChunks(const char* path) {
     if (!tp.initialized) tInit();
     return TerrainEdit_LoadChunks(path);

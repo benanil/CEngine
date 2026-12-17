@@ -155,6 +155,32 @@ void Terrain_ClearGrassPatch(float3 center, f32 radius, f32 soft)
     tInvalidateGrass(mn, mx);
 }
 
+u32 Terrain_GetGrassPatches(TerrainGrassPatch* out, u32 capacity)
+{
+    u32 count = 0u;
+    SDL_LockSpinlock(&tgClearLock);
+    for (u32 i = 0; i < GRASS_CLEAR_PATCHES && count < capacity; i++)
+    {
+        const GrassClear* area = &tgClearPatches[(tgNextPatch + i) % GRASS_CLEAR_PATCHES]; // the ring, oldest first
+        if (!area->shape) continue;
+        out[count++] = (TerrainGrassPatch){ { area->center.x, 0.0f, area->center.y }, area->halfX, area->soft };
+    }
+    SDL_UnlockSpinlock(&tgClearLock);
+    return count;
+}
+
+void Terrain_SetGrassPatches(const TerrainGrassPatch* patches, u32 count)
+{
+    count = Minu32(count, GRASS_CLEAR_PATCHES);
+    SDL_LockSpinlock(&tgClearLock);
+    MemSet(tgClearPatches, 0, sizeof(tgClearPatches));
+    for (u32 i = 0; i < count; i++)
+        tgClearPatches[i] = MakeGrassClear(patches[i].center, patches[i].radius, patches[i].radius, 0.0f, patches[i].soft, 2u);
+    tgNextPatch = count;
+    SDL_UnlockSpinlock(&tgClearLock);
+    tInvalidateGrass((float3){ -1.0e6f, -1.0e6f, -1.0e6f }, (float3){ 1.0e6f, 1.0e6f, 1.0e6f });
+}
+
 void Terrain_RestoreAllGrass(void)
 {
     SDL_LockSpinlock(&tgClearLock);

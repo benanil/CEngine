@@ -187,6 +187,13 @@ void Terrain_PaintSphere(float3 center, f32 radius, u32 layer, f32 strength, f32
 // sculpted/painted 16m region; apply gen params afterwards so chunks remesh with edits.
 u32  Terrain_NumEditedRegions(void);
 bool Terrain_SaveEditChunks(const char* path);
+// the .chunks file image in memory, for save games. sculpt deltas are 8 bit in the image (a chunk
+// scale of 1 is exact, 2 is off by at most one field step, 4 / 127 = 0.0315 m), the grid in memory keeps 16 bit.
+// bound: most Terrain_SerializeEdits can write now. serialize returns the size, 0 on failure.
+// deserialize replaces every edit, call Terrain_ApplyGenParams afterwards so the chunks remesh
+u64  Terrain_EditsBound(void);
+u64  Terrain_SerializeEdits(void* dst, u64 capacity);
+bool Terrain_DeserializeEdits(const void* data, u64 size);
 bool Terrain_LoadEditChunks(const char* path);
 bool Terrain_SaveWorld(const char* path);
 void Terrain_LoadWorld(const char* path);
@@ -221,6 +228,10 @@ bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out);
 bool Foliage_SetInstanceTransform(const FoliageInstance* instance, v128f position, v128f scale);
 // removes the object and keeps it gone for the rest of the session
 void Foliage_RemoveInstance(const FoliageInstance* instance);
+// keys of the removed objects, for save games. keys depend on the seed. Foliage_SetBroken replaces the list and
+// the objects come back when a chunk builds its foliage again (Terrain_ApplyGenParams does for every chunk)
+u32  Foliage_GetBroken(u32* out, u32 capacity);
+void Foliage_SetBroken(const u32* keys, u32 count);
 // hand pickable objects whose origin is within radius of center, returns how many were written
 u32 Foliage_GatherPickups(float3 center, f32 radius, FoliagePickable* out, u32 capacity);
 // foliage scene bundle of a small item model (ItemProp in AssetManager.h) for Scene_Spawn, INVALID_BUNDLE until loaded
@@ -293,6 +304,13 @@ void Terrain_RestoreGrass(u32 handle);
 void Terrain_ClearGrassPatch(float3 center, f32 radius, f32 soft);
 // every area is gone, call when the world or the buildings are
 void Terrain_RestoreAllGrass(void);
+
+// the discs of Terrain_ClearGrassPatch, oldest first, for save games. Terrain_SetGrassPatches replaces all of them
+// (building areas are not part of it, buildings clear their own)
+typedef struct TerrainGrassPatch_ { float3 center; f32 radius, soft; } TerrainGrassPatch;
+#define TERRAIN_GRASS_MAX_PATCHES 128u
+u32  Terrain_GetGrassPatches(TerrainGrassPatch* out, u32 capacity);
+void Terrain_SetGrassPatches(const TerrainGrassPatch* patches, u32 count);
 
 #define TERRAIN_GRASS_MAX_DISTANCE 200.0f // more needs more grass slots
 #define TERRAIN_GRASS_MAX_PUSHERS  8u

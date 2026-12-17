@@ -428,6 +428,10 @@ void TerrainEdit_PaintSphere(float3 center, f32 radius, u8 material, f32 strengt
 // 16^3 s8 density deltas and 16^3 u16 packed material values.
 bool TerrainEdit_SaveChunks(const char* path);
 bool TerrainEdit_LoadChunks(const char* path);
+// the same file image in memory (Terrain_SerializeEdits)
+u64  TerrainEdit_SerializeBound(void);
+u64  TerrainEdit_Serialize(void* dst, u64 capacity);
+bool TerrainEdit_Deserialize(const void* data, u64 size);
 
 // density-driven grass helpers. Transvoxel owns the state and chunk lifetime;
 // this file owns only placement, GPU upload, draw submission, and shader binding.
