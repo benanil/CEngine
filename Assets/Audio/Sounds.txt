@@ -378,3 +378,85 @@ spatial 0
 priority 230
 maxInstances 2
 cooldown 0.04
+
+#---------------------------------------------------------------- crafting per station (GameUI.c plays a few of these in a row)
+# placeholders from the Kenney pack, replace the clips as real recordings arrive (see sound-wishlist.md)
+
+event craft_hands
+bus sfx
+clip Assets/Audio/Kenney/cloth1.ogg
+clip Assets/Audio/Kenney/cloth2.ogg
+clip Assets/Audio/Kenney/cloth3.ogg
+volume 0.5
+pitch 0.95 1.1
+spatial 0
+priority 220
+maxInstances 4
+
+event craft_hands_tap
+bus sfx
+clip Assets/Audio/Kenney/impactSoft_heavy_001.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_003.ogg
+volume 0.3
+pitch 1.5 1.75
+spatial 0
+priority 220
+maxInstances 4
+cooldown 0.05
+
+event craft_table_tap
+bus sfx
+clip Assets/Audio/Kenney/impactWood_heavy_000.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_001.ogg
+clip Assets/Audio/Kenney/impactWood_heavy_002.ogg
+volume 0.45
+pitch 1.25 1.5
+spatial 0
+priority 220
+maxInstances 4
+cooldown 0.05
+
+event craft_table_saw
+bus sfx
+clip Assets/Audio/Kenney/creak1.ogg
+clip Assets/Audio/Kenney/footstep_concrete_001.ogg
+volume 0.3
+pitch 1.5 1.9
+spatial 0
+priority 220
+maxInstances 4
+cooldown 0.05
+
+event craft_furnace_fire
+bus sfx
+clip Assets/Audio/Ambient/Fire.ogg
+volume 0.55
+pitch 0.95 1.05
+spatial 0
+priority 220
+maxInstances 4
+fadeIn 0.15
+maxInstances 2
+
+event craft_furnace_pour
+bus sfx
+clip Assets/Audio/Kenney/metalPot1.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_002.ogg
+volume 0.5
+pitch 0.55 0.75
+spatial 0
+priority 220
+maxInstances 4
+cooldown 0.05
+
+event craft_anvil
+bus sfx
+clip Assets/Audio/Kenney/metalPot1.ogg
+clip Assets/Audio/Kenney/impactMining_001.ogg
+clip Assets/Audio/Kenney/impactMining_003.ogg
+volume 0.8
+pitch 0.9 1.25
+spatial 0
+priority 220
+maxInstances 4
+cooldown 0.05
