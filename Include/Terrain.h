@@ -90,6 +90,7 @@ typedef struct FoliageInstance_
     int3   chunkMin;  // owning chunk, its array index is not stable
     u32    sparseIdx;
     u32    berry;     // FoliageBerry, what grows on a berry bush
+    bool   coal;      // a rock that gives coal instead of stone
 } FoliageInstance;
 
 // a berry bush is picked with FoliagePickup_Berry, this tells the two kinds apart
@@ -236,6 +237,8 @@ void Foliage_Load(const char* path);
 void tUpdate(void);
 void tInvalidateAll(void);
 void tInvalidateRegion(float3 mn, float3 mx);
+// places the grass of the chunks in the box again, without touching their meshes
+void tInvalidateGrass(float3 mn, float3 mx);
 void tSetBrushCursor(float3 position, f32 radius, bool active);
 
 void tInit(void);     // after RendererInit + InitBuffers, gpu device must exist
@@ -279,6 +282,17 @@ void tSetDrawDistance(f32 meters); // terrain residency and draw radius, default
 void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
 // its own pass, after the forward one: adds the blades to the single sampled depth that fog and dof read
 void tRenderGrassDepth(SDL_GPUCommandBuffer* cmd, const SDL_GPUColorTargetInfo* color, const SDL_GPUDepthStencilTargetInfo* depth);
+
+// bare ground: grass is left out inside these areas, whenever a chunk makes its blades. soft: width in meters of
+// the band outside the edge where the blades thin out, 0 is a hard edge.
+// a box of half sizes halfX, halfZ turned by yaw (radians) about y. returns a handle for Terrain_RestoreGrass, 0 when
+// all of the 768 slots are used. the blades come back where it is restored
+u32  Terrain_ClearGrass(float3 center, f32 halfX, f32 halfZ, f32 yaw, f32 soft);
+void Terrain_RestoreGrass(u32 handle);
+// a disc for the places that were dug or levelled, the newest 128 count, older ones grow over
+void Terrain_ClearGrassPatch(float3 center, f32 radius, f32 soft);
+// every area is gone, call when the world or the buildings are
+void Terrain_RestoreAllGrass(void);
 
 #define TERRAIN_GRASS_MAX_DISTANCE 200.0f // more needs more grass slots
 #define TERRAIN_GRASS_MAX_PUSHERS  8u

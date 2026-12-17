@@ -458,7 +458,6 @@ void CullEntity(uint dense, uint flags, bool late)
         lod = SelectLOD(proj, indexCountModifier);
     }
 #endif
-
     // their last lod is an alpha tested impostor, shadow passes would draw it as solid quads
     if (isShadow != 0u && lodReference != 0u) lod = min(lod, MESH_LOD_COUNT - 2u);
 

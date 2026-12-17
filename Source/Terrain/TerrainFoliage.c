@@ -40,6 +40,7 @@
 #define T_FOLIAGE_GROUND_SNAP_OFFSET 0.1f
 #define T_ROCK_VARIANTS 4u
 #define T_ROCK_PIECES   8u
+#define T_ROCK_COAL_VARIANT 2u // the variant with the RockBasalt textures
 #define T_TREE_SPECIES  4u // procedural plants: three trees and a bush
 #define T_TREE_VARIANTS 3u // seeds of one species, they share a foliage group
 #define T_BROKEN_CAPACITY 16384u // power of two, open addressing, 0 is empty
@@ -64,6 +65,7 @@ typedef struct tFoliageType_
     u32   debrisSet;
     u32   pickup;        // FoliagePickup
     u32   berry;         // FoliageBerry
+    bool  coal;          // a rock that breaks into coal, the black basalt
 } FoliageType;
 
 
@@ -274,6 +276,7 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex)
     rock->bundleSlot    = bundleSlot;
     rock->renderIdx     = bundleIdx;
     rock->harvestTarget = HarvestTarget_Rock;
+    rock->coal          = variant == T_ROCK_COAL_VARIANT;
     rock->hull          = b3CreateHull((const b3Vec3*)meshes.visual.positions, meshes.visual.primitive->numVertices, T_ROCK_HULL_VERTS);
     if (!rock->hull) AX_WARN("rock hull failed, using box collider");
     rock->debrisSet     = debrisSet;
@@ -1186,6 +1189,7 @@ bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out)
     out->chunkMin  = chunk->min;
     out->sparseIdx = sparseIdx;
     out->berry     = type->berry;
+    out->coal      = type->coal;
     return true;
 }
 

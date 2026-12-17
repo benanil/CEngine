@@ -7,6 +7,7 @@
 #include "Include/Random.h"
 #include "Math/Noise.h"
 #include "SDL3/SDL_timer.h"
+#include "SDL3/SDL_atomic.h"
 
 #define GRASS_MAX_DEPTH       6.0f   // below the generated surface, keeps caves and pits bare
 #define GRASS_ISLAND_MAX      0.02f
@@ -62,6 +63,152 @@ static TerrainGrassState* tgActive;
 static v128f tgPushers[TERRAIN_GRASS_MAX_PUSHERS];
 static u32 tgNumPushers;
 static f32 tgWindTime; // sampled once a frame, both grass passes must place the blades identically
+
+//------------------------------------------------------------------------
+// bare ground
+// areas without blades, read by the chunk jobs on the workers, written on the main thread. the lists are short, a
+// job copies the ones near its chunk under the lock and tests blades against its copy
+
+#define GRASS_CLEAR_PIECES  768u
+#define GRASS_CLEAR_PATCHES 128u
+#define GRASS_CLEAR_NEAR    96u // areas near one chunk
+
+typedef struct GrassClear_
+{
+    float2 center;
+    f32    halfX, halfZ, sinA, cosA;
+    f32    soft;
+    f32    reach;  // distance from the center that can be affected
+    u32    shape;  // 0 free slot, 1 box, 2 disc
+} GrassClear;
+
+static GrassClear      tgClearPieces[GRASS_CLEAR_PIECES];
+static u16             tgClearGeneration[GRASS_CLEAR_PIECES];
+static GrassClear      tgClearPatches[GRASS_CLEAR_PATCHES];
+static u32             tgNextPatch;
+static SDL_SpinLock    tgClearLock;
+
+static void GrassClearBounds(const GrassClear* area, float3* mn, float3* mx)
+{
+    f32 reach = area->reach + 1.0f;
+    *mn = (float3){ area->center.x - reach, -1.0e4f, area->center.y - reach };
+    *mx = (float3){ area->center.x + reach, 1.0e4f, area->center.y + reach };
+}
+
+static GrassClear MakeGrassClear(float3 center, f32 halfX, f32 halfZ, f32 yaw, f32 soft, u32 shape)
+{
+    GrassClear area = {
+        .center = { center.x, center.z }, .halfX = halfX, .halfZ = halfZ, .sinA = Sin(yaw), .cosA = Cos(yaw),
+        .soft = Maxf32(soft, 0.0f), .shape = shape
+    };
+    area.reach = (shape == 1u ? Sqrtf(halfX * halfX + halfZ * halfZ) : halfX) + area.soft;
+    return area;
+}
+
+u32 Terrain_ClearGrass(float3 center, f32 halfX, f32 halfZ, f32 yaw, f32 soft)
+{
+    GrassClear area = MakeGrassClear(center, halfX, halfZ, yaw, soft, 1u);
+    u32 slot = GRASS_CLEAR_PIECES;
+    SDL_LockSpinlock(&tgClearLock);
+    for (u32 i = 0; i < GRASS_CLEAR_PIECES && slot == GRASS_CLEAR_PIECES; i++)
+        if (!tgClearPieces[i].shape) slot = i;
+    if (slot < GRASS_CLEAR_PIECES) tgClearPieces[slot] = area;
+    u32 handle = slot < GRASS_CLEAR_PIECES ? ((u32)tgClearGeneration[slot] << 16) | (slot + 1u) : 0u;
+    SDL_UnlockSpinlock(&tgClearLock);
+    if (!handle) { AX_WARN("no free grass clear slot"); return 0u; }
+
+    float3 mn, mx;
+    GrassClearBounds(&area, &mn, &mx);
+    tInvalidateGrass(mn, mx);
+    return handle;
+}
+
+void Terrain_RestoreGrass(u32 handle)
+{
+    u32 slot = (handle & 0xFFFFu) - 1u;
+    if (!handle || slot >= GRASS_CLEAR_PIECES) return;
+    SDL_LockSpinlock(&tgClearLock);
+    GrassClear area = tgClearPieces[slot];
+    bool valid = area.shape && tgClearGeneration[slot] == (u16)(handle >> 16);
+    if (valid)
+    {
+        tgClearPieces[slot].shape = 0u;
+        tgClearGeneration[slot]++;
+    }
+    SDL_UnlockSpinlock(&tgClearLock);
+    if (!valid) return;
+
+    float3 mn, mx;
+    GrassClearBounds(&area, &mn, &mx);
+    tInvalidateGrass(mn, mx);
+}
+
+void Terrain_ClearGrassPatch(float3 center, f32 radius, f32 soft)
+{
+    GrassClear area = MakeGrassClear(center, radius, radius, 0.0f, soft, 2u);
+    SDL_LockSpinlock(&tgClearLock);
+    tgClearPatches[tgNextPatch++ % GRASS_CLEAR_PATCHES] = area;
+    SDL_UnlockSpinlock(&tgClearLock);
+
+    float3 mn, mx;
+    GrassClearBounds(&area, &mn, &mx);
+    tInvalidateGrass(mn, mx);
+}
+
+void Terrain_RestoreAllGrass(void)
+{
+    SDL_LockSpinlock(&tgClearLock);
+    for (u32 i = 0; i < GRASS_CLEAR_PIECES; i++)
+        if (tgClearPieces[i].shape) { tgClearPieces[i].shape = 0u; tgClearGeneration[i]++; }
+    MemSet(tgClearPatches, 0, sizeof(tgClearPatches));
+    SDL_UnlockSpinlock(&tgClearLock);
+    tInvalidateGrass((float3){ -1.0e6f, -1.0e6f, -1.0e6f }, (float3){ 1.0e6f, 1.0e6f, 1.0e6f });
+}
+
+// the areas that can touch a chunk's columns, copied for the job
+static u32 GrassClearsNear(int3 chunkMin, GrassClear* out)
+{
+    f32 minX = (f32)chunkMin.x, minZ = (f32)chunkMin.z, maxX = minX + (f32)T_CHUNK_CELLS, maxZ = minZ + (f32)T_CHUNK_CELLS;
+    u32 count = 0u;
+    SDL_LockSpinlock(&tgClearLock);
+    for (u32 i = 0; i < GRASS_CLEAR_PIECES + GRASS_CLEAR_PATCHES && count < GRASS_CLEAR_NEAR; i++)
+    {
+        const GrassClear* area = i < GRASS_CLEAR_PIECES ? &tgClearPieces[i] : &tgClearPatches[i - GRASS_CLEAR_PIECES];
+        if (!area->shape) continue;
+        if (area->center.x + area->reach < minX || area->center.x - area->reach > maxX ||
+            area->center.y + area->reach < minZ || area->center.y - area->reach > maxZ) continue;
+        out[count++] = *area;
+    }
+    SDL_UnlockSpinlock(&tgClearLock);
+    return count;
+}
+
+// 0..1, the share of blades removed at x, z
+static f32 GrassClearedAt(const GrassClear* areas, u32 count, f32 x, f32 z)
+{
+    f32 cleared = 0.0f;
+    for (u32 i = 0; i < count; i++)
+    {
+        const GrassClear* a = &areas[i];
+        f32 dx = x - a->center.x, dz = z - a->center.y;
+        f32 outside; // meters beyond the edge, negative inside
+        if (a->shape == 1u)
+        {
+            f32 lx = dx * a->cosA + dz * a->sinA, lz = -dx * a->sinA + dz * a->cosA;
+            outside = Maxf32(Absf32(lx) - a->halfX, Absf32(lz) - a->halfZ);
+        }
+        else outside = Sqrtf(dx * dx + dz * dz) - a->halfX;
+
+        f32 amount = 1.0f;
+        if (outside > 0.0f)
+        {
+            f32 t = a->soft > 0.0f ? Minf32(outside / a->soft, 1.0f) : 1.0f;
+            amount = 1.0f - t * t * (3.0f - 2.0f * t);
+        }
+        cleared = Maxf32(cleared, amount);
+    }
+    return cleared;
+}
 
 static const char* const grassPaths[2] = {
     "Assets/Textures/Grass0.png",
@@ -142,6 +289,8 @@ u32 Terrain_BuildChunkGrass(int3 chunkMin, const s8* density, GrassInstance* ins
     s32 cz = FloorDiv(chunkMin.z, T_CHUNK_CELLS);
     // the lanes start apart, so x, z and chance are independent
     v128u seed = WangHashx4(VeciAdd(VeciSet1((u32)cx * 73856093u ^ (u32)cz * 19349663u), VeciSetR(1, 234097, 12345, 314159265)));
+    GrassClear clears[GRASS_CLEAR_NEAR];
+    u32 numClears = GrassClearsNear(chunkMin, clears);
     GrassBatch batch = {0};
     for (u32 pass = 0u; pass < 4u; pass++)
     {
@@ -158,6 +307,14 @@ u32 Terrain_BuildChunkGrass(int3 chunkMin, const s8* density, GrassInstance* ins
             f32 gate = TerrainGrassSampleNoise(rarity, GRASS_NOISE_AXIS, localX, localZ);
             f32 cover = TerrainGrassSampleNoise(existance, GRASS_NOISE_AXIS, localX, localZ) - gate + GRASS_PATCH_SOFTNESS;
             if (chance * 2.0f * GRASS_PATCH_SOFTNESS >= cover) continue;
+
+            if (numClears)
+            {
+                // the chance is the blade's own, so the thinning is stable when the chunk is built again
+                f32 cleared = GrassClearedAt(clears, numClears, out.origin.x + localX, out.origin.z + localZ);
+                if (cleared >= 1.0f || (cleared > 0.0f && NextFloat01(WangHash(((u32)ix << 8) ^ (u32)iz ^ (u32)cx * 2654435761u ^ (u32)cz * 40503u)) < cleared))
+                    continue;
+            }
 
             f32 localY; float3 normal;
             if (!TD_ColumnSurface(density, localX, localZ, &localY, &normal)) continue;

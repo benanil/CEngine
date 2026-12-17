@@ -76,6 +76,7 @@ void SceneSelectObject(EntityID entityHandle)
 {
     Scene* scene = GetActiveScene();
     Entity* entity = Scene_GetEntity(scene, entityHandle);
+    if (!entity) return;
     bool skinned = EntityIDIsSkinned(entityHandle);
     RenderSet* set = skinned ? &scene->skinnedSet : &scene->surfaceSet;
     sceneObjectSelection = (SceneObjectSelection){

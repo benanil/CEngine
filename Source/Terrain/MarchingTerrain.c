@@ -1366,6 +1366,23 @@ void tInvalidateRegion(float3 mn, float3 mx)
     });
 }
 
+void tInvalidateGrass(float3 mn, float3 mx)
+{
+    if (!gMarchingTerrain.initialized)
+        return;
+
+    f32 pad = 1.0f; // blades reach this far from their root
+    IterateSetBits(gMarchingTerrain.occupiedChunksBitset, T_MAX_CHUNKS,
+    {
+        tChunk* chunk = &gMarchingTerrain.chunks[bitId];
+        if (mx.x < chunk->aabbMin.x - pad || mn.x > chunk->aabbMax.x + pad ||
+            mx.y < chunk->aabbMin.y - pad || mn.y > chunk->aabbMax.y + pad ||
+            mx.z < chunk->aabbMin.z - pad || mn.z > chunk->aabbMax.z + pad)
+            continue;
+        chunk->grassStale = true;
+    });
+}
+
 void tSetBrushCursor(float3 position, f32 radius, bool active)
 {
     gMarchingTerrain.brushPos = position;

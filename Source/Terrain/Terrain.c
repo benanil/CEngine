@@ -130,6 +130,7 @@ void Terrain_CreateWorld(const TerrainGenParams* params) {
 void Terrain_DeleteWorld(void) {
     tp.enabled = false;
     TerrainEdit_Clear();
+    Terrain_RestoreAllGrass();
     tInvalidateAll();
     Foliage_ClearEntities();
 }
