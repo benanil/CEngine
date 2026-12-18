@@ -6,12 +6,18 @@
 #include "Include/UIRenderer.h"
 #include "Include/Slug.h"
 
-#define TOUCH_COLOR_FILL   0x8C141418u
-#define TOUCH_COLOR_DOWN   0x9986A4B0u
-#define TOUCH_COLOR_BORDER 0x66FFFFFFu
-#define TOUCH_COLOR_STICK  0x24FFFFFFu
-#define TOUCH_COLOR_KNOB   0x66FFFFFFu
-#define TOUCH_COLOR_TEXT   0xFFFFFFFFu
+static u32 Fade(u32 color)
+{
+    u32 alpha = (u32)((f32)(color >> 24) * Clampf32(g_TouchControlsOpacity, 0.0f, 1.0f) + 0.5f);
+    return (color & 0x00FFFFFFu) | (Minu32(alpha, 255u) << 24);
+}
+
+#define TOUCH_COLOR_FILL   Fade(0x8C141418u)
+#define TOUCH_COLOR_DOWN   Fade(0x9986A4B0u)
+#define TOUCH_COLOR_BORDER Fade(0x66FFFFFFu)
+#define TOUCH_COLOR_STICK  Fade(0x24FFFFFFu)
+#define TOUCH_COLOR_KNOB   Fade(0x66FFFFFFu)
+#define TOUCH_COLOR_TEXT   Fade(0xFFFFFFFFu)
 
 void TouchControlsDraw(void)
 {

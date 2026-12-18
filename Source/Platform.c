@@ -37,6 +37,9 @@ static ALIGNAS(SIMD_NUM_BYTES) u64 PressedKeys[8];
 static ALIGNAS(SIMD_NUM_BYTES) u64 ReleasedKeys[8];
 static u64 GamepadDown, GamepadLast, GamepadPressed, GamepadReleased;
 
+f32 g_TouchControlsScale = 1.0f;
+f32 g_TouchControlsOpacity = 1.0f;
+
 #ifdef TOUCH_CONTROLS
 bool UIPointOverUI(float2 windowPoint); // UIWindow.c
 // fingers become the virtual gamepad (Include/TouchControls.h): buttons first, then ui windows (a finger there
@@ -452,6 +455,12 @@ u8 GetGamepadButton(SDL_GamepadButton button) {
     return BitsetGet(&GamepadDown, button);
 }
 
+PlatformInputSettings g_InputSettings = {
+    .gamepadDeadzone = 2400.0f / 32767.0f, .gamepadLookScale = 1.0f, .mouseLookScale = 1.0f, .invertY = false,
+    .moveKeys = { SDLK_W, SDLK_S, SDLK_A, SDLK_D }
+};
+bool g_TimePaused = false;
+
 f32 GetGamepadAxis(SDL_GamepadAxis axis)
 {
 #ifdef TOUCH_CONTROLS
@@ -459,7 +468,7 @@ f32 GetGamepadAxis(SDL_GamepadAxis axis)
 #endif
     s32 val = SDL_GetGamepadAxis(PlatformCtx.gamepad, axis);
     s32 mag = val < 0 ? -val : val;
-    if (mag <= 2400) return 0.0f;
+    if ((f32)mag <= g_InputSettings.gamepadDeadzone * 32767.0f) return 0.0f;
     f32 result = (f32)val / 32767.0f;
     return result < -1.0f ? -1.0f : result;
 }
@@ -475,8 +484,8 @@ float2 GetMovementAxis()
     if (g_Touch.moveActive) g = TouchMoveAxis();
     #endif
     float2 k = {
-        GetKeyDown(SDLK_D) ? 1.0f : GetKeyDown(SDLK_A) ? -1.0f : 0.0f,
-        GetKeyDown(SDLK_W) ? 1.0f : GetKeyDown(SDLK_S) ? -1.0f : 0.0f
+        GetKeyDown(g_InputSettings.moveKeys[3]) ? 1.0f : GetKeyDown(g_InputSettings.moveKeys[2]) ? -1.0f : 0.0f,
+        GetKeyDown(g_InputSettings.moveKeys[0]) ? 1.0f : GetKeyDown(g_InputSettings.moveKeys[1]) ? -1.0f : 0.0f
     };
     return F2LenSq(g) > F2LenSq(k) ? g : k;
 }
@@ -488,8 +497,10 @@ float2 GetLookAxis()
         g.x = GetGamepadAxis(SDL_GAMEPAD_AXIS_RIGHTX);
         g.y = GetGamepadAxis(SDL_GAMEPAD_AXIS_RIGHTY);
     }
-    float2 m = (float2) { PlatformCtx.MouseMotionX, PlatformCtx.MouseMotionY };
-    return F2LenSq(g) > F2LenSq(m) ? F2MulF(g, 10.0f) : m;
+    float2 m = F2MulF((float2) { PlatformCtx.MouseMotionX, PlatformCtx.MouseMotionY }, g_InputSettings.mouseLookScale);
+    float2 look = F2LenSq(g) > F2LenSq(m) ? F2MulF(g, 10.0f * g_InputSettings.gamepadLookScale) : m;
+    if (g_InputSettings.invertY) look.y = -look.y;
+    return look;
 }
 
 // Mouse

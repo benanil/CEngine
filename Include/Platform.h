@@ -113,6 +113,19 @@ void wGetMouseWindowPos(f32* x, f32* y);
 void wGetMonitorSize(s32* width, s32* height);
 void wSetCursor(wCursor cursor);
 
+// what the player tuned in the game settings. the defaults are the old fixed values
+typedef struct PlatformInputSettings_
+{
+    f32 gamepadDeadzone;   // of the stick axes, 0..1
+    f32 gamepadLookScale;  // multiplies the right stick look
+    f32 mouseLookScale;    // multiplies the mouse look
+    bool invertY;          // look up and down, mouse and stick
+    s32 moveKeys[4];       // SDL_Keycode: forward, back, left, right
+} PlatformInputSettings;
+extern PlatformInputSettings g_InputSettings;
+// the world stands still (pause menu): physics steps with no time, the gameplay stops its own clocks
+extern bool g_TimePaused;
+
 float2 GetMovementAxis();
 float2 GetLookAxis();
 f32 GetGamepadAxis(SDL_GamepadAxis axis);

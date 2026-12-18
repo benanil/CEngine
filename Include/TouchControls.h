@@ -29,6 +29,10 @@ typedef enum TouchButton_
 
 #define TOUCH_NO_GAMEPAD_BUTTON 0xFFu
 
+// player settings: the cluster and the stick scale with the first, the second fades everything
+extern f32 g_TouchControlsScale;   // 1 by default
+extern f32 g_TouchControlsOpacity; // 1 by default
+
 typedef struct TouchButtonLayout_
 {
     float2 center;    // window coordinates
@@ -53,7 +57,7 @@ typedef struct TouchControlsState_
 // bottom right cluster sized by the short screen side, so it is the same physical size on phones and tablets
 static inline void TouchControlsLayout(TouchButtonLayout out[TouchButton_Count], f32 w, f32 h)
 {
-    f32 s  = w < h ? w : h;
+    f32 s  = (w < h ? w : h) * g_TouchControlsScale;
     f32 r  = 0.085f * s;
     f32 sr = 0.7f * r;
     f32 bx = w - 0.05f * s, by = h - 0.05f * s;
@@ -69,7 +73,7 @@ static inline void TouchControlsLayout(TouchButtonLayout out[TouchButton_Count],
     out[TouchButton_Bag]    = (TouchButtonLayout){ { bx - 6.0f * r, by - 4.6f * r }, sr, sr, "Bag",  SDL_GAMEPAD_BUTTON_NORTH,          true };
 }
 
-static inline f32 TouchControlsMoveRadius(f32 w, f32 h) { return 0.12f * (w < h ? w : h); }
+static inline f32 TouchControlsMoveRadius(f32 w, f32 h) { return 0.12f * (w < h ? w : h) * g_TouchControlsScale; }
 
 const TouchControlsState* TouchControlsGetState(void); // Platform.c
 void TouchControlsSetPlaying(bool playing);           // Platform.c, gameplay calls it every frame

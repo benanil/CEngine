@@ -173,7 +173,7 @@ void Scene_Update(float deltaTime)
     Scene* activeScene = GetActiveScene();
     if (activeScene == NULL) return;
     
-    Physics_Update(activeScene, deltaTime);
+    Physics_Update(activeScene, g_TimePaused ? 0.0f : deltaTime);
 }
 
 Scene* Scene_OpenActive(const char* path, SceneFileData* data)
