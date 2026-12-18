@@ -5,6 +5,7 @@
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_loadso.h>
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_process.h>
 #include <SDL3/SDL_timer.h>
@@ -29,6 +30,18 @@ static ScriptBlock         gBlocks[SCRIPT_MAX_BLOCKS];
 static u32                 gNumBlocks;
 static const ScriptModule* gModule;
 static ScriptBlock*        gScriptBlocks[SCRIPT_MAX_BLOCKS]; // of gModule->scripts, same order
+
+// the game build, web and android run the gameplay from startup. the editor starts it with Play (Gameplay_Start)
+// and stops it again (Gameplay_Stop), the module is bound all the time so hot reload keeps working
+#if defined(GAME_BUILD) || defined(IS_WEB) || defined(__ANDROID__)
+#define SCRIPT_ALWAYS_PLAYING 1
+#else
+#define SCRIPT_ALWAYS_PLAYING 0
+#endif
+
+static bool gPlaying;        // module init ran, the events and updates reach it
+static bool gQuitRequested;  // the game asked to quit, the editor treats it as Stop
+static bool gSuppressOpen;   // Gameplay_Stop reopens the snapshot scene without the game spawning into it
 
 static ScriptBlock* FindBlock(const char* name)
 {
@@ -294,9 +307,9 @@ void Script_Poll(void)
     }
     if (!LoadModule()) return;
 
-    if (gModule->reload) gModule->reload();
+    if (gPlaying && gModule->reload) gModule->reload();
     for (u32 i = 0; gModule->scripts[i]; i++)
-        if (gScriptBlocks[i]->started && gModule->scripts[i]->reload)
+        if (gPlaying && gScriptBlocks[i]->started && gModule->scripts[i]->reload)
             gModule->scripts[i]->reload(gScriptBlocks[i]->data);
     SDL_Log("scripts reloaded");
 }
@@ -324,18 +337,19 @@ bool* Script_AutoCompile(void) { static bool off; return &off; }
 //------------------------------------------------------------------------
 // engine events, registered here so they never point into a module
 
-static void HostOpenScene(void* ctx, void* scene) { if (gModule->openScene) gModule->openScene(ctx, scene); }
-static void HostBeforeDestroyScene(void* ctx, void* scene) { if (gModule->beforeDestroyScene) gModule->beforeDestroyScene(ctx, scene); }
-static void HostAfterPhysics(void* ctx, void* unused) { if (gModule->afterPhysics) gModule->afterPhysics(ctx, unused); }
+static void HostOpenScene(void* ctx, void* scene) { if (gPlaying && !gSuppressOpen && gModule->openScene) gModule->openScene(ctx, scene); }
+static void HostBeforeDestroyScene(void* ctx, void* scene) { if (gPlaying && gModule->beforeDestroyScene) gModule->beforeDestroyScene(ctx, scene); }
+static void HostAfterPhysics(void* ctx, void* unused) { if (gPlaying && gModule->afterPhysics) gModule->afterPhysics(ctx, unused); }
 
 void Gameplay_Update(f32 dt)
 {
+    if (!gPlaying) return;
     if (gModule->update) gModule->update(dt);
     UpdateScripts(dt);
 }
 
-void Gameplay_UpdateBones(void) { if (gModule->updateBones) gModule->updateBones(); }
-void Gameplay_UseBones(void) { if (gModule->useBones) gModule->useBones(); }
+void Gameplay_UpdateBones(void) { if (gPlaying && gModule->updateBones) gModule->updateBones(); }
+void Gameplay_UseBones(void) { if (gPlaying && gModule->useBones) gModule->useBones(); }
 
 u32 Gameplay_RegisterDebrisSet(u32 bundleIdx, const MeshBuilder* pieces, u32 numPieces)
 {
@@ -349,7 +363,10 @@ void Gameplay_SelfTest(ScriptCheckFn check) { if (gModule->selfTest) gModule->se
 bool Gameplay_Init(void)
 {
     if (!StartModule()) return false;
+#if SCRIPT_ALWAYS_PLAYING
+    gPlaying = true;
     if (gModule->init) gModule->init();
+#endif
     return true;
 }
 
@@ -359,7 +376,66 @@ void Gameplay_InitEvents(void)
     EventAdd(&sm->OpenEvent, HostOpenScene, NULL);
     EventAdd(&sm->BeforeDestroyEvent, HostBeforeDestroyScene, NULL);
     Physics_AddOnAfterUpdateEvent(HostAfterPhysics, NULL);
+#if SCRIPT_ALWAYS_PLAYING
     if (gModule->initDevice) gModule->initDevice();
+#endif
+}
+
+bool Gameplay_Present(void) { return gModule != NULL; }
+bool Gameplay_Playing(void) { return gPlaying; }
+
+bool Gameplay_Start(void)
+{
+    if (!gModule) { AX_WARN("no gameplay module to start"); return false; }
+    if (gPlaying) return true;
+    gQuitRequested = false;
+    gPlaying = true; // before init, the module may open scenes
+    if (gModule->init) gModule->init();
+    if (gModule->initDevice) gModule->initDevice();
+    Scene* scene = GetActiveScene();
+    if (scene && gModule->openScene) gModule->openScene(NULL, scene); // the scene is already open, the event passed
+    return true;
+}
+
+// the game is still loading models on worker threads, the scene must not change under them
+bool Gameplay_StopBusy(void) { return gPlaying && gModule->busy && gModule->busy(); }
+
+void Gameplay_BeginReopen(void) { gSuppressOpen = true; }
+
+// after the editor reopened its scene (the game cleaned up through the destroy event of the old one)
+void Gameplay_EndStop(void)
+{
+    gSuppressOpen = false;
+    for (u32 i = 0; gModule->scripts[i]; i++) gScriptBlocks[i]->started = false;
+    gPlaying = false;
+    gQuitRequested = false;
+}
+
+// the world is still there while the module shuts down, the game saves in its destroy
+void Gameplay_BeginStop(void)
+{
+    if (!gPlaying) return;
+    for (u32 i = 0; gModule->scripts[i]; i++)
+        if (gScriptBlocks[i]->started && gModule->scripts[i]->stop)
+            gModule->scripts[i]->stop(gScriptBlocks[i]->data);
+    if (gModule->destroy) gModule->destroy();
+}
+
+void Gameplay_RequestQuit(void)
+{
+#if defined(GAME_BUILD)
+    SDL_Event quit = { .type = SDL_EVENT_QUIT };
+    SDL_PushEvent(&quit); // there is no editor to return to
+#elif !SCRIPT_ALWAYS_PLAYING
+    gQuitRequested = true; // the editor stops the game, see EditorPlayUpdate
+#endif
+}
+
+bool Gameplay_ConsumeQuit(void)
+{
+    bool requested = gQuitRequested;
+    gQuitRequested = false;
+    return requested;
 }
 
 void Gameplay_Destroy(void)
@@ -368,8 +444,7 @@ void Gameplay_Destroy(void)
     SceneManager* sm = GetSceneManager();
     sm->OpenEvent.numAction = sm->BeforeDestroyEvent.numAction = 0;
 
-    for (u32 i = 0; gModule->scripts[i]; i++)
-        if (gScriptBlocks[i]->started && gModule->scripts[i]->stop)
-            gModule->scripts[i]->stop(gScriptBlocks[i]->data);
-    if (gModule->destroy) gModule->destroy();
+    if (!gPlaying) return;
+    Gameplay_BeginStop();
+    gPlaying = false;
 }

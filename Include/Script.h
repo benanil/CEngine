@@ -44,6 +44,22 @@ void Gameplay_UpdateBones(void); // dispatches animation and queues a bone readb
 void Gameplay_UseBones(void);
 void Gameplay_Destroy(void);
 
+// editor play mode (Source/Editor/Editor.c). the editor build keeps the module bound for hot reload but only runs it
+// between Gameplay_Start and the Stop sequence: Gameplay_StopBusy waits, Gameplay_BeginStop shuts the module down while
+// the world is there, the editor reopens its scene (Gameplay_BeginReopen .. Gameplay_EndStop, the game cleans up through
+// the destroy event of the old scene). the game build, web and android play from startup
+bool Gameplay_Present(void);
+bool Gameplay_Playing(void);
+bool Gameplay_Start(void);       // init, initDevice, openScene for the open scene
+bool Gameplay_StopBusy(void);    // worker threads of the game still run
+void Gameplay_BeginStop(void);
+void Gameplay_BeginReopen(void);
+void Gameplay_EndStop(void);
+bool Gameplay_ConsumeQuit(void);
+
+// for the game: the player chose Quit. in the editor this is Stop, in the game build it closes the window
+void Gameplay_RequestQuit(void);
+
 // gameplay hooks of the engine, they do nothing when the module leaves them NULL
 // pieces a breakable foliage object shatters into, DEBRIS_INVALID_SET when nothing can shatter it
 u32  Gameplay_RegisterDebrisSet(u32 bundleIdx, const MeshBuilder* pieces, u32 numPieces);

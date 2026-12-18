@@ -46,7 +46,7 @@ static const char* const kEditorSceneAtlasSuffix[TextureClass_Count] = { "_albed
 
 extern void TerrainEditorSceneChanged();
 
-static void EditorSceneResetState(void)
+void EditorSceneResetState(void)
 {
     EditorGizmoClear();
     sceneSelectedBundle  = INVALID_BUNDLE;

@@ -1,5 +1,6 @@
 // scene view window. while it is open the 3d scene renders at the window content size,
 // picking, gizmos and light icons work in scene view local coordinates
+#include "Include/Script.h"
 #include "Include/UIRenderer.h"
 #include "Include/UIWindow.h"
 #include "Include/Random.h"
@@ -92,6 +93,7 @@ bool EditorSceneViewPointVisible(float2 point)
 
 bool EditorSceneInteractAllowed(void)
 {
+    if (Gameplay_Playing()) return false; // the game owns the mouse, no picking, gizmos or terrain brushes
     float2 uiMouse = EditorUIMouse();
     f32 mx = uiMouse.x, my = uiMouse.y;
     // the gameplay hud and screens lie over the scene view

@@ -12,6 +12,8 @@
 #include "Include/Rendering.h"
 #include "Include/Algorithm.h"
 #include "Include/Scene.h"
+#include "Include/SceneSerializer.h"
+#include "Include/Terrain.h"
 #include "Math/Color.h"
 #include "EditorInternal.h"
 #include "../UI/WindowButtonIcons.inl"
@@ -267,8 +269,127 @@ static SDL_HitTestResult SDLCALL EditorWindowHitTest(SDL_Window* window, const S
     return SDL_HITTEST_NORMAL;
 }
 
+
+//------------------------------------------------------------------------
+// play mode: Play snapshots the scene (terrain included) and the editor camera, starts the gameplay module in the
+// open scene. Stop shuts the module down, reopens the snapshot and gives the camera back. the game runs on the
+// engine's normal frame, so hot reload and the editor windows keep working while it plays
+
+#if !defined(IS_WEB) && !defined(__ANDROID__)
+#define EDITOR_PLAY_AVAILABLE 1
+#else
+#define EDITOR_PLAY_AVAILABLE 0
+#endif
+
+#define EDITOR_PLAY_SNAPSHOT "Cache/PlaySnapshot.scene"
+
+extern void EditorSceneResetState(void); // SceneEditor.c
+extern void TerrainEditorSceneChanged(void);
+
+typedef struct EditorPlay_
+{
+    Camera camera;               // the editor view, back on Stop
+    char   scenePath[512];       // the scene as the editor had it, the snapshot is only a stand in
+    bool   stopPending;          // waiting for the game's worker threads
+} EditorPlay;
+
+static EditorPlay gPlay;
+
+bool EditorPlaying(void) { return Gameplay_Playing(); }
+
+static void PlayDeleteSnapshot(void)
+{
+    char terrainPath[512];
+    SceneTerrainPath(EDITOR_PLAY_SNAPSHOT, terrainPath, sizeof(terrainPath));
+    RemoveFile(EDITOR_PLAY_SNAPSHOT);
+    RemoveFile(terrainPath);
+}
+
+static bool PlayWriteSnapshot(Scene* scene)
+{
+    EnsurePath(EDITOR_PLAY_SNAPSHOT);
+    if (!SceneSerializer_Save(scene, EDITOR_PLAY_SNAPSHOT))
+    {
+        AX_WARN("play: snapshot of the scene failed, not starting");
+        return false;
+    }
+    char terrainPath[512];
+    SceneTerrainPath(EDITOR_PLAY_SNAPSHOT, terrainPath, sizeof(terrainPath));
+    if (tGetEnabled())
+    {
+        if (!Terrain_SaveWorld(terrainPath))
+        {
+            AX_WARN("play: snapshot of the terrain failed, not starting");
+            return false;
+        }
+    }
+    else RemoveFile(terrainPath);
+    return true;
+}
+
+static void PlayStart(void)
+{
+    Scene* scene = GetActiveScene();
+    if (!scene) { AX_WARN("play: no scene is open"); return; }
+    if (Gameplay_Playing() || !Gameplay_Present()) return;
+    if (!PlayWriteSnapshot(scene)) return;
+
+    SDL_strlcpy(gPlay.scenePath, Scene_GetActivePath(), sizeof(gPlay.scenePath));
+    gPlay.camera = g_Camera;
+    gPlay.stopPending = false;
+    EditorGizmoClear(); // no selection while playing, the scene is never touched by the gizmos
+    if (!Gameplay_Start()) PlayDeleteSnapshot();
+}
+
+// the game's worker threads may still load into the scene, the stop waits one frame at a time for them
+static void PlayStop(void)
+{
+    if (Gameplay_StopBusy()) { gPlay.stopPending = true; return; }
+    gPlay.stopPending = false;
+
+    SDL_SetWindowRelativeMouseMode(g_SDLWindow, false);
+    Gameplay_BeginStop();
+    Gameplay_BeginReopen();
+    if (!Scene_OpenActive(EDITOR_PLAY_SNAPSHOT, NULL))
+    {
+        AX_ERROR("play: the scene snapshot did not load, the editor continues with an empty scene");
+        Scene_NewActive();
+    }
+    else
+    {
+        // the snapshot is a stand in, the editor scene is the one before Play
+        SDL_strlcpy(g_SceneManager.ActiveScenePath, gPlay.scenePath, sizeof(g_SceneManager.ActiveScenePath));
+        PlayDeleteSnapshot();
+    }
+    Gameplay_EndStop();
+
+    int2 size = g_Camera.viewportSize;
+    g_Camera = gPlay.camera;
+    Camera_RecalculateProjection(&g_Camera, size.x, size.y); // the window may have changed while playing
+    Camera_CalculateLook(&g_Camera);
+    g_Camera.lookLocked = false;
+    TouchControlsSetPlaying(false);
+    EditorSceneResetState();
+    TerrainEditorSceneChanged();
+}
+
+static void EditorPlayUpdate(void)
+{
+    if (!EDITOR_PLAY_AVAILABLE) return;
+    const bool ctrl = GetKeyDown(SDLK_LCTRL) || GetKeyDown(SDLK_RCTRL);
+    const bool toggle = ctrl && GetKeyPressed(SDLK_P);
+    const bool quit = Gameplay_ConsumeQuit();
+
+    if (Gameplay_Playing())
+    {
+        if (toggle || quit || gPlay.stopPending) PlayStop();
+    }
+    else if (toggle) PlayStart();
+}
+
 void EditorDrawUI(void)
 {
+    EditorPlayUpdate();
     const f32 tabBarHeight = EDITOR_TAB_BAR_HEIGHT;
     // static char textArea[512] = "Text area 中文测试 日本語テスト\nArabic: العربية\nGreek: Ελληνικά";
     // UIText("SDF + Slug Immediate UI", (float2){ 56.0f, 56.0f });
@@ -338,6 +459,23 @@ void EditorDrawUI(void)
             }
         #endif
 
+        #if !defined(IS_WEB) && !defined(__ANDROID__)
+            if (Gameplay_Present())
+            {
+                CLAY(CLAY_ID("TabBarPlay"), {0})
+                {
+                    const bool playing = Gameplay_Playing();
+                    UIButtonPushColors(UCOLOR_SUCCESS, playing ? UCOLOR_RED : UCOLOR_DARK_GREEN, playing ? UCOLOR_DARK_RED : UCOLOR_GREEN);
+                    if (UIButtonFlags(playing ? "Stop (Ctrl+P)" : "Play (Ctrl+P)", (Clay_Dimensions){ UIGetFloat(UIFloat_ButtonSize), 25.0f }, playing, UIButtonFlag_FitText))
+                    {
+                        if (playing) gPlay.stopPending = true;
+                        else PlayStart();
+                    }
+                    UIButtonPopColors();
+                }
+            }
+        #endif
+
             UIPopFloat(UIFloat_CornerRadius);
             UIPopFloat(UIFloat_TextScale);
         }
@@ -382,6 +520,7 @@ void EditorDrawUI(void)
         EditorCacheTabBarButtonBox(Clay_GetElementId(UIStr(kEditorMenuNames[menu])));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarCompileShaders"));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarCompileScripts"));
+    EditorCacheTabBarButtonBox(CLAY_ID("TabBarPlay"));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarMinimizeProgram"));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarMaximizeProgram"));
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarExitProgram"));
@@ -389,7 +528,7 @@ void EditorDrawUI(void)
 
     UIPopFloat(UIFloat_BorderWidth);
     if (gEditor.ShowFps) DrawFpsOverlay();
-    if (!EditorSceneViewActive()) DrawSceneLightGizmos(&g_Camera);
+    if (!EditorSceneViewActive() && !Gameplay_Playing()) DrawSceneLightGizmos(&g_Camera);
     for (u32 i = 0u; i < EDITOR_WINDOW_COUNT; i++) kEditorWindows[i].draw(&gEditor.WindowOpen[i]);
 
     if (EditorOpenWindowMask() != openMaskBefore) UIWindowMarkLayoutChanged();
