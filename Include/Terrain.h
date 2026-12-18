@@ -267,6 +267,9 @@ bool tGetEnabled(void);
 // static-collider rebuild on scene load does), otherwise the wiped colliders stay gone.
 // safe from any thread
 void tInvalidatePhysics(void);
+// builds the colliders within 24 m of the point right away (the next two terrain updates), not 2 a frame. call every
+// frame while something waits for the ground to be solid
+void tPrioritizePhysics(float3 position);
 
 // casts a world space ray against the resident terrain meshes (the same set that
 // draws: live, not hidden, retiring included). dir must be normalized, hits beyond

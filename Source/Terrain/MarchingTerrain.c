@@ -945,6 +945,34 @@ static void tPromotePendingMeshes(void)
     });
 }
 
+// colliders around one point are built first, ahead of the per frame budget (a loaded game waits for them)
+static float3 gPhysicsPriorityPos;
+static u32    gPhysicsPriorityFrames;
+#define T_PHYSICS_PRIORITY_RADIUS 24.0f
+
+void tPrioritizePhysics(float3 position)
+{
+    gPhysicsPriorityPos = position;
+    gPhysicsPriorityFrames = 2u;
+}
+
+static void tSyncPriorityPhysics(void)
+{
+    if (!gPhysicsPriorityFrames) return;
+    gPhysicsPriorityFrames--;
+    const f32 r = T_PHYSICS_PRIORITY_RADIUS;
+    float3 p = gPhysicsPriorityPos;
+    IterateSetBits(gMarchingTerrain.occupiedChunksBitset, T_MAX_CHUNKS,
+    {
+        tChunk* chunk = &gMarchingTerrain.chunks[bitId];
+        if (!chunk->physicsDirty) continue;
+        if (chunk->aabbMax.x < p.x - r || chunk->aabbMin.x > p.x + r || chunk->aabbMax.z < p.z - r || chunk->aabbMin.z > p.z + r ||
+            chunk->aabbMax.y < p.y - r * 2.0f || chunk->aabbMin.y > p.y + r) continue;
+        tSyncChunkPhysics(chunk);
+        chunk->physicsDirty = false;
+    });
+}
+
 static void tSyncDirtyPhysics(void)
 {
     if (SDL_GetAtomicInt(&gMarchingTerrain.physicsInvalidated) != 0)
@@ -959,6 +987,7 @@ static void tSyncDirtyPhysics(void)
     }
 
     if (gMarchingTerrain.chunkCount == 0u) return;
+    tSyncPriorityPhysics();
 
     u32 synced = 0u;
     u32 visited = 0u;
