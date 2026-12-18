@@ -31,10 +31,11 @@ typedef enum EditorMenu_
 {
     EditorMenu_Scene,
     EditorMenu_Windows,
+    EditorMenu_Publish,
     EditorMenu_Count
 } EditorMenu;
 
-static const char* const kEditorMenuNames[EditorMenu_Count] = { "Scene", "Windows" };
+static const char* const kEditorMenuNames[EditorMenu_Count] = { "Scene", "Windows", "Publish" };
 
 typedef struct EditorWindowDesc_
 {
@@ -55,6 +56,7 @@ static const EditorWindowDesc kEditorWindows[] = {
     { "Assets",    EditorMenu_Windows, DrawAssetsWindow,     false },
     { "Console",   EditorMenu_Windows, DrawConsoleWindow,    false },
     { "Test",      EditorMenu_Windows, DrawTestWindow,       false },
+    { "Publish",   EditorMenu_Publish, DrawPublishWindow,    false },
     { "Audio",     EditorMenu_Windows, DrawAudioWindow,      false },
     { "Particles", EditorMenu_Windows, DrawParticlesWindow,  false },
     { "Trees",     EditorMenu_Windows, DrawTreeEditorWindow, false },
@@ -214,7 +216,7 @@ static bool EditorTabBarIconButton(Clay_ElementId id, UIImageData* image, Clay_D
 // a tab bar dropdown listing every window of the menu, clicking a row flips that window open/closed
 static void EditorWindowMenu(EditorMenu menu)
 {
-    UIMenuItem items[EDITOR_WINDOW_COUNT];
+    UIMenuItem items[EDITOR_WINDOW_COUNT + PUBLISH_PLATFORM_COUNT + 1u];
     u8 windowIndex[EDITOR_WINDOW_COUNT];
     u32 count = 0u;
     for (u32 i = 0u; i < EDITOR_WINDOW_COUNT; i++)
@@ -225,9 +227,32 @@ static void EditorWindowMenu(EditorMenu menu)
         windowIndex[count++] = (u8)i;
     }
 
+    // the publish menu also starts publishes: one row per game platform and the engine, after the window row
+    u32 windowRows = count;
+    char gameLabels[PUBLISH_PLATFORM_COUNT][24];
+    if (menu == EditorMenu_Publish)
+    {
+        for (u32 p = 0u; p < PUBLISH_PLATFORM_COUNT; p++)
+        {
+            const char* name = PublishPlatformName(p);
+            u32 len = 0u;
+            const char* prefix = "Game: ";
+            while (prefix[len]) { gameLabels[p][len] = prefix[len]; len++; }
+            for (u32 c = 0u; name[c] && len + 1u < sizeof(gameLabels[p]); c++) gameLabels[p][len++] = name[c];
+            gameLabels[p][len] = '\0';
+            items[count].label = gameLabels[p];
+            items[count++].checked = false;
+        }
+        items[count].label = "Engine";
+        items[count++].checked = false;
+    }
+
     Clay_ElementId id = Clay_GetElementId(UIStr(kEditorMenuNames[menu]));
     s32 clicked = UIMenuButton(id, UIStr(kEditorMenuNames[menu]), (Clay_Dimensions){ UIGetFloat(UIFloat_ButtonSize), 25.0f }, items, count);
-    if (clicked >= 0) gEditor.WindowOpen[windowIndex[clicked]] ^= true;
+    if (clicked < 0) return;
+    if ((u32)clicked < windowRows) gEditor.WindowOpen[windowIndex[clicked]] ^= true;
+    else if ((u32)clicked - windowRows < PUBLISH_PLATFORM_COUNT) PublishStartGame(1u << ((u32)clicked - windowRows));
+    else PublishStartEngine();
 }
 
 static bool EditorPointInCachedTabBarButton(f32 x, f32 y)

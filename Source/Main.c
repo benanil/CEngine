@@ -43,6 +43,10 @@ static void WebStatus(const char* text)
 }
 #endif
 
+#ifndef GAME_WINDOW_TITLE
+#define GAME_WINDOW_TITLE "C Engine"
+#endif
+
 static s32 done = 0;
 static bool g_MainLoopTicking;
 static bool   s_Bench;
@@ -153,6 +157,8 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
 
 #ifdef __ANDROID__
     const SDL_WindowFlags windowFlags = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#elif defined(GAME_BUILD)
+    const SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY; // the os title bar, there is no editor tab bar
 #else
     const SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_BORDERLESS;
 #endif
@@ -162,7 +168,7 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     width -= width >> 3;
     height -= height >> 3;
 #endif
-    SDL_Window* window = SDL_CreateWindow("C Engine", width, height, windowFlags);
+    SDL_Window* window = SDL_CreateWindow(GAME_WINDOW_TITLE, width, height, windowFlags);
     g_SDLWindow = window;
     if (!window) {
         AX_ERROR("creating window failed!");

@@ -64,3 +64,8 @@ __pycache__/
 
 # private gameplay repository, cloned here (see Source/Gameplay/README.md)
 /Source/Game/
+
+# publish (Build/Publish.py): game and engine build dirs and the packaged output
+/Build/Game/
+/Build/Engine/
+/Build/Publish/

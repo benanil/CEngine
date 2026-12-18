@@ -1142,6 +1142,9 @@
 					<File>
 						<Path>Source/ScriptHost.c</Path>
 					</File>
+					<File>
+						<Path>Source/GameShell.c</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>

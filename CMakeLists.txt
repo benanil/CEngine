@@ -202,7 +202,6 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/FileSystem.c
     Source/CTex.c
     Source/Platform.c
-    Source/Editor/Editor.c
     Source/AnimationBake.c
     Source/BVH.c
     Source/Scene.c
@@ -228,26 +227,6 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Terrain/MarchingMesher.c
     Source/Terrain/MarchingTerrain.c
 
-    Source/Editor/Window/AssetsEditor.c
-    Source/Editor/Window/SceneEditor.c
-    Source/Editor/Window/TerrainEditor.c
-    Source/Editor/Window/ConsoleEditor.c
-    Source/Editor/EditorGizmo.c
-    Source/Editor/Lights.c
-    Source/Editor/Inspector.c
-    Source/Editor/SceneTree.c
-    Source/Editor/ImportDetail.c
-    Source/Editor/Window/TexturesWindow.c
-    Source/Editor/Window/AudioWindow.c
-    Source/Editor/Window/AudioTestScenes.c
-    Source/Editor/Window/ParticleDemo.c
-    Source/Editor/Window/SSRDemo.c
-    Source/Editor/Window/TreeEditor.c
-    Source/Editor/PopupWindows.c
-    Source/Editor/Window/GraphicsWindow.c
-    Source/Editor/Window/SettingsWindow.c
-    Source/Editor/Window/TestWindow.c
-    Source/Editor/Window/SceneViewWindow.c
 
     Source/Rendering/Graphics.c
     Source/Rendering/MeshCapture.c
@@ -287,6 +266,41 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     ${BASIS_ENCODER_SOURCES}
 )
 
+# CENGINE_GAME (defines GAME_BUILD): the shipped game. no editor windows, gizmos, importers or tab bar, Source/GameShell.c
+# stands in for them and opens CENGINE_GAME_SCENE. what the game loads is the Web/assets.txt manifest, baked by the
+# desktop engine. Build/Publish.py (or the editor Publish window) builds it for every platform
+option(CENGINE_GAME "Game build without the editor" OFF)
+set(CENGINE_GAME_SCENE "Assets/Scenes/Terrain.scene" CACHE STRING "scene the game build opens")
+if(CENGINE_GAME)
+    target_sources(${EXECUTABLE_NAME} PRIVATE Source/GameShell.c)
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE GAME_BUILD=1 GAME_START_SCENE="${CENGINE_GAME_SCENE}")
+else()
+    target_sources(${EXECUTABLE_NAME} PRIVATE
+        Source/Editor/Editor.c
+        Source/Editor/Window/AssetsEditor.c
+        Source/Editor/Window/SceneEditor.c
+        Source/Editor/Window/TerrainEditor.c
+        Source/Editor/Window/ConsoleEditor.c
+        Source/Editor/EditorGizmo.c
+        Source/Editor/Lights.c
+        Source/Editor/Inspector.c
+        Source/Editor/SceneTree.c
+        Source/Editor/ImportDetail.c
+        Source/Editor/Window/TexturesWindow.c
+        Source/Editor/Window/AudioWindow.c
+        Source/Editor/Window/AudioTestScenes.c
+        Source/Editor/Window/ParticleDemo.c
+        Source/Editor/Window/SSRDemo.c
+        Source/Editor/Window/TreeEditor.c
+        Source/Editor/PopupWindows.c
+        Source/Editor/Window/GraphicsWindow.c
+        Source/Editor/Window/SettingsWindow.c
+        Source/Editor/Window/TestWindow.c
+        Source/Editor/Window/PublishWindow.c
+        Source/Editor/Window/SceneViewWindow.c
+    )
+endif()
+
 if(WIN32)
     target_sources(${EXECUTABLE_NAME} PRIVATE Source/Windows/info.rc)
 endif()
@@ -297,7 +311,7 @@ endif()
 # replaces it, -DCENGINE_GAMEPLAY_DIR=path picks any other folder
 # CENGINE_HOT_RELOAD: the gameplay becomes Gameplay.dll, the running engine rebuilds and swaps it.
 # off: linked into the executable. use off for shipping builds
-if(WIN32 AND NOT ANDROID AND NOT EMSCRIPTEN)
+if(WIN32 AND NOT ANDROID AND NOT EMSCRIPTEN AND NOT CENGINE_GAME)
     set(CENGINE_HOT_RELOAD_DEFAULT ON)
 else()
     set(CENGINE_HOT_RELOAD_DEFAULT OFF)

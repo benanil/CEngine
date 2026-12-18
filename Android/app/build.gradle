@@ -17,7 +17,9 @@ android {
         versionName "1.0"
         externalNativeBuild {
             cmake {
-                arguments "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release"
+                // -PgameBuild: the game without the editor (CENGINE_GAME), Android/BuildAndroid.py --game
+                arguments "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release",
+                          "-DCENGINE_GAME=" + (project.hasProperty('gameBuild') ? "ON" : "OFF")
                 abiFilters 'arm64-v8a'
             }
         }

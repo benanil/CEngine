@@ -263,7 +263,7 @@ def parse_env_dump(text: str) -> Dict[str, str]:
 def run_vcvarsall(
     vcvarsall: Path, vcvars_args: str, clean_env: Dict[str, str]
 ) -> Tuple[Optional[Dict[str, str]], str]:
-    temp_bat = Path("_msvc_env.bat")
+    temp_bat = Path("_msvc_env.bat").resolve() # absolute: cmd skips the current folder when NoDefaultCurrentDirectoryInExePath is set
 
     temp_bat.write_text(
         """@echo off

@@ -189,15 +189,16 @@ def StageAssets() -> None:
     print("[BuildWeb] staged {} assets, {:.0f} MB".format(len(staged), total / 1048576))
 
 
-def Build(debug: bool, mobile: bool, skipShaders: bool, env, tool) -> Path:
+def Build(debug: bool, mobile: bool, skipShaders: bool, env, tool, game: bool = False) -> Path:
     # the mobile build compiles its own wgsl variants through cmake (CENGINE_MOBILE, MobileShaders target)
     if not skipShaders and not mobile:
         Run([sys.executable, "Shaders/CompileShaders.py", "--format", "wgsl"])
 
-    buildDir = ROOT / "Build" / ("Web" + ("Mobile" if mobile else "") + ("Dbg" if debug else ""))
+    buildDir = ROOT / "Build" / ("Web" + ("Mobile" if mobile else "") + ("Game" if game else "") + ("Dbg" if debug else ""))
     if not (buildDir / "build.ninja").exists():
         configure = [*tool("emcmake"), "cmake", "-S", ".", "-B", buildDir, "-G", "Ninja",
-                     "-DCENGINE_MOBILE=" + ("ON" if mobile else "OFF")]
+                     "-DCENGINE_MOBILE=" + ("ON" if mobile else "OFF"),
+                     "-DCENGINE_GAME=" + ("ON" if game else "OFF")]
         if debug:
             flags = "-gsource-map -DAX_ENABLE_LOGGING"
             configure += ["-DCMAKE_BUILD_TYPE=RelWithDebInfo", "-DCMAKE_C_FLAGS=" + flags, "-DCMAKE_CXX_FLAGS=" + flags,
@@ -311,6 +312,7 @@ def main() -> int:
     parser.add_argument("--publish", type=Path, nargs="?", const=ROOT.parent / "benanil.github.io",
                         help="static site git repository to copy the build into, default: benanil.github.io next to this repository")
     parser.add_argument("--mobile", action="store_true", help="IS_MOBILE build with touch controls (Build/WebMobile)")
+    parser.add_argument("--game", action="store_true", help="game build without the editor (CENGINE_GAME, Build/Web[Mobile]Game)")
     parser.add_argument("--both", action="store_true", help="build and publish the desktop and the mobile site")
     parser.add_argument("--folder", help="folder inside the site repository, default cengine or cenginemobile")
     parser.add_argument("--push", action="store_true", help="git push the site repository after committing")
@@ -335,7 +337,7 @@ def main() -> int:
     variants = [False, True] if args.both else [args.mobile]
     sites = []
     for mobile in variants:
-        outputDir = Build(args.debug, mobile, args.skip_shaders, env, tool)
+        outputDir = Build(args.debug, mobile, args.skip_shaders, env, tool, args.game)
         site = StageSite(outputDir, args.part_mb, mobile)
         PackStream(site, env)
         StampVersion(site)

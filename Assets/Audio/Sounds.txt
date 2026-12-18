@@ -275,6 +275,18 @@ priority 140
 maxInstances 8
 fadeIn 0.6
 
+# a torch on a wall: the same fire loop, quiet and with a short reach
+event torch_fire
+bus ambient
+clip Assets/Audio/Ambient/Fire.ogg
+loop 1
+volume 0.3
+pitch 1.15 1.15
+distance 1 10
+priority 120
+maxInstances 6
+fadeIn 0.4
+
 event door_open
 bus sfx
 clip Source/Game/Assets/Audio/building/door_open_1.ogg

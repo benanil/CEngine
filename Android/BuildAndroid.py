@@ -78,6 +78,7 @@ def main():
     parser = argparse.ArgumentParser(description="Build the CEngine android apk")
     parser.add_argument("--release", action="store_true", help="assembleRelease (unsigned) instead of assembleDebug")
     parser.add_argument("--skip-shaders", action="store_true", help="keep the current " + SHADER_PACK)
+    parser.add_argument("--game", action="store_true", help="game build without the editor (CENGINE_GAME)")
     parser.add_argument("--install", action="store_true", help="adb install and start the app")
     args = parser.parse_args()
 
@@ -91,7 +92,7 @@ def main():
 
     gradlew = ANDROID / ("gradlew.bat" if os.name == "nt" else "gradlew")
     task = "assembleRelease" if args.release else "assembleDebug"
-    Run([gradlew, task], cwd=ANDROID)
+    Run([gradlew, task, *(["-PgameBuild"] if args.game else [])], cwd=ANDROID)
 
     flavor = "release" if args.release else "debug"
     apk = next((ANDROID / "app" / "build" / "outputs" / "apk" / flavor).glob("*.apk"), None)

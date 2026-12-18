@@ -91,6 +91,22 @@ void DrawSettingsWindow(bool* open);
 // implemented in GraphicsWindow.c
 void DrawGraphicsWindow(bool* open);
 
+// implemented in PublishWindow.c: runs Build/Publish.py in the background. game = the CENGINE_GAME build with the
+// baked assets of Web/assets.txt (no editor), engine = the full editor build. no-ops on web and android
+typedef enum PublishPlatform_
+{
+    PublishPlatform_Windows,
+    PublishPlatform_Web,
+    PublishPlatform_WebMobile,
+    PublishPlatform_Android,
+    PUBLISH_PLATFORM_COUNT
+} PublishPlatform;
+void        DrawPublishWindow(bool* open);
+const char* PublishPlatformName(u32 platform);
+bool        PublishRunning(void);
+void        PublishStartGame(u32 platformMask);   // bits of PublishPlatform
+void        PublishStartEngine(void);
+
 // implemented in TestWindow.c
 void DrawTestWindow(bool* open);
 
