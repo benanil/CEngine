@@ -1,4 +1,5 @@
 #include "Include/Profiler.h"
+#include "Include/Platform.h"
 #include "RenderingInternal.h"
 #include "Include/TextureSystem.h"
 #include "Include/Terrain.h"
@@ -57,7 +58,7 @@ f32  Renderer_GetDayLength(void) { return g_RenderSettings.dayLengthSeconds; }
 void UpdateTimeOfDay(f32 deltaTime)
 {
     RenderSettings* settings = &g_RenderSettings;
-    if (!settings->enableTimeOfDay || settings->dayLengthSeconds <= 0.0f) return;
+    if (!settings->enableTimeOfDay || settings->dayLengthSeconds <= 0.0f || g_TimePaused) return;
     f32 hours = settings->timeOfDay + Clampf32(deltaTime, 0.0f, 0.1f) * (24.0f / settings->dayLengthSeconds);
     settings->timeOfDay = hours - 24.0f * (f32)((s32)(hours / 24.0f)); // wrap without a stdlib fmod
 }
@@ -213,7 +214,7 @@ void UpdateWeather(f32 deltaTime)
     };
     static f32 clock = 0.0f; // in states
     RenderSettings* settings = &g_RenderSettings;
-    if (!settings->enableWeather || settings->weatherSeconds <= 0.0f) return;
+    if (!settings->enableWeather || settings->weatherSeconds <= 0.0f || g_TimePaused) return;
 
     const u32 count = (u32)SDL_arraysize(states);
     clock += Clampf32(deltaTime, 0.0f, 0.1f) / settings->weatherSeconds;

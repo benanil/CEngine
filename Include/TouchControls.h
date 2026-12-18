@@ -30,8 +30,8 @@ typedef enum TouchButton_
 #define TOUCH_NO_GAMEPAD_BUTTON 0xFFu
 
 // player settings: the cluster and the stick scale with the first, the second fades everything
-extern f32 g_TouchControlsScale;   // 1 by default
-extern f32 g_TouchControlsOpacity; // 1 by default
+AX_ENGINE_DATA f32 g_TouchControlsScale;   // 1 by default
+AX_ENGINE_DATA f32 g_TouchControlsOpacity; // 1 by default
 
 typedef struct TouchButtonLayout_
 {

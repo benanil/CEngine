@@ -62,6 +62,7 @@ static bool                   g_LightVisPending  = false;
 static bool                   g_LightVisHasData  = false;
 
 RenderSettings g_RenderSettings;
+RenderSettings* Renderer_Settings(void) { return &g_RenderSettings; }
 
 static u64 g_RenderFrameIndex;
 static SDL_GPUTexture* g_RenderFinalTexture;

@@ -122,9 +122,9 @@ typedef struct PlatformInputSettings_
     bool invertY;          // look up and down, mouse and stick
     s32 moveKeys[4];       // SDL_Keycode: forward, back, left, right
 } PlatformInputSettings;
-extern PlatformInputSettings g_InputSettings;
+AX_ENGINE_DATA PlatformInputSettings g_InputSettings;
 // the world stands still (pause menu): physics steps with no time, the gameplay stops its own clocks
-extern bool g_TimePaused;
+AX_ENGINE_DATA bool g_TimePaused;
 
 float2 GetMovementAxis();
 float2 GetLookAxis();

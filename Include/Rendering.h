@@ -146,6 +146,8 @@ extern TerrainChunkDraw g_TerrainChunkDraws[MAX_TERRAIN_CHUNK_DRAWS];
 extern u32              g_NumTerrainChunkDraws;  // camera visible, first in the draw list
 
 extern RenderSettings g_RenderSettings;
+// the same, for the gameplay dll (the data symbol is not exported)
+RenderSettings* Renderer_Settings(void);
 
 // the clock of the sun, hours 0..24, 6 = sunrise. gameplay (save games) reads and sets it
 f32  Renderer_GetTimeOfDay(void);
