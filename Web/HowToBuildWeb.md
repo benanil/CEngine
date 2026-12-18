@@ -22,6 +22,8 @@ The browser build runs on WebGPU through SDL's GPU API. It needs a browser with 
 
 ## Build and run locally
 
+The default is the game build: no editor, opens `Assets/Scenes/Terrain.scene`. `--editor` builds the engine with its editor.
+
 ```powershell
 python Web/BuildWeb.py --serve
 ```
@@ -30,9 +32,10 @@ Then open <http://localhost:8000/>. Use `Web/serve.py`, never a plain `python -m
 
 | Option | What it does |
 |---|---|
-| `--mobile` | `IS_MOBILE` engine and shaders, Low quality preset, keyboard help panel hidden (touch controls are in every build, they appear on the first touch). Builds in `Build/WebMobile`. |
+| `--mobile` | `IS_MOBILE` engine and shaders, Low quality preset, keyboard help panel hidden (touch controls are in every build, they appear on the first touch). Builds in `Build/WebMobileGame`. |
+| `--editor` | the engine with its editor, in `Build/Web` (`Build/WebMobile`) instead of the game build in `Build/WebGame` |
 | `--both` | desktop and mobile, one after the other |
-| `--debug` | source maps and engine logging (`AX_LOG`/`AX_WARN`). Builds in `Build/WebDbg`. |
+| `--debug` | source maps and engine logging (`AX_LOG`/`AX_WARN`). Builds in `Build/WebGameDbg`. |
 | `--skip-shaders` | keeps the current `Shaders/shaders.wgsl.pack` when no HLSL changed |
 | `--part-mb N` | size of the split data files, default 45 (GitHub warns over 50 MB and rejects over 100 MB) |
 
@@ -52,12 +55,12 @@ This copies the desktop site to `<repo>/cengine` and the mobile site to `<repo>/
 - A PNG/JPG next to a `.basis` with the same name is left out, because the engine loads the `.basis`.
 - `Assets/Icons` keeps full size.
 
-The web build opens `Assets/Scenes/Terrain.scene`; the scene path is set in `EditorInit` in `Source/Editor/Editor.c`. To ship more content, add its paths to `Web/assets.txt`, and remember that every visitor downloads all of it.
+The web build opens `Assets/Scenes/Terrain.scene`; the scene path is `CENGINE_GAME_SCENE` in `CMakeLists.txt` (`EditorInit` in `Source/Editor/Editor.c` for `--editor`). To ship more content, add its paths to `Web/assets.txt`, and remember that every visitor downloads all of it.
 
 ## Troubleshooting
 
 - **The page says WebGPU is not available:** use a recent Chrome or Edge, and on Linux check `chrome://gpu`.
 - **"cross origin isolation" message:** the server doesn't send COOP/COEP. Use `Web/serve.py`.
 - **Rendering errors:** open DevTools and run `cengineLog` in the console. The page keeps each distinct warning and error there once; engine stdout is in `cengineOut` (only `--debug` builds log).
-- **A crash with a `wasm-function[...]` offset:** build with `--debug`, then run `emsymbolizer --source=sourcemap Build/WebDbg/RelWithDebInfo/CEngine.wasm 0xOFFSET`.
+- **A crash with a `wasm-function[...]` offset:** build with `--debug`, then run `emsymbolizer --source=sourcemap Build/WebGameDbg/RelWithDebInfo/CEngine.wasm 0xOFFSET`.
 - **`SDL3-webgpu.patch does not apply`:** SDL was updated. Re-apply the fixes by hand (see `HowWebWorks.md`) and regenerate the patch with `git -C Extern/SDL3 diff > Extern/patches/SDL3-webgpu.patch`.

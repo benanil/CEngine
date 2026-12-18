@@ -24,6 +24,15 @@ typedef struct ParallelForTask_
 } ParallelForTask;
 
 #ifdef IS_WEB
+// hands control to the browser once. not emscripten_sleep: browsers stretch its timer to a second while the tab is hidden
+EM_ASYNC_JS(void, WebYield, (void), {
+    await new Promise((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
+        channel.port2.postMessage(0);
+    });
+});
+
 static bool sWebLoading;
 static u64  sWebLastYield;
 
@@ -38,7 +47,7 @@ void WebLoadYield(void)
     if (!sWebLoading || !emscripten_is_main_browser_thread()) return;
     u64 now = SDL_GetTicks();
     if (now - sWebLastYield < 16u) return;
-    emscripten_sleep(0);
+    WebYield();
     sWebLastYield = SDL_GetTicks();
 }
 #endif

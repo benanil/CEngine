@@ -216,12 +216,7 @@ void GPUUploadBatch_End(GPUUploadBatch* batch)
 {
     if (!batch->cmd) return;
     SDL_EndGPUCopyPass(batch->pass);
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(batch->cmd);
-    if (fence)
-    {
-        SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-        SDL_ReleaseGPUFence(g_GPUDevice, fence);
-    }
+    GPUSubmitUpload(batch->cmd);
     for (uint32_t i = 0; i < batch->numTransfers; i++)
         SDL_ReleaseGPUTransferBuffer(g_GPUDevice, batch->transfers[i]);
     batch->cmd = NULL;

@@ -425,16 +425,13 @@ static void PrepareDeadwood(void)
         type->localBaseY  = VecGetY(mn);
         type->normalAlign = NormalAlignFromBounds(mn, mx);
         type->debrisSet   = DEBRIS_INVALID_SET;
-        // the log blocks the way, the hull follows its bark mesh. driftwood branches are walked through
-        bool solid = kind == Deadwood_Log;
-        if (solid)
-        {
-            float3 lo = Vec3Get(mn), hi = Vec3Get(mx);
-            b3Vec3 points[8];
-            for (u32 c = 0; c < 8u; c++) // the ends pulled in a little, the hull is rounded at the sides
-                points[c] = (b3Vec3){ (c & 1u) ? hi.x : lo.x, (c & 2u) ? hi.y * 0.8f : lo.y, (c & 4u) ? hi.z * 0.6f : lo.z * 0.6f };
-            type->hull = b3CreateHull(points, 8, T_ROCK_HULL_VERTS);
-        }
+        // a collider so the axe can hit it, the hull is a box pulled in at the sides
+        float3 lo = Vec3Get(mn), hi = Vec3Get(mx);
+        b3Vec3 points[8];
+        for (u32 c = 0; c < 8u; c++)
+            points[c] = (b3Vec3){ (c & 1u) ? hi.x : lo.x, (c & 2u) ? hi.y * 0.8f : lo.y, (c & 4u) ? hi.z * 0.6f : lo.z * 0.6f };
+        type->hull = b3CreateHull(points, 8, T_ROCK_HULL_VERTS);
+        type->harvestTarget = HarvestTarget_Deadwood;
         type->params = (FoliageParams){
             .density        = 9.0f,
             .rarity         = 0.85f,
@@ -443,7 +440,7 @@ static void PrepareDeadwood(void)
             .frequency      = 0.5f,
             .enabled        = true,
             .sizeVariance   = true,
-            .colliderType   = solid ? b3_hullShape : b3_shapeTypeCount,
+            .colliderType   = b3_hullShape,
             .colliderRadius = 1.0f
         };
     }
@@ -466,9 +463,9 @@ static void PrepareItems(void)
     }
 
     static const struct { const char* name; u32 prop, pickup; f32 density, rarity; } loose[] = {
-        { "LooseStone",  ItemProp_Stone,  FoliagePickup_Stone,  5.0f, 0.72f },
-        { "LooseStick",  ItemProp_Stick,  FoliagePickup_Stick,  5.0f, 0.70f },
-        { "LooseBranch", ItemProp_Branch, FoliagePickup_Branch, 6.0f, 0.76f }
+        { "LooseStone",  ItemProp_Stone,  FoliagePickup_Stone,  7.0f, 0.86f },
+        { "LooseStick",  ItemProp_Stick,  FoliagePickup_Stick,  7.0f, 0.84f },
+        { "LooseBranch", ItemProp_Branch, FoliagePickup_Branch, 8.0f, 0.84f }
     };
     for (u32 i = 0; i < ARRAY_SIZE(loose); i++)
     {
@@ -492,7 +489,7 @@ static void PrepareItems(void)
             .rarity         = loose[i].rarity,
             .size           = 1.0f,
             .groupIndex     = (f32)groupIndex,
-            .frequency      = 0.6f,
+            .frequency      = 1.0f,
             .enabled        = true,
             .sizeVariance   = true,
             .colliderType   = b3_shapeTypeCount

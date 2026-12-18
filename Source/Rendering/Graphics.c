@@ -252,6 +252,20 @@ static u32 SampleCountValue(SDL_GPUSampleCount sampleCount)
 
 SDL_GPUTextureFormat g_ShadowDepthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
 
+void GPUSubmitUpload(SDL_GPUCommandBuffer* cmd)
+{
+#ifdef IS_WEB
+    // webgpu keeps submits in order and the released transfer buffers alive. a fence wait here is a round trip
+    // through the browser's event loop: milliseconds per upload, and a whole second each while the tab is hidden
+    if (!SDL_SubmitGPUCommandBuffer(cmd)) AX_WARN("upload submit failed: %s", SDL_GetError());
+#else
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    if (!fence) { AX_WARN("upload submit failed: %s", SDL_GetError()); return; }
+    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
+    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+#endif
+}
+
 bool GraphicsApplyMSAASettings(void)
 {
     u32 requested = g_RenderSettings.msaaSamples;
@@ -641,9 +655,7 @@ SDL_GPUBuffer* CreateBuffer(
     SDL_GPUBufferRegion dst_region = { .buffer = gpu_buffer, .offset = 0, .size  = bufferSize };
     SDL_UploadToGPUBuffer(copy_pass, &src_location, &dst_region, false);
     SDL_EndGPUCopyPass(copy_pass);
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    GPUSubmitUpload(cmd);
 
     SDL_ReleaseGPUTransferBuffer(g_GPUDevice, upload_buf);
     return gpu_buffer;
@@ -688,14 +700,8 @@ void UpdateGPUBufferCycle(SDL_GPUBuffer* buffer, const void* data, size_t buffer
     }
     else
     {
-        SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(uploadCmdBuf);
-        if (!PTR_VALID(fence)) {
-            AX_LOG("sdl gpu fence invalid UpdateGPUBufferCycle %s", SDL_GetError());
-            return;
-        }
-        // same buffer generation, in place: wait so a GPU read in flight can't race it
-        SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-        SDL_ReleaseGPUFence(g_GPUDevice, fence);
+        // same buffer generation, in place: waits (not on web) so a GPU read in flight can't race it
+        GPUSubmitUpload(uploadCmdBuf);
     }
     SDL_ReleaseGPUTransferBuffer(g_GPUDevice, dataTransferBuffer);
 }
@@ -817,9 +823,7 @@ SDL_GPUTexture* CreateNoise3DTexture(u32 size)
             false);
     }
     SDL_EndGPUCopyPass(copyPass);
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    GPUSubmitUpload(cmd);
     SDL_ReleaseGPUTransferBuffer(g_GPUDevice, transferBuffer);
     return texture;
 }
@@ -1060,9 +1064,7 @@ static Texture rCreateTextureEx(
 
         SDL_EndGPUCopyPass(copyPass);
 
-        SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-        SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-        SDL_ReleaseGPUFence(g_GPUDevice, fence);
+        GPUSubmitUpload(cmd);
 
         SDL_ReleaseGPUTransferBuffer(g_GPUDevice, transferBuffer);
     }
@@ -1073,9 +1075,7 @@ static Texture rCreateTextureEx(
 
         SDL_GenerateMipmapsForGPUTexture(cmd, res.handle);
 
-        SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-        SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-        SDL_ReleaseGPUFence(g_GPUDevice, fence);
+        GPUSubmitUpload(cmd);
     }
 
     return res;
@@ -1124,9 +1124,7 @@ void UploadTextureRegion(Texture texture, u32 layer, u32 x, u32 y, u32 width, u3
     };
     SDL_UploadToGPUTexture(copyPass, &transferInfo, &region, false);
     SDL_EndGPUCopyPass(copyPass);
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    GPUSubmitUpload(cmd);
     SDL_ReleaseGPUTransferBuffer(g_GPUDevice, transferBuffer);
 }
 
@@ -1135,9 +1133,7 @@ void GenerateTextureMips(Texture texture)
     if (!texture.handle) return;
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
     SDL_GenerateMipmapsForGPUTexture(cmd, texture.handle);
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    GPUSubmitUpload(cmd);
 }
 
 void ReleaseTexture(Texture* texture)

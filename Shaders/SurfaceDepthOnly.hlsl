@@ -77,7 +77,13 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
     return o;
 }
 
-float frag(VSOutput input) : SV_Target0
+#ifdef IS_WEB // the msaa foliage depth pass has an rgba16f target, webgpu wants an output for every channel even when none is written
+#define DepthOutput float4
+#else
+#define DepthOutput float
+#endif
+
+DepthOutput frag(VSOutput input) : SV_Target0
 {
 #ifdef CAMERA_DITHER_SURFACE
     if (SurfaceDitherDiscarded(UnpackMaterialFade(input.materialIndex), input.toCamera, input.position.xy)) discard;
@@ -92,5 +98,5 @@ float frag(VSOutput input) : SV_Target0
         f16_4 albedoSample = SampleTexturePageRGBA(AlbedoPages, Sampler, albedo, float2(input.texCoords), f16_4(1.0, 1.0, 1.0, 1.0));
         AlphaClipMaterial(material, float(albedoSample.a * f16_4(input.vertexColor).a));
     }
-    return input.position.z;
+    return (DepthOutput)input.position.z;
 }

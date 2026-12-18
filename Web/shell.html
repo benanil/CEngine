@@ -113,11 +113,23 @@
   }
 
   // the build splits CEngine.data into parts under GitHub's 100MB file limit (Web/BuildWeb.py).
-  // they are fetched into one buffer and handed to the preload code through getPreloadedPackage
+  // they are fetched into one buffer and handed to the preload code through getPreloadedPackage.
+  // returns false when the page is reloading: the list is never cached but the page can be, so after a
+  // deploy an old page can meet a new list. the files of two builds don't fit together
   async function DownloadDataParts() {
     const listResponse = await fetch('CEngine.data.parts.json' + Q, { cache: 'no-cache' });
-    if (!listResponse.ok) return; // local build: the preload code fetches CEngine.data itself
+    if (!listResponse.ok) return true; // local build: the preload code fetches CEngine.data itself
     const list = await listResponse.json();
+    if (list.version !== CENGINE_VERSION) {
+      if (sessionStorage.getItem('cengine-version-reload')) {
+        sessionStorage.removeItem('cengine-version-reload');
+        throw new Error('the site was just updated, reload the page in a few minutes');
+      }
+      sessionStorage.setItem('cengine-version-reload', '1');
+      location.reload(); // revalidates the page itself
+      return false;
+    }
+    sessionStorage.removeItem('cengine-version-reload');
     const data = new Uint8Array(list.size);
     let offset = 0;
     for (const part of list.parts) {
@@ -127,13 +139,16 @@
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
+        if (offset + value.length > list.size) throw new Error(part + ' is larger than expected');
         data.set(value, offset);
         offset += value.length;
         Module.setStatus('Downloading… ' + (offset / 1048576).toFixed(0) + ' / ' + (list.size / 1048576).toFixed(0) + ' MB');
       }
     }
+    if (offset !== list.size) throw new Error('data is incomplete, reload the page');
     // only the startup package: CEngine.stream.js asks this hook too, it must download its own data
     Module.getPreloadedPackage = (name) => (name.split('?')[0].endsWith('CEngine.data') ? data.buffer : null);
+    return true;
   }
 
   function StartEngine() {
@@ -145,10 +160,11 @@
 
   // the engine draws its own touch controls (Include/TouchControls.h) once a finger touches the canvas.
   // the page only stops the browser from scrolling or zooming under the fingers, and the mobile build
-  // (Web/BuildWeb.py --mobile sets window.CENGINE_MOBILE) or ?touch hides the keyboard help panel
+  // (Web/BuildWeb.py --mobile sets window.CENGINE_MOBILE), a game with its own menu (window.CENGINE_GAME) or ?touch
+  // hides the keyboard help panel, H shows it
   (async function () {
     if (!navigator.gpu) { Module.setStatus('WebGPU is not available in this browser (try a recent Chrome or Edge).'); return; }
-    if (window.CENGINE_MOBILE || new URLSearchParams(location.search).has('touch')) controlsEl.style.display = 'none';
+    if (window.CENGINE_MOBILE || window.CENGINE_GAME || new URLSearchParams(location.search).has('touch')) controlsEl.style.display = 'none';
     const noTouchScroll = document.createElement('style');
     noTouchScroll.textContent = 'html, body, canvas { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }';
     document.head.appendChild(noTouchScroll);
@@ -156,7 +172,7 @@
     if (isolated === null) return;
     if (!isolated) { Module.setStatus('This page needs cross origin isolation for threads and could not get it.'); return; }
     try {
-      await DownloadDataParts();
+      if (!await DownloadDataParts()) return;
     } catch (e) {
       Module.setStatus('Download failed: ' + e.message);
       return;

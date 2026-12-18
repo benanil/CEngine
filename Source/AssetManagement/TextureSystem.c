@@ -573,9 +573,7 @@ static void UploadDefaultRegion(TextureSystem* ts, u32 textureClass)
     for (u32 t = 0; t < TEXTURE_PAGE_TAIL_MIPS; t++)
         MemCopy(cls->tailMips[0][t], block, 16u);
     SDL_EndGPUCopyPass(copyPass);
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    GPUSubmitUpload(cmd);
     for (u32 i = 0; i < numTransfers; i++)
         SDL_ReleaseGPUTransferBuffer(g_GPUDevice, transfers[i]);
 }
@@ -597,9 +595,7 @@ static void CreateInitialPages(TextureSystem* ts)
             SDL_GPUTransferBuffer* zeroBuffer = NULL;
             ZeroFillCompressedLayers(ts, c, copyPass, cls->pages.handle, 0, 1, &zeroBuffer);
             SDL_EndGPUCopyPass(copyPass);
-            SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-            SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-            SDL_ReleaseGPUFence(g_GPUDevice, fence);
+            GPUSubmitUpload(cmd);
             SDL_ReleaseGPUTransferBuffer(g_GPUDevice, zeroBuffer);
         }
 
@@ -641,9 +637,7 @@ static void GrowPageLayers(TextureSystem* ts, u32 textureClass)
         }
     }
     SDL_EndGPUCopyPass(copyPass);
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    GPUSubmitUpload(cmd);
     if (zeroBuffer) SDL_ReleaseGPUTransferBuffer(g_GPUDevice, zeroBuffer);
 
     ReleasePageTexture(&cls->pages);
@@ -913,9 +907,7 @@ static void UploadCompressedPlacements(TextureSystem* ts, u32 textureClass, cons
     }
 
     SDL_EndGPUCopyPass(copyPass);
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    GPUSubmitUpload(cmd);
     for (u32 i = 0; i < numTransfers; i++)
         SDL_ReleaseGPUTransferBuffer(g_GPUDevice, transfers[i]);
 
@@ -1003,9 +995,7 @@ static void DispatchPageCopies(TextureSystem* ts, const Texture* staging)
         }
     }
 
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    GPUSubmitUpload(cmd);
 }
 
 /*//////////////////////////////////////////////////////////////////////////*/
@@ -1461,9 +1451,7 @@ static s32 RestoreBakedClass(TextureSystem* ts, u32 textureClass, const char* at
         }
     }
     SDL_EndGPUCopyPass(copyPass);
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    GPUSubmitUpload(cmd);
     SDL_ReleaseGPUTransferBuffer(g_GPUDevice, tb);
     SDL_free(data);
     return 1;

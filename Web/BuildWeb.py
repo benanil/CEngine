@@ -1,11 +1,12 @@
-"""Builds the browser version of CEngine and optionally publishes it to a static site repository.
+"""Builds the browser version of the game and optionally publishes it to a static site repository.
 
-    python Web/BuildWeb.py                         build Build/Web, stage the site in Build/Web/Site
+    python Web/BuildWeb.py                         build Build/WebGame, stage the site in Build/WebGame/Site
+    python Web/BuildWeb.py --editor                the engine with its editor instead (Build/Web)
     python Web/BuildWeb.py --serve                 ... and serve the staged site on http://localhost:8000/
     python Web/BuildWeb.py --publish C:/benanil.github.io --push
                                                    ... and copy it to <repo>/cengine, commit and push
-    python Web/BuildWeb.py --debug                 Build/WebDbg: source maps + engine logging
-    python Web/BuildWeb.py --mobile                Build/WebMobile: IS_MOBILE engine and shaders, Low preset,
+    python Web/BuildWeb.py --debug                 Build/WebGameDbg: source maps + engine logging
+    python Web/BuildWeb.py --mobile                Build/WebMobileGame: IS_MOBILE engine and shaders, Low preset,
                                                    touch controls, published to <repo>/cenginemobile
     python Web/BuildWeb.py --both --publish ...    desktop and mobile, one after the other
     python Web/BuildWeb.py --both --publish --push
@@ -189,7 +190,7 @@ def StageAssets() -> None:
     print("[BuildWeb] staged {} assets, {:.0f} MB".format(len(staged), total / 1048576))
 
 
-def Build(debug: bool, mobile: bool, skipShaders: bool, env, tool, game: bool = False) -> Path:
+def Build(debug: bool, mobile: bool, skipShaders: bool, env, tool, game: bool) -> Path:
     # the mobile build compiles its own wgsl variants through cmake (CENGINE_MOBILE, MobileShaders target)
     if not skipShaders and not mobile:
         Run([sys.executable, "Shaders/CompileShaders.py", "--format", "wgsl"])
@@ -231,7 +232,7 @@ def PackStream(site: Path, env) -> None:
         Fail("CEngine.stream.data is {:.0f} MB, GitHub Pages rejects files over 100 MB: stream less".format(size / 1048576))
 
 
-def StageSite(outputDir: Path, partMB: int, mobile: bool) -> Path:
+def StageSite(outputDir: Path, partMB: int, mobile: bool, game: bool) -> Path:
     site = outputDir.parent / "Site"
     site.mkdir(parents=True, exist_ok=True)
     for old in site.iterdir(): # files only, a server may be running in this folder
@@ -245,14 +246,18 @@ def StageSite(outputDir: Path, partMB: int, mobile: bool) -> Path:
     html = (outputDir / "CEngine.html").read_text(encoding="utf-8")
     if mobile: # shell.html hides the keyboard help panel when this is set, the engine draws the touch controls
         html = html.replace("</head>", "<script>window.CENGINE_MOBILE=1</script></head>", 1)
+    if game and (ROOT / "Source" / "Game" / "GameplayModule.c").exists(): # it has its own menu and key settings
+        html = html.replace("</head>", "<script>window.CENGINE_GAME=1</script></head>", 1)
     (site / "index.html").write_text(html, encoding="utf-8")
     shutil.copy2(WEB / "coi-serviceworker.js", site / "coi-serviceworker.js")
 
     data = (outputDir / "CEngine.data").read_bytes()
     partSize = partMB * 1024 * 1024
     parts = []
+    # named by content: a cached part of an older build can never be joined with this build's list
+    dataHash = hashlib.sha1(data).hexdigest()[:12]
     for i, offset in enumerate(range(0, len(data), partSize)):
-        name = "CEngine.data.part{:03d}".format(i)
+        name = "CEngine.data.{}.part{:03d}".format(dataHash, i)
         (site / name).write_bytes(data[offset:offset + partSize])
         parts.append(name)
     (site / "CEngine.data.parts.json").write_text(json.dumps({"size": len(data), "parts": parts}, indent=1))
@@ -275,6 +280,11 @@ def StampVersion(site: Path) -> None:
     if html.count("__CENGINE_VERSION__") != 1:
         Fail("index.html has no single __CENGINE_VERSION__ token, see Web/shell.html")
     index.write_text(html.replace("__CENGINE_VERSION__", version), encoding="utf-8")
+    # the page compares this with its own version, a cached page of an older build reloads itself
+    listPath = site / "CEngine.data.parts.json"
+    partList = json.loads(listPath.read_text())
+    partList["version"] = version
+    listPath.write_text(json.dumps(partList, indent=1))
     print("[BuildWeb] site version {}".format(version))
 
 
@@ -305,14 +315,16 @@ def Publish(site: Path, repo: Path, folder: str, push: bool) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build and publish the CEngine web build")
-    parser.add_argument("--debug", action="store_true", help="source maps and engine logging (Build/WebDbg)")
+    parser.add_argument("--debug", action="store_true", help="source maps and engine logging (Build/Web[Mobile]GameDbg)")
     parser.add_argument("--skip-shaders", action="store_true", help="keep the current Shaders/shaders.wgsl.pack")
     parser.add_argument("--part-mb", type=int, default=45, help="data part size, GitHub warns over 50MB and rejects over 100MB")
     parser.add_argument("--serve", action="store_true", help="serve the staged site on localhost:8000")
     parser.add_argument("--publish", type=Path, nargs="?", const=ROOT.parent / "benanil.github.io",
                         help="static site git repository to copy the build into, default: benanil.github.io next to this repository")
-    parser.add_argument("--mobile", action="store_true", help="IS_MOBILE build with touch controls (Build/WebMobile)")
-    parser.add_argument("--game", action="store_true", help="game build without the editor (CENGINE_GAME, Build/Web[Mobile]Game)")
+    parser.add_argument("--mobile", action="store_true", help="IS_MOBILE build with touch controls (Build/WebMobileGame)")
+    kind = parser.add_mutually_exclusive_group()
+    kind.add_argument("--game", action="store_true", help="game build without the editor (CENGINE_GAME, Build/Web[Mobile]Game), the default")
+    kind.add_argument("--editor", action="store_true", help="the engine with its editor (Build/Web[Mobile])")
     parser.add_argument("--both", action="store_true", help="build and publish the desktop and the mobile site")
     parser.add_argument("--folder", help="folder inside the site repository, default cengine or cenginemobile")
     parser.add_argument("--push", action="store_true", help="git push the site repository after committing")
@@ -337,8 +349,8 @@ def main() -> int:
     variants = [False, True] if args.both else [args.mobile]
     sites = []
     for mobile in variants:
-        outputDir = Build(args.debug, mobile, args.skip_shaders, env, tool, args.game)
-        site = StageSite(outputDir, args.part_mb, mobile)
+        outputDir = Build(args.debug, mobile, args.skip_shaders, env, tool, not args.editor)
+        site = StageSite(outputDir, args.part_mb, mobile, not args.editor)
         PackStream(site, env)
         StampVersion(site)
         sites.append(site)

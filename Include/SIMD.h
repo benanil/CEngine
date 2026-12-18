@@ -508,8 +508,14 @@ purefn __m128 VCALL VecU32ToF32(__m128i v) {
 #define VecLoadHi64(p, v)           _mm_loadh_pi(v, (__m64*)(p))  /* store high 64 bits | NEON: vst1 */
 
 static inline v128f VCALL Vec3Load(void const* x) {
+#if defined(__clang__) || defined(__GNUC__)
+    // exactly 12 bytes. a 16 byte load of the last float3 of an array reads past it: clang sees that in a constant
+    // array, calls it undefined and drops the exit of the loop around it (GenerateTree on web)
+    return _mm_movelh_ps(_mm_loadl_pi(_mm_setzero_ps(), (__m64 const*)x), _mm_load_ss((float const*)x + 2));
+#else
     v128f v = _mm_loadu_ps((float const*)x); 
     VecSetW(v, 0.0); return v;
+#endif
 }
 
 #elif defined(AX_ARM)

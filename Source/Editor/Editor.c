@@ -229,7 +229,7 @@ static void EditorWindowMenu(EditorMenu menu)
 
     // the publish menu also starts publishes: one row per game platform and the engine, after the window row
     u32 windowRows = count;
-    char gameLabels[PUBLISH_PLATFORM_COUNT][24];
+    static char gameLabels[PUBLISH_PLATFORM_COUNT][24]; // static: the ui reads the label text after this function returned
     if (menu == EditorMenu_Publish)
     {
         for (u32 p = 0u; p < PUBLISH_PLATFORM_COUNT; p++)

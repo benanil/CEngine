@@ -40,7 +40,7 @@ const char* GetActiveScenePath()
 void SceneTerrainPath(const char* scenePath, char* out, u32 outSize)
 {
     NormalizePath(scenePath, out, outSize);
-    ChangeExtension(out, 512, "terrain");
+    ChangeExtension(out, StringLength(out), "terrain"); // the length of the path: the rest of the buffer is not initialized
 }
 
 static void SceneSaveTerrainSidecar(const char* scenePath)

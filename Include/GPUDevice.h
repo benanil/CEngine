@@ -11,6 +11,10 @@ extern "C" {
 
 AX_ENGINE_DATA SDL_GPUDevice* g_GPUDevice;
 
+// submits a command buffer of uploads or gpu side copies. done when it returns, except on web where it only submits.
+// not for downloads: those need their own fence before the transfer buffer is mapped
+void GPUSubmitUpload(SDL_GPUCommandBuffer* cmd);
+
 #if defined(__cplusplus)
 }
 #endif

@@ -317,9 +317,7 @@ static bool upload_basis_array_layer(SDL_GPUTexture* texture, basist::basisu_tra
     }
 
     SDL_EndGPUCopyPass(copy_pass);
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    GPUSubmitUpload(cmd);
     SDL_ReleaseGPUTransferBuffer(g_GPUDevice, transfer_buffer);
     return true;
 }
@@ -365,9 +363,7 @@ static bool upload_rgba_array_layer(Texture texture, u32 layer, const unsigned c
     SDL_UploadToGPUTexture(copy_pass, &transfer_info, &region, false);
     SDL_EndGPUCopyPass(copy_pass);
 
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    GPUSubmitUpload(cmd);
     SDL_ReleaseGPUTransferBuffer(g_GPUDevice, transfer_buffer);
     return true;
 }
@@ -438,9 +434,7 @@ static Texture create_rgba_texture_array_from_files(const char* const* paths,
 
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
     SDL_GenerateMipmapsForGPUTexture(cmd, texture.handle);
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    GPUSubmitUpload(cmd);
     return texture;
 }
 

@@ -106,6 +106,6 @@ jobs:
         with:
           name: cengine-web-sites
           path: |
-            Build/Web/Site
-            Build/WebMobile/Site
+            Build/WebGame/Site
+            Build/WebMobileGame/Site
           retention-days: 7
