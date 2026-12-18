@@ -194,6 +194,7 @@ static basist::transcoder_texture_format sdl_format_to_basis_format(SDL_GPUTextu
         case SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM:     return basist::transcoder_texture_format::cTFBC5_RG;
         case SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM:   return basist::transcoder_texture_format::cTFBC7_RGBA;
         case SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM:   return basist::transcoder_texture_format::cTFASTC_4x4_RGBA;
+        case SDL_GPU_TEXTUREFORMAT_ASTC_8x8_UNORM:   return basist::transcoder_texture_format::cTFASTC_LDR_8x8_RGBA;
         case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM:   return basist::transcoder_texture_format::cTFRGBA32;
         default: return basist::transcoder_texture_format::cTFTotalTextureFormats;
     }
@@ -207,6 +208,7 @@ static bool is_block_compressed_sdl_format(SDL_GPUTextureFormat format) {
         case SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM:
         case SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM:
         case SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM:
+        case SDL_GPU_TEXTUREFORMAT_ASTC_8x8_UNORM:
             return true;
         default:
             return false;
@@ -222,8 +224,12 @@ static SDL_GPUTextureFormat choose_basis_array_format(basist::basis_tex_format b
     SDL_GPUTextureFormat preferred = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
     GPUBlockCompression compression = GPUDeviceBlockCompression();
+    const bool xuastc8x8 = basis_format == basist::basis_tex_format::cXUASTC_LDR_8x8;
     if (compression == GPUBlockCompression_ASTC) {
-        preferred = SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM;
+        // XUASTC transcodes to ASTC of its own block size only
+        preferred = xuastc8x8 ? SDL_GPU_TEXTUREFORMAT_ASTC_8x8_UNORM : SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM;
+    } else if (compression == GPUBlockCompression_BC && xuastc8x8) {
+        preferred = SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM; // every channel, the second channel of two channel maps lives in G and A
     } else if (compression == GPUBlockCompression_BC && basis_format == basist::basis_tex_format::cETC1S) {
         preferred = has_alpha ? SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM : SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM;
     } else if (compression == GPUBlockCompression_BC && basis_format == basist::basis_tex_format::cUASTC_LDR_4x4) {
@@ -254,10 +260,14 @@ static bool upload_basis_array_layer(SDL_GPUTexture* texture, basist::basisu_tra
         mip_levels = BASISU_MAX_TRANSCODED_MIPS;
     }
 
+    const uint32_t block_dim = BasisFormatBlockDim(texture_format);
     for (uint32_t mip = 0; mip < mip_levels; mip++) {
-        transcoder->get_image_level_desc(basis_data, basis_size, layer, mip, widths[mip], heights[mip], blocks[mip]);
+        uint32_t source_blocks = 0; // the file's own block size, the target can differ (XUASTC 8x8 to BC7)
+        transcoder->get_image_level_desc(basis_data, basis_size, layer, mip, widths[mip], heights[mip], source_blocks);
         if (!is_block_compressed_sdl_format(texture_format))
             blocks[mip] = widths[mip] * heights[mip];
+        else
+            blocks[mip] = ((widths[mip] + block_dim - 1u) / block_dim) * ((heights[mip] + block_dim - 1u) / block_dim);
         offsets[mip] = total_size;
         sizes[mip] = blocks[mip] * bytes_per_block;
         total_size += sizes[mip];
@@ -449,6 +459,19 @@ static bool setup_format_params(basis_compressor_params& params,
                                 unsigned int flags,
                                 int quality_level,
                                 int effort_level) {
+    if (flags & BASIS_FORMAT_XUASTC_8X8) {
+        // mobile variant. XUASTC quality 1..100 is the weight grid DCT level (bitrate), effort 0..10 the search effort.
+        // the zstd profile is not built (BASISU_SUPPORT_ZSTD=0), the arithmetic one (0) needs nothing
+        if (!params.set_format_mode_and_quality_effort(basist::basis_tex_format::cXUASTC_LDR_8x8,
+                                                       quality_level > 0 ? quality_level : 75, // callers pass 0 for UASTC "fastest"
+                                                       effort_level >= 0 ? effort_level : 3)) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "XUASTC LDR 8x8 format setup failed");
+            return false;
+        }
+        params.m_xuastc_ldr_syntax = 0; // cFullArith
+        return true;
+    }
+
     bool use_etc1s = (flags & BASIS_FORMAT_ETC1S) != 0;
     bool use_uastc = (flags & BASIS_FORMAT_UASTC) != 0;
     if (!use_etc1s && !use_uastc) {
@@ -610,7 +633,9 @@ int basis_compress_file(const char* input_filename,
     int isMetallicRoughness = (textureFlags & 2) != 0;
     int isNormal = (textureFlags & 1) != 0;
     unsigned int flags = 0;
-    if (isMetallicRoughness)
+    if (textureFlags & BASIS_TEXTURE_FLAG_MOBILE)
+        flags |= BASIS_FORMAT_XUASTC_8X8; // every texture type, android and web
+    else if (isMetallicRoughness)
         flags |= BASIS_FORMAT_ETC1S;   // Use ETC1S for metallic/roughness (higher compression)
     else
         flags |= BASIS_FORMAT_UASTC;   // Use UASTC for other textures (higher quality)
@@ -941,6 +966,18 @@ Texture basis_load_texture_array(const char* input_filename,
     texture.buffer = NULL;
     texture.bufferSize = 0;
     return texture;
+}
+
+int basis_build_texture_array_file(const char* const* paths,
+                                   unsigned int count,
+                                   int size,
+                                   bool srgb,
+                                   const char* basis_filename,
+                                   unsigned int flags)
+{
+    if (!paths || count < 1 || size < 1 || !basis_filename) return -1;
+    if (FileExist(basis_filename)) return 0;
+    return basis_compress_texture_array_files(paths, count, size, srgb, flags, -1, -1, basis_filename);
 }
 
 Texture basis_load_or_build_texture_array(const char* const* paths,

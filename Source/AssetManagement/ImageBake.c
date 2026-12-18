@@ -107,8 +107,8 @@ void SaveSceneImages(SceneBundle* scene, const char* savePath, bool deleteRemain
 
     basis_encoder_init();
 
-    SceneImageCompressJob* jobs =
-        (SceneImageCompressJob*)SDL_calloc(Maxu32(numImages, 1u), sizeof(SceneImageCompressJob));
+    SceneImageCompressJob* jobs = // the second half holds the mobile variant of each image
+        (SceneImageCompressJob*)SDL_calloc(Maxu32(numImages, 1u) * 2u, sizeof(SceneImageCompressJob));
 
     // Pass 1 (serial, cheap): resolve each image's source/output path and normal/MR type -
     // just string building and material scans, no compression happens here yet.
@@ -132,14 +132,22 @@ void SaveSceneImages(SceneBundle* scene, const char* savePath, bool deleteRemain
 
         s32 nameLen = GetFileNameNoExt(job->srcPath, name);
         SmallMemCpy(job->outPath + baseLen, name, nameLen);
-        SmallMemCpy(job->outPath + baseLen + nameLen, ".basis", 7);
+        SmallMemCpy(job->outPath + baseLen + nameLen, BASIS_EXT_DESKTOP, sizeof(BASIS_EXT_DESKTOP));
 
         job->type = SceneImageType(scene, i);
         AX_LOG("output path: %s", job->outPath);
+
+        // the mobile variant of the same image (XUASTC 8x8), name.m.basis
+        SceneImageCompressJob* mobile = &jobs[numImages + (u32)i];
+        SmallMemCpy(mobile->srcPath, job->srcPath, srcLen + 1);
+        SmallMemCpy(mobile->outPath, baseDir, baseLen);
+        SmallMemCpy(mobile->outPath + baseLen, name, nameLen);
+        SmallMemCpy(mobile->outPath + baseLen + nameLen, BASIS_EXT_MOBILE, sizeof(BASIS_EXT_MOBILE));
+        mobile->type = job->type | BASIS_TEXTURE_FLAG_MOBILE;
     }
 
-    // Pass 2 (parallel): compress every resolved image at once instead of one at a time.
-    ParallelFor(numImages, 1u, SceneImageCompressRange, jobs);
+    // Pass 2 (parallel): compress every resolved image at once instead of one at a time, desktop and mobile variants
+    ParallelFor(numImages * 2u, 1u, SceneImageCompressRange, jobs);
 
     // Pass 3 (serial): write the .bdc metadata in original order
     CTexWriter w;
@@ -242,8 +250,8 @@ static void SceneImageLoadJobRun(void* userData, GPUUploadBatch* batch)
 
     job->dst->buffer     = basisData;
     job->dst->bufferSize = size;
-    job->dst->handle = BasisuMakeImage(basisData, size, &job->dst->width, &job->dst->height, &job->dst->format,
-                                       &job->dst->mipLevels, (u8)isNormal, (u8)isMetallicRoughness, batch);
+    job->dst->handle = BasisuMakeImageSkip(basisData, size, &job->dst->width, &job->dst->height, &job->dst->format,
+                                           &job->dst->mipLevels, (u8)isNormal, (u8)isMetallicRoughness, batch, BASISU_SCENE_MIP_SKIP);
 
     if (!job->dst->handle)
     {
@@ -329,7 +337,7 @@ s32 LoadSceneImages(const char* texturePath, Texture* textures, s32 numImages)
         }
 
         SceneImageLoadJob* job = &jobs[numJobs];
-        if (baseLen + nameLen + 7 > (s32)sizeof(job->basisPath))
+        if (baseLen + nameLen + (s32)sizeof(BASIS_EXT_RUNTIME) > (s32)sizeof(job->basisPath))
         {
             AX_WARN("basis path too long index:%d, file:%s", i, texturePath);
             textures[i] = rCreateTexture(32, 32, NULL, TEX_FMT_8UNORM1, 0, TEX_SAMPLER, "BasisNoMetadata");
@@ -339,7 +347,7 @@ s32 LoadSceneImages(const char* texturePath, Texture* textures, s32 numImages)
 
         SmallMemCpy(job->basisPath, baseDir, baseLen);
         SmallMemCpy(job->basisPath + baseLen, fileName, nameLen);
-        SmallMemCpy(job->basisPath + baseLen + nameLen, ".basis", 7);
+        SmallMemCpy(job->basisPath + baseLen + nameLen, BASIS_EXT_RUNTIME, sizeof(BASIS_EXT_RUNTIME));
         job->dst         = &textures[i];
         job->textureType = textureType;
         job->failed      = 0;
@@ -365,6 +373,49 @@ s32 LoadSceneImages(const char* texturePath, Texture* textures, s32 numImages)
         return result;
 }
 
+#ifndef BAKE_ASSETS
+static bool SharedBasisIsCurrent(const char* src, const char* basisPath);
+// bundles baked before the mobile variant existed have a .bdc and desktop .basis files but no name.m.basis: writes
+// the missing ones from the source images (an image whose source was deleted after its bake stays without)
+static void BakeBundleMobileImages(SceneBundle* scene, const char* bdcPath)
+{
+    u32 numImages = scene->numImages > 0 ? (u32)scene->numImages : 0u;
+    if (numImages == 0u) return;
+
+    char baseDir[2048], name[512];
+    GetBaseDir(bdcPath, baseDir);
+    s32 baseLen = (s32)StringLengthSafe(baseDir, sizeof(baseDir));
+    SceneImageCompressJob* jobs = (SceneImageCompressJob*)SDL_calloc(numImages, sizeof(SceneImageCompressJob));
+    u32 numJobs = 0u;
+    for (u32 i = 0; i < numImages; i++)
+    {
+        const char* src = scene->images[i].path;
+        if (!src || src[0] == '\0' || !FileExist(src)) continue;
+
+        SceneImageCompressJob* job = &jobs[numJobs];
+        s32 nameLen = GetFileNameNoExt(src, name);
+        if (baseLen + nameLen + (s32)sizeof(BASIS_EXT_MOBILE) > (s32)sizeof(job->outPath)) continue;
+        SmallMemCpy(job->outPath, baseDir, baseLen);
+        SmallMemCpy(job->outPath + baseLen, name, nameLen);
+        SmallMemCpy(job->outPath + baseLen + nameLen, BASIS_EXT_MOBILE, sizeof(BASIS_EXT_MOBILE));
+        if (SharedBasisIsCurrent(src, job->outPath)) continue;
+
+        s32 srcLen = (s32)StringLengthSafe(src, sizeof(job->srcPath) - 1);
+        SmallMemCpy(job->srcPath, src, srcLen);
+        job->srcPath[srcLen] = '\0';
+        job->type = SceneImageType(scene, (s32)i) | BASIS_TEXTURE_FLAG_MOBILE;
+        numJobs++;
+    }
+    if (numJobs > 0u)
+    {
+        basis_encoder_init();
+        ParallelFor(numJobs, 1u, SceneImageCompressRange, jobs);
+        AX_LOG("mobile basis variants written: %d of %d images (%s)", numJobs, numImages, bdcPath);
+    }
+    SDL_free(jobs);
+}
+#endif
+
 // loads the cached basis images of a gltf into a bundle local staging array
 s32 LoadBundleImagesFromCache(const char* gltfPath, SceneBundle* bundle, Texture* staging)
 {
@@ -374,6 +425,7 @@ s32 LoadBundleImagesFromCache(const char* gltfPath, SceneBundle* bundle, Texture
     ChangeExtension(path, pathLen, "bdc");
 #ifndef BAKE_ASSETS
     if (!FileExist(path)) SaveSceneImages(bundle, path, false);
+    else                  BakeBundleMobileImages(bundle, path);
 #endif
     if (!FileExist(path))
     {
@@ -390,7 +442,7 @@ s32 LoadBundleImagesFromCache(const char* gltfPath, SceneBundle* bundle, Texture
 // same source used by many bundles compresses once. the key leaves out file size and time so the web build
 // finds the files the desktop baked (Web/assets.txt ships the cache, its sources are halved there):
 // BakeSharedBasisImages compresses again when the source is newer than its entry. out: false for path-less images
-static bool BuildSharedBasisPath(const char* src, s32 type, const char* cacheDir, char out[2048])
+static bool BuildSharedBasisPath(const char* src, s32 type, const char* cacheDir, bool mobile, char out[2048])
 {
     if (!src || src[0] == '\0') return false;
 
@@ -407,13 +459,15 @@ static bool BuildSharedBasisPath(const char* src, s32 type, const char* cacheDir
     char* p = out + dirLen;
     *p++ = '/';
     p += IntToString(p, (s64)(hash >> 1), 0);
-    SmallMemCpy(p, ".basis", 7);
+    if (mobile) SmallMemCpy(p, BASIS_EXT_MOBILE, sizeof(BASIS_EXT_MOBILE));
+    else        SmallMemCpy(p, BASIS_EXT_DESKTOP, sizeof(BASIS_EXT_DESKTOP));
     return true;
 }
 
+// the entry this build loads: the mobile variant on android and web, the desktop one elsewhere
 bool SharedBasisImagePath(const char* imagePath, int type, const char* cacheDir, char out[2048])
 {
-    return BuildSharedBasisPath(imagePath, type, cacheDir, out);
+    return BuildSharedBasisPath(imagePath, type, cacheDir, BASIS_MOBILE_CONTENT != 0, out);
 }
 
 // compresses into outPath.tmp and renames, so a reader never sees a half written file
@@ -458,21 +512,26 @@ void BakeSharedBasisImages(SceneBundle* bundle, const char* cacheDir)
     return;
 #endif
 
-    // SDL_calloc, not arena: this can run on a worker thread
-    SceneImageCompressJob* jobs = (SceneImageCompressJob*)SDL_calloc(numImages, sizeof(SceneImageCompressJob));
+    // SDL_calloc, not arena: this can run on a worker thread. two jobs per image: the desktop and the mobile variant
+    SceneImageCompressJob* jobs = (SceneImageCompressJob*)SDL_calloc(numImages * 2u, sizeof(SceneImageCompressJob));
     u32 numJobs = 0u;
     for (u32 i = 0; i < numImages; i++)
     {
-        SceneImageCompressJob* job = &jobs[numJobs];
         const char* src = bundle->images[i].path;
-        job->type = SceneImageType(bundle, (s32)i);
-        if (!BuildSharedBasisPath(src, job->type, cacheDir, job->outPath) || SharedBasisIsCurrent(src, job->outPath))
-            continue;
+        s32 type = SceneImageType(bundle, (s32)i);
+        for (u32 variant = 0; variant < 2u; variant++)
+        {
+            SceneImageCompressJob* job = &jobs[numJobs];
+            bool mobile = variant == 1u;
+            job->type = mobile ? (type | BASIS_TEXTURE_FLAG_MOBILE) : type;
+            if (!BuildSharedBasisPath(src, type, cacheDir, mobile, job->outPath) || SharedBasisIsCurrent(src, job->outPath))
+                continue;
 
-        s32 srcLen = StringLengthSafe(src, sizeof(job->srcPath) - 1);
-        SmallMemCpy(job->srcPath, src, srcLen);
-        job->srcPath[srcLen] = '\0';
-        numJobs++;
+            s32 srcLen = StringLengthSafe(src, sizeof(job->srcPath) - 1);
+            SmallMemCpy(job->srcPath, src, srcLen);
+            job->srcPath[srcLen] = '\0';
+            numJobs++;
+        }
     }
 
     if (numJobs > 0u)
@@ -480,7 +539,7 @@ void BakeSharedBasisImages(SceneBundle* bundle, const char* cacheDir)
         EnsurePath(jobs[0].outPath);
         basis_encoder_init();
         ParallelFor(numJobs, 1u, SharedBasisCompressRange, jobs);
-        AX_LOG("shared basis cache compressed %d/%d images", numJobs, numImages);
+        AX_LOG("shared basis cache compressed %d of %d image files (desktop and mobile)", numJobs, numImages * 2u);
     }
     SDL_free(jobs);
 }
@@ -500,7 +559,7 @@ s32 LoadSharedBasisImages(SceneBundle* bundle, const char* cacheDir, Texture* te
         textures[i].channels = (type & 3) ? 2u : 4u;
 
         SceneImageLoadJob* job = &jobs[numJobs];
-        if (!BuildSharedBasisPath(bundle->images[i].path, type, cacheDir, job->basisPath))
+        if (!BuildSharedBasisPath(bundle->images[i].path, type, cacheDir, BASIS_MOBILE_CONTENT != 0, job->basisPath))
         {
             AX_WARN("shared basis image has no source path index:%d", i);
             textures[i] = rCreateTexture(32, 32, NULL, TEX_FMT_8UNORM1, 0, TEX_SAMPLER, "BasisNoMetadata");

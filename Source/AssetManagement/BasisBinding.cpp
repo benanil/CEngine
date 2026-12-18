@@ -13,6 +13,7 @@ static basist::transcoder_texture_format SDLFormatToBasisTranscoderFormat(SDL_GP
         case SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM:   return basist::transcoder_texture_format::cTFBC5_RG;
         case SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM: return basist::transcoder_texture_format::cTFBC7_RGBA;
         case SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM: return basist::transcoder_texture_format::cTFASTC_4x4_RGBA;
+        case SDL_GPU_TEXTUREFORMAT_ASTC_8x8_UNORM: return basist::transcoder_texture_format::cTFASTC_LDR_8x8_RGBA;
         case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM: return basist::transcoder_texture_format::cTFRGBA32;
         default: return basist::transcoder_texture_format::cTFTotalTextureFormats;
     }
@@ -22,10 +23,17 @@ static basist::transcoder_texture_format BasisTexToTranscoderFormat(basist::basi
                                                                     bool hasAlpha, bool isNormal, bool isMetalicRoughness)
 {
     GPUBlockCompression compression = GPUDeviceBlockCompression();
+    const bool xuastc8x8 = fmt == basist::basis_tex_format::cXUASTC_LDR_8x8;
     if (compression == GPUBlockCompression_ASTC)
-        return basist::transcoder_texture_format::cTFASTC_4x4_RGBA; // ETC1S and UASTC both transcode to ASTC
+    {
+        // XUASTC transcodes to ASTC of its own block size only, ETC1S and UASTC both transcode to ASTC 4x4
+        return xuastc8x8 ? basist::transcoder_texture_format::cTFASTC_LDR_8x8_RGBA
+                         : basist::transcoder_texture_format::cTFASTC_4x4_RGBA;
+    }
     if (compression == GPUBlockCompression_None)
         return basist::transcoder_texture_format::cTFRGBA32;
+    if (xuastc8x8) // RGBA keeps every channel, the second channel of normal / metallic roughness lives in G and A
+        return basist::transcoder_texture_format::cTFBC7_RGBA;
 
     if (fmt == basist::basis_tex_format::cETC1S)
         return hasAlpha ? basist::transcoder_texture_format::cTFBC3_RGBA : basist::transcoder_texture_format::cTFBC1_RGB;
@@ -53,6 +61,7 @@ static SDL_GPUTextureFormat BasisToSDLPixelFormat(basist::transcoder_texture_for
         case basist::transcoder_texture_format::cTFRGBA32:    return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
         case basist::transcoder_texture_format::cTFASTC_4x4_RGBA: return SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM;
+        case basist::transcoder_texture_format::cTFASTC_LDR_8x8_RGBA: return SDL_GPU_TEXTUREFORMAT_ASTC_8x8_UNORM;
 
         default: return SDL_GPU_TEXTUREFORMAT_INVALID;
     }
@@ -68,6 +77,7 @@ static bool IsBlockCompressedSDLFormat(SDL_GPUTextureFormat format)
         case SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM:
         case SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM:
         case SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM:
+        case SDL_GPU_TEXTUREFORMAT_ASTC_8x8_UNORM:
             return true;
         default:
             return false;
@@ -76,6 +86,21 @@ static bool IsBlockCompressedSDLFormat(SDL_GPUTextureFormat format)
 
 extern "C"
 {
+
+uint32_t BasisFormatBlockDim(SDL_GPUTextureFormat format)
+{
+    if (format == SDL_GPU_TEXTUREFORMAT_ASTC_8x8_UNORM) return 8u;
+    return IsBlockCompressedSDLFormat(format) ? 4u : 1u;
+}
+
+SDL_GPUTextureFormat GPUDeviceASTCFormat(void)
+{
+#if BASIS_MOBILE_CONTENT
+    return SDL_GPU_TEXTUREFORMAT_ASTC_8x8_UNORM;
+#else
+    return SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM;
+#endif
+}
 
 static bool DeviceSamples2D(SDL_GPUTextureFormat format)
 {
@@ -130,15 +155,20 @@ bool BasisuTranscodeImageLayer(
     if (!transcoder.start_transcoding(basisu_data, (uint32_t)size)) return false;
     if (!transcoder.get_image_info(basisu_data, (uint32_t)size, img_info, imageIndex)) return false;
 
-    uint32_t mipLevels = basisu::minimum(img_info.m_total_levels, (uint32_t)BASISU_MAX_TRANSCODED_MIPS);
+    // the top levels are dropped (BASISU_SCENE_MIP_SKIP), the first kept level becomes level 0 of the result
+    uint32_t skip = basisu::minimum(BASISU_SCENE_MIP_SKIP, img_info.m_total_levels - 1u);
+    uint32_t mipLevels = basisu::minimum(img_info.m_total_levels - skip, (uint32_t)BASISU_MAX_TRANSCODED_MIPS);
     uint32_t bytesPerBlock = basist::basis_get_bytes_per_block_or_pixel(fmt);
+    uint32_t blockDim = BasisFormatBlockDim(targetFormat);
     uint32_t dataSize = 0;
 
     for (uint32_t i = 0; i < mipLevels; i++)
     {
         BasisuTranscodedLevel* level = &outImage->levels[i];
-        transcoder.get_image_level_desc(basisu_data, (uint32_t)size, imageIndex, i,
-                                        level->width, level->height, level->blocks);
+        uint32_t sourceBlocks = 0; // blocks of the file's own block size, the target can differ (XUASTC 8x8 to BC7)
+        transcoder.get_image_level_desc(basisu_data, (uint32_t)size, imageIndex, i + skip,
+                                        level->width, level->height, sourceBlocks);
+        level->blocks = ((level->width + blockDim - 1u) / blockDim) * ((level->height + blockDim - 1u) / blockDim);
         level->offset = dataSize;
         level->size = level->blocks * bytesPerBlock;
         dataSize += level->size;
@@ -151,7 +181,7 @@ bool BasisuTranscodeImageLayer(
     for (uint32_t i = 0; i < mipLevels; i++)
     {
         BasisuTranscodedLevel* level = &outImage->levels[i];
-        bool ok = transcoder.transcode_image_level(basisu_data, (uint32_t)size, imageIndex, i,
+        bool ok = transcoder.transcode_image_level(basisu_data, (uint32_t)size, imageIndex, i + skip,
                                                    ptr + level->offset,
                                                    level->size / bytesPerBlock,
                                                    fmt, 0);
@@ -165,10 +195,12 @@ bool BasisuTranscodeImageLayer(
 
     outImage->data = data;
     outImage->dataSize = dataSize;
-    outImage->width = img_info.m_width;
-    outImage->height = img_info.m_height;
+    outImage->width = outImage->levels[0].width;
+    outImage->height = outImage->levels[0].height;
     outImage->mipLevels = mipLevels;
     outImage->bytesPerBlock = bytesPerBlock;
+    outImage->blockWidth = blockDim;
+    outImage->blockHeight = blockDim;
     outImage->format = targetFormat;
     return true;
 }
@@ -235,6 +267,21 @@ SDL_GPUTexture* BasisuMakeImage(
     bool isMetallicRoughness,
     GPUUploadBatch* batch) 
 {
+    return BasisuMakeImageSkip(basisu_data, size, width, height, format, mipLevels, isNormal, isMetallicRoughness, batch, 0u);
+}
+
+SDL_GPUTexture* BasisuMakeImageSkip(
+    const void* basisu_data,
+    uint64_t size,
+    int* width,
+    int* height,
+    SDL_GPUTextureFormat* format,
+    uint32_t* mipLevels,
+    bool isNormal,
+    bool isMetallicRoughness,
+    GPUUploadBatch* batch,
+    uint32_t skipMips)
+{
     basist::basisu_transcoder         transcoder;
     basist::basisu_image_info         img_info;
     basist::basis_tex_format          basisTexFmt;
@@ -282,22 +329,30 @@ SDL_GPUTexture* BasisuMakeImage(
     
     // uncompressed targets (RGBA32) are sized and transcoded in pixels, block formats in 4x4 blocks
     bool uncompressed = basist::basis_transcoder_format_is_uncompressed(fmt);
+    // the top skip levels are not transcoded, level 0 below is file level skip
+    uint32_t skip = basisu::minimum(skipMips, img_info.m_total_levels - 1u);
+    uint32_t keptLevels = img_info.m_total_levels - skip;
+    const uint32_t blockDim = BasisFormatBlockDim(BasisToSDLPixelFormat(fmt));
     imageDataLength = 0;
-    for (int i = 0; i < img_info.m_total_levels; i++)
+    for (uint32_t i = 0; i < keptLevels && i < 16u; i++)
     {
         levelDesc = &imageLevelDescriptions[i];
-        transcoder.get_image_level_desc(basisu_data, (uint32_t)size, 0, i,
-                                        levelDesc->width, levelDesc->height, levelDesc->blocks);
-        if (uncompressed) levelDesc->blocks = levelDesc->width * levelDesc->height;
+        uint32_t sourceBlocks = 0; // the file's own block size, the target can differ (XUASTC 8x8 to BC7)
+        transcoder.get_image_level_desc(basisu_data, (uint32_t)size, 0, i + skip,
+                                        levelDesc->width, levelDesc->height, sourceBlocks);
+        levelDesc->blocks = uncompressed ? levelDesc->width * levelDesc->height
+                                         : ((levelDesc->width + blockDim - 1u) / blockDim) * ((levelDesc->height + blockDim - 1u) / blockDim);
         imageDataLength += levelDesc->blocks * bytes_per_block;
     }
+    uint32_t baseWidth  = imageLevelDescriptions[0].width;
+    uint32_t baseHeight = imageLevelDescriptions[0].height;
     
     texDesc.type                 = SDL_GPU_TEXTURETYPE_2D;
     texDesc.format               = BasisToSDLPixelFormat(fmt);
-    texDesc.width                = img_info.m_width;
-    texDesc.height               = img_info.m_height;
+    texDesc.width                = baseWidth;
+    texDesc.height               = baseHeight;
     texDesc.layer_count_or_depth = 1;
-    texDesc.num_levels           = (int)basisu::minimum(img_info.m_total_levels, 8u);
+    texDesc.num_levels           = (int)basisu::minimum(keptLevels, 8u);
     texDesc.sample_count         = SDL_GPU_SAMPLECOUNT_1;
     texDesc.usage                = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     texDesc.props                = 0;
@@ -332,7 +387,7 @@ SDL_GPUTexture* BasisuMakeImage(
     {
         levelDesc = &imageLevelDescriptions[i];
         required_size = levelDesc->blocks * bytes_per_block;
-        res = transcoder.transcode_image_level(basisu_data, (uint32_t)size, 0, i, ptr, required_size / bytes_per_block, fmt, 0);  
+        res = transcoder.transcode_image_level(basisu_data, (uint32_t)size, 0, (uint32_t)i + skip, ptr, required_size / bytes_per_block, fmt, 0);  
         assert(res);
         ptr += required_size;
     }
@@ -350,8 +405,8 @@ SDL_GPUTexture* BasisuMakeImage(
         uint32_t mipHeight = basisu::maximum(texDesc.height >> i, 1u);
         // block compressed: the region covers exactly the level's transcoded blocks, clamped to the mip
         // (a region past the data reads outside the transfer buffer, webgpu rejects that)
-        uint32_t blockWidth  = basisu::minimum((levelDesc->width + 3u) & ~3u, mipWidth);
-        uint32_t blockHeight = basisu::minimum((levelDesc->height + 3u) & ~3u, mipHeight);
+        uint32_t blockWidth  = basisu::minimum((levelDesc->width + blockDim - 1u) / blockDim * blockDim, mipWidth);
+        uint32_t blockHeight = basisu::minimum((levelDesc->height + blockDim - 1u) / blockDim * blockDim, mipHeight);
 
         textureRegion.texture = result;
         textureRegion.w = IsBlockCompressedSDLFormat(texDesc.format) ? blockWidth : levelDesc->width;
@@ -367,8 +422,8 @@ SDL_GPUTexture* BasisuMakeImage(
     if (batch == &ownBatch) GPUUploadBatch_End(batch);
     (void)fence;
     
-    *width  = img_info.m_width;
-    *height = img_info.m_height;
+    *width  = (int)baseWidth;
+    *height = (int)baseHeight;
     *format = texDesc.format;
     if (mipLevels) *mipLevels = texDesc.num_levels;
     return result;

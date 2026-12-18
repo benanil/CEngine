@@ -45,7 +45,7 @@ static SDL_GPUTexture* LoadImage(const char* bundlePath, const char* imagePath, 
     GetBaseDir(bundlePath, path);
     GetFileNameNoExt(imagePath, name);
     SDL_strlcat(path, name, sizeof(path));
-    SDL_strlcat(path, ".basis", sizeof(path));
+    SDL_strlcat(path, BASIS_EXT_RUNTIME, sizeof(path));
     if (!FileExist(path) && (!SharedBasisImagePath(imagePath, type, ICON_BASIS_DIR, path) || !FileExist(path)))
     {
         AX_WARN("icon texture not found: %s", imagePath);

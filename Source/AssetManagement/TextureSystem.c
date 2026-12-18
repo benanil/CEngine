@@ -86,14 +86,33 @@ static bool IsBlockCompressedFormat(SDL_GPUTextureFormat format)
 {
     return format == SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM ||
            format == SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM ||
-           format == SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM;
+           format == SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM ||
+           format == SDL_GPU_TEXTUREFORMAT_ASTC_8x8_UNORM;
+}
+
+static bool IsASTCFormat(SDL_GPUTextureFormat format)
+{
+    return format == SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM || format == SDL_GPU_TEXTUREFORMAT_ASTC_8x8_UNORM;
+}
+
+// texels per block side: 4 for BC and ASTC 4x4, 8 for ASTC 8x8 (android and web)
+static u32 PageBlockDim(SDL_GPUTextureFormat format)
+{
+    return format == SDL_GPU_TEXTUREFORMAT_ASTC_8x8_UNORM ? 8u : 4u;
+}
+
+// every direct mip region must start on a block: x >> (CompressedDirectMips - 1) is a multiple of the block side
+static u32 PageRegionAlign(SDL_GPUTextureFormat format)
+{
+    return CompressedPageAlign * (PageBlockDim(format) >> 2);
 }
 
 static u32 CompressedMipBytes(SDL_GPUTextureFormat format, u32 width, u32 height)
 {
     u32 blockSize = SDL_GPUTextureFormatTexelBlockSize(format);
-    u32 blocksX = (width + 3u) / 4u;
-    u32 blocksY = (height + 3u) / 4u;
+    u32 dim = PageBlockDim(format);
+    u32 blocksX = (width + dim - 1u) / dim;
+    u32 blocksY = (height + dim - 1u) / dim;
     return blocksX * blocksY * blockSize;
 }
 
@@ -103,16 +122,18 @@ static u32 CompressedMipBytes(SDL_GPUTextureFormat format, u32 width, u32 height
 // compressed page path is shared. a page is 4x smaller than RGBA8, and the gpu reads a quarter of the bytes
 static SDL_GPUTextureFormat SelectAlbedoPageFormat(void)
 {
-    static const SDL_GPUTextureFormat formats[3] = { // indexed by GPUBlockCompression
-        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM, SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM
+    const SDL_GPUTextureFormat formats[3] = { // indexed by GPUBlockCompression
+        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM, GPUDeviceASTCFormat()
     };
     return formats[GPUDeviceBlockCompression()];
 }
 
 static SDL_GPUTextureFormat SelectRGPageFormat(void)
 {
-    static const SDL_GPUTextureFormat formats[3] = { // indexed by GPUBlockCompression
-        SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM, SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM
+    // XUASTC (android, web) transcodes to BC7 with every channel, BC5 is only a UASTC target
+    const SDL_GPUTextureFormat bc = BASIS_MOBILE_CONTENT ? SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM : SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM;
+    const SDL_GPUTextureFormat formats[3] = { // indexed by GPUBlockCompression
+        SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, bc, GPUDeviceASTCFormat()
     };
     return formats[GPUDeviceBlockCompression()];
 }
@@ -130,7 +151,7 @@ static void WriteASTCConstantBlock(u8* dst, u8 r, u8 g, u8 b, u8 a)
 // block mode and shows the error color, so ASTC pages get constant (0,0,0,0) blocks instead
 static void FillEmptyBlocks(SDL_GPUTextureFormat format, u8* dst, u32 byteCount)
 {
-    if (format != SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM) { SmallMemSet(dst, 0, byteCount); return; }
+    if (!IsASTCFormat(format)) { SmallMemSet(dst, 0, byteCount); return; }
     for (u32 offset = 0; offset + 16u <= byteCount; offset += 16u)
         WriteASTCConstantBlock(dst + offset, 0, 0, 0, 0);
 }
@@ -476,7 +497,7 @@ static void OpenPage(TextureSystem* ts, u32 textureClass)
 {
     TexturePageClass* cls = &ts->classes[textureClass];
     u32 page = cls->openPages++;
-    u32 alignment = ts->compressed ? CompressedPageAlign : 1u;
+    u32 alignment = ts->compressed ? PageRegionAlign(ClassPageFormat(ts, textureClass)) : 1u;
 
     cls->packer[page] = SACreate(TEXTURE_PAGE_SIZE, TEXTURE_PAGE_SIZE);
 
@@ -531,7 +552,8 @@ static void UploadDefaultRegion(TextureSystem* ts, u32 textureClass)
 
     SDL_GPUTextureFormat format = ClassPageFormat(ts, textureClass);
     if (textureClass == TextureClass_Albedo) return; // albedo default stays zero filled
-    bool astc = format == SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM;
+    bool astc = IsASTCFormat(format);
+    u32 dim = PageBlockDim(format);
 
     u8 x = textureClass == TextureClass_Normal ? 128 : 0;
     u8 y = textureClass == TextureClass_Normal ? 128 : 255;
@@ -551,7 +573,7 @@ static void UploadDefaultRegion(TextureSystem* ts, u32 textureClass)
     for (u32 mip = 0; mip < CompressedDirectMips; mip++)
     {
         u32 defaultMipSize = Maxu32(TextureDefaultSize >> mip, 1u);
-        u32 blocks = (defaultMipSize + 3u) / 4u;
+        u32 blocks = (defaultMipSize + dim - 1u) / dim;
         u32 byteCount = blocks * blocks * 16u;
 
         SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(g_GPUDevice, &(SDL_GPUTransferBufferCreateInfo){
@@ -563,7 +585,7 @@ static void UploadDefaultRegion(TextureSystem* ts, u32 textureClass)
 
         SDL_GPUTextureRegion region = {
             .texture = cls->pages.handle, .mip_level = mip, .layer = 0,
-            .w = blocks * 4u, .h = blocks * 4u, .d = 1
+            .w = blocks * dim, .h = blocks * dim, .d = 1
         };
         SDL_UploadToGPUTexture(copyPass, &(SDL_GPUTextureTransferInfo){ .transfer_buffer = tb }, &region, false);
         transfers[numTransfers++] = tb;
@@ -684,7 +706,7 @@ static u32 PackClassIncremental(TextureSystem* ts, u32 textureClass, const Textu
                                 u32 numImages, TexturePlacement* outPlacements)
 {
     TexturePageClass* cls = &ts->classes[textureClass];
-    u32 alignment = ts->compressed ? CompressedPageAlign : 1u;
+    u32 alignment = ts->compressed ? PageRegionAlign(ClassPageFormat(ts, textureClass)) : 1u;
 
     TexturePendingRect* rects = (TexturePendingRect*)ArenaPushGlobal(numImages * sizeof(TexturePendingRect));
     u32 numRects = 0;
@@ -753,8 +775,9 @@ static void BuildRegionBlocks(const BasisuTranscodedImage* image, u32 bytesPerBl
 {
     u32 sourceMip = mip < image->mipLevels ? mip : image->mipLevels - 1u;
     const BasisuTranscodedLevel* level = &image->levels[sourceMip];
-    u32 srcBlocksX = (level->width + 3u) / 4u;
-    u32 srcBlocksY = (level->height + 3u) / 4u;
+    u32 dim = image->blockWidth;
+    u32 srcBlocksX = (level->width + dim - 1u) / dim;
+    u32 srcBlocksY = (level->height + dim - 1u) / dim;
     const u8* srcBlocks = (const u8*)image->data + level->offset;
 
     for (u32 row = 0; row < dstBlocksY; row++)
@@ -775,26 +798,27 @@ static void BlendTailShadows(TexturePageClass* cls, SDL_GPUTextureFormat format,
                              const BasisuTranscodedImage* image, const TexturePlacement* p)
 {
     u32 bytesPerBlock = SDL_GPUTextureFormatTexelBlockSize(format);
+    u32 dim = PageBlockDim(format);
     for (u32 t = 0; t < TEXTURE_PAGE_TAIL_MIPS; t++)
     {
         u32 mip = CompressedDirectMips + t;
         u32 pageMipSize = Maxu32(TEXTURE_PAGE_SIZE >> mip, 1u);
-        u32 pageBlocksX = (pageMipSize + 3u) / 4u;
+        u32 pageBlocksX = (pageMipSize + dim - 1u) / dim;
         u32 pageBlocksY = pageBlocksX;
-        u32 blockX = (p->x >> mip) / 4u;
-        u32 blockY = (p->y >> mip) / 4u;
+        u32 blockX = (p->x >> mip) / dim;
+        u32 blockY = (p->y >> mip) / dim;
         u32 dstW = Maxu32(p->width >> mip, 1u);
         u32 dstH = Maxu32(p->height >> mip, 1u);
-        u32 copyBlocksX = (dstW + 3u) / 4u;
-        u32 copyBlocksY = (dstH + 3u) / 4u;
+        u32 copyBlocksX = (dstW + dim - 1u) / dim;
+        u32 copyBlocksY = (dstH + dim - 1u) / dim;
         if (blockX >= pageBlocksX || blockY >= pageBlocksY) continue;
         if (blockX + copyBlocksX > pageBlocksX) copyBlocksX = pageBlocksX - blockX;
         if (blockY + copyBlocksY > pageBlocksY) copyBlocksY = pageBlocksY - blockY;
 
         u32 sourceMip = mip < image->mipLevels ? mip : image->mipLevels - 1u;
         const BasisuTranscodedLevel* level = &image->levels[sourceMip];
-        u32 srcBlocksX = (level->width + 3u) / 4u;
-        u32 srcBlocksY = (level->height + 3u) / 4u;
+        u32 srcBlocksX = (level->width + dim - 1u) / dim;
+        u32 srcBlocksY = (level->height + dim - 1u) / dim;
         const u8* srcBlocks = (const u8*)image->data + level->offset;
         u8* shadow = cls->tailMips[p->page][t];
 
@@ -821,6 +845,7 @@ static void UploadCompressedPlacements(TextureSystem* ts, u32 textureClass, cons
     TexturePageClass* cls = &ts->classes[textureClass];
     SDL_GPUTextureFormat format = ClassPageFormat(ts, textureClass);
     u32 bytesPerBlock = SDL_GPUTextureFormatTexelBlockSize(format);
+    u32 dim = PageBlockDim(format);
     bool tailTouched[TEXTURE_PAGE_LAYERS] = {0};
 
     u32 maxTransfers = count * CompressedDirectMips + TEXTURE_PAGE_LAYERS * TEXTURE_PAGE_TAIL_MIPS;
@@ -855,8 +880,8 @@ static void UploadCompressedPlacements(TextureSystem* ts, u32 textureClass, cons
         {
             u32 dstW = Maxu32(p->width >> mip, 1u);
             u32 dstH = Maxu32(p->height >> mip, 1u);
-            u32 dstBlocksX = (dstW + 3u) / 4u;
-            u32 dstBlocksY = (dstH + 3u) / 4u;
+            u32 dstBlocksX = (dstW + dim - 1u) / dim;
+            u32 dstBlocksY = (dstH + dim - 1u) / dim;
             u32 byteCount = dstBlocksX * dstBlocksY * bytesPerBlock;
 
             BuildRegionBlocks(&image, bytesPerBlock, mip, dstBlocksX, dstBlocksY, scratch);
@@ -872,7 +897,7 @@ static void UploadCompressedPlacements(TextureSystem* ts, u32 textureClass, cons
             SDL_GPUTextureRegion region = {
                 .texture = cls->pages.handle, .mip_level = mip, .layer = p->page,
                 .x = p->x >> mip, .y = p->y >> mip,
-                .w = dstBlocksX * 4u, .h = dstBlocksY * 4u, .d = 1
+                .w = dstBlocksX * dim, .h = dstBlocksY * dim, .d = 1
             };
             SDL_UploadToGPUTexture(copyPass, &(SDL_GPUTextureTransferInfo){ .transfer_buffer = tb }, &region, false);
         }

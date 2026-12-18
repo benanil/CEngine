@@ -153,8 +153,10 @@ def StageAssets() -> None:
     for src in ManifestFiles():
         rel = src.relative_to(ROOT).as_posix()
         ext = src.suffix.lower()
-        if ext in IMAGE_EXTENSIONS and src.with_suffix(".basis").exists():
-            continue # the engine loads the .basis, the source image would only cost download
+        if ext == ".basis" and not src.name.endswith(".m.basis"):
+            continue # the desktop variant (UASTC), the web build loads the XUASTC 8x8 .m.basis written next to it
+        if ext in IMAGE_EXTENSIONS and src.with_name(src.stem + ".m.basis").exists():
+            continue # the engine loads the .m.basis, the source image would only cost download
         if ext in AUDIO_SOURCE_EXTENSIONS and src.with_suffix(".qoa").exists():
             continue # BAKE_ASSETS: the web build loads the .qoa only
         dst = WEB_ASSETS / rel
@@ -163,9 +165,7 @@ def StageAssets() -> None:
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
         fullSize = any(rel.startswith(folder) for folder in FULL_SIZE_FOLDERS)
-        if ext == ".basis" and not fullSize:
-            basisJobs.append((src, dst))
-        elif ext in IMAGE_EXTENSIONS and not fullSize:
+        if ext in IMAGE_EXTENSIONS and not fullSize:
             HalveImage(src, dst)
         else:
             shutil.copy2(src, dst)

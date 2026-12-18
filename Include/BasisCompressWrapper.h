@@ -13,7 +13,11 @@ extern "C" {
 // Compression format flags
 #define BASIS_FORMAT_ETC1S  0x01   // Use ETC1S (high compression, lower quality)
 #define BASIS_FORMAT_UASTC  0x02   // Use UASTC (higher quality, larger files)
+#define BASIS_FORMAT_XUASTC_8X8 0x100 // XUASTC LDR 8x8, what android and web load: ASTC 8x8 on phones, BC7 on desktop browsers
 // If neither flag is given, UASTC is used by default.
+
+// textureFlags of basis_compress_file: bit 0 normal, bit 1 metallic roughness (see ImageBake.c), plus
+#define BASIS_TEXTURE_FLAG_MOBILE 0x100 // bake the XUASTC 8x8 variant of the image instead of UASTC / ETC1S
 
 // Other flags
 #define BASIS_FLAG_NORMAL_MAP     0x04   // Input is a normal map (disable sRGB, renormalize)
@@ -119,6 +123,17 @@ int basis_compress_texture_array_files(const char* const* paths,
 Texture basis_load_texture_array(const char* input_filename,
                                  unsigned int flags,
                                  const char* label);
+
+/**
+ * Desktop engine: builds basis_filename from the source paths when the file does not exist, nothing else.
+ * Used to bake the mobile (XUASTC 8x8) variants next to the desktop ones. returns 0 when the file exists or was built.
+ */
+int basis_build_texture_array_file(const char* const* paths,
+                                   unsigned int count,
+                                   int size,
+                                   bool srgb,
+                                   const char* basis_filename,
+                                   unsigned int flags);
 
 /**
  * Loads an existing texture-2D-array .basis file or builds it from source paths,

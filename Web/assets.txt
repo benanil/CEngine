@@ -1,6 +1,8 @@
 # files and folders packed into the web build (CEngine.data), mounted at the same path in MEMFS
 # keep this small: everything here is downloaded before the engine starts.
-# Web/BuildWeb.py packs a staged copy: textures at half size, a png/jpg next to a same named .basis dropped
+# Web/BuildWeb.py packs a staged copy: png/jpg at half size, a png/jpg next to a same named .m.basis dropped.
+# android and web load the .m.basis files (XUASTC LDR 8x8) the desktop engine writes next to every .basis;
+# the plain .basis (desktop variant) is never packed. scene textures are halved at load (RenderLimits.h SCENE_TEXTURE_MIP_SKIP)
 # "stream <path>": not in the startup download, packed into CEngine.stream.data and fetched while the game runs
 #   (folders only; the engine side waits for <folder>/web_stream.ready, today only Assets/Foliage does)
 Assets/Scenes/Terrain.scene
@@ -14,10 +16,10 @@ Assets/Meshes/Shovel
 stream Assets/Foliage
 # procedural trees and rocks: their textures, baked by the desktop engine (no basis encoder on web)
 Cache/RuntimeImages/Basis
-Assets/Textures/Terrain/TerrainAlbedo.basis
-Assets/Textures/Terrain/TerrainNormal.basis
-Assets/Textures/Terrain/TerrainARM.basis
-Assets/Textures/Grass.basis
+Assets/Textures/Terrain/TerrainAlbedo.m.basis
+Assets/Textures/Terrain/TerrainNormal.m.basis
+Assets/Textures/Terrain/TerrainARM.m.basis
+Assets/Textures/Grass.m.basis
 Assets/Textures/Grass0.png
 Assets/Textures/Grass1.png
 Assets/Fonts/maple-mono-latin-400-normal.ttf

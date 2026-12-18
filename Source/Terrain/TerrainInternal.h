@@ -73,7 +73,9 @@
 // bigger T_CHUNK_CELLS means fewer resident chunks short-circuit as fully empty
 // (each spans more height), so real occupancy per view volume goes up - rescale
 // this budget when T_CHUNK_CELLS changes, don't just watch the eviction warning.
-#if defined(IS_WEB) || defined(IS_MOBILE)
+#if defined(IS_MOBILE) && !defined(IS_WEB)
+#define T_MAX_VERTICES        (3u << 20)  // android: 12 MB of 72 were used at the default draw distance, ~3x headroom
+#elif defined(IS_WEB) || defined(IS_MOBILE)
 #define T_MAX_VERTICES        (6u << 20)  // wasm32 address space and phone memory, see RenderLimits.h
 #else
 #define T_MAX_VERTICES        (21u << 20) // 252MB at 12B/vertex

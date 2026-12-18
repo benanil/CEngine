@@ -5,6 +5,7 @@
 #include "Include/CTex.h"
 #include "Include/Algorithm.h"
 #include "Include/BasisCompressWrapper.h"
+#include "Include/BasisBinding.h"
 
 #define TERRAIN_FILE_VERSION 1
 
@@ -13,6 +14,11 @@
 #define T_ALBEDO_BASIS "Assets/Textures/Terrain/TerrainAlbedo.basis"
 #define T_NORMAL_BASIS "Assets/Textures/Terrain/TerrainNormal.basis"
 #define T_ARM_BASIS    "Assets/Textures/Terrain/TerrainARM.basis"
+// android and web: XUASTC 8x8 files, the albedo layers at 512 instead of 2048. the desktop engine bakes them next to the desktop files
+#define T_ALBEDO_SIZE_MOBILE  512
+#define T_ALBEDO_BASIS_MOBILE "Assets/Textures/Terrain/TerrainAlbedo.m.basis"
+#define T_NORMAL_BASIS_MOBILE "Assets/Textures/Terrain/TerrainNormal.m.basis"
+#define T_ARM_BASIS_MOBILE    "Assets/Textures/Terrain/TerrainARM.m.basis"
 
 typedef struct TerrainState_
 {
@@ -50,6 +56,26 @@ const char* const tMetallicRoughnessPaths[T_LAYER_COUNT] = {
 
 void TerrainInitMaterialTextures(void) {
     if (tp.albedoLayers.handle && tp.normalLayers.handle && tp.armLayers.handle) return;
+#if BASIS_MOBILE_CONTENT
+    tp.albedoLayers = basis_load_or_build_texture_array(tAlbedoPaths, T_LAYER_COUNT, T_ALBEDO_SIZE_MOBILE, true,
+                                                        T_ALBEDO_BASIS_MOBILE, BASIS_FORMAT_XUASTC_8X8,
+                                                        "TerrainAlbedo");
+    tp.normalLayers = basis_load_or_build_texture_array(tNormalPaths, T_LAYER_COUNT, T_DETAIL_SIZE, false,
+                                                        T_NORMAL_BASIS_MOBILE, BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_LINEAR,
+                                                        "TerrainNormal");
+    tp.armLayers = basis_load_or_build_texture_array(tMetallicRoughnessPaths, T_LAYER_COUNT, T_DETAIL_SIZE, false,
+                                                     T_ARM_BASIS_MOBILE, BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_LINEAR,
+                                                     "TerrainARM");
+    return;
+#else
+    // the mobile files, built when missing so the android and web builds can ship them
+    basis_build_texture_array_file(tAlbedoPaths, T_LAYER_COUNT, T_ALBEDO_SIZE_MOBILE, true,
+                                   T_ALBEDO_BASIS_MOBILE, BASIS_FORMAT_XUASTC_8X8);
+    basis_build_texture_array_file(tNormalPaths, T_LAYER_COUNT, T_DETAIL_SIZE, false,
+                                   T_NORMAL_BASIS_MOBILE, BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_LINEAR);
+    basis_build_texture_array_file(tMetallicRoughnessPaths, T_LAYER_COUNT, T_DETAIL_SIZE, false,
+                                   T_ARM_BASIS_MOBILE, BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_LINEAR);
+#endif
     tp.albedoLayers = basis_load_or_build_texture_array(tAlbedoPaths, T_LAYER_COUNT, T_ALBEDO_SIZE, true,
                                                         T_ALBEDO_BASIS, BASIS_FORMAT_UASTC,
                                                         "TerrainAlbedo");

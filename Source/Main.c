@@ -30,6 +30,7 @@
 #include "Include/AssetManager.h"
 #include "Include/Audio.h"
 #include "Include/Profiler.h"
+#include "Include/RenderDoc.h"
 #include "Include/ParallelFor.h"
 #include "Include/BVH.h"
 #include "Include/Script.h"
@@ -176,6 +177,7 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     }
 
     EditorConsoleInit();
+    RenderDocInit(argc, argv); // before the GPU device exists
     GraphicsInit(msaa, window, width, height);
     TextureSystem_InitDevice();
     RendererInit();
@@ -206,6 +208,10 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     
     CameraInit(&g_Camera, width, height);
     BenchInit(argc, argv);
+#ifdef __ANDROID__
+    MemoryLogUsage("after load");
+    GeometryHeapLogUsage("after load"); // used vs reserved per buffer: sizes the phone limits in RenderLimits.h
+#endif
 #ifdef IS_WEB
     MemoryLogUsage("after load");
     GeometryHeapLogUsage("after load");
@@ -226,6 +232,7 @@ static void MainLoopTick(void)
     SetPressedAndReleasedKeys();
     PlatformUpdate();
     ProfilerFrame();
+    RenderDocUpdate();
     UIBeginFrame();
 
     ProfilerBegin(CpuZone_Editor);

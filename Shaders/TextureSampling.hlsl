@@ -4,7 +4,7 @@
 #include "CommonStructs.hlsl"
 
 #ifndef TEXTURE_PAGE_SIZE_F
-#define TEXTURE_PAGE_SIZE_F 4096.0f
+#define TEXTURE_PAGE_SIZE_F (4096.0f / (float)(1 << SCENE_TEXTURE_MIP_SKIP)) // Graphics.h TEXTURE_PAGE_SIZE
 #endif
 
 float2 TexturePageRepeatUV(TextureDescriptor desc, float2 uv)

@@ -3,6 +3,17 @@
 
 // shared by C and HLSL, CompileShaders.py rebuilds every shader that includes this file when it changes
 
+// scene textures (the images packed into the texture pages) lose their top mips on android and web: width and
+// height are divided by 2^this, android 2 = quarter resolution, web 1 = half. TEXTURE_PAGE_SIZE (Graphics.h)
+// and the shader's page texel size follow it
+#if defined(IS_MOBILE) && !defined(IS_WEB)
+#define SCENE_TEXTURE_MIP_SKIP 2
+#elif defined(IS_WEB)
+#define SCENE_TEXTURE_MIP_SKIP 1
+#else
+#define SCENE_TEXTURE_MIP_SKIP 0
+#endif
+
 #ifdef IS_MOBILE
 // phones share ram with the gpu: these fixed size buffers are all committed at startup (the gameplay scene stays far below)
 #define MAX_ENTITY              (65535)
@@ -115,7 +126,12 @@
 #define PARTICLE_MAX_TEXTURES 255u
 
 // max animation bounds is ANIMATION_MAX_METERS because we use ANIMATION_PRECISION bit precision
-#if defined(IS_WEB) || defined(IS_MOBILE)
+#if defined(IS_MOBILE) && !defined(IS_WEB)
+// android: the gameplay scene uses ~0.25M vertices and ~1M indices (GeometryHeapLogUsage in Main.c logs it), these
+// keep ~4x headroom. a frame capture (RenderDoc) copies every referenced buffer, so reserved size costs memory twice
+#define MAX_SURFACE_VERTEX                   1000000ull /* 16 MB */
+#define MAX_INDEX                            3000000ull /* 12 MB */
+#elif defined(IS_WEB) || defined(IS_MOBILE)
 // wasm32 has a 4GB address space shared by the CPU mirrors, TLSF and the emscripten heap
 #define MAX_SURFACE_VERTEX                   4000000ull
 #define MAX_INDEX                            12000000ull

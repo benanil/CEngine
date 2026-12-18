@@ -29,6 +29,15 @@ def Fail(message):
     sys.exit(1)
 
 
+def FindAdb():
+    found = shutil.which("adb")
+    if found: return found
+    sdk = os.environ.get("ANDROID_HOME", "")
+    candidate = Path(sdk) / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")
+    if candidate.exists(): return str(candidate)
+    Fail("adb not found, add Android SDK platform-tools to PATH")
+
+
 def Run(args, cwd=ROOT):
     print("[BuildAndroid] " + " ".join(str(a) for a in args))
     if subprocess.call([str(a) for a in args], cwd=str(cwd)) != 0:
@@ -58,8 +67,10 @@ def StageAssets():
         if not src.exists():
             Fail("missing " + str(src))
         ext = src.suffix.lower()
-        if ext in IMAGE_EXTENSIONS and src.with_suffix(".basis").exists():
-            continue # BAKE_ASSETS loads the .basis
+        if ext == ".basis" and not src.name.endswith(".m.basis"):
+            continue # the desktop variant (UASTC), the phone loads the XUASTC 8x8 .m.basis written next to it
+        if ext in IMAGE_EXTENSIONS and src.with_name(src.stem + ".m.basis").exists():
+            continue # BAKE_ASSETS loads the .m.basis
         if ext in AUDIO_SOURCE_EXTENSIONS and src.with_suffix(".qoa").exists():
             continue # BAKE_ASSETS loads the .qoa
         dst = ASSETS / src.relative_to(ROOT)
@@ -101,8 +112,8 @@ def main():
     print("[BuildAndroid] " + str(apk))
 
     if args.install:
-        Run(["adb", "install", "-r", apk])
-        Run(["adb", "shell", "am", "start", "-n", ACTIVITY])
+        Run([FindAdb(), "install", "-r", apk])
+        Run([FindAdb(), "shell", "am", "start", "-n", ACTIVITY])
         print("[BuildAndroid] logs: adb logcat -s SDL SDL/APP")
 
 

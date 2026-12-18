@@ -4,6 +4,7 @@
 #include "Include/Random.h"
 #include "Include/Rendering.h"
 #include "Include/Algorithm.h"
+#include "Include/RenderDoc.h"
 #include "../EditorInternal.h"
 
 // graphics editor collapsing sections, index into gGraphicsWindow.SectionOpen
@@ -212,6 +213,13 @@ void DrawGraphicsWindow(bool* open)
                 gGraphicsWindow.QualityIndex = 2u;
                 *settings = RenderSettingsDefaults();
             }
+#ifndef IS_WEB
+            if (RenderDocAvailable())
+            {
+                if (UIButton("RenderDoc Capture", (Clay_Dimensions){ 170.0f, 34.0f }, false)) RenderDocCaptureFrame();
+            }
+            else if (UIButton("Restart with RenderDoc", (Clay_Dimensions){ 210.0f, 34.0f }, false)) RenderDocRelaunch();
+#endif
         }
         UIEndWindow();
     }

@@ -187,6 +187,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Main.c
     Source/Profiler.c
     Source/ProfilerBench.c
+    Source/RenderDoc.c
     Source/DataStructures/Array.c
     Extern/tlsf.c
     Extern/mikktspace.c

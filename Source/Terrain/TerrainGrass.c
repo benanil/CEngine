@@ -4,6 +4,7 @@
 #include "Source/Rendering/RenderingInternal.h"
 #include "Include/Graphics.h"
 #include "Include/BasisCompressWrapper.h"
+#include "Include/BasisBinding.h"
 #include "Include/Random.h"
 #include "Math/Noise.h"
 #include "SDL3/SDL_timer.h"
@@ -482,8 +483,15 @@ bool TerrainGrass_Init(TerrainGrassState* tg)
     });
     CHECK_CREATE(tg->transfer, "Terrain Grass Transfer");
     // grass art is grayscale, only red and alpha are stored
+#if BASIS_MOBILE_CONTENT
+    tg->grassLayers = basis_load_or_build_texture_array(grassPaths, 2u, TERRAIN_GRASS_SIZE, true,
+                                                        "Assets/Textures/Grass.m.basis", BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_RED_ALPHA, "TerrainGrass");
+#else
+    basis_build_texture_array_file(grassPaths, 2u, TERRAIN_GRASS_SIZE, true, // the mobile variant android and web ship
+                                   "Assets/Textures/Grass.m.basis", BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_RED_ALPHA);
     tg->grassLayers = basis_load_or_build_texture_array(grassPaths, 2u, TERRAIN_GRASS_SIZE, true,
                                                         "Assets/Textures/Grass.basis", BASIS_FLAG_RED_ALPHA, "TerrainGrass");
+#endif
     tg->initialized = true;
     tgActive = tg;
     return true;
