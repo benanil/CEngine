@@ -56,7 +56,7 @@ static inline int CodepointFromUtf8(unsigned int* out_unicode, const char* in_te
     *out_unicode |= (uint32_t)(s[3] & 0x3f) <<  0;
     *out_unicode >>= shiftc[len];
     
-    const int UNICODE_CODEPOINT_MAX = 0xFFFF;
+    const uint32_t UNICODE_CODEPOINT_MAX = 0x10FFFF;
     // Accumulate the various error conditions.
     int e = 0;
     e  = (*out_unicode < mins[len]) << 6; // non-canonical encoding
@@ -108,7 +108,7 @@ static inline uint32_t CodepointToUtf8(char* utf8, uint32_t unicode)
         utf8[1] = (unicode & 0x3Fu) | 0x80u;
         return 2u;
     }
-    if (unicode < 0xFFFFu) {
+    if (unicode < 0x10000u) {
         utf8[0] = ((unicode >> 12)       ) | 0xE0u;
         utf8[1] = ((unicode >> 6 ) & 0x3Fu) | 0x80u;
         utf8[2] = ((unicode      ) & 0x3Fu) | 0x80u;
