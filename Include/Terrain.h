@@ -166,6 +166,9 @@ TerrainGenParams Terrain_DefaultGenParams(void);
 // happen on workers, only call this from the main thread
 void Terrain_ApplyGenParams(const TerrainGenParams* params);
 const TerrainGenParams* Terrain_GetGenParams(void);
+// height of the generated surface at x, z from the noise field alone: no sculpt edits and no overhangs, but the same for
+// a seed whether the chunks are resident or not. world generation that must repeat (creature placement) uses it
+f32 Terrain_FieldHeight(f32 x, f32 z);
 
 // editor entry points: create applies the params and enables drawing/streaming,
 // delete disables and frees every resident chunk

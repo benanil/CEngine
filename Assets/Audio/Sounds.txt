@@ -707,6 +707,127 @@ clip Source/Game/Assets/Audio/creatures/zombie_attack_1.ogg
 clip Source/Game/Assets/Audio/creatures/zombie_attack_2.ogg
 clip Source/Game/Assets/Audio/creatures/zombie_attack_3.ogg
 
+# creatures, placeholders until real calls exist (Source/Game/sound-wishlist.md): deer and boar reuse the zombie calls and
+# soft impacts at other pitches, the hit and the butchering are soft impacts and cloth
+event deer_alert
+bus sfx
+clip Source/Game/Assets/Audio/creatures/zombie_alert_1.ogg
+volume 0.45
+pitch 1.7 1.9
+distance 3 70
+priority 140
+maxInstances 3
+cooldown 1.5
+
+event deer_flee_hoof
+bus sfx
+clip Assets/Audio/Kenney/footstep_grass_000.ogg
+clip Assets/Audio/Kenney/footstep_grass_001.ogg
+clip Assets/Audio/Kenney/footstep_grass_002.ogg
+volume 0.55
+pitch 0.7 0.9
+distance 2 45
+priority 80
+maxInstances 4
+cooldown 0.08
+
+event deer_hurt
+bus sfx
+clip Source/Game/Assets/Audio/creatures/zombie_alert_2.ogg
+volume 0.6
+pitch 1.5 1.7
+distance 3 60
+priority 160
+maxInstances 2
+
+event deer_death
+bus sfx
+clip Source/Game/Assets/Audio/creatures/zombie_alert_3.ogg
+volume 0.65
+pitch 1.2 1.35
+distance 3 60
+priority 170
+maxInstances 2
+
+event boar_grunt
+bus sfx
+clip Source/Game/Assets/Audio/creatures/zombie_idle_1.ogg
+clip Source/Game/Assets/Audio/creatures/zombie_idle_2.ogg
+volume 0.6
+pitch 0.6 0.75
+distance 3 55
+priority 130
+maxInstances 3
+cooldown 0.8
+
+event boar_charge
+bus sfx
+clip Source/Game/Assets/Audio/creatures/zombie_attack_1.ogg
+volume 0.75
+pitch 0.55 0.65
+distance 3 70
+priority 190
+maxInstances 2
+
+event boar_hurt
+bus sfx
+clip Source/Game/Assets/Audio/creatures/zombie_attack_2.ogg
+volume 0.7
+pitch 0.7 0.8
+distance 3 60
+priority 170
+maxInstances 2
+
+event boar_death
+bus sfx
+clip Source/Game/Assets/Audio/creatures/zombie_attack_3.ogg
+volume 0.75
+pitch 0.5 0.6
+distance 3 60
+priority 180
+maxInstances 2
+
+event zombie_hurt
+bus sfx
+clip Source/Game/Assets/Audio/creatures/zombie_alert_1.ogg
+volume 0.7
+pitch 0.8 0.9
+distance 2 50
+priority 160
+maxInstances 3
+
+event zombie_death
+bus sfx
+clip Source/Game/Assets/Audio/creatures/zombie_alert_3.ogg
+volume 0.8
+pitch 0.7 0.8
+distance 2 55
+priority 170
+maxInstances 2
+
+event creature_hit
+bus sfx
+clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_001.ogg
+clip Assets/Audio/Kenney/impactSoft_heavy_002.ogg
+volume 0.8
+pitch 0.85 1.1
+distance 2 45
+priority 180
+maxInstances 4
+cooldown 0.05
+
+event creature_butcher
+bus sfx
+clip Assets/Audio/Kenney/cloth1.ogg
+clip Assets/Audio/Kenney/cloth2.ogg
+clip Assets/Audio/Kenney/cloth3.ogg
+volume 0.7
+pitch 0.7 0.85
+distance 2 35
+priority 150
+maxInstances 2
+
 event eat_berry
 bus sfx
 volume 0.7

@@ -148,6 +148,11 @@ const TerrainGenParams* Terrain_GetGenParams(void) {
     return &tp.genParams;
 }
 
+f32 Terrain_FieldHeight(f32 x, f32 z) {
+    if (!tp.initialized) tInit();
+    return VecGetX(TD_HeightV(VecSet1(x), VecSet1(z)));
+}
+
 void Terrain_CreateWorld(const TerrainGenParams* params) {
     Terrain_ApplyGenParams(params);
     tp.enabled = true;
