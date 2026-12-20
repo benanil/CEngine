@@ -659,7 +659,7 @@ static void ParseCamerasObj(sj_Value sjMeshObj, void* element, GLTFParseContext*
             else if (StrCMP16(curr, "yfov"))        { curr = ParseFloat(curr, &camera->yFov        ); }
             else if (StrCMP16(curr, "xmag"))        { curr = ParseFloat(curr, &camera->xmag        ); }
             else if (StrCMP16(curr, "ymag"))        { curr = ParseFloat(curr, &camera->ymag        ); }
-            else { ASSERT(0); return; }
+            else { continue; } // a property this parser does not know (extras, extensions): skipped, not fatal
         }
         end_properties:{}
     } 
