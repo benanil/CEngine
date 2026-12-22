@@ -979,7 +979,7 @@ static void RunFoliageJob(void* userData)
                 tFoliagePlacement* placement = &job->placements[job->count++];
                 placement->localPos = Pack16x4Fixed(Vec3Load(&localPos.x), (f32)T_CHUNK_CELLS);
                 placement->rotation = PackQuaternionS16NormRet(CreateFoliageRotation(normal, rnd[rId++] * MATH_PI, type->normalAlign));
-                placement->scale = 1.0f + (type->params.sizeVariance * rnd[rId++] * 0.25f);
+                placement->scale = 1.0f + (type->params.sizeVariance * rnd[rId++] * 0.3f);
                 placement->typeIndex = foliageIndex;
             }
         }

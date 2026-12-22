@@ -35,6 +35,8 @@ v128f  Mat2AdjMul(v128f vec1, v128f vec2);
 // 2x2 row major Matrix multiply adjugate A*(B#)
 v128f  Mat2MulAdj(v128f vec1, v128f vec2);
 mat4x4 M44Inverse(mat4x4 m);
+// determinant of the upper 3x3, negative when the transform mirrors (flips triangle winding)
+f32    M44Determinant3(mat4x4 m);
 mat4x4 M44Multiply(mat4x4 in0, const mat4x4 in1);
 v128f  Vec4Transform(v128f v, const v128f r[4]);
 v128f  Vec3Transform(v128f vec, const v128f r[4]);
@@ -403,6 +405,11 @@ static inline mat4x4 VCALL M44Inverse(mat4x4 mat)
     return dest;
 }
 #endif
+
+purefn f32 VCALL M44Determinant3(mat4x4 m)
+{
+    return Vec3DotfV(m.r[0], Vec3Cross(m.r[1], m.r[2]));
+}
 
 purefn mat4x4 VCALL M44Multiply(mat4x4 in0, const mat4x4 in1)
 {

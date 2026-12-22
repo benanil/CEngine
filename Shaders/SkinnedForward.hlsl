@@ -116,7 +116,7 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
     f16_4  insRot   = EntityGetRotation(entity);
     f16_3  insScale = EntityGetScale(entity);
 
-    float4x3 animMat = VertexAnimate(sBoneMtx, denseIdx * MAX_BONES, input.aJoints, input.aWeights);
+    float4x3 animMat = VertexAnimate(sBoneMtx, EntityGetSparseID(entity) * MAX_BONES, input.aJoints, input.aWeights);
     float3 pos = mul(float4(input.aPos.xyz, 1.0), animMat);
     float3 finalWorldPos = AnimatedWorldPos(pos, float4(insRot), float3(insScale), entity.position.xyz);
 

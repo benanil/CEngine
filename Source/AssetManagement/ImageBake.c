@@ -106,6 +106,8 @@ void SaveSceneImages(SceneBundle* scene, const char* savePath, bool deleteRemain
     GetBaseDir(savePath, baseDir);
 
     basis_encoder_init();
+    AX_LOG("save scene images start: %s images:%d", savePath, numImages);
+    MemoryLogUsage("save scene images start");
 
     SceneImageCompressJob* jobs = // the second half holds the mobile variant of each image
         (SceneImageCompressJob*)SDL_calloc(Maxu32(numImages, 1u) * 2u, sizeof(SceneImageCompressJob));
@@ -147,7 +149,11 @@ void SaveSceneImages(SceneBundle* scene, const char* savePath, bool deleteRemain
     }
 
     // Pass 2 (parallel): compress every resolved image at once instead of one at a time, desktop and mobile variants
+    AX_LOG("save scene images compress: %d jobs, slots cap:%d", numImages * 2u, (s32)Clampu32((u32)SDL_GetNumLogicalCPUCores(), 1u, 8u));
+    u64 compressTicks = SDL_GetTicks();
     ParallelFor(numImages * 2u, 1u, SceneImageCompressRange, jobs);
+    AX_LOG("save scene images compress finished ms:%llu", (unsigned long long)(SDL_GetTicks() - compressTicks));
+    MemoryLogUsage("save scene images compressed");
 
     // Pass 3 (serial): write the .bdc metadata in original order
     CTexWriter w;

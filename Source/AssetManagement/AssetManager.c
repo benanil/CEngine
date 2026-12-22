@@ -61,7 +61,11 @@ s32 LoadBundleMeshCached(const char* path, SceneBundle* bundle, void** outVertex
     if (IsABMLastVersion(buffer))
     {
         AX_LOG("asset cache hit: %s", buffer);
-        return LoadSceneBundleBinary(buffer, bundle, outVertexHeapPtr, outIndexHeapPtr);
+        if (LoadSceneBundleBinary(buffer, bundle, outVertexHeapPtr, outIndexHeapPtr)) return 1;
+        // a bad cache entry would fail the same way on every load: drop it so the next load re-imports
+        AX_WARN("asset cache entry rejected, removing: %s", buffer);
+        RemoveFile(buffer);
+        return 0;
     }
 #ifdef BAKE_ASSETS // prebaked assets (web): no import, the desktop engine bakes the .abm
     AX_WARN("asset has no baked .abm of this version: %s", buffer);
@@ -113,7 +117,8 @@ s32 LoadBundleMeshCached(const char* path, SceneBundle* bundle, void** outVertex
 // 80: surface (static) AVertex.position quantized to xyz unorm16 vs the primitive AABB
 // 81: skinned animation uses lod vertex offsets directly
 // 82: unindexed primitives store mega-buffer-relative generated indices
-const s32 ABMMeshVersion = 84;
+// 85: skin nodeToJoint holds ASKIN_MAX_NODES entries (was 96): older caches are rejected and re-imported
+const s32 ABMMeshVersion = 88;
 
 u8 IsABMLastVersion(const char* path)
 {
@@ -177,8 +182,35 @@ s32 SaveGLTFBinary(const SceneBundle* gltf, const char* path)
         AX_WARN("abm save skipped: scene is not baked path=%s vertices=%d indices=%d", path, gltf->totalVertices, gltf->totalIndices);
         return 0;
     }
+    // every index must lie inside this bundle's vertex range before anything is written. a bad index
+    // used to ASSERT here, and the half written file then failed the next load
+    const bool skinnedBundle = gltf->numSkins > 0;
+    u32 bakedVertexBase = skinnedBundle ? (u32)((const ASkinedVertex*)gltf->allVertices - gGFX.SkinnedVertexBuffer)
+                                        : (u32)((const AVertex*)gltf->allVertices - gGFX.SurfaceVertexBuffer);
+    const u32* indices = (const u32*)gltf->allIndices;
+    for (s32 i = 0; i < gltf->totalIndices; i++)
+    {
+        u32 index = indices[i];
+        if (index < bakedVertexBase || index - bakedVertexBase >= (u32)gltf->totalVertices)
+        {
+            AX_WARN("abm save skipped: index %d out of range value=%u base=%u vertices=%d path=%s",
+                    i, index, bakedVertexBase, gltf->totalVertices, path);
+            return 0;
+        }
+    }
+
     EnsurePath(path);
-    AFile file = AFileOpen(path, AOpenFlag_WriteBinary);
+    // write to a temp file and rename on success, so a failed or interrupted save never leaves a short .abm
+    char tmpPath[1024];
+    s32 pathLen = StringLength(path);
+    if (pathLen + 5 >= (s32)sizeof(tmpPath))
+    {
+        AX_WARN("abm save skipped: path too long %s", path);
+        return 0;
+    }
+    MemCopy(tmpPath, path, (size_t)pathLen);
+    MemCopy(tmpPath + pathLen, ".tmp", 5);
+    AFile file = AFileOpen(tmpPath, AOpenFlag_WriteBinary);
     s32 version = ABMMeshVersion;
     AFileWrite(&version, sizeof(s32), file, 1);
     
@@ -208,24 +240,17 @@ s32 SaveGLTFBinary(const SceneBundle* gltf, const char* path)
     u64 allIndexSize  = (u64)gltf->totalIndices * sizeof(u32);
 
     // offsets and index values are saved relative to the bundle's placement so
-    // the cache can be loaded into any allocated range
-    u32 bakedVertexBase = isSkined ? (u32)((const ASkinedVertex*)gltf->allVertices - gGFX.SkinnedVertexBuffer)
-                                   : (u32)((const AVertex*)gltf->allVertices - gGFX.SurfaceVertexBuffer);
+    // the cache can be loaded into any allocated range (indices were validated above)
     u32 bakedIndexBase  = (u32)((const u32*)gltf->allIndices - gGFX.IndexBuffer);
 
     u64 writeSize = vertexSize * gltf->totalVertices;
     AFileWrite(&writeSize, sizeof(u64), file, 1);
     AFileWrite(gltf->allVertices, writeSize, file, 1);
 
-    const u32* indices = (const u32*)gltf->allIndices;
     u32* deltaIndices = (u32*)AllocTLSF(sizeof(u32) * gltf->totalIndices);
-    for (u32 i = 0; i < gltf->totalIndices; i++)
-    {
-        ASSERT(indices[i] >= bakedVertexBase);
+    for (s32 i = 0; i < gltf->totalIndices; i++)
         deltaIndices[i] = indices[i] - bakedVertexBase;
-        ASSERT(deltaIndices[i] < gltf->totalVertices);
-    }
-    
+
     writeSize = sizeof(u32) * gltf->totalIndices;
     AFileWrite(&writeSize, sizeof(u64), file, 1);
     AFileWrite(deltaIndices, writeSize, file, 1);
@@ -362,7 +387,7 @@ s32 SaveGLTFBinary(const SceneBundle* gltf, const char* path)
         AFileWrite(&skin.numJoints, sizeof(s32), file, 1);
         AFileWrite(skin.inverseBindMatrices, sizeof(mat4x4) * skin.numJoints, file, 1);
         AFileWrite(skin.joints, sizeof(s32) * skin.numJoints, file, 1);
-        AFileWrite(skin.nodeToJoint, Mins32(gltf->numNodes, 96) * sizeof(u16), file, 1);
+        AFileWrite(skin.nodeToJoint, Mins32(gltf->numNodes, ASKIN_MAX_NODES) * sizeof(u16), file, 1);
     }
     
     s32 totalAnimSamplerInput = 0;
@@ -404,6 +429,12 @@ s32 SaveGLTFBinary(const SceneBundle* gltf, const char* path)
     AFileWrite(&gltf->rootNode, sizeof(int), file, 1);
 
     AFileClose(file);
+    if (!RenameFile(tmpPath, path))
+    {
+        AX_WARN("abm save failed: rename %s -> %s", tmpPath, path);
+        RemoveFile(tmpPath);
+        return 0;
+    }
     AX_LOG("abm save complete: %s vertices=%d indices=%d", path, gltf->totalVertices, gltf->totalIndices);
 #endif
     return 1;
@@ -708,7 +739,7 @@ s32 LoadSceneBundleBinary(const char* path, SceneBundle* gltf, void** outVertexH
         skin->joints = Pow2Alloc_Uninitialized(allocator, skin->numJoints * sizeof(s32));
         AFileRead(skin->inverseBindMatrices, sizeof(mat4x4) * skin->numJoints, file, 1);
         AFileRead(skin->joints, sizeof(s32) * skin->numJoints, file, 1);
-        if (version > 83) AFileRead(skin->nodeToJoint, sizeof(u16) * gltf->numNodes, file, 1);
+        if (version > 83) AFileRead(skin->nodeToJoint, sizeof(u16) * Mins32(gltf->numNodes, ASKIN_MAX_NODES), file, 1);
     }
 
     s32 totalAnimSamplerInput = 0;
@@ -716,9 +747,32 @@ s32 LoadSceneBundleBinary(const char* path, SceneBundle* gltf, void** outVertexH
     f32* currSamplerInput = NULL;
     v128f* currSamplerOutput = NULL;
 
+    // a truncated or stale .abm used to hand out NULL pools here and crash on the first sampler read.
+    // counts are checked against the file's own pools before anything is dereferenced
+    const s32 maxAnimCount = 1 << 20;
+    if (totalAnimSamplerInput < 0 || totalAnimSamplerInput > maxAnimCount || gltf->numAnimations < 0 || gltf->numAnimations > maxAnimCount)
+    {
+        AX_WARN("abm load failed: bad animation counts %s samplers=%d animations=%d", path, totalAnimSamplerInput, gltf->numAnimations);
+        AFileClose(file);
+        if (outVertexHeapPtr && *outVertexHeapPtr) GeometryHeapFree(vertexKind, *outVertexHeapPtr);
+        if (outIndexHeapPtr && *outIndexHeapPtr)   GeometryHeapFree(GeometryBuffer_Index, *outIndexHeapPtr);
+        return 0;
+    }
+    s32 samplerBudget = totalAnimSamplerInput;
+
     if (totalAnimSamplerInput) {
         currSamplerInput  = (f32*)AllocZeroTLSF(totalAnimSamplerInput, sizeof(float));
         currSamplerOutput = (v128f*)AllocZeroTLSF(totalAnimSamplerInput, sizeof(v128f));
+        if (!currSamplerInput || !currSamplerOutput)
+        {
+            AX_WARN("abm load failed: sampler pool alloc %d failed %s", totalAnimSamplerInput, path);
+            AFileClose(file);
+            if (currSamplerInput)  DeAllocTLSF(currSamplerInput);
+            if (currSamplerOutput) DeAllocTLSF(currSamplerOutput);
+            if (outVertexHeapPtr && *outVertexHeapPtr) GeometryHeapFree(vertexKind, *outVertexHeapPtr);
+            if (outIndexHeapPtr && *outIndexHeapPtr)   GeometryHeapFree(GeometryBuffer_Index, *outIndexHeapPtr);
+            return 0;
+        }
         AFileRead(currSamplerInput, sizeof(float) * totalAnimSamplerInput, file, 1);
         AFileRead(currSamplerOutput, sizeof(v128f) * totalAnimSamplerInput, file, 1);
     }
@@ -733,9 +787,27 @@ s32 LoadSceneBundleBinary(const char* path, SceneBundle* gltf, void** outVertexH
         AFileRead(&animation->duration, sizeof(float), file, 1);
         AFileRead(&animation->speed, sizeof(float), file, 1);
         ReadGLTFString(&animation->name, file, allocator);
+        if (animation->numChannels < 0 || animation->numChannels > maxAnimCount ||
+            animation->numSamplers < 0 || animation->numSamplers > maxAnimCount)
+        {
+            AX_WARN("abm load failed: bad channel/sampler count in animation %d %s channels=%d samplers=%d",
+                    i, path, animation->numChannels, animation->numSamplers);
+            AFileClose(file);
+            if (outVertexHeapPtr && *outVertexHeapPtr) GeometryHeapFree(vertexKind, *outVertexHeapPtr);
+            if (outIndexHeapPtr && *outIndexHeapPtr)   GeometryHeapFree(GeometryBuffer_Index, *outIndexHeapPtr);
+            return 0;
+        }
         animation->channels = AllocTLSF(animation->numChannels * sizeof(AAnimChannel));
-        AFileRead(animation->channels, sizeof(AAnimChannel) * animation->numChannels, file, 1);
         animation->samplers = AllocTLSF(animation->numSamplers * sizeof(AAnimSampler));
+        if ((animation->numChannels && !animation->channels) || (animation->numSamplers && !animation->samplers))
+        {
+            AX_WARN("abm load failed: animation %d alloc failed %s", i, path);
+            AFileClose(file);
+            if (outVertexHeapPtr && *outVertexHeapPtr) GeometryHeapFree(vertexKind, *outVertexHeapPtr);
+            if (outIndexHeapPtr && *outIndexHeapPtr)   GeometryHeapFree(GeometryBuffer_Index, *outIndexHeapPtr);
+            return 0;
+        }
+        AFileRead(animation->channels, sizeof(AAnimChannel) * animation->numChannels, file, 1);
 
         for (s32 j = 0; j < animation->numSamplers; j++)
         {
@@ -745,6 +817,15 @@ s32 LoadSceneBundleBinary(const char* path, SceneBundle* gltf, void** outVertexH
             AFileRead(&animation->samplers[j].outputType, sizeof(AComponentType), file, 1);
             AFileRead(&animation->samplers[j].interpolation, sizeof(ASamplerInterpolation), file, 1);
             s32 count = animation->samplers[j].count;
+            if (count < 0 || count > samplerBudget)
+            {
+                AX_WARN("abm load failed: sampler %d/%d count %d over pool %d %s", i, j, count, samplerBudget, path);
+                AFileClose(file);
+                if (outVertexHeapPtr && *outVertexHeapPtr) GeometryHeapFree(vertexKind, *outVertexHeapPtr);
+                if (outIndexHeapPtr && *outIndexHeapPtr)   GeometryHeapFree(GeometryBuffer_Index, *outIndexHeapPtr);
+                return 0;
+            }
+            samplerBudget -= count;
             animation->samplers[j].input = currSamplerInput;
             animation->samplers[j].output = (f32*)currSamplerOutput;
             currSamplerInput += count;
@@ -756,7 +837,7 @@ s32 LoadSceneBundleBinary(const char* path, SceneBundle* gltf, void** outVertexH
 
     if (version == 83 && gltf->numSkins > 0)
     {
-        MemsetZero(gltf->skins[0].nodeToJoint, sizeof(u16) * Mins32(gltf->numNodes, 96));
+        MemsetZero(gltf->skins[0].nodeToJoint, sizeof(u16) * Mins32(gltf->numNodes, ASKIN_MAX_NODES));
     }
 
     AFileClose(file);

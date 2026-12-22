@@ -82,7 +82,7 @@
 #define TONEMAP_FLAG_CHROMATIC     (1u << 6) /* radial lateral chromatic aberration on the scene and bloom */
 
 #define AnimMtxNumF32           8 /* fp16_3x3 rotation:5 + fp32 pos: 3 = 8 */
-#define MAX_BONES               96u
+#define MAX_BONES               255u
 #define MaxBoneDepth            32
 // 1024 animation is 512mb memory on gpu
 #define MAX_ANIM_INSTANCES      1024ull

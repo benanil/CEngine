@@ -13,12 +13,23 @@
 #include "Include/String.h"
 #include "Include/Platform.h"
 
-#define STBTT_malloc(size, user) ((void)(user), SDL_malloc(size))
-#define STBTT_free(ptr, user)    ((void)(user), SDL_free(ptr))
+// e.g. #define your own STBTT_ifloor/STBTT_iceil() to avoid math.h
+#define STBTT_ifloor(x)    (FloortoS32((x)))
+#define STBTT_iceil(x)     (CeiltoS32((x)))
+#define STBTT_sqrt(x)      (Sqrtf((x)))
+#define STBTT_pow(x,y)     (Powf((x), (y)))
+#define STBTT_fmod(x,y)    (FModf((x),(y)))
+#define STBTT_cos(x)       (Cos((x)))
+#define STBTT_acos(x)      (ACos((x)))
+#define STBTT_fabs(x)      (Absf32((x)))
+#define STBTT_malloc(x,u)  ((void)(u), AllocTLSF((x)))
+#define STBTT_free(x,u)    ((void)(u), DeAllocTLSF((x)))
+//#define STBTT_assert(x)    ASSERT((x))
+#define STBTT_strlen(x)    (StringLength((x)))
+#define STBTT_memcpy       MemCopy
+#define STBTT_memset       SDL_memset
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "Extern/stb/stb_truetype.h"
-
-#include <math.h>
 
 #define SLUG_EPS (1.0f / 1024.0f)
 #define SLUG_BOUNDS_PAD_PX 1.0f

@@ -45,6 +45,43 @@ static bool ShouldScaleTranslationSampler(const AAnimation* animation, const u8 
     return false;
 }
 
+// an exporter can leave the unit scale above the skeleton root (the deer's 93x armature node): the root node then has
+// scale 1 but the inverse bind matrices carry the inverse of it, and the joint translations are in another unit than the
+// vertices. the scale is read from the outermost joint whose inverse bind translation matches its distance from the root
+// (a joint the skin really uses, end bones have none). returns 1 when the skin is consistent
+static f32 DeriveRootScaleFromSkin(const SceneBundle* gltf, s32 rootIndex)
+{
+    const ASkin* skin = &gltf->skins[0];
+    if (skin->inverseBindMatrices == NULL) return 1.0f;
+
+    f32 bestDistance = 0.0f;
+    f32 bestScale = 1.0f;
+    for (s32 k = 0; k < skin->numJoints; k++)
+    {
+        s32 node = skin->joints[k];
+        if (node < 0 || node >= gltf->numNodes || node == rootIndex) continue;
+
+        f32 distance = 0.0f;
+        bool reachesRoot = false;
+        for (s32 cur = node, guard = gltf->numNodes; cur >= 0 && guard-- > 0; cur = gltf->nodes[cur].parent)
+        {
+            if (cur == rootIndex) { reachesRoot = true; break; }
+            const f32* t = gltf->nodes[cur].translation;
+            distance += Sqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
+        }
+        if (!reachesRoot || distance <= bestDistance) continue;
+
+        const f32* m = skin->inverseBindMatrices + (size_t)k * 16u;
+        f32 scale = Sqrtf(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+        f32 translation = Sqrtf(m[12] * m[12] + m[13] * m[13] + m[14] * m[14]);
+        if (scale < 1.0e-5f || translation < 0.3f * distance || translation > 3.0f * distance) continue;
+        bestDistance = distance;
+        bestScale = scale;
+    }
+    f32 delta = bestScale - 1.0f;
+    return (delta > 0.02f || delta < -0.02f) ? 1.0f / bestScale : 1.0f;
+}
+
 void BakeGLTFAnimations(SceneBundle* gltf)
 {
     if (gltf == NULL || gltf->numSkins <= 0 || gltf->skins == NULL ||
@@ -59,6 +96,23 @@ void BakeGLTFAnimations(SceneBundle* gltf)
     }
 
     f32 rootScale = gltf->nodes[rootIndex].scale[1];
+    if (rootScale > 0.9999f && rootScale < 1.0001f)
+    {
+        rootScale = DeriveRootScaleFromSkin(gltf, rootIndex);
+        if (rootScale < 0.9999f || rootScale > 1.0001f)
+        {
+            // the joints and inverse binds are in the vertices' unit now (cm), so the armature scale above the skeleton
+            // root that made up for it must go, else the entity is rootScale times too large. cm to meters instead
+            for (s32 a = gltf->nodes[rootIndex].parent, guard = gltf->numNodes; a >= 0 && guard-- > 0; a = gltf->nodes[a].parent)
+            {
+                f32 s = gltf->nodes[a].scale[1];
+                if (s < rootScale * 0.98f || s > rootScale * 1.02f) continue;
+                gltf->nodes[a].scale[0] = gltf->nodes[a].scale[1] = gltf->nodes[a].scale[2] = 0.01f;
+                AX_LOG("animation bake: armature node %d scale %f replaced by 0.01 (skin unit compensation %f)", a, s, rootScale);
+                break;
+            }
+        }
+    }
     v128f rootScaleMul = VecSetR(rootScale, rootScale, rootScale, 1.0f);
     u8 scaledNodes[MAX_BONES * 2] = {0};
     AX_LOG("animation bake: root=%d rootScale=%f skins=%d animations=%d", rootIndex, rootScale, gltf->numSkins, gltf->numAnimations);

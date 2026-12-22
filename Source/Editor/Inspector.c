@@ -363,7 +363,7 @@ void SceneInspectorUI(Scene* scene)
     if (animLocal >= numOptions) animLocal = 0u;
 
     bool changed = UIDropdown("Animation", options, numOptions, &animLocal);
-    changed |= UISliderFloatValue("Time offset", &sceneObjectSelection.animTime, 0.0f, 1.0f, 3);
+    changed |= UISliderFloatValueId("Anim Time offset", 346, &sceneObjectSelection.animTime, 0.0f, 1.0f, 3);
     if (changed)
     {
         sceneObjectSelection.animIdx = animLocal;

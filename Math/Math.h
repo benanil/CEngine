@@ -817,13 +817,23 @@ purefn f32 ATan2(f32 y, f32 x) {
     return VecGetX(VecAtan2(VecSet1(y), VecSet1(x)));
 }
 
-// Valid input range -1..1 output is -pi..pi
-purefn f32 ACos(f32 x)   
+// Valid input range -1..1 output is 0..pi
+purefn f32 ACosFast(f32 x)   
 {
     // Lagarde 2014, "Inverse trigonometric functions GPU optimization for AMD GCN architecture"
     // This is the approximation of degree 1, with a max absolute error of 9.0x10^-3
     f32 y = Absf32(x);
     f32 p = -0.1565827f * y + 1.570796f;
+    p *= Sqrtf(1.0f - y);
+    return x >= 0.0f ? p : MATH_PI - p;
+}
+
+// Valid input range: [-1, 1], output: [0, PI]
+purefn f32 ACos(f32 x)
+{
+    f32 y = Absf32(x);
+    f32 p = ((-0.0187293f * y + 0.0742610f) * y
+        - 0.2121144f) * y + 1.5707288f;
     p *= Sqrtf(1.0f - y);
     return x >= 0.0f ? p : MATH_PI - p;
 }

@@ -598,6 +598,29 @@ SpawnResult Scene_Spawn(Scene* scene, u32 bundleIdx, v128f position, v128f rotat
     return (SpawnResult){ .sparse = added, .numEntityAdded = set->numEntities - numEntities };
 }
 
+// editor without a game: nobody advances the skinned entities' clip time, they would hold their first pose, and
+// nobody runs the animation compute. every skinned entity loops its first clip
+void Scene_UpdateEditorAnimations(Scene* scene, f32 dt)
+{
+    if (!scene || scene->skinnedSet.numEntities == 0u) return;
+    AnimationSystem* anims = &scene->animSystem;
+    const RenderSet* set = &scene->skinnedSet;
+    for (u32 i = 0; i < set->numEntities; i++)
+    {
+        u32 sparseIdx = EntityGetSparseID(&set->entities[i]);
+        if (sparseIdx >= MAX_ANIM_INSTANCES) continue;
+        GPUAnimationInstance instance = anims->instances[sparseIdx];
+        u32 clip = instance.Idx8x4 & 0xFFu;
+        f32 duration = clip < MAX_ANIM_COUNT ? anims->animData[clip].duration : 0.0f;
+        if (duration <= 0.01f) continue;
+        f32 ratio = (f32)(instance.ratioUnorm16x4[0] & 0xFFFFu) * (1.0f / 65535.0f) + dt / duration;
+        ratio -= Floorf32(ratio);
+        instance.ratioUnorm16x4[0] = (instance.ratioUnorm16x4[0] & 0xFFFF0000u) | (u32)PackUnorm16(ratio);
+        AnimationSystem_SetInstance(anims, sparseIdx, instance);
+    }
+    RendererDispatchAnimations(scene);
+}
+
 void Scene_ClearEntities(Scene* scene)
 {
     RenderSet_ClearEntities(&scene->skinnedSet);

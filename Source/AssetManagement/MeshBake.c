@@ -662,6 +662,124 @@ static void ValidatePrimitiveLODs(const SceneBundle* gltf, bool isSkinned, u32 v
     }
 }
 
+// one predicate for the skip rules in the bake loop, so the LOD start can be sized from the primitives
+// that are actually baked. a skipped primitive writes no indices and advances no cursor.
+static bool PrimitiveIsBaked(const APrimitive* primitive, bool isSkinned, bool rigidBindable)
+{
+    if (primitive->numVertices <= 0 || primitive->numIndices <= 0) return false;
+    if (primitive->indices && (primitive->indexType < AComponentType_BYTE || primitive->indexType > AComponentType_FLOAT)) return false;
+    const u32 skinAttribs = AAttribType_JOINTS | AAttribType_WEIGHTS;
+    if (isSkinned && (primitive->attributes & skinAttribs) != skinAttribs && !rigidBindable) return false;
+    return true;
+}
+
+// the node chain is a mat4x4 in the engine convention: row vectors, p' = p * M, translation in row 3.
+// a mirrored chain (negative determinant, e.g. scale -1 on an axis-flip node) turns triangles inside out
+static bool RigidChainMirrored(const mat4x4* chain)
+{
+    return M44Determinant3(*chain) < 0.0f;
+}
+
+// glTF node local transform: scale, then rotation (quaternion xyzw), then translation
+static mat4x4 RigidNodeMatrix(const ANode* node)
+{
+    Quaternion q = VecLoad(node->rotation);
+    f32 len = VecLenf(q);
+    if (len > 0.0f)
+        q = VecDivf(q, len);
+    else
+        q = QIdentity();
+    return M44PositionRotationScaleVec(VecLoad(node->translation), q, VecLoad(node->scale));
+}
+
+// a mesh that carries no joints or weights (a body part on a node) is bound rigidly to the nearest
+// ancestor joint of its node: every vertex gets that joint with weight 1, and its positions are moved
+// into the joint's space by the node chain. returns the joint index, -1 when no joint is above it
+static s32 RigidMeshBinding(const SceneBundle* gltf, s32 mesh, mat4x4* outChain)
+{
+    if (gltf->numSkins <= 0 || gltf->skins == NULL) return -1;
+    const ASkin* skin = &gltf->skins[0];
+
+    s32 meshNode = -1;
+    for (s32 n = 0; n < gltf->numNodes && meshNode < 0; n++)
+        if (gltf->nodes[n].type == 0 && gltf->nodes[n].index == mesh) meshNode = n;
+    if (meshNode < 0) return -1;
+
+    // skinning computes jointWorld * inverseBind * v', the rigid result must be jointWorld * chain * v
+    // (chain = mesh node up to the joint), so v' = inverse(inverseBind) * chain * v. inverseBind carries
+    // whatever unit scale the skin space has (the fur is authored in cm here, the node chain is not)
+    // row vector order: the mesh node first, then each parent up to the joint, then the inverse of the inverse bind
+    mat4x4 chain = M44Identity();
+    s32 cur = meshNode;
+    s32 guard = gltf->numNodes;
+    while (cur >= 0 && guard-- > 0)
+    {
+        for (s32 k = 0; k < skin->numJoints; k++)
+        {
+            if (skin->joints[k] != cur) continue;
+            if (skin->inverseBindMatrices)
+            {
+                // glTF stores column major, read as rows that is the row vector matrix as it is
+                mat4x4 ibm;
+                MemCopy(&ibm, skin->inverseBindMatrices + (size_t)k * 16u, sizeof(ibm));
+                f32 det = M44Determinant3(ibm);
+                if (det > -1e-12f && det < 1e-12f)
+                {
+                    AX_WARN("rigid bind: inverse bind matrix of joint %d is singular", k);
+                    return -1;
+                }
+                chain = M44Multiply(chain, M44Inverse(ibm));
+            }
+            *outChain = chain;
+            return k;
+        }
+        chain = M44Multiply(chain, RigidNodeMatrix(&gltf->nodes[cur]));
+        cur = gltf->nodes[cur].parent;
+    }
+    return -1;
+}
+
+// positions take the translation of the chain, directions (normals, tangents) only its 3x3 part and are renormalized
+static v128f RigidTransformPoint(v128f p, const mat4x4* chain, bool direction)
+{
+    mat4x4 m = *chain;
+    if (direction) m.r[3] = VecZero();
+    v128f out = Vec3Transform(p, m.r);
+    if (direction && Vec3DotfV(out, out) > 0.0f) out = Vec3NormV(out);
+    return out;
+}
+
+static float3* RigidTransformFloat3(const float3* src, s32 count, const mat4x4* chain, bool direction)
+{
+    float3* dst = (float3*)AllocTLSF((size_t)count * sizeof(float3));
+    for (s32 i = 0; i < count; i++)
+        Vec3Store(&dst[i].x, RigidTransformPoint(Vec3Load(&src[i].x), chain, direction));
+    return dst;
+}
+
+static void* RigidTransformTangents(const void* src, s32 count, const mat4x4* chain)
+{
+    f32* dst = (f32*)AllocTLSF((size_t)count * 4u * sizeof(f32));
+    for (s32 i = 0; i < count; i++)
+    {
+        f32 t[4];
+        MemCopy(t, (const u8*)src + (size_t)i * 16u, sizeof(t));
+        Vec3Store(&dst[i * 4], RigidTransformPoint(Vec3Load(t), chain, true));
+        dst[i * 4 + 3] = t[3];
+    }
+    return dst;
+}
+
+// every vertex fully weighted to one joint (weights 1023 = 1.0 in the xy11z10 packing)
+static void RigidBindVertices(const APrimitive* primitive, ASkinedVertex* currVertex, s32 joint)
+{
+    for (s32 v = 0; v < primitive->numVertices; v++)
+    {
+        currVertex[v].joints  = (u32)joint & 0xFFu;
+        currVertex[v].weights = 1023u;
+    }
+}
+
 s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, void** outIndexHeapPtr)
 {
     AX_LOG("mesh bake: meshes=%d vertices=%d indices=%d skins=%d", gltf->numMeshes, gltf->totalVertices, gltf->totalIndices, gltf->numSkins);
@@ -730,7 +848,18 @@ s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, voi
     ASkinedVertex* currSkinnedVertex = (ASkinedVertex*)gltf->allVertices;
     AVertex* currSurfaceVertex = (AVertex*)gltf->allVertices;
     u32* currIndices = (u32*)gltf->allIndices;
-    u32 lodIndexCursor = indexCursor + (u32)gltf->totalIndices;
+    // lods start after the source indices that are actually written. totalIndices counts skipped
+    // primitives too, starting the lods there left a zeroed gap in the baked index range
+    u32 bakedSourceIndices = 0u;
+    for (s32 m = 0; m < gltf->numMeshes; ++m)
+    {
+        mat4x4 unusedChain;
+        bool rigidOK = isSkinned && RigidMeshBinding(gltf, m, &unusedChain) >= 0;
+        for (s32 p = 0; p < meshes[m].numPrimitives; p++)
+            if (PrimitiveIsBaked(&meshes[m].primitives[p], isSkinned, rigidOK))
+                bakedSourceIndices += (u32)meshes[m].primitives[p].numIndices;
+    }
+    u32 lodIndexCursor = indexCursor + bakedSourceIndices;
     u32* lodWrite = gGFX.IndexBuffer + lodIndexCursor;
     // when the allocator was too tight for the desired budget, scale the lod targets down
     u32 lodBudget = indexCapacity - 4u - (u32)gltf->totalIndices;
@@ -739,6 +868,28 @@ s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, voi
     for (s32 m = 0; m < gltf->numMeshes; ++m)
     {
         AMesh mesh = meshes[m];
+        // a mesh without joints (body part on a node) is bound rigidly to its node's bone
+        mat4x4 rigidChain = M44Identity();
+        s32 rigidJoint = isSkinned ? RigidMeshBinding(gltf, m, &rigidChain) : -1;
+        if (rigidJoint >= 0)
+        {
+            // the vertices are in skin space now, so the node renders as a skinned mesh node and takes the
+            // transform of the first skinned mesh node (without a skin the skinned set creates no entity)
+            s32 skinnedNode = -1;
+            for (s32 n = 0; n < gltf->numNodes && skinnedNode < 0; n++)
+                if (gltf->nodes[n].type == 0 && gltf->nodes[n].index >= 0 && gltf->nodes[n].skin >= 0) skinnedNode = n;
+            for (s32 n = 0; skinnedNode >= 0 && n < gltf->numNodes; n++)
+            {
+                ANode* node = &gltf->nodes[n];
+                if (node->type != 0 || node->index != m || node->skin >= 0) continue;
+                const ANode* src = &gltf->nodes[skinnedNode];
+                node->skin   = src->skin;
+                node->parent = src->parent;
+                MemCopy(node->translation, src->translation, sizeof(node->translation));
+                MemCopy(node->rotation,    src->rotation,    sizeof(node->rotation));
+                MemCopy(node->scale,       src->scale,       sizeof(node->scale));
+            }
+        }
         for (s32 p = 0; p < mesh.numPrimitives; p++)
         {
             APrimitive* primitive = &mesh.primitives[p];
@@ -755,9 +906,11 @@ s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, voi
             // a skinned bundle can carry meshes without a skin (props parented to a bone), they have no
             // joint or weight streams to read, drop them instead of baking garbage
             const u32 skinAttribs = AAttribType_JOINTS | AAttribType_WEIGHTS;
-            if (isSkinned && (primitive->attributes & skinAttribs) != skinAttribs)
+            const bool hasSkinAttribs = (primitive->attributes & skinAttribs) == skinAttribs;
+            const bool rigidBind = isSkinned && !hasSkinAttribs && rigidJoint >= 0;
+            if (isSkinned && !hasSkinAttribs && !rigidBind)
             {
-                AX_WARN("mesh %d (%s) primitive %d has no joints or weights in a skinned bundle, skipped",
+                AX_WARN("mesh %d (%s) primitive %d has no joints or weights and no bone above it, skipped",
                         m, mesh.name ? mesh.name : "", p);
                 primitive->numVertices = 0;
                 primitive->numIndices  = 0;
@@ -776,14 +929,46 @@ s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, voi
             u32 authored[MESH_LOD_COUNT] = { 0 };
             for (u32 lod = 0; authoredLods && lod < MESH_LOD_COUNT; lod++)
                 authored[lod] = (u32)primitive->lodNumIndices[lod];
+            // rigid body part: positions and normals move into the bone's space now, the copies are
+            // dropped and the source attributes restored once the lods are generated from them
+            void* savedPos = primitive->Attributes[AAttribIdx_POSITION];
+            void* savedNrm = primitive->Attributes[AAttribIdx_NORMAL];
+            void* savedTan = primitive->Attributes[AAttribIdx_TANGENT];
+            if (rigidBind)
+            {
+                if (savedPos) primitive->Attributes[AAttribIdx_POSITION] = RigidTransformFloat3((const float3*)savedPos, primitive->numVertices, &rigidChain, false);
+                if (savedNrm) primitive->Attributes[AAttribIdx_NORMAL]   = RigidTransformFloat3((const float3*)savedNrm, primitive->numVertices, &rigidChain, true);
+                if (savedTan) primitive->Attributes[AAttribIdx_TANGENT]  = RigidTransformTangents(savedTan, primitive->numVertices, &rigidChain);
+            }
             IndicesForPrimitive(primitive, currIndices, primitiveVertexCursor);
+            if (rigidBind && RigidChainMirrored(&rigidChain))
+            {
+                // the node chain mirrors the mesh: flip the winding so front faces stay front
+                for (s32 t = 0; t + 2 < primitive->numIndices; t += 3)
+                {
+                    u32 tmp = currIndices[t + 1];
+                    currIndices[t + 1] = currIndices[t + 2];
+                    currIndices[t + 2] = tmp;
+                }
+            }
+            if (rigidBind)
+                AX_LOG("rigid mesh %d (%s) bound to joint %d vertices=%d indices=%d mirrored=%d",
+                       m, mesh.name ? mesh.name : "", rigidJoint, primitive->numVertices, primitive->numIndices,
+                       (s32)RigidChainMirrored(&rigidChain));
             // Bounds first: surface vertices quantize their position against this AABB.
             BoundsForPrimitive(primitive);
             if (isSkinned)
             {
                 VerticesForPrimitive(primitive, currSkinnedVertex, currIndices, primitiveVertexCursor);
-                JointsForPrimitive(primitive, currSkinnedVertex);
-                WeightsForPrimitive(primitive, currSkinnedVertex);
+                if (rigidBind)
+                {
+                    RigidBindVertices(primitive, currSkinnedVertex, rigidJoint);
+                }
+                else
+                {
+                    JointsForPrimitive(primitive, currSkinnedVertex);
+                    WeightsForPrimitive(primitive, currSkinnedVertex);
+                }
                 currSkinnedVertex += primitive->numVertices;
                 vertexCursor += primitive->numVertices;
             }
@@ -823,6 +1008,19 @@ s32 BakeSceneMeshesAndAnimations(SceneBundle* gltf, void** outVertexHeapPtr, voi
                 if (hullLastLod)
                     GenerateConvexHullLODForPrimitive(primitive, primitiveVertexCursor, &lodWrite, &lodIndexCursor, indexRangeEnd);
                 vertexCursor += primitive->numVertices;
+            }
+
+            if (rigidBind)
+            {
+                void* copies[3] = { primitive->Attributes[AAttribIdx_POSITION], primitive->Attributes[AAttribIdx_NORMAL], primitive->Attributes[AAttribIdx_TANGENT] };
+                void* saved[3]  = { savedPos, savedNrm, savedTan };
+                for (s32 a = 0; a < 3; a++)
+                {
+                    if (copies[a] && copies[a] != saved[a]) DeAllocTLSF(copies[a]);
+                }
+                primitive->Attributes[AAttribIdx_POSITION] = savedPos;
+                primitive->Attributes[AAttribIdx_NORMAL]   = savedNrm;
+                primitive->Attributes[AAttribIdx_TANGENT]  = savedTan;
             }
 
             currIndices  += sourceIndices;

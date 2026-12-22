@@ -389,7 +389,7 @@ static void TerrainFoliageUI(void)
                 edited |= UIEditIntID("ColliderEntity", i, &params.colliderEntity, 0, 10);
                 edited |= UIEditFloatID("ColliderRadius", i, &params.colliderRadius, 0.0f, 10.0f, 0.05f, 3);
             }
-            edited |= UICheckboxS32ID("Size variance (+-20%)", i, &params.sizeVariance);
+            edited |= UICheckboxS32ID("Size variance (+-30%)", i, &params.sizeVariance);
             edited |= UIEditFloatID("Size", i, &params.size, 0.05f, 10.0f, 0.05f, 2);
             edited |= UIEditIntID("Group", i, &params.groupIndex, 0, 63);
         }

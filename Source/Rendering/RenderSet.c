@@ -357,7 +357,8 @@ u32 CountNumEntities(const RenderSet* set, u32 bundleIdx, u32 numScenes, u32* pr
         }
     }
 
-    return set->skinned ? meshNodeCount : totalPrimAdded;
+    (void)meshNodeCount;
+    return totalPrimAdded;
 }
 // when an entity removed: 
 // - look at the entity on the left:
@@ -381,22 +382,36 @@ u32 AddBundleAsScene(RenderSet* set, u32 bundleIdx, u32 sparseStart, const Entit
     // world: staging entities -1 is root
     nodeEntities[-1] = root[0];
     EntityFlags flags = EntityGetFlags(&root[0]);
-    // transform entities
-    for (u32 n = 0; n < (u32)numNodes; n++)
+    // transform entities. a parent can sit after its child (flatten emits the animation root first),
+    // so a node walks up to its nearest finished ancestor and the chain is resolved from there
+    u8* nodeDone = ArenaAllocGlobal((u32)numNodes);
+    MemsetZero(nodeDone, (u32)numNodes);
+    s32* pending = ArenaAllocGlobal((u32)numNodes * sizeof(s32));
+    for (s32 n = 0; n < numNodes; n++)
     {
-        const ANode* node = nodes + n;
-        v128f localPos   = VecLoad(node->translation);
-        v128f localRot   = VecNorm(VecLoad(node->rotation));
-        v128f localScale = VecLoad(node->scale);
-        const Entity* parent = nodeEntities + node->parent;
-        Entity* added = nodeEntities + n;
-        v128f parentRot = EntityGetRotation(parent);
-        v128f parentScale = EntityGetScaleV(parent);
-        EntitySetPositionV(added, VecAdd(QMulVec3V(VecMul(localPos, parentScale), parentRot), parent->position));
-        EntitySetRotation(added, VecNorm(QMul(localRot, parentRot)));
-        EntitySetScaleV(added, VecMul(localScale, parentScale));
-        EntitySetFlags(added, flags);
+        s32 numPending = 0;
+        for (s32 cur = n; cur >= 0 && cur < numNodes && !nodeDone[cur] && numPending < numNodes; cur = nodes[cur].parent)
+            pending[numPending++] = cur;
+        while (numPending > 0)
+        {
+            s32 idx = pending[--numPending];
+            const ANode* node = nodes + idx;
+            v128f localPos   = VecLoad(node->translation);
+            v128f localRot   = VecNorm(VecLoad(node->rotation));
+            v128f localScale = VecLoad(node->scale);
+            const Entity* parent = nodeEntities + node->parent;
+            Entity* added = nodeEntities + idx;
+            v128f parentRot = EntityGetRotation(parent);
+            v128f parentScale = EntityGetScaleV(parent);
+            EntitySetPositionV(added, VecAdd(QMulVec3V(VecMul(localPos, parentScale), parentRot), parent->position));
+            EntitySetRotation(added, VecNorm(QMul(localRot, parentRot)));
+            EntitySetScaleV(added, VecMul(localScale, parentScale));
+            EntitySetFlags(added, flags);
+            nodeDone[idx] = 1;
+        }
     }
+    ArenaPopGlobal((u32)numNodes * sizeof(s32)); // pending
+    ArenaPopGlobal((u32)numNodes);               // nodeDone
 
     u32 sparseCursor = 0;
     for (u32 n = 0; n < (u32)numNodes; n++)
@@ -422,17 +437,15 @@ u32 AddBundleAsScene(RenderSet* set, u32 bundleIdx, u32 sparseStart, const Entit
 
         const AMesh* mesh = bundle->meshes + node->index;
         u32 firstGroupIdx = range.start + (u32)mesh->primitiveOffset;
-        u32 nodeSparseIdx = INVALID_ENTITY;
-        if (set->skinned)
-            nodeSparseIdx = sparseStart + sparseCursor++;
-    
+        // every primitive gets its own sparse id, skinned or not: the id is also its animation instance (the bones are
+        // read by it) and callers that spawn a skinned bundle step through numEntityAdded consecutive ids
         for (u32 p = 0; p < (u32)mesh->numPrimitives; p++)
         {
             const APrimitive* primitive = mesh->primitives + p;
         
             Entity prim = *added;
             EntitySetPrimitiveID(&prim, firstGroupIdx + p);
-            u32 sparseId = set->skinned ? nodeSparseIdx : sparseStart + sparseCursor++;
+            u32 sparseId = sparseStart + sparseCursor++;
             EntitySetSparseID(&prim, sparseId);
             EntityAddFlags(&prim, PrimitiveIsTransparent(bundle, primitive) * EntityFlags_Transparent);
             PrimitiveGroup* group = &set->primitiveGroups[firstGroupIdx + p];

@@ -1457,10 +1457,22 @@ void DispatchAnimationCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet, R
     if (renderSet->numEntities == 0 || !anims->poseBuffer) return;
     CHECK_CREATE(g_Compute[Compute_Anim], "Animation Compute Pipeline")
 
+    // an instance is a sparse id: the vertex shaders read the bones of EntityGetSparseID(entity) and the instance data is
+    // stored by it, so every id up to the highest one in use is computed. the dense order moves when entities come and go
+    u32 numInstances = 0u;
+    for (u32 word = (renderSet->maxEntities + 63u) >> 6; word > 0u && numInstances == 0u; word--)
+    {
+        u64 bits = renderSet->sparseSlots[word - 1u];
+        for (u32 bit = 64u; bits != 0u && bit > 0u && numInstances == 0u; bit--)
+            if ((bits >> (bit - 1u)) & 1u) numInstances = (word - 1u) * 64u + bit;
+    }
+    numInstances = Minu32(numInstances, (u32)MAX_ANIM_INSTANCES);
+    if (numInstances == 0u) return;
+
     struct {
         int numInstances;
     } params;
-    params.numInstances = (int)renderSet->numEntities;
+    params.numInstances = (int)numInstances;
 
     SDL_GPUStorageBufferReadWriteBinding rw_bindings[1] = {
         { anims->boneBuffer }
@@ -1479,7 +1491,8 @@ void DispatchAnimationCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet, R
     SDL_BindGPUComputePipeline(pass, g_Compute[Compute_Anim]);
     SDL_BindGPUComputeStorageBuffers(pass, 0, buffers, SDL_arraysize(buffers));
     SDL_PushGPUComputeUniformData(cmd, 0, &params, sizeof(params));
-    SDL_DispatchGPUComputeIndirect(pass, setBuffers->dispatchArgs, 0);
+    (void)setBuffers;
+    SDL_DispatchGPUCompute(pass, (numInstances + 31u) / 32u, 1, 1);
     SDL_EndGPUComputePass(pass);
 }
 

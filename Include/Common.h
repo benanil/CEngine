@@ -109,7 +109,7 @@ extern "C" {
         #define ASSERT(c) if (!(c)) { *(volatile int *)0 = 0; }
     #endif
 #else
-    #define ASSERT(c)
+    #define ASSERT(c) (c)
 #endif
 
 #if defined(_DEBUG) || defined(Debug)
@@ -385,6 +385,10 @@ purefn f32 Floorf32(f32 x) {
     return whole - (f32)(whole > x); // step down for negative non integers
 }
 
+purefn s32 FloortoS32(f32 x) {
+    return (s32)Floorf32(x);
+}
+
 purefn f64 Floor(f64 x) {
     f64 whole = (f64)(s64)x;        // truncates toward zero
     return whole - (f64)(whole > x); // step down for negative non integers
@@ -393,6 +397,10 @@ purefn f64 Floor(f64 x) {
 purefn f32 Ceilf(f32 x) {
     f32 whole = (f32)(s32)x;  // truncate quotient to integer
     return whole + (f32)(x > whole);
+}
+
+purefn s32 CeiltoS32(f32 x) {
+    return (s32)Ceilf(x);
 }
 
 purefn f32 Fractf32(f32 a) {

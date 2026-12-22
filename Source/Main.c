@@ -205,8 +205,9 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     // editor scene loaded or empty scene created
     bool lastSceneLoaded = EditorInit();
     if (!lastSceneLoaded && !Scene_NewActive()) return SDL_APP_FAILURE;
-    
+
     CameraInit(&g_Camera, width, height);
+
     BenchInit(argc, argv);
 #ifdef __ANDROID__
     MemoryLogUsage("after load");
@@ -248,7 +249,9 @@ static void MainLoopTick(void)
     Scene_Update(PlatformCtx.DeltaTime);
     ProfilerEnd(CpuZone_Physics);
     ProfilerBegin(CpuZone_Animation);
-    Gameplay_UpdateBones();
+    // the game animates and dispatches the compute itself, without one the editor does
+    if (Gameplay_Playing()) Gameplay_UpdateBones();
+    else Scene_UpdateEditorAnimations(GetActiveScene(), PlatformCtx.DeltaTime);
     ProfilerEnd(CpuZone_Animation);
     ProfilerBegin(CpuZone_EditorUI);
     EditorSceneHotkeys();

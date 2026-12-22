@@ -68,7 +68,21 @@ static void AnimationSystem_EnsureBuffers(AnimationSystem* anims)
     const size_t hierarchyBytes  = (size_t)MAX_SKIN_COUNT * ANIM_NODE_COUNT * sizeof(u32);
     const size_t jointBytes      = (size_t)MAX_BONES * MAX_SKIN_COUNT * sizeof(u32);
     const size_t invBindBytes    = (size_t)MAX_BONES * MAX_SKIN_COUNT * INV_BIND_NUM_INT32 * sizeof(u32);
-    anims->boneBuffer      = CreateBuffer(NULL, maxBoneMatrices, BReadRasterBit | BWriteComputeBit, "CPJointMatrices");
+    // zero joint matrices collapse every skinned vertex into one point until the first animation dispatch.
+    // start every bone as identity (the bind pose) so an entity is never invisible before it is animated
+    const u32 numBoneSlots = (u32)(MAX_BONES * MAX_ANIM_INSTANCES);
+    ArenaMark boneMark = ArenaSave(&GlobalArena);
+    u32* identityBones = (u32*)ArenaAllocZero(&GlobalArena, maxBoneMatrices);
+    const u32 halfOneZero = PackHalf2((float2){ 1.0f, 0.0f });
+    for (u32 i = 0; i < numBoneSlots; i++)
+    {
+        u32* bone = identityBones + (size_t)i * AnimMtxNumF32;
+        bone[0] = halfOneZero; // m00, m01
+        bone[2] = halfOneZero; // m11, m12
+        bone[4] = halfOneZero; // m22
+    }
+    anims->boneBuffer      = CreateBuffer(identityBones, maxBoneMatrices, BReadRasterBit | BWriteComputeBit, "CPJointMatrices");
+    ArenaRestore(&GlobalArena, boneMark);
     anims->poseBuffer      = CreateBuffer(NULL, poseBytes      , BReadCompute, "CPAnimPoses");
     anims->hierarchyBuffer = CreateBuffer(NULL, hierarchyBytes , BReadCompute, "CPAnimHierarchy");
     anims->dataBuffer      = CreateBuffer(NULL, sizeof(anims->animData), BReadCompute, "CPAnimationData");
@@ -88,6 +102,10 @@ static int AnimationGetGPUData(AnimationSystem* anims, const SceneBundle* bundle
     size_t bakeBytes = (size_t)numFrames * MAX_BONES * ANIM_POSE_NUM_INT32 * sizeof(u32);
     ArenaMark mark = ArenaSave(&GlobalArena);
     u32* bakedPoses = (u32*)ArenaAllocZero(&GlobalArena, bakeBytes);
+
+    // a clip only writes the nodes it animates: start from the rest pose, else the nodes it leaves alone keep what
+    // the clips baked before it wrote into them
+    SceneBundleInitAnimations(bundle, poses);
 
     int numPose = 0;
     for (int i = 0; i < numFrames; i++)

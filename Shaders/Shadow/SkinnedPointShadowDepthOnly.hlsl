@@ -67,7 +67,7 @@ VSOutput vert(VSInput input,
     f16_4 insRot = EntityGetRotation(entity);
     f16_3 insScale = EntityGetScale(entity);
 
-    f16_4x3 animMat = VertexAnimatef16(sBoneMtx, denseIdx * MAX_BONES, input.aJoints, input.aWeights);
+    f16_4x3 animMat = VertexAnimatef16(sBoneMtx, EntityGetSparseID(entity) * MAX_BONES, input.aJoints, input.aWeights);
     f16_3 pos = mul(f16_4(input.aPos.xyz, 1.0), animMat);
     float3 finalWorldPos = AnimatedWorldPos(float3(pos), float4(insRot), float3(insScale), entity.position.xyz);
 

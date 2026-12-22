@@ -202,6 +202,8 @@ u32 RendererGetLightCount(void);
 RenderLightDebugInfo RendererGetLightDebugInfo(void);
 struct Scene_;
 struct SparseData_;
+// animation compute for the scene without a bone readback, for the editor when no game runs it
+void RendererDispatchAnimations(struct Scene_* scene);
 SDL_GPUFence* RendererUploadAnimations(struct Scene_* scene, struct SparseData_* readEntitySparse, SDL_GPUTransferBuffer* boneTransfer);
 
 #endif

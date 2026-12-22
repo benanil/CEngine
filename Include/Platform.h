@@ -17,6 +17,8 @@
 #define AX_ANSI_YELLOW "\033[33m"
 #define AX_ANSI_RED    "\033[31m"
 
+#define AX_ENABLE_LOGGING
+
 #if defined(AX_ENABLE_LOGGING) || defined(_DEBUG) || defined(DEBUG) || defined(Debug)
     #include <SDL3/SDL_messagebox.h>
     #include <SDL3/SDL_stdinc.h>

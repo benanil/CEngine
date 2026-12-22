@@ -63,10 +63,10 @@ typedef struct Scene_
     u64*             usedBundleBits;  // MAX_SCENE_BUNDLES bits, 1 means occupied
     u64*             materialSlots;// MAX_GPU_MATERIALS bits, 1 means occupied
 
-    LightGPU*        lights;    // tlsf, MAX_SCENE_LIGHTS, authored lights pushed by Scene_SubmitLights
-    u32              numLights;
+    LightGPU*          lights;    // tlsf, MAX_SCENE_LIGHTS, authored lights pushed by Scene_SubmitLights
+    u32                numLights;
     ReflectionProbeGPU probes[MAX_REFLECTION_PROBES]; // authored, pushed with the lights by Scene_SubmitLights
-    u32              numProbes;
+    u32                numProbes;
 
     u32 numBundles;      // watermark: highest used bundle slot + 1, slots below may be empty
     u32 numMaterials;    // material slot watermark, offsets stay stable while occupied
@@ -163,6 +163,8 @@ typedef struct SpawnResult_
     u32 numEntityAdded;
 } SpawnResult;
 // instances the bundle node hierarchy with the given transform. out: number of entities added
+// editor without a game: loops the first clip of every skinned entity and runs the animation compute for it
+void Scene_UpdateEditorAnimations(Scene* scene, f32 dt);
 SpawnResult Scene_Spawn(Scene* scene, u32 bundleIdx, v128f position, v128f rotation, v128f scale, EntityFlags flags);
 
 void Scene_ClearEntities(Scene* scene);

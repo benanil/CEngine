@@ -255,14 +255,18 @@ typedef struct GLTFBuffer_
     int byteLength;
 } GLTFBuffer;
 
+// node cap of ASkin.nodeToJoint, indexed by node. keep equal to ANIM_NODE_COUNT (MAX_BONES * 2).
+// was 96, while the bundle's nodes index it directly: nodes past 96 wrote past the end of the skin
+#define ASKIN_MAX_NODES 510
+
 typedef struct ASkin_
 {
     float *inverseBindMatrices; // matrix4x4 * numJoints
-    int   *joints; // < indices of bone nodes 
+    int   *joints; // < indices of bone nodes
     char  *name;
     int skeleton; // < index of the root node
     int numJoints;
-    unsigned short nodeToJoint[96];
+    unsigned short nodeToJoint[ASKIN_MAX_NODES];
 } ASkin;
 
 enum AAnimTargetPath_ {

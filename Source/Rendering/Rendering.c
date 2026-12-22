@@ -126,7 +126,7 @@ RenderSettings RenderSettingsDefaults()
         .enableTerrainProbes         = !IsMobilePlatform(),
         .enableSkyLighting           = !IsMobilePlatform(),
         .enableNightAmbient          = true,
-        .nightAmbientIntensity       = 0.06f,
+        .nightAmbientIntensity       = 0.15f,
         .terrainProbeSpacing         = 24.0f,
         .enableDistantShadows        = !IsMobilePlatform(),
         .distantShadowDistance       = 600.0f,
@@ -171,7 +171,7 @@ RenderSettings RenderSettingsDefaults()
         .dayLengthSeconds            = 940.0f,
         .sunYaw                      = 116.565f,
         .sunPitch                    = 43.435f,
-        .enableWeather               = false,
+        .enableWeather               = true,
         .weatherSeconds              = 120.0f,
         .cloudCoverage               = 0.4f,
         .fogginess                   = 0.5f,
@@ -211,6 +211,7 @@ void ApplyQualityPreset(u32 quality)
             settings->enableDistantShadows  = false;
             settings->enableMLAA            = false;
             settings->enableBloom           = false;
+            settings->enableDOF             = false;
             settings->msaaSamples           = 1u;
             settings->enableLocalLights     = false;
             settings->lodDistanceModifier   = 3.0f;
@@ -231,8 +232,9 @@ void ApplyQualityPreset(u32 quality)
             settings->enableSSR             = false;
             settings->enableMLAA            = true;
             settings->enableBloom           = true;
-            settings->msaaSamples           = 2u;
             settings->enableLocalLights     = true;
+            settings->enableDOF             = false;
+            settings->msaaSamples           = 2u;
             settings->lodDistanceModifier   = 2.0f;
             settings->terrainLodDistance    = 3.0f;
             settings->godRaySamples         = 32.0f;
@@ -251,8 +253,9 @@ void ApplyQualityPreset(u32 quality)
             settings->enableSSR             = !IsMobilePlatform();
             settings->enableMLAA            = true;
             settings->enableBloom           = true;
-            settings->msaaSamples           = 4u;
             settings->enableLocalLights     = true;
+            settings->enableDOF             = true;
+            settings->msaaSamples           = 4u;
             settings->lodDistanceModifier   = 1.0f;
             settings->terrainLodDistance    = 2.0f;
             settings->godRaySamples         = 48.0f;
@@ -265,6 +268,7 @@ void ApplyQualityPreset(u32 quality)
             break;
         case 3: // Ultra
             settings->dofQuality            = 1u;
+            settings->enableDOF             = true;
             settings->enableHBAO            = true;
             settings->enableContactShadows  = true;
             settings->enableDistantShadows  = !IsMobilePlatform();
@@ -893,28 +897,50 @@ static void GatherSkinnedAnimationVisibility(SDL_GPUCommandBuffer* cmd, RenderSe
     }
 }
 
-SDL_GPUFence* RendererUploadAnimations(Scene* scene, SparseData* readEntitySparse, SDL_GPUTransferBuffer* boneTransfer)
+// uploads the animation instances, culls the skinned entities and runs the animation compute into the bone buffer
+static SDL_GPUCommandBuffer* RecordAnimations(Scene* scene)
 {
-    if (!scene || !readEntitySparse || !scene->animSystem.boneBuffer) return NULL;
+    if (!scene || !scene->animSystem.boneBuffer) return NULL;
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
-    if (!cmd) return NULL;
+    if (!cmd)
+    {
+        AX_WARN("animation: no command buffer: %s", SDL_GetError());
+        return NULL;
+    }
     AnimationSystem_FlushInstances(&scene->animSystem);
     f32 sphere[4];
     MemCopy(sphere, &g_Camera.position, sizeof(float3));
     sphere[3] = 300.0f; // skinned objects that are 300mt distance to camera is visible
     const u32 flags = CullDrawFlag_VisibilityOutput | CullDrawFlag_CullSphere | CullDrawFlag_ResetVisibility;
-    DispatchCullDrawArgsCompute(cmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->skinnedBuffers.draw, 
+    DispatchCullDrawArgsCompute(cmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->skinnedBuffers.draw,
                                 (FrustumPlanes){0}, M44Identity(), flags,  1u, sphere);
 
     DispatchAnimationCompute(cmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->animSystem);
+    return cmd;
+}
 
-    if (!boneTransfer) // every readback slot is still in flight
+// animation without a game: the compute runs for the scene, nothing is read back
+void RendererDispatchAnimations(Scene* scene)
+{
+    SDL_GPUCommandBuffer* cmd = RecordAnimations(scene);
+    if (cmd) SDL_SubmitGPUCommandBuffer(cmd);
+}
+
+// readEntitySparse / boneTransfer NULL: only the animation compute runs, no bone readback (every readback slot is
+// still in flight)
+SDL_GPUFence* RendererUploadAnimations(Scene* scene, SparseData* readEntitySparse, SDL_GPUTransferBuffer* boneTransfer)
+{
+    SDL_GPUCommandBuffer* cmd = RecordAnimations(scene);
+    if (!cmd) return NULL;
+
+    if (!boneTransfer || !readEntitySparse)
     {
         SDL_SubmitGPUCommandBuffer(cmd);
         return NULL;
     }
 
-    u32 base = readEntitySparse->id * MAX_BONES * AnimMtxNumF32;
+    // the bones of an entity sit at its sparse id (the instance), not at its dense index
+    u32 base = (u32)(readEntitySparse - scene->skinnedSet.sparseData) * MAX_BONES * AnimMtxNumF32;
     SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
     SDL_DownloadFromGPUBuffer(copyPass,
                               &(SDL_GPUBufferRegion){ 

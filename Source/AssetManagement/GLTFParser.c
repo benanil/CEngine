@@ -927,8 +927,29 @@ static void ParseMaterialsObj(sj_Value sjMaterialObj, void* element, GLTFParseCo
             {
                 // Iterate through extension properties
                 sj_Value propKey, propVal;
+                const bool specGloss = StrCMP16(extKey.start, "KHR_materials_pbrSpec"); // KHR_materials_pbrSpecularGlossiness
                 while (sj_iter_object(ctx->sj, extVal, &propKey, &propVal))
                 {
+                    if (specGloss)
+                    {
+                        // the diffuse part of the old workflow is the base color, no metal
+                        if (StrCMP16(propKey.start, "diffuseTexture"))
+                        {
+                            ParseMaterialTexture(ctx, propVal, &material->baseColorTexture);
+                            material->metallicFactor = PackUnorm16(0.0f);
+                        }
+                        else if (StrCMP16(propKey.start, "diffuseFactor"))
+                        {
+                            float diffuseFactor[4];
+                            const char* curr = (const char*)propVal.start;
+                            curr = ParseFloat(curr, diffuseFactor + 0);
+                            curr = ParseFloat(curr, diffuseFactor + 1);
+                            curr = ParseFloat(curr, diffuseFactor + 2);
+                            curr = ParseFloat(curr, diffuseFactor + 3);
+                            material->baseColorFactor = PackColor4PtrToUint(diffuseFactor);
+                        }
+                        continue;
+                    }
                     if (StrCMP16(propKey.start, "index"))
                     {
                         ParsePositiveNumberU16(propVal.start, &material->specularTexture.index);

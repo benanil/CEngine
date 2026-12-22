@@ -131,17 +131,15 @@ void SceneBundle_FlattenNodes(SceneBundle* scene)
         if (skin->skeleton >= 0)
             skin->skeleton = skin->skeleton < numNodes ? nodeRemap[skin->skeleton] : -1;
 
-        for (s32 i = 0; i < 96; i++)
+        for (s32 i = 0; i < ASKIN_MAX_NODES; i++)
             skin->nodeToJoint[i] = UINT16_MAX;
 
         for (s32 i = 0; i < skin->numJoints; i++)
         {
             s32 joint = skin->joints[i];
             skin->joints[i] = joint >= 0 && joint < numNodes ? nodeRemap[joint] : -1;
-            if (skin->joints[i] == nodeRemap[joint])
-            {
-                skin->nodeToJoint[nodeRemap[joint]] = i;
-            }
+            if (skin->joints[i] >= 0 && skin->joints[i] < ASKIN_MAX_NODES)
+                skin->nodeToJoint[skin->joints[i]] = (u16)i;
         }
     }
 
