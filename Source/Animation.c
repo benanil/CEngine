@@ -56,6 +56,7 @@ void AnimationSystem_Destroy(AnimationSystem* anims)
     if (anims->jointsBuffer)    SDL_ReleaseGPUBuffer(g_GPUDevice, anims->jointsBuffer);
     if (anims->invBindBuffer)   SDL_ReleaseGPUBuffer(g_GPUDevice, anims->invBindBuffer);
     if (anims->instanceBuffer)  SDL_ReleaseGPUBuffer(g_GPUDevice, anims->instanceBuffer);
+    if (anims->overrideTransfer) SDL_ReleaseGPUTransferBuffer(g_GPUDevice, anims->overrideTransfer);
     MemsetZero(anims, sizeof(*anims));
 }
 
@@ -208,6 +209,72 @@ void AnimationSystem_FlushInstances(AnimationSystem* anims)
                     anims->instanceDirtyStart * sizeof(GPUAnimationInstance), true);
     anims->instanceDirtyStart = MAX_ANIM_INSTANCES;
     anims->instanceDirtyEnd = 0u;
+}
+
+// bytes of override bones uploaded in one frame
+#define BONE_OVERRIDE_UPLOAD_BYTES (1u << 20)
+
+void AnimationSystem_SetBoneOverride(AnimationSystem* anims, u32 sparseIdx, const u32* bones, u32 numJoints)
+{
+    if (!anims || !bones || sparseIdx >= MAX_ANIM_INSTANCES) return;
+    u32 i = 0;
+    while (i < anims->numOverrides && anims->overrides[i].sparseIdx != sparseIdx) i++;
+    if (i == MAX_BONE_OVERRIDES) { AX_WARN("too many bone overrides"); return; }
+    if (i == anims->numOverrides) anims->numOverrides++;
+    anims->overrides[i] = (BoneOverride){ .bones = bones, .sparseIdx = sparseIdx, .numJoints = Minu32(numJoints, MAX_BONES) };
+}
+
+void AnimationSystem_ClearBoneOverride(AnimationSystem* anims, u32 sparseIdx)
+{
+    if (!anims) return;
+    for (u32 i = 0; i < anims->numOverrides; i++)
+    {
+        if (anims->overrides[i].sparseIdx != sparseIdx) continue;
+        anims->overrides[i] = anims->overrides[--anims->numOverrides];
+        return;
+    }
+}
+
+void AnimationSystem_UploadBoneOverrides(AnimationSystem* anims, SDL_GPUCommandBuffer* cmd)
+{
+    if (anims->numOverrides == 0u || !anims->boneBuffer) return;
+    if (!anims->overrideTransfer)
+    {
+        SDL_GPUTransferBufferCreateInfo info = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = BONE_OVERRIDE_UPLOAD_BYTES };
+        anims->overrideTransfer = SDL_CreateGPUTransferBuffer(g_GPUDevice, &info);
+        if (!anims->overrideTransfer) { AX_WARN("bone override transfer buffer: %s", SDL_GetError()); return; }
+    }
+    u8* mapped = (u8*)SDL_MapGPUTransferBuffer(g_GPUDevice, anims->overrideTransfer, true);
+    if (!mapped) { AX_WARN("bone override map: %s", SDL_GetError()); return; }
+
+    // the primitives of one model share their bones, those are copied once
+    u32 offsets[MAX_BONE_OVERRIDES];
+    u32 used = 0u, count = 0u;
+    for (; count < anims->numOverrides; count++)
+    {
+        const BoneOverride* o = &anims->overrides[count];
+        u32 bytes = o->numJoints * AnimMtxNumF32 * (u32)sizeof(u32);
+        if (count > 0u && anims->overrides[count - 1u].bones == o->bones) { offsets[count] = offsets[count - 1u]; continue; }
+        if (used + bytes > BONE_OVERRIDE_UPLOAD_BYTES) { AX_WARN("bone override upload buffer is full"); break; }
+        MemCopy(mapped + used, o->bones, bytes);
+        offsets[count] = used;
+        used += bytes;
+    }
+    SDL_UnmapGPUTransferBuffer(g_GPUDevice, anims->overrideTransfer);
+
+    SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
+    for (u32 i = 0; i < count; i++)
+    {
+        const BoneOverride* o = &anims->overrides[i];
+        if (o->numJoints == 0u) continue;
+        SDL_UploadToGPUBuffer(copyPass,
+            &(SDL_GPUTransferBufferLocation){ .transfer_buffer = anims->overrideTransfer, .offset = offsets[i] },
+            &(SDL_GPUBufferRegion){ .buffer = anims->boneBuffer,
+                                    .offset = o->sparseIdx * MAX_BONES * AnimMtxNumF32 * (u32)sizeof(u32),
+                                    .size   = o->numJoints * AnimMtxNumF32 * (u32)sizeof(u32) },
+            false);
+    }
+    SDL_EndGPUCopyPass(copyPass);
 }
 
 s32 SceneBundleInitAnimations(const SceneBundle* gltfScene, Pose result[MAX_BONES])

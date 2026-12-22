@@ -916,6 +916,7 @@ static SDL_GPUCommandBuffer* RecordAnimations(Scene* scene)
                                 (FrustumPlanes){0}, M44Identity(), flags,  1u, sphere);
 
     DispatchAnimationCompute(cmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->animSystem);
+    AnimationSystem_UploadBoneOverrides(&scene->animSystem, cmd);
     return cmd;
 }
 

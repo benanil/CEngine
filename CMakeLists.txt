@@ -213,6 +213,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/DemoScene.c
     Source/DDSTexture.c
     Source/Physics.c
+    Source/Ragdoll.c
 
     Source/Audio/Audio.c
     Source/Audio/AudioMixer.c

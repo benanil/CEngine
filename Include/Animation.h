@@ -41,6 +41,17 @@ typedef struct AnimationBundleAlloc_
     u16 numNodes;
 } AnimationBundleAlloc;
 
+#define MAX_BONE_OVERRIDES 512u
+
+// bone matrices written by the cpu in place of the compute result (ragdolls). the data is owned by the caller and
+// has to stay valid until the override is cleared
+typedef struct BoneOverride_
+{
+    const u32* bones;    // numJoints * AnimMtxNumF32
+    u32        sparseIdx;
+    u32        numJoints;
+} BoneOverride;
+
 // per scene animation state, owned by Scene. gpu buffers are created lazily on the
 // first skinned bundle append so surface only scenes don't pay for them
 typedef struct AnimationSystem_
@@ -65,6 +76,10 @@ typedef struct AnimationSystem_
     GPUAnimationInstance instances[MAX_ANIM_INSTANCES];
     u32 instanceDirtyStart;
     u32 instanceDirtyEnd;
+
+    BoneOverride overrides[MAX_BONE_OVERRIDES];
+    u32 numOverrides;
+    SDL_GPUTransferBuffer* overrideTransfer; // created with the first override
 } AnimationSystem;
 
 void AnimationSystem_Init(AnimationSystem* anims);
@@ -87,6 +102,12 @@ void AnimationSystem_SetInstance(AnimationSystem* anims, u32 sparseIdx, GPUAnima
 
 // uploads dirty CPU-owned animation instance assignments once before animation compute
 void AnimationSystem_FlushInstances(AnimationSystem* anims);
+
+// replaces the bones of one instance after every animation dispatch, until cleared
+void AnimationSystem_SetBoneOverride(AnimationSystem* anims, u32 sparseIdx, const u32* bones, u32 numJoints);
+void AnimationSystem_ClearBoneOverride(AnimationSystem* anims, u32 sparseIdx);
+// records the copy of the overrides into the bone buffer, after the animation compute
+void AnimationSystem_UploadBoneOverrides(AnimationSystem* anims, SDL_GPUCommandBuffer* cmd);
 
 // fail return 0
 s32 SceneBundleInitAnimations(const SceneBundle* prefab, Pose pose[MAX_BONES]);
