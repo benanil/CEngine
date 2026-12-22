@@ -350,7 +350,7 @@ u32 Scene_PublishBundle(Scene* scene, SceneBundleStage* stage)
     }
 
     bool stageTextures = stage->textureMode == TextureMode_Stage;
-    if (stageTextures && scene->texturesBaked && !Scene_RepackTextures(scene))
+    if (stageTextures && TextureSystem_NeedsRepack(&scene->textureSystem) && !Scene_RepackTextures(scene))
     {
         SceneBundleStage_Release(stage);
         return INVALID_BUNDLE;

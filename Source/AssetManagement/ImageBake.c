@@ -2,6 +2,8 @@
 #include <SDL3/SDL_cpuinfo.h>
 #include <SDL3/SDL_mutex.h>
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_thread.h>
+#include <SDL3/SDL_timer.h>
 
 #include "Include/GLTFParser.h"
 #include "Include/FileSystem.h"
@@ -14,6 +16,7 @@
 #include "Include/BasisBinding.h"
 #include "Include/BasisCompressWrapper.h"
 #include "Include/Random.h"
+#include "Include/ImageBake.h"
 
 #define BDC_FILE_VERSION 1
 #define BDC_MAX_IMAGES   (1u << 16)
@@ -35,6 +38,8 @@ typedef struct SceneImageCompressJob_
 static SDL_Semaphore* gImageCompressSlots;
 static SDL_SpinLock    gImageCompressSlotsInitLock;
 
+static bool SharedBasisIsCurrent(const char* src, const char* basisPath);
+
 static SDL_Semaphore* GetImageCompressSlots(void)
 {
     SDL_LockSpinlock(&gImageCompressSlotsInitLock);
@@ -48,23 +53,148 @@ static SDL_Semaphore* GetImageCompressSlots(void)
     return sem;
 }
 
+// progress of the compression, index 0: this platform's textures (a load waits for them), 1: mobile variants
+// (background). both reset when a new batch starts on an idle counter
+static SDL_AtomicInt gBakeDone[2];
+static SDL_AtomicInt gBakeTotal[2];
+static SDL_SpinLock  gBakeCountLock;
+
+bool ImageBake_Progress(bool mobile, u32* done, u32* total)
+{
+    *done  = (u32)SDL_GetAtomicInt(&gBakeDone[mobile]);
+    *total = (u32)SDL_GetAtomicInt(&gBakeTotal[mobile]);
+    return *done < *total;
+}
+
+// compresses into a unique temp file and renames, so a reader never sees a half written file and two
+// batches that share an image never write into the same file
 static void SceneImageCompressRun(SceneImageCompressJob* job)
 {
-    if (job->srcPath[0] == '\0') return;
+    static SDL_AtomicInt sSerial;
+    char tmpPath[2048 + 24];
+    s32 outLen = (s32)StringLengthSafe(job->outPath, sizeof(job->outPath));
+    SmallMemCpy(tmpPath, job->outPath, outLen);
+    char* p = tmpPath + outLen;
+    p += IntToString(p, (s64)SDL_AddAtomicInt(&sSerial, 1), 0);
+    SmallMemCpy(p, ".tmp", 5);
+
     const s32 quality = 0; // 100 is max
     SDL_Semaphore* slots = GetImageCompressSlots();
     SDL_WaitSemaphore(slots);
-    // multithreaded=false: ParallelFor already compresses many images at once, so each call
-    // stays single threaded to avoid every call fighting over all cores.
-    job->result = basis_compress_file(job->srcPath, job->outPath, job->type, 16, quality, -1, false);
+    // multithreaded=false: many images compress at once, each call stays single threaded
+    job->result = basis_compress_file(job->srcPath, tmpPath, job->type, 16, quality, -1, false);
     SDL_SignalSemaphore(slots);
+
+    if (job->result || !RenameFile(tmpPath, job->outPath))
+    {
+        AX_WARN("basis compress failed: %s (%d)", job->srcPath, job->result);
+        if (!job->result) job->result = -1;
+        RemoveFile(tmpPath);
+    }
 }
 
-static void SceneImageCompressRange(u32 begin, u32 end, void* userData)
+typedef struct CompressBatch_
 {
-    SceneImageCompressJob* jobs = (SceneImageCompressJob*)userData;
-    for (u32 i = begin; i < end; i++)
-        SceneImageCompressRun(&jobs[i]);
+    SceneImageCompressJob* jobs;
+    u32           count;
+    bool          background; // owns jobs and itself, the last thread frees them
+    SDL_AtomicInt next;
+    SDL_AtomicInt threads;
+} CompressBatch;
+
+static int CompressThread(void* userData)
+{
+    CompressBatch* batch = (CompressBatch*)userData;
+    bool background = batch->background;
+    if (background) SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
+
+    for (;;)
+    {
+        u32 i = (u32)SDL_AddAtomicInt(&batch->next, 1);
+        if (i >= batch->count) break;
+        SceneImageCompressJob* job = &batch->jobs[i];
+        if (job->srcPath[0] == '\0') continue;
+
+        // mobile variants start after every texture this platform is waiting for
+        u32 done, total;
+        while (background && ImageBake_Progress(false, &done, &total))
+            SDL_Delay(50);
+
+        // another batch can have written it while this one was queued
+        if (!background || !SharedBasisIsCurrent(job->srcPath, job->outPath))
+            SceneImageCompressRun(job);
+        SDL_AddAtomicInt(&gBakeDone[background], 1);
+    }
+
+    if (background && SDL_AddAtomicInt(&batch->threads, -1) == 1)
+    {
+        AX_LOG("background mobile basis batch done: %d jobs", batch->count);
+        SDL_free(batch->jobs);
+        SDL_free(batch);
+    }
+    return 0;
+}
+
+static void AddBakeTotal(const SceneImageCompressJob* jobs, u32 count, u32 counter)
+{
+    u32 numValid = 0u;
+    for (u32 i = 0; i < count; i++) numValid += jobs[i].srcPath[0] != '\0';
+
+    SDL_LockSpinlock(&gBakeCountLock);
+    if (SDL_GetAtomicInt(&gBakeDone[counter]) >= SDL_GetAtomicInt(&gBakeTotal[counter]))
+    {
+        SDL_SetAtomicInt(&gBakeDone[counter], 0);
+        SDL_SetAtomicInt(&gBakeTotal[counter], 0);
+    }
+    SDL_AddAtomicInt(&gBakeTotal[counter], (s32)numValid);
+    SDL_UnlockSpinlock(&gBakeCountLock);
+}
+
+// blocks until every job is compressed. own threads instead of ParallelFor: a main thread ParallelFor runs
+// queued pool ranges while it waits, and would pick up a compression that takes seconds
+static void CompressNow(SceneImageCompressJob* jobs, u32 count)
+{
+    if (count == 0u) return;
+    AddBakeTotal(jobs, count, 0u);
+    CompressBatch batch = { .jobs = jobs, .count = count };
+
+#ifndef IS_WEB
+    SDL_Thread* threads[8];
+    u32 numThreads = Minu32(Minu32((u32)SDL_GetNumLogicalCPUCores(), 8u), count) - 1u;
+    for (u32 i = 0; i < numThreads; i++)
+        threads[i] = SDL_CreateThread(CompressThread, "BasisCompress", &batch);
+#endif
+    CompressThread(&batch);
+#ifndef IS_WEB
+    for (u32 i = 0; i < numThreads; i++)
+        SDL_WaitThread(threads[i], NULL);
+#endif
+}
+
+// takes ownership of jobs (SDL_malloc'd), compresses them on detached low priority threads. quitting
+// midway is fine, the next load bakes what is missing
+static void CompressInBackground(SceneImageCompressJob* jobs, u32 count)
+{
+    if (count == 0u) { SDL_free(jobs); return; }
+    AddBakeTotal(jobs, count, 1u);
+
+    CompressBatch* batch = (CompressBatch*)SDL_calloc(1, sizeof(CompressBatch));
+    batch->jobs       = jobs;
+    batch->count      = count;
+    batch->background = true;
+
+#ifdef IS_WEB
+    CompressThread(batch);
+#else
+    u32 numThreads = Clampu32((u32)SDL_GetNumLogicalCPUCores() / 4u, 1u, 4u);
+    SDL_SetAtomicInt(&batch->threads, (s32)numThreads);
+    for (u32 i = 0; i < numThreads; i++)
+    {
+        SDL_Thread* thread = SDL_CreateThread(CompressThread, "BasisMobile", batch);
+        if (thread) SDL_DetachThread(thread);
+        else CompressThread(batch); // run it here, keeps the thread count right
+    }
+#endif
 }
 
 // basis texture type of a scene image from the materials using it: 1 normal, 2 metallic
@@ -148,12 +278,20 @@ void SaveSceneImages(SceneBundle* scene, const char* savePath, bool deleteRemain
         mobile->type = job->type | BASIS_TEXTURE_FLAG_MOBILE;
     }
 
-    // Pass 2 (parallel): compress every resolved image at once instead of one at a time, desktop and mobile variants
-    AX_LOG("save scene images compress: %d jobs, slots cap:%d", numImages * 2u, (s32)Clampu32((u32)SDL_GetNumLogicalCPUCores(), 1u, 8u));
+    // Pass 2 (parallel): desktop variants block the load, mobile variants follow in the background
+    AX_LOG("save scene images compress: %d images", numImages);
     u64 compressTicks = SDL_GetTicks();
-    ParallelFor(numImages * 2u, 1u, SceneImageCompressRange, jobs);
+    // a caller that deletes the sources needs both variants before that
+    CompressNow(jobs, deleteRemaining ? numImages * 2u : numImages);
     AX_LOG("save scene images compress finished ms:%llu", (unsigned long long)(SDL_GetTicks() - compressTicks));
     MemoryLogUsage("save scene images compressed");
+
+    if (!deleteRemaining)
+    {
+        SceneImageCompressJob* mobileJobs = (SceneImageCompressJob*)SDL_malloc(numImages * sizeof(SceneImageCompressJob));
+        MemCopy(mobileJobs, jobs + numImages, numImages * sizeof(SceneImageCompressJob));
+        CompressInBackground(mobileJobs, numImages);
+    }
 
     // Pass 3 (serial): write the .bdc metadata in original order
     CTexWriter w;
@@ -380,7 +518,6 @@ s32 LoadSceneImages(const char* texturePath, Texture* textures, s32 numImages)
 }
 
 #ifndef BAKE_ASSETS
-static bool SharedBasisIsCurrent(const char* src, const char* basisPath);
 // bundles baked before the mobile variant existed have a .bdc and desktop .basis files but no name.m.basis: writes
 // the missing ones from the source images (an image whose source was deleted after its bake stays without)
 static void BakeBundleMobileImages(SceneBundle* scene, const char* bdcPath)
@@ -415,10 +552,9 @@ static void BakeBundleMobileImages(SceneBundle* scene, const char* bdcPath)
     if (numJobs > 0u)
     {
         basis_encoder_init();
-        ParallelFor(numJobs, 1u, SceneImageCompressRange, jobs);
-        AX_LOG("mobile basis variants written: %d of %d images (%s)", numJobs, numImages, bdcPath);
+        AX_LOG("mobile basis variants queued in background: %d of %d images (%s)", numJobs, numImages, bdcPath);
     }
-    SDL_free(jobs);
+    CompressInBackground(jobs, numJobs);
 }
 #endif
 
@@ -476,31 +612,6 @@ bool SharedBasisImagePath(const char* imagePath, int type, const char* cacheDir,
     return BuildSharedBasisPath(imagePath, type, cacheDir, BASIS_MOBILE_CONTENT != 0, out);
 }
 
-// compresses into outPath.tmp and renames, so a reader never sees a half written file
-static void SharedBasisCompressRange(u32 begin, u32 end, void* userData)
-{
-    SceneImageCompressJob* jobs = (SceneImageCompressJob*)userData;
-    for (u32 i = begin; i < end; i++)
-    {
-        SceneImageCompressJob* job = &jobs[i];
-        char tmpPath[2048 + 8];
-        s32 outLen = StringLengthSafe(job->outPath, sizeof(job->outPath));
-        SmallMemCpy(tmpPath, job->outPath, outLen);
-        SmallMemCpy(tmpPath + outLen, ".tmp", 5);
-
-        SDL_Semaphore* slots = GetImageCompressSlots();
-        SDL_WaitSemaphore(slots);
-        job->result = basis_compress_file(job->srcPath, tmpPath, job->type, 16, 0, -1, false);
-        SDL_SignalSemaphore(slots);
-
-        if (job->result || !RenameFile(tmpPath, job->outPath))
-        {
-            AX_WARN("shared basis compress failed: %s (%d)", job->srcPath, job->result);
-            RemoveFile(tmpPath);
-        }
-    }
-}
-
 // a cache entry is current when it exists and is not older than its source
 static bool SharedBasisIsCurrent(const char* src, const char* basisPath)
 {
@@ -540,13 +651,28 @@ void BakeSharedBasisImages(SceneBundle* bundle, const char* cacheDir)
         }
     }
 
-    if (numJobs > 0u)
+    if (numJobs == 0u)
     {
-        EnsurePath(jobs[0].outPath);
-        basis_encoder_init();
-        ParallelFor(numJobs, 1u, SharedBasisCompressRange, jobs);
-        AX_LOG("shared basis cache compressed %d of %d image files (desktop and mobile)", numJobs, numImages * 2u);
+        SDL_free(jobs);
+        return;
     }
+
+    EnsurePath(jobs[0].outPath);
+    basis_encoder_init();
+
+    // move this platform's jobs to the front, the other variant follows in the background
+    u32 numNow = 0u;
+    SceneImageCompressJob* laterJobs = (SceneImageCompressJob*)SDL_malloc(numJobs * sizeof(SceneImageCompressJob));
+    u32 numLater = 0u;
+    for (u32 i = 0; i < numJobs; i++)
+    {
+        bool mobile = (jobs[i].type & BASIS_TEXTURE_FLAG_MOBILE) != 0;
+        if (mobile == (BASIS_MOBILE_CONTENT != 0)) jobs[numNow++] = jobs[i];
+        else laterJobs[numLater++] = jobs[i];
+    }
+    CompressNow(jobs, numNow);
+    CompressInBackground(laterJobs, numLater);
+    AX_LOG("shared basis cache compressed %d image files, %d mobile queued", numNow, numLater);
     SDL_free(jobs);
 }
 

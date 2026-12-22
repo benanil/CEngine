@@ -261,7 +261,6 @@ static void TestBundleLifetime(void)
         SDL_Log("SELFTEST reloaded scene baked=%d", baked);
         u32 added = Scene_AddRuntimeBundle(&gTestScene, GetUnitCone(), "Cone");
         CHECK(added != INVALID_BUNDLE);
-        CHECK(!gTestScene.texturesBaked);
         CHECK(AllRuntimeBundlesHaveAlbedo(&gTestScene));
     }
     Scene_Destroy(&gTestScene);

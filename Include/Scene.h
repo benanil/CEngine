@@ -71,7 +71,7 @@ typedef struct Scene_
     u32 numBundles;      // watermark: highest used bundle slot + 1, slots below may be empty
     u32 numMaterials;    // material slot watermark, offsets stay stable while occupied
     u32 renderDataDirty; // static render set buffers need re-upload, consumed by Render
-    u32 texturesBaked;   // pages came from a baked atlas, packer state is unusable until a repack
+    u32 texturesBaked;   // pages came from a baked atlas, appends go to new layers
 } Scene;
 
 typedef struct SceneManager_

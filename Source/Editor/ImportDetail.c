@@ -24,6 +24,8 @@ typedef struct ImportDetailInfo_
     bool animBoundsWarning;
 } ImportDetailInfo;
 
+static void EditorImportMeshAsync(const char* path, v128f rotation, v128f scale);
+
 static bool importDetailOpen;
 static char importDetailPath[512];
 static f32  importDetailScale = 1.0f;
@@ -367,18 +369,10 @@ void SceneImportDetailPopup(void)
         if (UIButton("Import", (Clay_Dimensions){ 96.0f, 30.0f }, false))
         {
             ParseFloat(importDetailScaleText, &importDetailScale);
-            Scene* scene = GetActiveScene();
-            if (!scene) scene = EditorNewScene();
-            u32 bundleIdx = Scene_AddBundleFromPath(scene, importDetailPath);
-            if (bundleIdx != INVALID_BUNDLE)
-            {
-                v128f rotation = VecNorm(QFromEuler(importDetailEuler[0] * MATH_DegToRad,
-                                                    importDetailEuler[1] * MATH_DegToRad,
-                                                    importDetailEuler[2] * MATH_DegToRad));
-                Scene_Spawn(scene, bundleIdx, VecZero(), rotation, VecSet1(importDetailScale), EntityFlags_ColliderEnabled);
-            }
-            else
-                AX_ERROR("import to scene failed: %s", importDetailPath);
+            v128f rotation = VecNorm(QFromEuler(importDetailEuler[0] * MATH_DegToRad,
+                                                importDetailEuler[1] * MATH_DegToRad,
+                                                importDetailEuler[2] * MATH_DegToRad));
+            EditorImportMeshAsync(importDetailPath, rotation, VecSet1(importDetailScale));
             importDetailOpen = false;
         }
         if (UIButton("Cancel", (Clay_Dimensions){ 96.0f, 30.0f }, false))
@@ -401,7 +395,18 @@ static void ImportMeshToSceneFinish(SceneAsyncRequest* request)
         return;
     }
 
-    Scene_Spawn(scene, bundleIdx, VecZero(), QIdentity(), VecOne(), EntityFlags_ColliderEnabled);
+    Scene_Spawn(scene, bundleIdx, VecZero(), request->rotation, request->scale, EntityFlags_ColliderEnabled);
+}
+
+// loads the mesh and compresses its textures on a worker, ImportMeshToSceneFinish runs on the main thread
+static void EditorImportMeshAsync(const char* path, v128f rotation, v128f scale)
+{
+    if (!SceneAsyncBegin(SceneAsyncOp_ImportMesh, path, "EditorImportMesh", ImportMeshToSceneFinish, NULL))
+        return;
+    // the request is only read by the finish callback, on this thread
+    SceneAsyncRequest* request = GetSceneManager()->asyncRequest;
+    request->rotation = rotation;
+    request->scale = scale;
 }
 
 void EditorImportMeshToScene(const char* path)
@@ -414,5 +419,5 @@ void EditorImportMeshToScene(const char* path)
         return;
     }
 
-    SceneAsyncBegin(SceneAsyncOp_ImportMesh, path, "EditorImportMesh", ImportMeshToSceneFinish, NULL);
+    EditorImportMeshAsync(path, QIdentity(), VecOne());
 }

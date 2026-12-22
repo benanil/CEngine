@@ -685,6 +685,7 @@ static void ReleaseClassState(TextureSystem* ts)
             }
         }
         cls->openPages = 0;
+        cls->lockedPages = 0;
         cls->layerCount = 0;
     }
 }
@@ -737,7 +738,7 @@ static u32 PackClassIncremental(TextureSystem* ts, u32 textureClass, const Textu
 
     u32 placed = 0;
     u32 remaining = numRects;
-    for (u32 page = 0; remaining > 0 && page < TEXTURE_PAGE_LAYERS; page++)
+    for (u32 page = cls->lockedPages; remaining > 0 && page < TEXTURE_PAGE_LAYERS; page++)
     {
         if (page >= cls->openPages)
             OpenPage(ts, textureClass);
@@ -1058,6 +1059,14 @@ void TextureSystem_Destroy(TextureSystem* ts)
     if (ts->materials)        DeAllocTLSF(ts->materials);
     if (ts->descriptorSlots)  DeAllocTLSF(ts->descriptorSlots);
     MemsetZero(ts, sizeof(*ts));
+}
+
+bool TextureSystem_NeedsRepack(const TextureSystem* ts)
+{
+    for (u32 c = 0; c < TextureClass_Count; c++)
+        if (ts->classes[c].lockedPages > 0u && ts->classes[c].openPages >= TEXTURE_PAGE_LAYERS)
+            return true;
+    return false;
 }
 
 void TextureSystem_ResetPacking(TextureSystem* ts)
@@ -1429,9 +1438,10 @@ static s32 RestoreBakedClass(TextureSystem* ts, u32 textureClass, const char* at
     TexturePageClass* cls = &ts->classes[textureClass];
 
     // open the remaining pages so the tail mip shadows exist. the packer state of every
-    // page is meaningless after a baked restore, appends must repack first
+    // page is meaningless after a baked restore, so they are locked and appends open new ones
     while (cls->openPages < numLayers)
         OpenPage(ts, textureClass);
+    cls->lockedPages = numLayers;
     if (numLayers > cls->layerCount)
     {
         ReleasePageTexture(&cls->pages);

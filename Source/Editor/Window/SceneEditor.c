@@ -1,5 +1,6 @@
 // scene hierarchy and texture system inspector windows
 #include "../EditorInternal.h"
+#include "Include/ImageBake.h"
 #include "Include/UIWindow.h"
 #include "Include/Platform.h"
 #include "Include/Random.h"
@@ -356,6 +357,12 @@ void DrawSceneWindow(bool* open)
                 .textColor = UIGetClayColor(UIColor_SubText)
             }));
         }
+
+        u32 bakeDone, bakeTotal;
+        if (ImageBake_Progress(false, &bakeDone, &bakeTotal))
+            UIProgressBar("Compressing textures", (f32)bakeDone / (f32)bakeTotal);
+        if (ImageBake_Progress(true, &bakeDone, &bakeTotal))
+            UIProgressBar("Mobile textures (background)", (f32)bakeDone / (f32)bakeTotal);
 
         CLAY(CLAY_ID("SceneFilesPanel"), UIScrollPanelDeclaration(140.0f, 2u)) {
             SceneFilesUI();

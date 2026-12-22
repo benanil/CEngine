@@ -22,6 +22,7 @@ typedef struct TexturePageClass_
     Texture     pages;                            // 2d array texture with layerCount layers
     u32         layerCount;                       // gpu layers, grows 1 -> 2 -> 4 -> 8
     u32         openPages;                        // pages with live packer state
+    u32         lockedPages;                      // restored from a baked dump, packer state unknown, appends skip them
     SmolAtlas*  packer[TEXTURE_PAGE_LAYERS];       // persistent, packs incrementally across appends, items removable
     u8*         tailMips[TEXTURE_PAGE_LAYERS][TEXTURE_PAGE_TAIL_MIPS]; // compressed path only
 } TexturePageClass;
@@ -87,11 +88,14 @@ s32 TextureSystem_SaveBakedClass(TextureSystem* ts, u32 textureClass, const char
 // descriptor and material tables (descriptors include the default entries). atlasPaths
 // entries may be NULL for classes that only hold defaults. fails when a dump's format
 // does not match the platform, callers fall back to a repack. packer state is NOT
-// restored, the caller must repack before appending new bundles. out: 0 on failure
+// restored, appends go to new layers after the restored ones. out: 0 on failure
 s32 TextureSystem_RestoreBaked(TextureSystem* ts,
                                const char* atlasPaths[TextureClass_Count],
                                const TextureDescriptor* descriptors, u32 numDescriptors,
                                const MaterialGPU* materials, u32 materialWatermark);
+
+// true when a baked restore locked so many pages that appends ran out of layers
+bool TextureSystem_NeedsRepack(const TextureSystem* ts);
 
 // drops all pages and descriptors so the caller can re-append every live bundle.
 // materials and their offsets are preserved, re-appends rewrite them in place

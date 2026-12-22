@@ -2,6 +2,9 @@
 #define IMAGE_BAKE_H
 #include <stdbool.h>
 
+// basis compression progress, mobile selects the background mobile variants. out: true while work remains
+bool ImageBake_Progress(bool mobile, unsigned int* done, unsigned int* total);
+
 void SaveSceneImages(struct SceneBundle_* scene, const char* savePath, bool deleteRemaining);
 
 // unusded for now 
