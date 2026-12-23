@@ -65,7 +65,7 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM,
 #ifdef CAMERA_DITHER_SKINNED
     o.toCamera = uCameraPosition.xyz - finalWorldPos;
 #endif
-    o.materialIndex = PrimitiveGroup_MaterialIndex(group);
+    o.materialIndex = PrimitiveGroup_MaterialIndex(group) | (EntityGetFade(entity) << MATERIAL_FADE_SHIFT);
     return o;
 }
 
@@ -74,7 +74,9 @@ float frag(VSOutput input) : SV_Target0
 #ifdef CAMERA_DITHER_SKINNED
     if (CameraDitherDiscarded(input.toCamera, input.position.xy)) discard;
 #endif
-    MaterialGPU material = sMaterials[input.materialIndex];
+    // entity dissolve (a creature fading in), the same test in the depth and the color pass
+    if (EntityDitherDiscarded(UnpackMaterialFade(input.materialIndex), input.position.xy)) discard;
+    MaterialGPU material = sMaterials[input.materialIndex & ((1u << MATERIAL_FADE_SHIFT) - 1u)];
 	u16 flags = (u16)(material.metallicRoughnessDescriptorAndFlags >> 16);
 	if (MaterialIsAlphaMasked(flags))
     {
