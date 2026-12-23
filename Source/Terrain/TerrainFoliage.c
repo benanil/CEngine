@@ -1615,6 +1615,36 @@ void Foliage_RemoveInstance(const FoliageInstance* instance)
     InvalidateGrassAround(position, position); // grass grows back
 }
 
+bool Foliage_BreakKey(u32 key, float3* position)
+{
+    if (!key) return false;
+    u32 slot = BrokenSlot(key);
+    if (gFoliage.broken[slot] == key) return false;
+    if (gFoliage.numBroken >= T_BROKEN_CAPACITY - T_BROKEN_CAPACITY / 4u) { AX_WARN("broken foliage list full"); return false; }
+    gFoliage.broken[slot] = key;
+    gFoliage.numBroken++;
+
+    // the live object, when its chunk is loaded. otherwise it is left out when the chunk builds its foliage
+    const u64* occupied = tGetOccupiedChunksBitset();
+    for (u32 word = 0; word < T_CHUNK_BITSET_WORDS; word++)
+    {
+        for (u64 bits = occupied[word]; bits; bits &= bits - 1u)
+        {
+            tChunk* chunk = tGetChunkByIndex(word * 64u + (u32)TrailingZeroCount64(bits));
+            for (u32 j = 0; chunk && j < chunk->foliageCount; j++)
+            {
+                FoliageInstance instance;
+                if (chunk->foliageEntities[j].key != key) continue;
+                if (!Foliage_FindInstance(chunk->foliageEntities[j].range.start, &instance)) continue;
+                if (position) *position = EntityGetPos(&instance.entity);
+                Foliage_RemoveInstance(&instance);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 u32 Foliage_GetBroken(u32* out, u32 capacity)
 {
     u32 count = 0u;
