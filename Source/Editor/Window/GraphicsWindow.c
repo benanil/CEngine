@@ -14,7 +14,7 @@ enum {
     GraphicsSection_Lights,
     GraphicsSection_Weather,
     GraphicsSection_Shadows,
-    GraphicsSection_HBAO,
+    GraphicsSection_AO,
     GraphicsSection_SSR,
     GraphicsSection_Post,
     GraphicsSection_DOF,
@@ -58,7 +58,7 @@ void DrawGraphicsWindow(bool* open)
                 if (UIDropdown("Quality", qualityOptions, 4u, &gGraphicsWindow.QualityIndex))
                     ApplyQualityPreset(gGraphicsWindow.QualityIndex);
                 UICheckbox("Hi-Z occlusion culling", &settings->enableOcclusion);
-                UICheckbox("HBAO ambient occlusion", &settings->enableHBAO);
+                UICheckbox("Ambient occlusion", &settings->enableAO);
                 UICheckbox("Contact shadows", &settings->enableContactShadows);
                 UICheckbox("Screen space reflections", &settings->enableSSR);
                 UICheckbox("Anti-aliasing (MLAA)", &settings->enableMLAA);
@@ -131,12 +131,27 @@ void DrawGraphicsWindow(bool* open)
                 UISliderFloatValue("Contact contrast", &settings->SSSContrast, 1.0f, 8.0f, 2);
                 UISliderFloatValue("Contact intensity", &settings->SSSIntensity, 0.0f, 1.0f, 2);
             }
-            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorHBAOHeader"), "HBAO", GraphicsSection_HBAO)) {
-                UISliderFloatValue("Radius"   , &settings->hbaoRadius   , 0.05f, 5.0f, 2);
-                UISliderFloatValue("Bias"     , &settings->hbaoBias     ,  0.0f, 1.0f, 2);
-                UISliderFloatValueId("Intensity", 0, &settings->hbaoIntensity, 0.0f, 6.0f, 2);
-                UISliderFloatValue("Power"    , &settings->hbaoPower    , 0.25f, 6.0f, 2);
-                UIEditInt("Directions", &settings->hbaoDirections, 2, 16);
+            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorAOHeader"), "Ambient occlusion", GraphicsSection_AO)) {
+                static const char* aoMethodOptions[AOMethod_Count] = { "HBAO", "GTAO" };
+                UIDropdown("Method", aoMethodOptions, AOMethod_Count, &settings->aoMethod);
+                if (settings->aoMethod == AOMethod_GTAO)
+                {
+                    static const char* gtaoQualityOptions[GTAOQuality_Count] = { "Medium", "High", "Ultra" };
+                    UIDropdown("GTAO quality", gtaoQualityOptions, GTAOQuality_Count, &settings->gtaoQuality);
+                    UISliderFloatValue("GTAO radius" , &settings->gtaoRadius , 0.05f, 5.0f, 2);
+                    UISliderFloatValue("GTAO falloff", &settings->gtaoFalloff, 0.05f, 1.0f, 2);
+                    UISliderFloatValue("GTAO power"  , &settings->gtaoPower  , 0.25f, 6.0f, 2);
+                    UISliderFloatValue("Denoise blur", &settings->gtaoDenoiseBlurBeta, 0.1f, 4.0f, 2);
+                    UIEditInt("Denoise passes", &settings->gtaoDenoisePasses, 1, GTAO_MAX_DENOISE_PASSES);
+                }
+                else
+                {
+                    UISliderFloatValue("Radius"   , &settings->hbaoRadius   , 0.05f, 5.0f, 2);
+                    UISliderFloatValue("Bias"     , &settings->hbaoBias     ,  0.0f, 1.0f, 2);
+                    UISliderFloatValueId("Intensity", 0, &settings->hbaoIntensity, 0.0f, 6.0f, 2);
+                    UISliderFloatValue("Power"    , &settings->hbaoPower    , 0.25f, 6.0f, 2);
+                    UIEditInt("Directions", &settings->hbaoDirections, 2, 16);
+                }
             }
             if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorSSRHeader"), "Reflections", GraphicsSection_SSR)) {
                 UISliderFloatValue("Max distance", &settings->ssrMaxDistance, 1.0f, 200.0f, 1);

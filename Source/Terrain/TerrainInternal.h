@@ -14,6 +14,7 @@
 #define T_MAX_GRASS      (1u << 21)
 #define T_GRASS_MAX_SLOTS (T_MAX_GRASS / GRASS_PER_CHUNK)
 #define T_GRASS_MAX_DRAWS 4096u
+#define T_GRASS_DRY_BIT   (1u << 31) // of positionZChunkIndex, above the slot index. equal to the one in Grass.hlsl
 #ifdef IS_MOBILE
 #define T_GRASS_NEAR_DISTANCE   22.0f  // all blades, phones are vertex and fill bound on the blades
 #define T_GRASS_MID_DISTANCE    40.0f  // half of the blades, a quarter past this
@@ -98,8 +99,29 @@
 // array stores them unchanged (1 byte/sample) and decodes to meters on read
 #define T_DENSITY_DECODE_SCALE (-(TERRAIN_SDF_CLAMP) / 127.0f)
 
-#define T_LAYER_COUNT 4u
+#define T_LAYER_COUNT 8u
 #define T_GRASS_LAYER 0u
+#define T_DESERT_SAND_LAYER 4u
+#define T_DESERT_ROCK_LAYER 5u
+#define T_MOUNTAIN_ROCK_LAYER 6u
+#define T_MOUNTAIN_GROUND_LAYER 7u
+
+// biomes are cells of a jittered grid (cellular noise), one biome each, and every cell has its own terrain
+// frequency and height. the borders are bent with noise and BLEND meters around them mix the neighbours
+#define T_BIOME_CELL        320.0f // meters between cell centers
+#define T_BIOME_BLEND       130.0f // meters of the mix between two cells
+#define T_BIOME_WARP        45.0f  // how far noise bends the borders
+#define T_BIOME_AMP_MAX     1.25f  // largest height multiplier of a cell
+#define T_MOUNTAIN_FLAT     0.82f  // mountain ground at least this level (normal y) grows grass blades
+
+// biome weights of four points, temperate is what desert and mountain leave. ash is the part of the
+// temperate weight that comes from cells growing ash, the others grow oak
+typedef struct TDBiome_
+{
+    v128f desert;
+    v128f mountain;
+    v128f ash;
+} TDBiome;
 
 #define T_FOLIAGE_MAX_PER_CHUNK 256u
 
@@ -362,6 +384,9 @@ void TerrainInitMaterialTextures(void);
 
 v128u VCALL tTerrainMaterial(Vec3W worldPos, Vec3W normal, v128f oreNoise, v128f seaLevelNoise);
 v128f VCALL tTerrainSeaLevelNoise(v128f x, v128f z);
+// true when the ground drawn at this surface point is rock. desert and mountain are the biome
+// weights at the point (TD_BiomeV). pure and thread safe
+bool tTerrainIsRock(float3 position, float3 normal, f32 desert, f32 mountain);
 
 // procedural density field, pure and thread safe (TerrainDensity.c)
 void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out /*19^3*/);
@@ -370,6 +395,8 @@ void TD_GetYRange(f32* outMin, f32* outMax);
 
 // analytic column surface height (heightfield term, before the 3D carve)
 v128f TD_HeightV(v128f x, v128f z);
+// biome weights at x, z. pure and thread safe
+TDBiome TD_BiomeV(v128f x, v128f z);
 // island falloff mask 0..1: 0 on the island proper, ramping to 1 out on the open sea
 // plane (always 0 when island mode is off). lets grass stay on the island, off the beach.
 v128f TD_IslandFadeV(v128f x, v128f z);

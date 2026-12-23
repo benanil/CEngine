@@ -251,7 +251,7 @@ static void MainLoopTick(void)
     ProfilerBegin(CpuZone_Animation);
     // the game animates and dispatches the compute itself, without one the editor does
     if (Gameplay_Playing()) Gameplay_UpdateBones();
-    else Scene_UpdateEditorAnimations(GetActiveScene(), PlatformCtx.DeltaTime);
+    else Scene_UpdateEditorAnimations(GetActiveScene(), PlatformCtx.DeltaTime, EditorPlayAnimations());
     ProfilerEnd(CpuZone_Animation);
     ProfilerBegin(CpuZone_EditorUI);
     EditorSceneHotkeys();

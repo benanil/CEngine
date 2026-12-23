@@ -1,0 +1,190 @@
+#include "Include/Platform.h"
+#include "RenderingInternal.h"
+
+#define NIGHT_VOLUMETRIC_SUN_SCALE 0.25f // share of volumetricSunScale left for the moon shafts
+#define TWILIGHT_ELEVATION         0.35f // sun height (y of its direction) where the sunrise / sunset tint is gone
+#define TWILIGHT_MIN_FOG_LIGHT     0.45f // keeps the yellow fog from turning brown at the horizon
+
+static const f32 kTwilightFogColor[3] = { 0.95f, 0.74f, 0.42f };
+
+f32 g_Wind[8] = { 0.958f, 0.287f, 0.0f, 0.0f };
+
+f32 GetSkyHourAngle(void)
+{
+    if (!g_RenderSettings.enableTimeOfDay) return 0.0f;
+    return (g_RenderSettings.timeOfDay - 6.0f) * (15.0f * MATH_DegToRad);
+}
+
+float3 GetSkySunDirection(void)
+{
+    f32 yaw = g_RenderSettings.sunYaw * MATH_DegToRad;
+    f32 pitch = g_RenderSettings.sunPitch * MATH_DegToRad;
+    // noon direction, the fixed sun when the time of day is off
+    float3 noon = { Cos(yaw) * Cos(pitch), Sin(pitch), Sin(yaw) * Cos(pitch) };
+    if (!g_RenderSettings.enableTimeOfDay)
+        return F3NormSafe(noon);
+
+    // the sun travels the circle spanned by the noon direction and the horizontal east axis
+    float3 east = { -Sin(yaw), 0.0f, Cos(yaw) };
+    f32 h = GetSkyHourAngle();
+    f32 s = Sin(h);
+    f32 c = Cos(h);
+    float3 direction = {
+        noon.x * s + east.x * c,
+        noon.y * s + east.y * c,
+        noon.z * s + east.z * c
+    };
+    return F3NormSafe(direction);
+}
+
+float3 GetRenderSunDirection(void)
+{
+    float3 direction = GetSkySunDirection();
+    // the moon sits opposite the sun, it takes over lighting and shadows once the sun is down
+    if (g_RenderSettings.enableTimeOfDay && direction.y < 0.0f)
+        direction = (float3){ -direction.x, -direction.y, -direction.z };
+    const f32 minElevation = 0.139f; // sin(8 degrees)
+    if (direction.y >= minElevation)
+        return direction;
+
+    // keep the azimuth, lift to the minimum elevation
+    f32 horizontal = Sqrtf(direction.x * direction.x + direction.z * direction.z);
+    f32 hx = horizontal > 1e-4f ? direction.x / horizontal : 1.0f;
+    f32 hz = horizontal > 1e-4f ? direction.z / horizontal : 0.0f;
+    f32 scale = Sqrtf(1.0f - minElevation * minElevation);
+    return (float3){ hx * scale, minElevation, hz * scale };
+}
+
+f32  Renderer_GetTimeOfDay(void) { return g_RenderSettings.timeOfDay; }
+void Renderer_SetTimeOfDay(f32 hours) { g_RenderSettings.timeOfDay = Clampf32(hours, 0.0f, 24.0f); }
+f32  Renderer_GetDayLength(void) { return g_RenderSettings.dayLengthSeconds; }
+
+f32 GetDayFactor(void)
+{
+    return SmoothStep(-0.10f, 0.25f, GetSkySunDirection().y);
+}
+
+// 1 with the sun on the horizon (sunrise, sunset), 0 at noon and at night
+static f32 GetTwilightFactor(void)
+{
+    return 1.0f - SmoothStep(0.0f, TWILIGHT_ELEVATION, Absf32(GetSkySunDirection().y));
+}
+
+// share of the direct light that gets through the clouds and fog
+static f32 GetWeatherTransmittance(void)
+{
+    f32 overcast = SmoothStep(0.5f, 1.0f, g_RenderSettings.cloudCoverage);
+    return (1.0f - 0.75f * overcast) * (1.0f - 0.5f * Saturatef32(g_RenderSettings.fogginess));
+}
+
+void GetRenderSunLight(f32 outColor[4])
+{
+    f32 elevation = GetSkySunDirection().y;
+    bool moon = g_RenderSettings.enableTimeOfDay && elevation < 0.0f;
+    // fades to zero at the horizon, so the sun / moon direction swap is invisible
+    f32 height = g_RenderSettings.enableTimeOfDay ? SmoothStep(0.0f, 0.2f, Absf32(elevation)) : 1.0f;
+    f32 strength = height * GetWeatherTransmittance();
+    static const f32 bodyColor[2][3] = {
+        { 1.0f  , 1.0f  , 1.0f   }, // sun
+        { 0.18f, 0.28f, 0.52f }  // moon
+    };
+    for (u32 i = 0; i < 3u; i++)
+        outColor[i] = bodyColor[moon][i] * strength;
+    outColor[3] = Lerpf32(0.08f, 1.0f, GetDayFactor());
+}
+
+f32 GetVolumetricSunScale(void)
+{
+    f32 scale = Maxf32(g_RenderSettings.volumetricSunScale, 0.0f);
+    return scale * Lerpf32(NIGHT_VOLUMETRIC_SUN_SCALE, 1.0f, GetDayFactor());
+}
+
+void GetFogParams(f32 colorDensity[4], f32 params[4], f32 weather[4])
+{
+    const RenderSettings* settings = &g_RenderSettings;
+    f32 day = GetDayFactor();
+    f32 twilight = GetTwilightFactor();
+    f32 fogginess = Saturatef32(settings->fogginess);
+    f32 coverage = Saturatef32(settings->cloudCoverage);
+    f32 dayLight = Lerpf32(0.025f, 1.0f, day);
+    dayLight = Lerpf32(dayLight, Maxf32(dayLight, TWILIGHT_MIN_FOG_LIGHT), twilight);
+    f32 light = dayLight * Lerpf32(1.0f, 0.75f, SmoothStep(0.5f, 1.0f, coverage));
+
+    // fogColor at noon and at night, yellowish at sunrise and sunset
+    f32 color[3];
+    for (u32 i = 0; i < 3u; i++)
+        color[i] = Lerpf32(settings->fogColor[i], kTwilightFogColor[i], twilight);
+
+    // overcast and thick fog lose the tint
+    f32 gray = Maxf32(fogginess, SmoothStep(0.5f, 1.0f, coverage));
+    f32 luminance = color[0] * 0.2126f + color[1] * 0.7152f + color[2] * 0.0722f;
+    for (u32 i = 0; i < 3u; i++)
+        colorDensity[i] = Lerpf32(color[i], luminance, gray * 0.7f) * light;
+    // foggy weather thickens the height layer and lifts it up from the valleys
+    colorDensity[3] = Lerpf32(settings->fogDensity, Maxf32(settings->fogDensity, 0.6f), fogginess);
+    params[0] = settings->fogHeight + 15.0f * fogginess;
+    params[1] = Lerpf32(settings->fogFalloff, settings->fogFalloff * 0.8f, fogginess);
+    params[2] = settings->fogSunScatter * day * (1.0f - gray);
+    params[3] = settings->enableHeightFog ? 1.0f : 0.0f;
+    weather[0] = coverage;
+    weather[1] = fogginess;
+    weather[2] = 0.0f;
+    weather[3] = 0.0f;
+}
+
+void RendererSetFoliagePusher(v128f positionRadius)
+{
+    positionRadius = VecAdd(positionRadius, VecSetR(0.0f, VecGetW(positionRadius) * 0.5f, 0.0f, 0.0f));
+    VecStore(g_Wind + 4, positionRadius);
+}
+
+static void UpdateTimeOfDay(f32 deltaTime)
+{
+    RenderSettings* settings = &g_RenderSettings;
+    if (!settings->enableTimeOfDay || settings->dayLengthSeconds <= 0.0f || g_TimePaused) return;
+    f32 hours = settings->timeOfDay + Clampf32(deltaTime, 0.0f, 0.1f) * (24.0f / settings->dayLengthSeconds);
+    settings->timeOfDay = hours - 24.0f * (f32)((s32)(hours / 24.0f)); // wrap without a stdlib fmod
+}
+
+static void UpdateWind(f32 deltaTime)
+{
+    // every wave frequency is a whole number, so wrapping at a multiple of 2 pi is seamless
+    g_Wind[0] = Sin(TimeSinceStartup() * 0.01f);
+    g_Wind[1] = Cos(TimeSinceStartup() * 0.01f);
+    g_Wind[2] = g_RenderSettings.windStrength;
+    g_Wind[3] += Clampf32(deltaTime, 0.0f, 0.1f) * 1.5f;
+    if (g_Wind[3] > MATH_PI * 200.0f) g_Wind[3] -= MATH_PI * 200.0f;
+}
+
+static void UpdateWeatherCycle(f32 deltaTime)
+{
+    // x cloud coverage, y fogginess
+    static const f32 states[][2] = {
+        { 0.40f, 0.00f }, // fair
+        { 0.65f, 0.00f }, // cloudy
+        { 0.20f, 0.00f }, // clear
+        { 0.95f, 0.15f }, // overcast
+        { 0.60f, 1.00f }, // foggy
+        { 0.45f, 0.20f }  // hazy
+    };
+    static f32 clock = 0.0f; // in states
+    RenderSettings* settings = &g_RenderSettings;
+    if (!settings->enableWeather || settings->weatherSeconds <= 0.0f || g_TimePaused) return;
+
+    const u32 count = (u32)SDL_arraysize(states);
+    clock += Clampf32(deltaTime, 0.0f, 0.1f) / settings->weatherSeconds;
+    if (clock >= (f32)count) clock -= (f32)count;
+    u32 index = (u32)clock % count;
+    u32 next = (index + 1u) % count;
+    // hold the state, then blend into the next one
+    f32 blend = SmoothStep(0.6f, 1.0f, clock - (f32)(u32)clock);
+    settings->cloudCoverage = Lerpf32(states[index][0], states[next][0], blend);
+    settings->fogginess = Lerpf32(states[index][1], states[next][1], blend);
+}
+
+void UpdateWeatherManager(f32 deltaTime)
+{
+    UpdateTimeOfDay(deltaTime);
+    UpdateWind(deltaTime);
+    UpdateWeatherCycle(deltaTime);
+}

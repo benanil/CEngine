@@ -10,6 +10,10 @@
 #define T_SAND_FADE   2.0f
 #define T_GRASS_START 3.0f
 #define T_GRASS_FADE  8.0f
+// where TerrainChunk.hlsl draws rock, the middle of each of its blends
+#define T_HIGH_ROCK_Y       37.0f // temperate, T_HIGH_ROCK_START .. END
+#define T_DESERT_ROCK_SLOPE 0.75f // normal y below this
+#define T_MOUNT_ROCK_SLOPE  0.77f
 
 static void CalculateProceduralMaterial(Vec3W worldPos, Vec3W normal, v128f weights[4], v128f seaLevel)
 {
@@ -72,12 +76,31 @@ static v128u ApplyMaterialOverrides(Vec3W worldPosSoa, v128f seaLevel, MaterialB
     // TerrainEdit_MaterialWeights(Vec3Get(worldPos.r[i]), matIndex, matWeight);
 }
 
+// the layers stay the temperate ones, the top byte adds the desert and mountain amounts (4 bits each). the
+// shader interpolates them between the vertices and picks the biome textures by slope per pixel
+static v128u ApplyBiomes(Vec3W worldPos, v128u materials)
+{
+    TDBiome biome = TD_BiomeV(worldPos.x, worldPos.z);
+    ALIGNSIMD f32 desert[4];
+    ALIGNSIMD f32 mountain[4];
+    VecStore(desert, biome.desert);
+    VecStore(mountain, biome.mountain);
+    for (s32 i = 0; i < 4; i++)
+    {
+        u32 d = (u32)(Clampf32(desert[i], 0.0f, 1.0f) * 15.0f + 0.5f);
+        u32 m = (u32)(Clampf32(mountain[i], 0.0f, 1.0f) * 15.0f + 0.5f);
+        VeciSetN(&materials, i, VeciGetN(materials, i) | (d << 24) | (m << 28));
+    }
+    return materials;
+}
+
 v128f VCALL tTerrainSeaLevelNoise(v128f x, v128f z)
 {
     return PerlinDistinct2(Vec2WFromV(x, z), 1.0f / 32.0f, 0.1f, 0x623ECCu);
 }
 
-v128u VCALL tTerrainMaterial(Vec3W worldPos, Vec3W normal, v128f oreNoise, v128f seaLevelNoise)
+// material layers without the biome amounts of the top byte
+static v128u ProceduralLayers(Vec3W worldPos, Vec3W normal, v128f seaLevelNoise)
 {
     const TerrainGenParams* params = Terrain_GetGenParams();
     v128f weights[4];
@@ -85,4 +108,22 @@ v128u VCALL tTerrainMaterial(Vec3W worldPos, Vec3W normal, v128f oreNoise, v128f
     CalculateProceduralMaterial(worldPos, normal, weights, seaLevel);
     MaterialBlendW material = SelectDominantLayers(weights);
     return ApplyMaterialOverrides(worldPos, seaLevel, &material);
+}
+
+v128u VCALL tTerrainMaterial(Vec3W worldPos, Vec3W normal, v128f oreNoise, v128f seaLevelNoise)
+{
+    return ApplyBiomes(worldPos, ProceduralLayers(worldPos, normal, seaLevelNoise));
+}
+
+bool tTerrainIsRock(float3 position, float3 normal, f32 desert, f32 mountain)
+{
+    if (desert   >= 0.5f) return normal.y < T_DESERT_ROCK_SLOPE;
+    if (mountain >= 0.5f) return normal.y < T_MOUNT_ROCK_SLOPE;
+    if (position.y > T_HIGH_ROCK_Y) return true;
+
+    v128f x = VecSet1(position.x), z = VecSet1(position.z);
+    Vec3W worldPos = { x, VecSet1(position.y), z };
+    Vec3W worldNormal = { VecSet1(normal.x), VecSet1(normal.y), VecSet1(normal.z) };
+    v128u material = ProceduralLayers(worldPos, worldNormal, tTerrainSeaLevelNoise(x, z));
+    return (VeciGetN(material, 0) & 0xFFu) == T_ROCK_LAYER;
 }

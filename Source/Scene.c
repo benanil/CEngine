@@ -480,13 +480,28 @@ u32 Scene_BundleFindFromPath(const Scene* scene, const char* path)
     return ~0u;
 }
 
+// the first clip named like an idle ("Boar|Boar_Idle", "Arm_Deer|Idle_1", "idle"), -1 when none is
+static s32 FindIdleClip(const SceneBundle* bundle)
+{
+    for (s32 i = 0; i < bundle->numAnimations; i++)
+    {
+        const char* name = bundle->animations[i].name;
+        if (!name) continue;
+        if (StringContains(name, "Idle") || StringContains(name, "idle") || StringContains(name, "IDLE")) return i;
+    }
+    return -1;
+}
+
 u32 Scene_DefaultAnimation(const Scene* scene, u32 bundleIdx)
 {
     if (!scene || bundleIdx >= scene->numBundles) return 0u;
     const SceneBundleRef* ref = &scene->bundleRefs[bundleIdx];
     u32 numAnims = ref->bundle ? (u32)ref->bundle->numAnimations : 0u;
     if (numAnims == 0u) return 0u;
-    return ref->animAlloc.animOffset + (numAnims > 1u ? 1u : 0u);
+    // an idle clip when the bundle has one, else the second clip (the first is usually a rest or t pose)
+    s32 idle = FindIdleClip(ref->bundle);
+    u32 clip = idle >= 0 ? (u32)idle : (numAnims > 1u ? 1u : 0u);
+    return ref->animAlloc.animOffset + clip;
 }
 
 u32 Scene_FindBundleForRenderGroup(const Scene* scene, RenderKind kind, u32 groupIdx)
@@ -598,13 +613,19 @@ SpawnResult Scene_Spawn(Scene* scene, u32 bundleIdx, v128f position, v128f rotat
     return (SpawnResult){ .sparse = added, .numEntityAdded = set->numEntities - numEntities };
 }
 
-// editor without a game: nobody advances the skinned entities' clip time, they would hold their first pose, and
-// nobody runs the animation compute. every skinned entity loops its first clip
-void Scene_UpdateEditorAnimations(Scene* scene, f32 dt)
+// editor without a game: nobody advances the skinned entities' clip time and nobody runs the animation compute.
+// every skinned entity loops the clip its instance holds (the default idle, or the one picked in the inspector).
+// with play off the clips hold, the compute only runs when an instance changed (spawn, clip pick, time scrub)
+void Scene_UpdateEditorAnimations(Scene* scene, f32 dt, bool play)
 {
     if (!scene || scene->skinnedSet.numEntities == 0u) return;
     AnimationSystem* anims = &scene->animSystem;
     const RenderSet* set = &scene->skinnedSet;
+    if (!play)
+    {
+        if (anims->instanceDirtyStart < anims->instanceDirtyEnd) RendererDispatchAnimations(scene);
+        return;
+    }
     for (u32 i = 0; i < set->numEntities; i++)
     {
         u32 sparseIdx = EntityGetSparseID(&set->entities[i]);

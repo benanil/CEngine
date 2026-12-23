@@ -9,16 +9,17 @@
 
 #define TREE_MAX_RADIAL 36u // sides of the thickest tube, see BuildBark
 
-const char* TreeBarkTextureNames[TREE_NUM_BARK_TEXTURES] = { "Pine", "Brown ridges" };
+const char* TreeBarkTextureNames[TREE_NUM_BARK_TEXTURES] = { "Pine", "Brown ridges", "Furrowed" };
 
 // color with ao, normal, roughness, all from Scripts/BakeBarkAO.py. roughness is grayscale so it reads as the green channel, metallic factor is 0
 static const char* treeBarkPaths[TREE_NUM_BARK_TEXTURES][3] = {
     { TREE_ASSET_DIR "PineBark_Albedo.png", TREE_ASSET_DIR "PineBark_Normal.png", TREE_ASSET_DIR "PineBark_RoughnessSmall.png" },
-    { TREE_ASSET_DIR "Bark014_Albedo.png", TREE_ASSET_DIR "Bark014_Normal.png", TREE_ASSET_DIR "Bark014_RoughnessSmall.png" }
+    { TREE_ASSET_DIR "Bark014_Albedo.png", TREE_ASSET_DIR "Bark014_Normal.png", TREE_ASSET_DIR "Bark014_RoughnessSmall.png" },
+    { TREE_ASSET_DIR "Bark002_Albedo.png", TREE_ASSET_DIR "Bark002_Normal.png", TREE_ASSET_DIR "Bark002_RoughnessSmall.png" }
 };
 
 // texture repeats per meter, lower is coarser detail
-static const f32 treeBarkDensity[TREE_NUM_BARK_TEXTURES] = { 0.5f, 0.4f };
+static const f32 treeBarkDensity[TREE_NUM_BARK_TEXTURES] = { 0.5f, 0.4f, 0.5f };
 
 const char* TreeLeafTextureNames[TREE_NUM_LEAF_TEXTURES] = {
     "Pinnate", "Bare twigs", "Small leaves", "Broad leaves", "Fern", "Spruce", "Pine"
@@ -1079,7 +1080,7 @@ TreeDesc TreeDescPreset(TreePreset preset)
             break;
 
         case TreePreset_Ash:
-            Bark(&d, 0u, 0.85f, 0.85f, 0.83f); // slightly greyed
+            Bark(&d, 2u, 0.95f, 0.95f, 0.93f);
             Trunk(&d, 2, 5.5f, 0.28f, 0.04f, 0.3f, 0.15f);
             d.trunk.flare = 0.7f; d.trunk.flareHeight = 0.32f; d.trunk.flareLobes = 1.0f; d.trunk.sinkDepth = 0.14f;
             d.hasRoots = true;

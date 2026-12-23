@@ -9,7 +9,7 @@
 
 #define PROP_MAX_VERTICES  8192u
 #define PROP_MAX_INDICES   (PROP_MAX_VERTICES * 6u)
-#define PROP_MAX_PARTS     4u
+#define PROP_MAX_PARTS     CACTUS_MAX_PIECES
 #define TORCH_SIDES        28u
 #define CAMPFIRE_LOGS      7u
 #define CAMPFIRE_LOG_SIDES 12u
@@ -271,8 +271,8 @@ static u32 AddMaterial(SceneBundle* bundle, const char* albedo, const char* norm
     return SceneBundle_AddMaterial(bundle, &material);
 }
 
-// copies the parts into one bundle, a primitive per part
-static SceneBundle* BuildBundle(PropPart* parts, u32 numParts, const char* name)
+// copies the parts into one bundle, a primitive per part. outBuilders may be NULL
+static SceneBundle* BuildBundle(PropPart* parts, u32 numParts, const char* name, MeshBuilder* outBuilders)
 {
     u32 numVertex[PROP_MAX_PARTS], numIndex[PROP_MAX_PARTS];
     for (u32 i = 0; i < numParts; i++)
@@ -300,6 +300,7 @@ static SceneBundle* BuildBundle(PropPart* parts, u32 numParts, const char* name)
             out->tangents[v] = tangent;
         }
     }
+    if (outBuilders) MemCopy(outBuilders, builders, sizeof(MeshBuilder) * numParts);
     return builders[0].bundle;
 }
 
@@ -310,7 +311,7 @@ SceneBundle* GenerateTorch(void)
     AddLathe(&parts[0], torchStick, ARRAY_SIZE(torchStick), 0.0f, 3.0f);
     AddLathe(&parts[1], torchHead, ARRAY_SIZE(torchHead), 0.05f, 6.0f);
 
-    SceneBundle* bundle = BuildBundle(parts, 2u, "Torch");
+    SceneBundle* bundle = BuildBundle(parts, 2u, "Torch", NULL);
     SceneBundle_SetPrimitiveMaterial(bundle, 0u, 0u, AddMaterial(bundle, BARK_ALBEDO, BARK_NORMAL, BARK_ROUGHNESS,
                                                                  PackColorToUint(230, 204, 179, 255)));
     // soaked and charred wrap
@@ -357,7 +358,7 @@ SceneBundle* GenerateCampfire(void)
         AddTriangle(&parts[Ash], center, v0, v1);
     }
 
-    SceneBundle* bundle = BuildBundle(parts, NumParts, "Campfire");
+    SceneBundle* bundle = BuildBundle(parts, NumParts, "Campfire", NULL);
     SceneBundle_SetPrimitiveMaterial(bundle, 0u, Logs, AddMaterial(bundle, BARK_ALBEDO, BARK_NORMAL, BARK_ROUGHNESS,
                                                                    PackColorToUint(140, 107, 87, 255)));
     SceneBundle_SetPrimitiveMaterial(bundle, 0u, LogEnds, AddMaterial(bundle, WOOD_RINGS, NULL, NULL, UCOLOR_WHITE));
@@ -515,7 +516,7 @@ SceneBundle* GenerateDeadwood(u32 kind)
     {
         numParts = 2u;
         BuildFallenLog(&parts[0], &parts[1]);
-        bundle = BuildBundle(parts, numParts, "FallenLog");
+        bundle = BuildBundle(parts, numParts, "FallenLog", NULL);
         SceneBundle_SetPrimitiveMaterial(bundle, 0u, 0u, AddMaterial(bundle, BARK_ALBEDO, BARK_NORMAL, BARK_ROUGHNESS,
                                                                      PackColorToUint(190, 170, 150, 255)));
         SceneBundle_SetPrimitiveMaterial(bundle, 0u, 1u, AddMaterial(bundle, WOOD_RINGS, NULL, NULL,
@@ -524,10 +525,346 @@ SceneBundle* GenerateDeadwood(u32 kind)
     else
     {
         BuildDriftwood(&parts[0]);
-        bundle = BuildBundle(parts, numParts, "Driftwood");
+        bundle = BuildBundle(parts, numParts, "Driftwood", NULL);
         SceneBundle_SetPrimitiveMaterial(bundle, 0u, 0u, AddMaterial(bundle, DRIFT_ALBEDO, DRIFT_NORMAL, NULL, UCOLOR_WHITE));
     }
     for (u32 i = 0; i < 2u; i++) PartFree(&parts[i]);
+    return bundle;
+}
+
+//------------------------------------------------------------------------
+// desert plants, in world units
+
+#define CACTUS_RIBS       9u
+#define CACTUS_SIDES      (CACTUS_RIBS * 4u)
+#define CACTUS_MAX_POINTS 12u
+#define CACTUS_STEM_POINTS 6u
+#define CACTUS_MAX_STEMS  4u
+#define SHRUB_TWIGS       16u
+#define CACTUS_TILE       0.84f // world units of stem per texture tile, matches GenerateCactusTextures.py
+#define CACTUS_ALBEDO     "Assets/Foliage/Textures/Cactus_Albedo.png"
+#define CACTUS_NORMAL     "Assets/Foliage/Textures/Cactus_Normal.png"
+#define CACTUS_ROUGHNESS  "Assets/Foliage/Textures/Cactus_Roughness.png"
+
+typedef struct CactusStem_
+{
+    float3 points[CACTUS_STEM_POINTS];
+    f32 radii[CACTUS_STEM_POINTS];
+    u32 numPoints;
+} CactusStem;
+
+// a ribbed stem along a polyline, the last radius near zero closes the top. sides may be a sector of the ring
+// (sideFirst, sideCount), startLength continues the texture of the stem this is a part of
+static void AddCactusStem(PropPart* part, const float3* points, const f32* radii, u32 numPoints,
+                          u32 sideFirst, u32 sideCount, f32 startLength)
+{
+    u32 n = Minu32(numPoints, CACTUS_MAX_POINTS);
+    u32 row = sideCount + 1u;
+    u32 first = part->numVertices;
+    float3 basis[3];
+    float3 right = F3Right();
+    f32 length = startLength;
+
+    for (u32 r = 0; r < n; r++)
+    {
+        if (r) length += F3Len(F3Sub(points[r], points[r - 1u]));
+        float3 axis = F3Sub(points[Minu32(r + 1u, n - 1u)], points[r ? r - 1u : 0u]);
+        BasisFromY(axis, basis);
+        // carry the frame along the bend so the ribs do not twist
+        float3 x = F3Sub(right, F3MulF(basis[1], F3Dot(right, basis[1])));
+        right = F3NormSafe(x);
+        float3 forward = F3Cross(right, basis[1]);
+        for (u32 i = 0; i <= sideCount; i++)
+        {
+            u32 s = sideFirst + i;
+            f32 angle = 2.0f * MATH_PI * (f32)(s % CACTUS_SIDES) / (f32)CACTUS_SIDES;
+            f32 rib = 1.0f + 0.13f * Cos(angle * (f32)CACTUS_RIBS);
+            float3 around = F3Add(F3MulF(right, Cos(angle)), F3MulF(forward, Sin(angle)));
+            AddVertex(part, F3Add(points[r], F3MulF(around, radii[r] * rib)), around,
+                      // one tile per rib. u runs along the tangent and v down, so the normal map is not mirrored
+                      (float2){ (f32)((s32)CACTUS_SIDES - (s32)s) * (f32)CACTUS_RIBS / (f32)CACTUS_SIDES, -length / CACTUS_TILE });
+        }
+    }
+
+    u32 firstIndex = part->numIndices;
+    for (u32 r = 0; r + 1u < n; r++)
+    {
+        for (u32 s = 0; s < sideCount; s++)
+        {
+            u32 a = first + r * row + s;
+            AddTriangle(part, a, a + row, a + row + 1u);
+            AddTriangle(part, a, a + row + 1u, a + 1u);
+        }
+    }
+
+    // normals from the faces so the ribs are lit
+    float3* normals = part->normals;
+    const float3* p = part->positions;
+    for (u32 v = first; v < part->numVertices; v++) normals[v] = F3Zero();
+    for (u32 i = firstIndex; i + 2u < part->numIndices; i += 3u)
+    {
+        u32 a = part->indices[i], b = part->indices[i + 1u], c = part->indices[i + 2u];
+        float3 face = F3Cross(F3Sub(p[b], p[a]), F3Sub(p[c], p[a]));
+        normals[a] = F3Add(normals[a], face);
+        normals[b] = F3Add(normals[b], face);
+        normals[c] = F3Add(normals[c], face);
+    }
+    for (u32 r = 0; r < n && sideCount == CACTUS_SIDES; r++) // weld the seam
+    {
+        u32 seamA = first + r * row, seamB = seamA + CACTUS_SIDES;
+        normals[seamA] = normals[seamB] = F3Add(normals[seamA], normals[seamB]);
+    }
+    for (u32 v = first; v < part->numVertices; v++)
+        normals[v] = F3NormSafe(normals[v]);
+}
+
+// out: the stems of a cactus, the trunk first. returns how many
+static u32 SaguaroStems(CactusStem* stems, bool tall)
+{
+    f32 h = tall ? 11.0f : 8.0f;
+    stems[0] = (CactusStem){
+        .points = { { 0.0f, -0.2f, 0.0f }, { 0.0f, h * 0.3f, 0.0f }, { 0.05f, h * 0.65f, 0.0f }, { 0.08f, h * 0.93f, 0.0f },
+                    { 0.08f, h * 0.98f, 0.0f }, { 0.08f, h, 0.0f } },
+        .radii = { 0.50f, 0.60f, 0.56f, 0.46f, 0.28f, 0.02f },
+        .numPoints = 6u
+    };
+
+    // arms leave the trunk sideways and turn up
+    u32 numArms = tall ? 3u : 2u;
+    for (u32 i = 0; i < numArms; i++)
+    {
+        f32 angle = 2.4f * (f32)i + (tall ? 0.7f : 0.0f);
+        f32 base = h * (0.34f + 0.13f * (f32)i);
+        f32 top = base + h * (0.34f - 0.06f * (f32)i);
+        float3 side = { Cos(angle), 0.0f, Sin(angle) };
+        stems[i + 1u] = (CactusStem){
+            .points = { { 0.0f, base, 0.0f },
+                        { side.x * 0.9f, base + 0.05f, side.z * 0.9f },
+                        { side.x * 1.45f, base + 0.55f, side.z * 1.45f },
+                        { side.x * 1.6f, base + 1.3f, side.z * 1.6f },
+                        { side.x * 1.6f, top, side.z * 1.6f },
+                        { side.x * 1.6f, top + 0.3f, side.z * 1.6f } },
+            .radii = { 0.30f, 0.34f, 0.36f, 0.37f, 0.30f, 0.02f },
+            .numPoints = 6u
+        };
+    }
+    return numArms + 1u;
+}
+
+static u32 BarrelStems(CactusStem* stems)
+{
+    stems[0] = (CactusStem){
+        .points = { { 0.0f, -0.15f, 0.0f }, { 0.0f, 0.15f, 0.0f }, { 0.0f, 0.55f, 0.0f }, { 0.0f, 0.95f, 0.0f },
+                    { 0.0f, 1.2f, 0.0f }, { 0.0f, 1.28f, 0.0f } },
+        .radii = { 0.40f, 0.62f, 0.72f, 0.60f, 0.32f, 0.02f },
+        .numPoints = 6u
+    };
+    stems[1] = (CactusStem){
+        .points = { { 0.8f, -0.1f, 0.3f }, { 0.8f, 0.2f, 0.3f }, { 0.8f, 0.48f, 0.3f }, { 0.8f, 0.55f, 0.3f } },
+        .radii = { 0.22f, 0.34f, 0.22f, 0.02f },
+        .numPoints = 4u
+    };
+    return 2u;
+}
+
+static u32 CactusStems(CactusStem* stems, u32 kind)
+{
+    if (kind == DesertPlant_Barrel) return BarrelStems(stems);
+    return SaguaroStems(stems, kind == DesertPlant_SaguaroTall);
+}
+
+static void BuildCactus(PropPart* part, u32 kind)
+{
+    CactusStem stems[CACTUS_MAX_STEMS];
+    u32 numStems = CactusStems(stems, kind);
+    for (u32 i = 0; i < numStems; i++)
+        AddCactusStem(part, stems[i].points, stems[i].radii, stems[i].numPoints, 0u, CACTUS_SIDES, 0.0f);
+}
+
+static f32 StemLength(const CactusStem* stem)
+{
+    f32 length = 0.0f;
+    for (u32 i = 1; i < stem->numPoints; i++) length += F3Len(F3Sub(stem->points[i], stem->points[i - 1u]));
+    return length;
+}
+
+// the point and radius at distance along the stem
+static float3 StemAt(const CactusStem* stem, f32 distance, f32* radius)
+{
+    u32 i = 1u;
+    f32 start = 0.0f, step = F3Len(F3Sub(stem->points[1], stem->points[0]));
+    while (i + 1u < stem->numPoints && start + step < distance)
+    {
+        start += step;
+        i++;
+        step = F3Len(F3Sub(stem->points[i], stem->points[i - 1u]));
+    }
+    f32 t = step > 1.0e-6f ? Saturatef32((distance - start) / step) : 0.0f;
+    *radius = stem->radii[i - 1u] + (stem->radii[i] - stem->radii[i - 1u]) * t;
+    return F3Add(stem->points[i - 1u], F3MulF(F3Sub(stem->points[i], stem->points[i - 1u]), t));
+}
+
+// closes a cut end of the last stem part with a disc. its uvs sit on the pale felt of an areole, so it reads as flesh
+static void AddCactusCap(PropPart* part, u32 rim, float3 center, float3 normal)
+{
+    u32 middle = AddVertex(part, center, normal, (float2){ 0.0f, 0.25f });
+    u32 first = part->numVertices;
+    for (u32 s = 0; s <= CACTUS_SIDES; s++)
+    {
+        f32 angle = 2.0f * MATH_PI * (f32)s / (f32)CACTUS_SIDES;
+        AddVertex(part, part->positions[rim + s], normal, (float2){ 0.045f * Cos(angle), 0.25f + 0.022f * Sin(angle) });
+    }
+    for (u32 s = 0; s < CACTUS_SIDES; s++) AddTriangle(part, middle, first + s, first + s + 1u);
+}
+
+// the part of a stem between two distances along it, closed where it was cut
+static void AddCactusSegment(PropPart* part, const CactusStem* stem, f32 from, f32 to)
+{
+    float3 points[CACTUS_MAX_POINTS];
+    f32 radii[CACTUS_MAX_POINTS];
+    u32 n = 0u;
+    points[n] = StemAt(stem, from, &radii[n]);
+    n++;
+    f32 along = 0.0f;
+    for (u32 i = 1; i + 1u < stem->numPoints; i++)
+    {
+        along += F3Len(F3Sub(stem->points[i], stem->points[i - 1u]));
+        if (along <= from + 0.05f || along >= to - 0.05f) continue;
+        points[n] = stem->points[i];
+        radii[n++] = stem->radii[i];
+    }
+    points[n] = StemAt(stem, to, &radii[n]);
+    n++;
+
+    u32 first = part->numVertices;
+    AddCactusStem(part, points, radii, n, 0u, CACTUS_SIDES, from);
+    if (radii[0] > 0.05f) AddCactusCap(part, first, points[0], F3NormSafe(F3Sub(points[0], points[1])));
+    if (radii[n - 1u] > 0.05f)
+        AddCactusCap(part, first + (n - 1u) * (CACTUS_SIDES + 1u), points[n - 1u], F3NormSafe(F3Sub(points[n - 1u], points[n - 2u])));
+}
+
+SceneBundle* GenerateCactusPieces(u32 kind, MeshBuilder* outPieces, u32* outCount, u32* outSkinCount)
+{
+    if (kind > DesertPlant_Barrel) { AX_WARN("not a cactus %u", kind); return NULL; }
+    PropPart parts[CACTUS_MAX_PIECES];
+    for (u32 i = 0; i < CACTUS_MAX_PIECES; i++) PartInit(&parts[i]);
+    CactusStem stems[CACTUS_MAX_STEMS];
+    u32 numStems = CactusStems(stems, kind);
+    u32 count = 0u, numLumps;
+
+    if (kind == DesertPlant_Barrel)
+    {
+        // wedges around the big one, the pup splits in two
+        static const u32 wedges[2] = { 6u, 2u };
+        for (u32 i = 0; i < numStems; i++)
+        {
+            u32 sides = CACTUS_SIDES / wedges[i];
+            for (u32 w = 0; w < wedges[i] && count < CACTUS_MAX_PIECES; w++)
+                AddCactusStem(&parts[count++], stems[i].points, stems[i].radii, stems[i].numPoints, w * sides, sides, 0.0f);
+        }
+        numLumps = 6u;
+    }
+    else
+    {
+        // the trunk and the arms break into lengths
+        u32 trunkSegments = kind == DesertPlant_SaguaroTall ? 5u : 4u;
+        for (u32 i = 0; i < numStems; i++)
+        {
+            u32 segments = i ? 2u : trunkSegments;
+            f32 length = StemLength(&stems[i]);
+            for (u32 k = 0; k < segments && count < CACTUS_MAX_PIECES; k++)
+                AddCactusSegment(&parts[count++], &stems[i], length * (f32)k / (f32)segments, length * (f32)(k + 1u) / (f32)segments);
+        }
+        numLumps = 5u;
+    }
+
+    // lumps of flesh from inside
+    u32 skinCount = count;
+    for (u32 i = 0; i < numLumps && count < CACTUS_MAX_PIECES; i++)
+    {
+        const CactusStem* stem = &stems[i % numStems];
+        f32 radius;
+        float3 center = StemAt(stem, StemLength(stem) * (0.2f + 0.6f * (f32)i / (f32)numLumps), &radius);
+        f32 size = Maxf32(radius * 0.55f, 0.12f);
+        AddStone(&parts[count++], center, (float3){ size, size * 0.7f, size * 0.9f }, 71u + i);
+    }
+
+    SceneBundle* bundle = BuildBundle(parts, count, "CactusPieces", outPieces);
+    u32 flesh = AddMaterial(bundle, NULL, NULL, NULL, PackColorToUint(170, 200, 120, 255));
+    for (u32 i = 0; i < count; i++) SceneBundle_SetPrimitiveMaterial(bundle, 0u, i, flesh);
+    for (u32 i = 0; i < CACTUS_MAX_PIECES; i++) PartFree(&parts[i]);
+    *outCount = count;
+    *outSkinCount = skinCount; // the first pieces are skin, the caller gives them the cactus material
+    return bundle;
+}
+
+// a bare, twisted trunk with a few broken limbs
+static void BuildDeadTree(PropPart* wood)
+{
+    static const float3 trunk[] = {
+        { 0.0f, -0.2f, 0.0f }, { 0.12f, 1.3f, 0.05f }, { -0.10f, 2.6f, 0.18f }, { 0.16f, 3.9f, 0.05f }, { 0.45f, 5.1f, -0.12f }
+    };
+    static const f32 radii[] = { 0.55f, 0.40f, 0.32f, 0.22f, 0.07f };
+    AddLimb(wood, wood, &(LimbDesc){ trunk, radii, ARRAY_SIZE(trunk), 0.09f, 1.4f, 0.6f, 9u });
+
+    static const float3 limbs[5][4] = {
+        { { 0.00f, 2.0f,  0.10f }, {  0.85f, 2.7f,  0.30f }, {  1.60f, 2.9f,  0.25f }, {  2.25f, 3.6f,  0.45f } },
+        { { -0.05f, 2.8f, 0.15f }, { -0.90f, 3.5f,  0.05f }, { -1.30f, 4.4f, -0.30f }, { -2.00f, 4.8f, -0.35f } },
+        { { 0.10f, 3.6f,  0.08f }, {  0.20f, 4.3f,  0.85f }, {  0.05f, 5.1f,  1.20f }, {  0.20f, 5.7f,  1.70f } },
+        { { 0.20f, 4.0f,  0.04f }, {  0.90f, 4.6f, -0.60f }, {  1.05f, 5.5f, -0.80f }, {  1.60f, 6.1f, -1.05f } },
+        { { -0.02f, 1.2f, 0.00f }, { -0.60f, 1.5f, -0.55f }, { -0.95f, 1.5f, -0.95f }, { -1.25f, 1.8f, -1.20f } }
+    };
+    static const f32 limbRadii[5] = { 0.20f, 0.19f, 0.15f, 0.13f, 0.12f };
+    for (u32 i = 0; i < 5u; i++)
+    {
+        f32 taper[4] = { limbRadii[i], limbRadii[i] * 0.7f, limbRadii[i] * 0.45f, limbRadii[i] * 0.1f };
+        AddLimb(wood, wood, &(LimbDesc){ limbs[i], taper, 4u, 0.1f, 3.0f, 0.5f, 31u + i });
+    }
+}
+
+// thin dry twigs fanning out of one root
+static void BuildDryShrub(PropPart* wood)
+{
+    u32 rng = WangHash(1234u);
+    for (u32 i = 0; i < SHRUB_TWIGS; i++)
+    {
+        f32 angle = 2.0f * MATH_PI * (f32)i / (f32)SHRUB_TWIGS + PropRand(&rng, -0.3f, 0.3f);
+        f32 reach = PropRand(&rng, 0.6f, 1.4f), height = PropRand(&rng, 0.5f, 1.5f);
+        float3 side = { Cos(angle), 0.0f, Sin(angle) };
+        float3 twig[3] = {
+            { 0.0f, -0.05f, 0.0f },
+            { side.x * reach * 0.4f, height * 0.65f, side.z * reach * 0.4f },
+            { side.x * reach, height, side.z * reach }
+        };
+        static const f32 radii[3] = { 0.06f, 0.035f, 0.008f };
+        AddLimb(wood, wood, &(LimbDesc){ twig, radii, 3u, 0.05f, 0.0f, 0.3f, 61u + i });
+    }
+}
+
+SceneBundle* GenerateDesertPlant(u32 kind)
+{
+    static const char* names[DesertPlant_Count] = { "Saguaro", "SaguaroTall", "BarrelCactus", "DeadTree", "DryShrub" };
+    if (kind >= DesertPlant_Count) { AX_WARN("unknown desert plant %u", kind); return NULL; }
+    PropPart part;
+    PartInit(&part);
+
+    switch (kind)
+    {
+        case DesertPlant_Saguaro:
+        case DesertPlant_SaguaroTall:
+        case DesertPlant_Barrel:      BuildCactus(&part, kind);   break;
+        case DesertPlant_DeadTree:    BuildDeadTree(&part);       break;
+        default:                      BuildDryShrub(&part);       break;
+    }
+
+    SceneBundle* bundle = BuildBundle(&part, 1u, names[kind], NULL);
+    bool cactus = kind <= DesertPlant_Barrel;
+    u32 color = kind == DesertPlant_Barrel ? PackColorToUint(255, 235, 175, 255) // yellower skin
+              : UCOLOR_WHITE;
+    u32 material = cactus ? AddMaterial(bundle, CACTUS_ALBEDO, CACTUS_NORMAL, CACTUS_ROUGHNESS, color)
+                          : AddMaterial(bundle, DRIFT_ALBEDO, DRIFT_NORMAL, NULL, PackColorToUint(205, 180, 150, 255));
+    SceneBundle_SetPrimitiveMaterial(bundle, 0u, 0u, material);
+    PartFree(&part);
     return bundle;
 }
 
@@ -599,7 +936,7 @@ SceneBundle* GenerateItemProp(u32 prop)
     for (u32 v = 0; v < parts[0].numVertices; v++)
         parts[0].uvs[v] = (float2){ parts[0].uvs[v].x * itemSizes[prop], parts[0].uvs[v].y * itemSizes[prop] };
 
-    SceneBundle* bundle = BuildBundle(parts, numParts, names[prop]);
+    SceneBundle* bundle = BuildBundle(parts, numParts, names[prop], NULL);
     u32 first, second = 0u;
     if (prop == ItemProp_Stone)
         first = AddMaterial(bundle, ROCK_ALBEDO, ROCK_NORMAL, ROCK_MR, UCOLOR_WHITE);

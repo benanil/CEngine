@@ -86,7 +86,7 @@ static SDL_GPUColorTargetInfo MakeLocalShadowColorTarget(SDL_GPUTexture* texture
 
 static SDL_GPUDepthStencilTargetInfo MakeShadowDepthTarget(SDL_GPUTexture* texture, u32 layer)
 {
-    SDL_GPUDepthStencilTargetInfo target = MakeDepthTarget(texture, SDL_GPU_LOADOP_CLEAR, false);
+    SDL_GPUDepthStencilTargetInfo target = MakeDepthTarget(texture, SDL_GPU_LOADOP_CLEAR);
     target.store_op  = SDL_GPU_STOREOP_DONT_CARE; // only z testing, the sampled depth is the color target
     target.mip_level = layer;
     return target;
@@ -94,7 +94,7 @@ static SDL_GPUDepthStencilTargetInfo MakeShadowDepthTarget(SDL_GPUTexture* textu
 
 static SDL_GPUDepthStencilTargetInfo MakeLocalShadowDepthTarget(SDL_GPUTexture* texture)
 {
-    SDL_GPUDepthStencilTargetInfo target = MakeDepthTarget(texture, SDL_GPU_LOADOP_CLEAR, false);
+    SDL_GPUDepthStencilTargetInfo target = MakeDepthTarget(texture, SDL_GPU_LOADOP_CLEAR);
     target.store_op = SDL_GPU_STOREOP_DONT_CARE;
     return target;
 }
@@ -225,6 +225,7 @@ ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
     // every 4th and 8th frame. only moving casters can change what they show, they lag a few frames
     static const u8 cascadeCadanceStill[] = { 0xFF, 0x11, 0x80 };
 #endif
+    SDL_PushGPUDebugGroup(cmd, "cascade_shadows");
     ShadowCascadeData shadowCascades = GetShadowCascades();
     bool updateCascades[SHADOW_MATRIX_COUNT];
     u32 shadowFrame = (shadowFrameIndex++) & 7;
@@ -287,7 +288,7 @@ ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
         distantColor.store_op      = SDL_GPU_STOREOP_STORE;
         distantColor.clear_color.r = 1.0f;
         distantColor.texture       = g_RenderState.distantShadowColor;
-        SDL_GPUDepthStencilTargetInfo distantDepth = MakeDepthTarget(g_RenderState.distantShadowDepth, SDL_GPU_LOADOP_CLEAR, false);
+        SDL_GPUDepthStencilTargetInfo distantDepth = MakeDepthTarget(g_RenderState.distantShadowDepth, SDL_GPU_LOADOP_CLEAR);
         distantDepth.store_op = SDL_GPU_STOREOP_DONT_CARE;
         RenderDepth(cmd, &(DepthPassContext){
             .colorTarget        = &distantColor,
@@ -301,6 +302,7 @@ ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
         });
     }
     gShadowCacheValid = true;
+    SDL_PopGPUDebugGroup(cmd);
     return cachedShadowCascades;
 }
 
@@ -541,8 +543,11 @@ void InitShadows()
 
 void RenderShadows(SDL_GPUCommandBuffer* cmd)
 {
+    if (!g_RenderSettings.enableLocalLights) return;
+    SDL_PushGPUDebugGroup(cmd, "local_shadows");
     PointLightShadowMaps(cmd);
     SpotLightShadowMaps(cmd);
+    SDL_PopGPUDebugGroup(cmd);
 }
 
 void UpdateLightShadows()

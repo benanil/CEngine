@@ -4,12 +4,12 @@ Texture2D<float4> SourceTexture : register(t0, space0);
 // SDL binds these as read-only storage textures (WGSL texture_storage_2d<fmt, read>, NonWritable = decoration 24)
 #ifdef IS_WEB
 [[vk::image_format("r32ui")]] [[vk::ext_decorate(24)]] [[vk::binding(1, 0)]] RWTexture2D<uint> EdgeMaskTexture;
-[[vk::image_format("rg32ui")]] [[vk::ext_decorate(24)]] [[vk::binding(2, 0)]] RWTexture2D<uint2> EdgeCountTexture;
+[[vk::image_format(MLAA_COUNT_FORMAT)]] [[vk::ext_decorate(24)]] [[vk::binding(2, 0)]] RWTexture2D<uint> EdgeCountTexture;
 #else
 // Vulkan SDL binds read-only storage textures as sampled images
 // the _RO suffix marks a read-only storage texture slot for CompileShaders.py
 Texture2D<uint> EdgeMaskTexture_RO : register(t1, space0);
-Texture2D<uint2> EdgeCountTexture_RO : register(t2, space0);
+Texture2D<uint> EdgeCountTexture_RO : register(t2, space0);
 #define EdgeMaskTexture EdgeMaskTexture_RO
 #define EdgeCountTexture EdgeCountTexture_RO
 #endif
@@ -122,12 +122,12 @@ void main(uint3 tid : SV_DispatchThreadID)
     }
 
     // Coalesce loading: Fetch target pixels and offset counts efficiently
-    uint2 counts = LOAD_EDGE(EdgeCountTexture, p);
+    uint2 counts = UnpackEdgeCounts(LOAD_EDGE(EdgeCountTexture, p));
     uint hcount = counts.x;
     uint vcount = counts.y;
     
-    uint hcountUp = LOAD_EDGE(EdgeCountTexture, ClampPixel(p + int2(0, 1))).x;
-    uint vcountRight = LOAD_EDGE(EdgeCountTexture, ClampPixel(p + int2(-1, 0))).y;
+    uint hcountUp = UnpackEdgeCounts(LOAD_EDGE(EdgeCountTexture, ClampPixel(p + int2(0, 1)))).x;
+    uint vcountRight = UnpackEdgeCounts(LOAD_EDGE(EdgeCountTexture, ClampPixel(p + int2(-1, 0)))).y;
 
     // Vector Early Out: If nothing needs blending in this thread, skip entirely
     if ((hcount | vcount | hcountUp | vcountRight) == 0u)

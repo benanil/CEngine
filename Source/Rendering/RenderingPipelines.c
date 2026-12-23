@@ -12,7 +12,7 @@ static const char* const computeShaders[Compute_Count] = {
     [Compute_CullDrawArgs]          = "PreProcessing/CullDrawArgsCompute",
     // clustered light culling for the forward shaders and the froxel fog: one workgroup per cluster column
     [Compute_BuildLightGrid]        = "PreProcessing/BuildLightGridCompute",
-    // Forward+ AO helper: reconstructs world normals from the prepass depth for HBAO.
+    // Forward+ AO helper: reconstructs world normals from the prepass depth for HBAO, SSR and particles.
     [Compute_ReconstructNormal]     = "ReconstructNormalCompute",
     [Compute_HiZBuild]              = "PreProcessing/HiZBuildCompute",
     // AMD FFX SPD: whole reduction chain (tex_hiz mip1..mipN) in one dispatch, wave/LDS min-reduction instead of a per-mip loop.
@@ -35,6 +35,9 @@ static const char* const computeShaders[Compute_Count] = {
     [Compute_AutoExposureAdapt]     = "PostProcessing/AutoExposureAdaptCompute",
     [Compute_HBAO]                  = "PostProcessing/HBAOCompute",
     [Compute_HBAOBlur]              = "PostProcessing/HBAOBlurCompute",
+    [Compute_GTAOPrefilter]         = "PostProcessing/GTAOPrefilterCompute",
+    [Compute_GTAOMain]              = "PostProcessing/GTAOMainCompute",
+    [Compute_GTAODenoise]           = "PostProcessing/GTAODenoiseCompute",
     [Compute_ContactShadows]        = "PostProcessing/ContactShadowsCompute",
     [Compute_SSR]                   = "PostProcessing/SSRCompute",
     [Compute_SkyEnvironment]        = "PostProcessing/SkyEnvironmentCompute",

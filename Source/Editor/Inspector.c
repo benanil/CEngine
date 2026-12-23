@@ -355,13 +355,18 @@ void SceneInspectorUI(Scene* scene)
     const SceneBundleRef* ref = &scene->bundleRefs[sceneBundleIdx];
 
     UIDivider(CLAY_ID("InspectorAnimDivider"));
-    u32 animLocal = sceneObjectSelection.animIdx;
     u32 numOptions = Minu32((u32)bundle->numAnimations, 64u);
     const char* options[64];
     for (u32 i = 0u; i < numOptions; i++)
         options[i] = bundle->animations[i].name && bundle->animations[i].name[0] ? bundle->animations[i].name : "Animation";
-    if (animLocal >= numOptions) animLocal = 0u;
 
+    // the instance is the truth: show the clip and time the entity plays now, not what was picked last
+    const GPUAnimationInstance current = scene->animSystem.instances[EntityGetSparseID(entity)];
+    u32 animLocal = (current.Idx8x4 & 0xFFu) - ref->animAlloc.animOffset;
+    if (animLocal >= numOptions) animLocal = 0u;
+    sceneObjectSelection.animTime = (f32)(current.ratioUnorm16x4[0] & 0xFFFFu) * (1.0f / 65535.0f);
+
+    if (UICheckbox("Play animations", &g_EditorSettings.PlayAnimations)) EditorSettingsSave();
     bool changed = UIDropdown("Animation", options, numOptions, &animLocal);
     changed |= UISliderFloatValueId("Anim Time offset", 346, &sceneObjectSelection.animTime, 0.0f, 1.0f, 3);
     if (changed)

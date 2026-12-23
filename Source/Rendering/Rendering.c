@@ -29,14 +29,13 @@ typedef struct FrameTextureSet_
     SDL_GPUTexture* tex_depth_msaa;
     SDL_GPUTexture* tex_post;
     SDL_GPUTexture* tex_hiz;
-    SDL_GPUTexture* tex_dof_half;
     SDL_GPUTexture* tex_dof_far;
     SDL_GPUTexture* tex_dof_near;
     SDL_GPUTexture* tex_scene;
-    SDL_GPUTexture* tex_godray;
     SDL_GPUTexture* tex_hbao;
     SDL_GPUTexture* tex_hbao_blur;
     SDL_GPUTexture* tex_hbao_normal;
+    SDL_GPUTexture* tex_gtao_depth;
     SDL_GPUTexture* tex_contact_shadow;
     SDL_GPUTexture* tex_ssr;
     SDL_GPUTexture* tex_bloom_downsample[BLOOM_MAX_MIPS];
@@ -90,7 +89,7 @@ RenderSettings RenderSettingsDefaults()
 { 
     return (RenderSettings){
         .enableOcclusion             = true,
-        .enableHBAO                  = true,
+        .enableAO                    = true,
         .enableContactShadows        = true,
         .enableSSR                   = !IsMobilePlatform(),
         .enableMLAA                  = true,
@@ -114,6 +113,13 @@ RenderSettings RenderSettingsDefaults()
         .hbaoBias                    = 0.333f,
         .hbaoIntensity               = 1.5f,
         .hbaoPower                   = 2.0f,
+        .aoMethod                    = AOMethod_HBAO,
+        .gtaoQuality                 = GTAOQuality_High,
+        .gtaoRadius                  = 0.5f, // XeGTAO defaults
+        .gtaoFalloff                 = 0.615f,
+        .gtaoPower                   = 2.2f,
+        .gtaoDenoiseBlurBeta         = 1.2f,
+        .gtaoDenoisePasses           = 3.0f,
         .SSSBilinearThreshold        = 0.08f,
         .SSSThickness                = 0.005f,
         .SSSIntensity                = 0.25f,
@@ -150,7 +156,7 @@ RenderSettings RenderSettingsDefaults()
         .enableHeightFog             = true,
         .enableVolumetricFog         = !IsMobilePlatform(),
         .enableSoftParticles         = !IsMobilePlatform(),
-        .fogColor                    = { 0.62f, 0.70f, 0.80f },
+        .fogColor                    = { 0.68f, 0.73f, 0.80f },
         .fogDensity                  = 0.05f,
         .fogHeight                   = -15.0f,
         .fogFalloff                  = 0.20f,
@@ -205,7 +211,7 @@ void ApplyQualityPreset(u32 quality)
     {
         case 0: // Low
             settings->dofQuality            = 0u;
-            settings->enableHBAO            = false;
+            settings->enableAO              = false;
             settings->enableContactShadows  = false;
             settings->enableSSR             = false;
             settings->enableDistantShadows  = false;
@@ -218,6 +224,7 @@ void ApplyQualityPreset(u32 quality)
             settings->terrainLodDistance    = 3.5f;
             settings->godRaySamples         = 0.0f;
             settings->hbaoDirections        = 4.0f;
+            settings->gtaoQuality           = GTAOQuality_Medium;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE * 0.35f;
             settings->grassDensity          = 0.35f;
             settings->grassDistance         = 60.0f;
@@ -226,7 +233,7 @@ void ApplyQualityPreset(u32 quality)
             break;
         case 1: // Medium
             settings->dofQuality            = 0u;
-            settings->enableHBAO            = true;
+            settings->enableAO              = true;
             settings->enableContactShadows  = true;
             settings->enableDistantShadows  = !IsMobilePlatform();
             settings->enableSSR             = false;
@@ -239,6 +246,7 @@ void ApplyQualityPreset(u32 quality)
             settings->terrainLodDistance    = 3.0f;
             settings->godRaySamples         = 32.0f;
             settings->hbaoDirections        = 4.0f;
+            settings->gtaoQuality           = GTAOQuality_Medium;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE * 0.6f;
             settings->grassDensity          = 0.65f;
             settings->grassDistance         = 100.0f;
@@ -247,7 +255,7 @@ void ApplyQualityPreset(u32 quality)
             break;
         case 2: // High, matches the startup defaults
             settings->dofQuality            = 1u;
-            settings->enableHBAO            = true;
+            settings->enableAO              = true;
             settings->enableContactShadows  = true;
             settings->enableDistantShadows  = !IsMobilePlatform();
             settings->enableSSR             = !IsMobilePlatform();
@@ -260,6 +268,7 @@ void ApplyQualityPreset(u32 quality)
             settings->terrainLodDistance    = 2.0f;
             settings->godRaySamples         = 48.0f;
             settings->hbaoDirections        = 8.0f;
+            settings->gtaoQuality           = GTAOQuality_High;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE;
             settings->grassDensity          = 1.0f;
             settings->grassDistance         = TERRAIN_GRASS_MAX_DISTANCE;
@@ -269,7 +278,7 @@ void ApplyQualityPreset(u32 quality)
         case 3: // Ultra
             settings->dofQuality            = 1u;
             settings->enableDOF             = true;
-            settings->enableHBAO            = true;
+            settings->enableAO              = true;
             settings->enableContactShadows  = true;
             settings->enableDistantShadows  = !IsMobilePlatform();
             settings->enableSSR             = !IsMobilePlatform();
@@ -281,6 +290,7 @@ void ApplyQualityPreset(u32 quality)
             settings->terrainLodDistance    = 1.5f;
             settings->godRaySamples         = 64.0f;
             settings->hbaoDirections        = 12.0f;
+            settings->gtaoQuality           = GTAOQuality_Ultra;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE;
             settings->grassDensity          = 1.0f;
             settings->grassDistance         = TERRAIN_GRASS_MAX_DISTANCE;
@@ -304,14 +314,13 @@ static void ReleaseFrameTextureSet(FrameTextureSet* set)
     if (set->tex_depth_msaa)               SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_depth_msaa);
     if (set->tex_post)                     SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_post);
     if (set->tex_hiz)                      SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hiz);
-    if (set->tex_dof_half)                 SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_dof_half);
     if (set->tex_dof_far)                  SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_dof_far);
     if (set->tex_dof_near)                 SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_dof_near);
     if (set->tex_scene)                    SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_scene);
-    if (set->tex_godray)                   SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_godray);
     if (set->tex_hbao)                     SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hbao);
     if (set->tex_hbao_blur)                SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hbao_blur);
     if (set->tex_hbao_normal)              SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_hbao_normal);
+    if (set->tex_gtao_depth)               SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_gtao_depth);
     if (set->tex_contact_shadow)           SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_contact_shadow);
     if (set->tex_ssr)                      SDL_ReleaseGPUTexture(g_GPUDevice, set->tex_ssr);
     for (u32 i = 0; i < BLOOM_MAX_MIPS; i++)
@@ -335,14 +344,13 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
         .tex_depth_msaa               = winstate->tex_depth_msaa,
         .tex_post                     = winstate->tex_post,
         .tex_hiz                      = winstate->tex_hiz,
-        .tex_dof_half                 = winstate->tex_dof_half,
         .tex_dof_far                  = winstate->tex_dof_far,
         .tex_dof_near                 = winstate->tex_dof_near,
         .tex_scene                    = winstate->tex_scene,
-        .tex_godray                   = winstate->tex_godray,
         .tex_hbao                     = winstate->tex_hbao,
         .tex_hbao_blur                = winstate->tex_hbao_blur,
         .tex_hbao_normal              = winstate->tex_hbao_normal,
+        .tex_gtao_depth               = winstate->tex_gtao_depth,
         .tex_contact_shadow           = winstate->tex_contact_shadow,
         .tex_ssr                      = winstate->tex_ssr,
         .tex_mlaa_edge_mask           = winstate->tex_mlaa_edge_mask,
@@ -357,9 +365,10 @@ static void QueueWindowFrameTexturesForRelease(WindowState* winstate)
         winstate->tex_bloom_downsample[i] = NULL;
         winstate->tex_bloom_upsample[i] = NULL;
     }
+    winstate->tex_gtao_depth = NULL;
     winstate->tex_depth = winstate->tex_hiz_depth = winstate->tex_color = winstate->tex_color_msaa
                         = winstate->tex_depth_msaa = winstate->tex_post = winstate->tex_hiz = winstate->tex_hbao 
-                        = winstate->tex_hbao_blur = winstate->tex_hbao_normal = winstate->tex_bloom_ping = winstate->tex_dof_half = winstate->tex_dof_far = winstate->tex_dof_near = winstate->tex_scene = winstate->tex_godray
+                        = winstate->tex_hbao_blur = winstate->tex_hbao_normal = winstate->tex_bloom_ping = winstate->tex_dof_far = winstate->tex_dof_near = winstate->tex_scene
                         = winstate->tex_contact_shadow = winstate->tex_ssr = winstate->tex_bloom_pong = winstate->tex_mlaa_edge_mask 
                         = winstate->tex_mlaa_edge_count = winstate->tex_mlaa_output = NULL;
     
@@ -736,13 +745,11 @@ static SDL_GPUColorTargetInfo MakeMainColorTarget(WindowState* winstate)
     target.store_op = SDL_GPU_STOREOP_STORE;
     target.clear_color.a = 0.0f; // alpha is particle coverage over the sky, see TonemapCompute.hlsl
     target.texture  = winstate->tex_color;
-    target.cycle    = true;
     if (g_RenderState.sceneSampleCount != SDL_GPU_SAMPLECOUNT_1 && winstate->tex_color_msaa)
     {
         target.texture = winstate->tex_color_msaa;
         target.store_op = SDL_GPU_STOREOP_RESOLVE;
         target.resolve_texture = winstate->tex_color;
-        target.cycle_resolve_texture = true;
     }
     return target;
 }
@@ -767,7 +774,7 @@ static SDL_GPUColorTargetInfo MakeLoadedTextureTarget(SDL_GPUTexture* texture) {
     return target;
 }
 
-SDL_GPUDepthStencilTargetInfo MakeDepthTarget(SDL_GPUTexture* texture, SDL_GPULoadOp loadOp, bool cycle) {
+SDL_GPUDepthStencilTargetInfo MakeDepthTarget(SDL_GPUTexture* texture, SDL_GPULoadOp loadOp) {
     SDL_GPUDepthStencilTargetInfo target;
     SDL_zero(target);
     target.clear_depth      = 1.0f; // standard-Z default (shadow maps); camera overrides to 0 (reversed-Z)
@@ -776,18 +783,17 @@ SDL_GPUDepthStencilTargetInfo MakeDepthTarget(SDL_GPUTexture* texture, SDL_GPULo
     target.stencil_load_op  = SDL_GPU_LOADOP_DONT_CARE;
     target.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     target.texture          = texture;
-    target.cycle            = cycle;
     return target;
 }
 
 static SDL_GPUDepthStencilTargetInfo MakeForwardDepthTarget(WindowState* winstate) {
     if (g_RenderState.sceneSampleCount != SDL_GPU_SAMPLECOUNT_1 && winstate->tex_depth_msaa) {
-        SDL_GPUDepthStencilTargetInfo target = MakeDepthTarget(winstate->tex_depth_msaa, SDL_GPU_LOADOP_CLEAR, true);
+        SDL_GPUDepthStencilTargetInfo target = MakeDepthTarget(winstate->tex_depth_msaa, SDL_GPU_LOADOP_CLEAR);
         target.store_op = SDL_GPU_STOREOP_DONT_CARE;
         target.clear_depth = 0.0f; // reversed-Z camera depth: far plane = 0
         return target;
     }
-    return MakeDepthTarget(winstate->tex_depth, SDL_GPU_LOADOP_LOAD, false);
+    return MakeDepthTarget(winstate->tex_depth, SDL_GPU_LOADOP_LOAD);
 }
 
 static void ApplyRuntimeGraphicsSettings(WindowState* winstate) {
@@ -821,7 +827,6 @@ static SDL_GPUColorTargetInfo MakeHiZDepthTarget(WindowState* winstate) {
     target.store_op = SDL_GPU_STOREOP_STORE;
     target.clear_color.r = 0.0f; // reversed-Z: empty/far depth = 0 (sky, HBAO and light-grid read this)
     target.texture = winstate->tex_hiz_depth;
-    target.cycle = true;
     return target;
 }
 
@@ -848,7 +853,6 @@ static void CullSceneLate(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x
 static SDL_GPUColorTargetInfo MakeHiZDepthLoadTarget(WindowState* winstate) {
     SDL_GPUColorTargetInfo target = MakeHiZDepthTarget(winstate);
     target.load_op = SDL_GPU_LOADOP_LOAD;
-    target.cycle = false;
     return target;
 }
 
@@ -1002,11 +1006,163 @@ static void WebAcquireAndPresent(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* back
 }
 #endif
 
+static void UploadSceneData(Scene* scene)
+{
+    if (scene->renderDataDirty || scene->skinnedSet.layoutDirty || scene->surfaceSet.layoutDirty)
+    {
+        UploadRenderSetStatics(&scene->skinnedSet, &scene->skinnedBuffers);
+        UploadRenderSetStatics(&scene->surfaceSet, &scene->surfaceBuffers);
+        scene->skinnedSet.layoutDirty = scene->surfaceSet.layoutDirty = 0;
+        scene->renderDataDirty = 0;
+    }
+    UploadRenderSetEntities(&scene->skinnedSet, &scene->skinnedBuffers);
+    UploadRenderSetEntities(&scene->surfaceSet, &scene->surfaceBuffers);
+
+    // foliage lives in its own scene, uploaded here so shadow and camera passes of this
+    // frame never cull a stale gpu copy with the current entity counts
+    Scene* foliageScene = Foliage_GetScene();
+    if (foliageScene && (foliageScene->renderDataDirty || foliageScene->surfaceSet.layoutDirty))
+    {
+        UploadRenderSetStatics(&foliageScene->surfaceSet, &foliageScene->surfaceBuffers);
+        UploadRenderSetEntities(&foliageScene->surfaceSet, &foliageScene->surfaceBuffers);
+        foliageScene->surfaceSet.layoutDirty = 0;
+        foliageScene->renderDataDirty = 0;
+    }
+}
+
+// Consume the previous frame's light-visibility readback if the GPU has finished it (non-blocking: if not
+// ready, keep last frame's data). This drives occlusion-based shadow culling without a pipeline stall.
+static void PollLightVisibility(void)
+{
+    if (g_LightVisFence && SDL_QueryGPUFence(g_GPUDevice, g_LightVisFence))
+    {
+        void* mapped = SDL_MapGPUTransferBuffer(g_GPUDevice, g_LightVisTransfer, false);
+        if (mapped)
+        {
+            MemCopy(g_LightVisiblePrev, mapped, sizeof(u32) * MAX_LIGHT_COUNT);
+            SDL_UnmapGPUTransferBuffer(g_GPUDevice, g_LightVisTransfer);
+            g_LightVisHasData = true;
+        }
+        SDL_ReleaseGPUFence(g_GPUDevice, g_LightVisFence);
+        g_LightVisFence = NULL;
+        g_LightVisPending = false;
+    }
+    g_LightVisibilityGate = g_LightVisHasData && g_RenderSettings.enableLocalLights &&
+                            g_RenderSettings.enableOcclusion && g_RenderSettings.enableLightOcclusionCulling;
+}
+
+// early cull against last frame's Hi-Z and the depth prepass of what survived
+static void RenderCullDepth(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, mat4x4 hiZViewProj, CullDrawFlags cullFlags,
+                            const SDL_GPUColorTargetInfo* colorTarget, const SDL_GPUDepthStencilTargetInfo* depthTarget)
+{
+    SDL_PushGPUDebugGroup(cmd, "cull_depth");
+    g_LateDrawsActive = false;
+    CullScene(cmd, planes, hiZViewProj, cullFlags);
+
+    // foliage is not merged into SceneManager::ActiveScene, so it is culled by hand here.
+    // RenderDepth/RenderSceneForward draw it as an extra pass alongside the main scene.
+    Scene* foliageScene = Foliage_GetScene();
+    if (foliageScene && foliageScene->surfaceSet.numGroups > 0)
+    {
+        DispatchCullDrawArgsCompute(cmd, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
+                                    planes, hiZViewProj, cullFlags, 1u, NULL);
+    }
+
+    RenderDepth(cmd, &(DepthPassContext){
+        .colorTarget       = colorTarget,
+        .depthTarget       = depthTarget,
+        .skinnedPipeline   = g_RenderState.skinned.depthPipeline,
+        .surfacePipeline   = g_RenderState.surface.depthPipeline,
+        .viewProj          = viewProj,
+        .cascadeIndex      = 0,
+        .flags             = DepthPassFlag_AlphaClip | DepthPassFlag_EnableLOD
+    });
+    SDL_PopGPUDebugGroup(cmd);
+}
+
+// Hi-Z of this frame's early prepass: the late cull tests against it, the next frame's early cull reuses it
+// (with this viewProj). Objects drawn late are missing from it, which only makes the next cull less strict.
+static void RenderHiZLateCull(SDL_GPUCommandBuffer* cmd, bool enableHiZ, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags cullFlags,
+                              const SDL_GPUDepthStencilTargetInfo* depthTarget)
+{
+    WindowState* winstate = &g_WindowState;
+    SDL_PushGPUDebugGroup(cmd, "hiz");
+    // the mip chain only feeds occlusion culling, the resolved depth the other passes read is already written
+    if (g_RenderSettings.enableOcclusion) DispatchHiZBuildCompute(cmd);
+    winstate->hiz_view_proj = viewProj;
+    winstate->hiz_valid = true;
+    if (enableHiZ)
+    {
+        SDL_PushGPUDebugGroup(cmd, "late_cull_depth");
+        CullDrawFlags lateFlags = (cullFlags & ~CullDrawFlag_OccludedOutput) | CullDrawFlag_EnableHiZ;
+        CullSceneLate(cmd, planes, viewProj, lateFlags);
+        g_LateDrawsActive = true;
+        SDL_GPUColorTargetInfo hiz_depth_load_target = MakeHiZDepthLoadTarget(winstate);
+        RenderDepth(cmd, &(DepthPassContext){
+            .colorTarget       = &hiz_depth_load_target,
+            .depthTarget       = depthTarget,
+            .skinnedPipeline   = g_RenderState.skinned.depthPipeline,
+            .surfacePipeline   = g_RenderState.surface.depthPipeline,
+            .viewProj          = viewProj,
+            .cascadeIndex      = 0,
+            .flags             = DepthPassFlag_AlphaClip | DepthPassFlag_EnableLOD | DepthPassFlag_Late
+        });
+        SDL_PopGPUDebugGroup(cmd);
+    }
+    SDL_PopGPUDebugGroup(cmd);
+}
+
+// AO + light clusters and the other passes that run off the prepass depth, before the forward shading
+static void RenderScreenSpace(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj, u32 width, u32 height)
+{
+    SDL_PushGPUDebugGroup(cmd, "screen_space");
+    Particles_Update(cmd, viewProj, true);
+    DispatchAOCompute(cmd, g_RenderSettings.enableAO, width, height);
+    DispatchContactShadowsCompute(cmd, g_RenderSettings.enableContactShadows, viewProj, width, height); // after AO, they share a target
+    DispatchSSRCompute(cmd, g_RenderSettings.enableSSR, viewProj, width, height); // reads last frame's tex_scene
+    // lights off: every cluster list stays empty
+    DispatchBuildLightGridCompute(cmd, width, height, g_RenderSettings.enableLocalLights ? g_RenderState.numLights : 0u);
+    SDL_PopGPUDebugGroup(cmd);
+}
+
+// Per-light visibility readback (one frame of latency) for shadow assignment.
+// The forward light-grid pass fills lightVisibilityBuffer. Only issue when the
+// previous readback has been consumed to avoid overwriting an in-flight transfer buffer.
+static bool ReadbackLightVisibility(SDL_GPUCommandBuffer* cmd)
+{
+    if (!g_RenderSettings.enableLocalLights || g_LightVisPending ||
+        g_RenderState.numLights == 0u || !g_RenderState.lightVisibilityBuffer)
+        return false;
+    SDL_PushGPUDebugGroup(cmd, "light_visibility");
+    SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
+    SDL_DownloadFromGPUBuffer(copyPass,
+        &(SDL_GPUBufferRegion){ .buffer = g_RenderState.lightVisibilityBuffer, .offset = 0, .size = sizeof(u32) * MAX_LIGHT_COUNT },
+        &(SDL_GPUTransferBufferLocation){ .transfer_buffer = g_LightVisTransfer, .offset = 0 });
+    SDL_EndGPUCopyPass(copyPass);
+    SDL_PopGPUDebugGroup(cmd);
+    return true;
+}
+
+// outlines, gizmos and the text demo on top of the anti aliased image, returns the finished frame
+static SDL_GPUTexture* RenderOverlays(SDL_GPUCommandBuffer* cmd, bool scene, mat4x4 viewProj, u32 width, u32 height,
+                                      const SDL_GPUDepthStencilTargetInfo* depthTarget)
+{
+    WindowState* winstate = &g_WindowState;
+    SDL_PushGPUDebugGroup(cmd, "overlays");
+    SDL_GPUTexture* finalTexture = DispatchMLAACompute(cmd, width, height) ? winstate->tex_mlaa_output : winstate->tex_post;
+    SDL_GPUColorTargetInfo target = MakeLoadedTextureTarget(finalTexture);
+    if (scene)
+        RenderOutline(cmd, &target, depthTarget, viewProj);
+    RenderGizmo(cmd, &target, viewProj);
+    RenderSlugDemo(cmd, &target, depthTarget, viewProj);
+    SDL_PopGPUDebugGroup(cmd);
+    return finalTexture;
+}
+
 void Render(void)
 {
     g_RenderFrameIndex++;
-    UpdateTimeOfDay(GetDeltaTime());
-    UpdateWeather(GetDeltaTime());
+    UpdateWeatherManager(GetDeltaTime());
     ReleaseQueuedResizeTextures(false);
     WindowState* winstate = &g_WindowState;
     ApplyRuntimeGraphicsSettings(winstate);
@@ -1059,9 +1215,9 @@ void Render(void)
     winstate->prev_height = screenH;
     SDL_GPUColorTargetInfo        color_target      = MakeMainColorTarget(winstate);
     SDL_GPUColorTargetInfo        color_load_target = MakeLoadedSceneColorTarget(winstate);
-    SDL_GPUDepthStencilTargetInfo depth_target      = MakeDepthTarget(winstate->tex_depth, SDL_GPU_LOADOP_CLEAR, true);
+    SDL_GPUDepthStencilTargetInfo depth_target      = MakeDepthTarget(winstate->tex_depth, SDL_GPU_LOADOP_CLEAR);
     depth_target.clear_depth = 0.0f; // reversed-Z camera depth: far plane = 0
-    SDL_GPUDepthStencilTargetInfo main_depth_target = MakeDepthTarget(winstate->tex_depth, SDL_GPU_LOADOP_LOAD, false);
+    SDL_GPUDepthStencilTargetInfo main_depth_target = MakeDepthTarget(winstate->tex_depth, SDL_GPU_LOADOP_LOAD);
     SDL_GPUDepthStencilTargetInfo forward_depth_target = MakeForwardDepthTarget(winstate);
     SDL_GPUColorTargetInfo        hiz_depth_target  = MakeHiZDepthTarget(winstate);
     // a gpu capture submits the passes in pieces, so they cannot share the swapchain command buffer
@@ -1079,53 +1235,14 @@ void Render(void)
     mat4x4 hiZViewProj = enableHiZ ? winstate->hiz_view_proj : viewProj;
     FrustumPlanes cameraFrustum = CreateFrustumPlanesRevZ(viewProj);
     g_Camera.frustumPlanes = cameraFrustum;
-    SDL_GPUTexture* finalTexture = winstate->tex_post;
-    SDL_GPUColorTargetInfo final_load_target = MakeLoadedTextureTarget(finalTexture);
     bool submitLightVisReadback = false;
     u32 tonemapTilesX = 0u;
     bool tonemapTileHeat = false;
     Scene* scene = GetActiveScene();
     if (scene)
     {
-        if (scene->renderDataDirty || scene->skinnedSet.layoutDirty || scene->surfaceSet.layoutDirty)
-        {
-            UploadRenderSetStatics(&scene->skinnedSet, &scene->skinnedBuffers);
-            UploadRenderSetStatics(&scene->surfaceSet, &scene->surfaceBuffers);
-            scene->skinnedSet.layoutDirty = scene->surfaceSet.layoutDirty = 0;
-            scene->renderDataDirty = 0;
-        }
-        UploadRenderSetEntities(&scene->skinnedSet, &scene->skinnedBuffers);
-        UploadRenderSetEntities(&scene->surfaceSet, &scene->surfaceBuffers);
-
-        // foliage lives in its own scene, uploaded here so shadow and camera passes of this
-        // frame never cull a stale gpu copy with the current entity counts
-        Scene* foliageScene = Foliage_GetScene();
-        if (foliageScene && (foliageScene->renderDataDirty || foliageScene->surfaceSet.layoutDirty))
-        {
-            UploadRenderSetStatics(&foliageScene->surfaceSet, &foliageScene->surfaceBuffers);
-            UploadRenderSetEntities(&foliageScene->surfaceSet, &foliageScene->surfaceBuffers);
-            foliageScene->surfaceSet.layoutDirty = 0;
-            foliageScene->renderDataDirty = 0;
-        }
-
-        // Consume the previous frame's light-visibility readback if the GPU has
-        // finished it (non-blocking: if not ready, keep last frame's data). This
-        // drives occlusion-based shadow culling without a pipeline stall.
-        if (g_LightVisFence && SDL_QueryGPUFence(g_GPUDevice, g_LightVisFence))
-        {
-            void* mapped = SDL_MapGPUTransferBuffer(g_GPUDevice, g_LightVisTransfer, false);
-            if (mapped)
-            {
-                MemCopy(g_LightVisiblePrev, mapped, sizeof(u32) * MAX_LIGHT_COUNT);
-                SDL_UnmapGPUTransferBuffer(g_GPUDevice, g_LightVisTransfer);
-                g_LightVisHasData = true;
-            }
-            SDL_ReleaseGPUFence(g_GPUDevice, g_LightVisFence);
-            g_LightVisFence = NULL;
-            g_LightVisPending = false;
-        }
-        g_LightVisibilityGate = g_LightVisHasData && g_RenderSettings.enableLocalLights &&
-                                g_RenderSettings.enableOcclusion && g_RenderSettings.enableLightOcclusionCulling;
+        UploadSceneData(scene);
+        PollLightVisibility();
 
         UpdateLightShadows();
         UploadLightBuffer();
@@ -1137,16 +1254,9 @@ void Render(void)
         // DispatchAnimationCompute(passCmd, &scene->skinnedSet, &scene->skinnedBuffers, &scene->animSystem);
         
 
-        SDL_PushGPUDebugGroup(passCmd, "local_shadows");
-        if (g_RenderSettings.enableLocalLights) {
-            RenderShadows(passCmd);
-        }
-
-        SDL_PopGPUDebugGroup(passCmd);
+        RenderShadows(passCmd);
         ProfilerGpuSplit(&passCmd, GpuZone_LocalShadows);
-        SDL_PushGPUDebugGroup(passCmd, "cascade_shadows");
         ShadowCascadeData shadowCascades = CascadedShadowmaps(passCmd);
-        SDL_PopGPUDebugGroup(passCmd);
         ProfilerGpuSplit(&passCmd, GpuZone_CascadeShadows);
         // the forward ambient (and the probe captures) read this frame's sky
 #ifndef IS_MOBILE
@@ -1161,76 +1271,22 @@ void Render(void)
         // matrix the depth pyramid was rendered with (last frame). With occlusion off, hiZViewProj
         // falls back to the *current* viewProj, which would not match last frame's depth texture and
         // would produce flicker, so the flag must be gated on enableHiZ rather than hardcoded on.
-        SDL_PushGPUDebugGroup(passCmd, "cull_depth");
         CullDrawFlags cullFlags = CullDrawFlag_None;
         // two phase occlusion: the early cull also lists what last frame's Hi-Z hid, the late cull below re-tests it
         if (enableHiZ) cullFlags |= CullDrawFlag_EnableHiZ | CullDrawFlag_OccludedOutput;
-        g_LateDrawsActive = false;
-        CullScene(passCmd, cameraFrustum, hiZViewProj, cullFlags);
-
-        // foliage is not merged into SceneManager::ActiveScene, so it is culled by hand here.
-        // RenderDepth/RenderSceneForward draw it as an extra pass alongside the main scene.
-        if (foliageScene && foliageScene->surfaceSet.numGroups > 0)
-        {
-            DispatchCullDrawArgsCompute(passCmd, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
-                                        cameraFrustum, hiZViewProj, cullFlags, 1u, NULL);
-        }
-
-        RenderDepth(passCmd, &(DepthPassContext){
-            .colorTarget       = &hiz_depth_target,
-            .depthTarget       = &depth_target,
-            .skinnedPipeline   = g_RenderState.skinned.depthPipeline,
-            .surfacePipeline   = g_RenderState.surface.depthPipeline,
-            .viewProj          = viewProj,
-            .cascadeIndex      = 0,
-            .flags             = DepthPassFlag_AlphaClip | DepthPassFlag_EnableLOD
-        });
-        SDL_PopGPUDebugGroup(passCmd);
+        RenderCullDepth(passCmd, cameraFrustum, viewProj, hiZViewProj, cullFlags, &hiz_depth_target, &depth_target);
         ProfilerGpuSplit(&passCmd, GpuZone_CullDepth);
 
-        // Hi-Z of this frame's early prepass: the late cull tests against it, the next frame's early cull reuses it
-        // (with this viewProj). Objects drawn late are missing from it, which only makes the next cull less strict.
-        SDL_PushGPUDebugGroup(passCmd, "hiz");
-        // the mip chain only feeds occlusion culling, the resolved depth the other passes read is already written
-        if (g_RenderSettings.enableOcclusion) DispatchHiZBuildCompute(passCmd);
-        winstate->hiz_view_proj = viewProj;
-        winstate->hiz_valid = true;
-        if (enableHiZ)
-        {
-            SDL_PushGPUDebugGroup(passCmd, "late_cull_depth");
-            CullDrawFlags lateFlags = (cullFlags & ~CullDrawFlag_OccludedOutput) | CullDrawFlag_EnableHiZ;
-            CullSceneLate(passCmd, cameraFrustum, viewProj, lateFlags);
-            g_LateDrawsActive = true;
-            SDL_GPUColorTargetInfo        hiz_depth_load_target = MakeHiZDepthLoadTarget(winstate);
-            RenderDepth(passCmd, &(DepthPassContext){
-                .colorTarget       = &hiz_depth_load_target,
-                .depthTarget       = &main_depth_target,
-                .skinnedPipeline   = g_RenderState.skinned.depthPipeline,
-                .surfacePipeline   = g_RenderState.surface.depthPipeline,
-                .viewProj          = viewProj,
-                .cascadeIndex      = 0,
-                .flags             = DepthPassFlag_AlphaClip | DepthPassFlag_EnableLOD | DepthPassFlag_Late
-            });
-            SDL_PopGPUDebugGroup(passCmd);
-        }
-        SDL_PopGPUDebugGroup(passCmd);
+        RenderHiZLateCull(passCmd, enableHiZ, cameraFrustum, viewProj, cullFlags, &main_depth_target);
         ProfilerGpuSplit(&passCmd, GpuZone_HiZ);
+
         // Clustered forward: AO + light clusters run off the prepass depth, then a single
         // forward opaque pass shades everything into tex_color. The fog reads the same clusters.
-        bool forwardLocalLights = g_RenderSettings.enableLocalLights;
-        tonemapTilesX = forwardLocalLights ? 1u : 0u; // the tonemap heat debug only checks for non zero
-        tonemapTileHeat = forwardLocalLights;
-
-        SDL_PushGPUDebugGroup(passCmd, "screen_space");
+        tonemapTilesX = g_RenderSettings.enableLocalLights ? 1u : 0u; // the tonemap heat debug only checks for non zero
+        tonemapTileHeat = g_RenderSettings.enableLocalLights;
         DispatchReconstructNormalCompute(passCmd, viewProj, renderW, renderH);
         ProfilerGpuSplit(&passCmd, GpuZone_Normals);
-        Particles_Update(passCmd, viewProj, true);
-        DispatchHBAOCompute(passCmd, g_RenderSettings.enableHBAO, renderW, renderH);
-        DispatchContactShadowsCompute(passCmd, g_RenderSettings.enableContactShadows, viewProj, renderW, renderH);
-        DispatchSSRCompute(passCmd, g_RenderSettings.enableSSR, viewProj, renderW, renderH); // reads last frame's tex_scene
-        // lights off: every cluster list stays empty
-        DispatchBuildLightGridCompute(passCmd, renderW, renderH, forwardLocalLights ? g_RenderState.numLights : 0u);
-        SDL_PopGPUDebugGroup(passCmd);
+        RenderScreenSpace(passCmd, viewProj, renderW, renderH);
         ProfilerGpuSplit(&passCmd, GpuZone_ScreenSpace);
         RenderSceneForward(&passCmd, &(ScenePassContext){
             .colorTargets    = &color_target,
@@ -1240,27 +1296,9 @@ void Render(void)
             .viewProj        = viewProj
         }, renderW, renderH, 0u, 0u); // the forward shaders find their light cluster from uv and view depth
         ProfilerGpuSplit(&passCmd, GpuZone_Particles);
-        SDL_PushGPUDebugGroup(passCmd, "grass_depth");
         SDL_GPUColorTargetInfo grass_depth_target = MakeHiZDepthLoadTarget(winstate);
         tRenderGrassDepth(passCmd, &grass_depth_target, &main_depth_target);
-        SDL_PopGPUDebugGroup(passCmd);
-        SDL_PushGPUDebugGroup(passCmd, "light_visibility");
-
-        // Per-light visibility readback (one frame of latency) for shadow assignment.
-        // The forward light-grid pass fills lightVisibilityBuffer. Only issue when the
-        // previous readback has been consumed to avoid overwriting an in-flight transfer buffer.
-        if (g_RenderSettings.enableLocalLights && !g_LightVisPending &&
-            g_RenderState.numLights > 0u && g_RenderState.lightVisibilityBuffer)
-        {
-            SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(passCmd);
-            SDL_DownloadFromGPUBuffer(copyPass,
-                &(SDL_GPUBufferRegion){ .buffer = g_RenderState.lightVisibilityBuffer, .offset = 0, .size = sizeof(u32) * MAX_LIGHT_COUNT },
-                &(SDL_GPUTransferBufferLocation){ .transfer_buffer = g_LightVisTransfer, .offset = 0 });
-            SDL_EndGPUCopyPass(copyPass);
-            submitLightVisReadback = true;
-        }
-
-        SDL_PopGPUDebugGroup(passCmd);
+        submitLightVisReadback = ReadbackLightVisibility(passCmd);
     }
 
     if (!scene) Particles_Update(passCmd, viewProj, false);
@@ -1268,54 +1306,26 @@ void Render(void)
 #if CULL_DEBUG_AABBS
     RenderLines(passCmd, &color_load_target, &main_depth_target, viewProj);
 #endif
-    // nested debug groups so GPU traces split postfx per pass
     // froxel fog needs this frame's shadow maps and light buffer, both only exist with a scene
-    SDL_PushGPUDebugGroup(passCmd, "volumetric_fog");
     bool volumetricFog = scene && DispatchVolumetricFogCompute(passCmd, viewProj);
     if (!scene) g_WindowState.froxel_history_valid = false;
-    SDL_PopGPUDebugGroup(passCmd);
     ProfilerGpuSplit(&passCmd, GpuZone_Fog);
-    SDL_PushGPUDebugGroup(passCmd, "sky_composite");
     DispatchSkyCompositeCompute(passCmd, renderW, renderH, viewProj); // before bloom and auto exposure so both see the sky
     // tex_scene now holds this frame, next frame's reflections reproject into it
     winstate->ssr_prev_view_proj = viewProj;
     winstate->ssr_history_valid  = true;
-    SDL_PopGPUDebugGroup(passCmd);
     ProfilerGpuSplit(&passCmd, GpuZone_Sky);
-    SDL_PushGPUDebugGroup(passCmd, "post_spd");
     DispatchAutoExposureAdaptCompute(passCmd, renderW, renderH);       // exposure from last frame's luminance, this frame's dof focus
     DispatchPostSPDCompute(passCmd, renderW, renderH);                 // one scene read: bloom mips, luminance sums, dof half res
-    SDL_PopGPUDebugGroup(passCmd);
-    SDL_PushGPUDebugGroup(passCmd, "bloom_upsample");
     DispatchBloomUpsampleCompute(passCmd);
-    SDL_PopGPUDebugGroup(passCmd);
-    SDL_PushGPUDebugGroup(passCmd, "dof_gather");
-    DispatchDOFCompute(passCmd);
-    SDL_PopGPUDebugGroup(passCmd);
+    DispatchDOFCompute(passCmd);                                       // after the upsample, the far layer reuses a bloom mip
     ProfilerGpuSplit(&passCmd, GpuZone_PostSPD);
-    SDL_PushGPUDebugGroup(passCmd, "godrays_tonemap");
     // the froxel fog already has shadowed sun shafts, the screen space god rays are its fallback
     bool godRays = !volumetricFog && DispatchGodRaysCompute(passCmd, viewProj);
     DispatchTonemapCompute(passCmd, renderW, renderH, viewProj, tonemapTilesX, tonemapTileHeat, godRays, volumetricFog);
     SDL_PopGPUDebugGroup(passCmd);
-
-    SDL_PopGPUDebugGroup(passCmd);
     ProfilerGpuSplit(&passCmd, GpuZone_PostFX);
-    SDL_PushGPUDebugGroup(passCmd, "overlays");
-
-    if (g_RenderSettings.enableMLAA && winstate->tex_mlaa_output)
-    {
-        DispatchMLAACompute(passCmd, renderW, renderH, g_RenderSettings.mlaaThreshold, g_RenderSettings.showMLAAEdges);
-        finalTexture = winstate->tex_mlaa_output;
-        final_load_target = MakeLoadedTextureTarget(finalTexture);
-    }
-
-    if (scene)
-        RenderOutline(passCmd, &final_load_target, &main_depth_target, viewProj);
-
-    RenderGizmo(passCmd, &final_load_target, viewProj);
-    RenderSlugDemo(passCmd, &final_load_target, &main_depth_target, viewProj);
-    SDL_PopGPUDebugGroup(passCmd);
+    SDL_GPUTexture* finalTexture = RenderOverlays(passCmd, scene != NULL, viewProj, renderW, renderH, &main_depth_target);
     g_RenderFinalTexture = finalTexture;
     if (passCmd != cmd)
     {

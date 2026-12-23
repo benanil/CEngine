@@ -154,6 +154,30 @@ purefn v128f Perlin2(Vec2W position, v128u seed) {
     return Interpolate2W(value1, value2, value3, value4, Fade2W(fractPosition));
 }
 
+// random value in [0, 1) from a hash, its top bits become the mantissa of [1, 2)
+purefn v128f VCALL HashToF01(v128u h) {
+    return VecSub(VeciBitcastF32(VeciOr(VeciSrl32(h, 9), VeciSet1(0x3f800000u))), VecOne());
+}
+
+// value noise in [0, 1], cubic smoothing: cheaper and more edged than Perlin2
+purefn v128f Value2(Vec2W position, v128u seed) {
+    Vec2W floorPosition = Floor2W(position);
+    Vec2W f = Vec2WSub(position, floorPosition);
+    iVec2W c = ToiVec2W(floorPosition);
+
+    v128u hx0 = HashPartial(HashKey(c.x), seed);
+    v128u hx1 = HashPartial(HashKey(VeciAddi(c.x, 1)), seed);
+    v128u ky0 = HashKey(c.y);
+    v128u ky1 = HashKey(VeciAddi(c.y, 1));
+
+    Vec2W t = {
+        VecMul(VecMul(f.x, f.x), VecSub(VecSet1(3.0f), VecMulf(f.x, 2.0f))),
+        VecMul(VecMul(f.y, f.y), VecSub(VecSet1(3.0f), VecMulf(f.y, 2.0f)))
+    };
+    return Interpolate2W(HashToF01(HashFinish(hx0, ky0)), HashToF01(HashFinish(hx1, ky0)),
+                         HashToF01(HashFinish(hx0, ky1)), HashToF01(HashFinish(hx1, ky1)), t);
+}
+
 purefn v128f Perlin1(v128f position, v128u seed) {
     v128f floorPosition = VecFloor(position);
     v128f t = VecSub(position, floorPosition);

@@ -33,6 +33,9 @@ float Noise(float2 uv)
     return lerp(lerp(lb, rb, f.x), lerp(lt, rt, f.x), f.y);
 }
 
+#if defined(IS_MOBILE) || defined(IS_WEB)
+    #define perlin2D(uv, seed)  (Noise((uv)) * 2.0 - 1.0f)
+#else
 uint hashKey(uint c)
 {
     uint k = c * 0x27d4eb2fu;
@@ -91,3 +94,4 @@ float perlin2D(float2 position, uint seed)
     float2 f = fade2D(fractPos);
     return lerp(lerp(v00, v10, f.x), lerp(v01, v11, f.x), f.y);
 }
+#endif

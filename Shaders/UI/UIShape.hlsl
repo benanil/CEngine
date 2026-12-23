@@ -11,6 +11,7 @@ struct VSOutput
     nointerpolation uint borderColor : COLOR1;
     nointerpolation uint shape       : TEXCOORD3;
     nointerpolation float4 clip      : TEXCOORD4;
+    nointerpolation uint color2      : COLOR2;
 };
 
 cbuffer ui_params : register(b0, space1)
@@ -29,6 +30,51 @@ float EvaluateSdf(float2 p, float2 halfSize, float radius)
     float outsideDist = length(max(d, 0.0f));
     float insideDist = min(max(d.x, d.y), 0.0f);
     return outsideDist + insideDist - radius;
+}
+
+// smooth value noise, in ui units relative to the shape so it does not swim when a panel moves
+float Hash21(float2 p)
+{
+    uint2 q = uint2(int2(p) + 32768);
+    uint n = q.x * 1597334673u ^ q.y * 3812015801u;
+    n = n * (n ^ (n >> 15));
+    return float(n >> 8) * (1.0f / 16777215.0f);
+}
+
+float ValueNoise(float2 p)
+{
+    float2 cell = floor(p);
+    float2 f = p - cell;
+    f = f * f * (3.0f - 2.0f * f);
+    return lerp(lerp(Hash21(cell), Hash21(cell + float2(1.0f, 0.0f)), f.x),
+                lerp(Hash21(cell + float2(0.0f, 1.0f)), Hash21(cell + 1.0f), f.x), f.y);
+}
+
+// effect bits are UIEffectBits of Include/UIRenderer.h
+float4 ApplyEffect(uint effect, float4 fill, float4 bottom, float2 local, float2 halfSize, float sd)
+{
+    float fromTop = local.y + halfSize.y;
+    float fromBottom = halfSize.y - local.y;
+    if (effect & 1u) fill = lerp(fill, bottom, saturate(fromTop / max(halfSize.y * 2.0f, 1.0f)));
+    if (effect & 4u) // wood grain
+    {
+        float warp = ValueNoise(local * float2(0.012f, 0.06f));
+        float grain = sin(local.y * 0.42f + warp * 11.0f);
+        float fiber = ValueNoise(local * float2(0.06f, 0.7f));
+        fill.rgb *= 1.0f + grain * 0.055f + (fiber - 0.5f) * 0.13f;
+    }
+    if (effect & 8u) // paper
+        fill.rgb *= 1.0f + (ValueNoise(local * 0.45f) - 0.5f) * 0.08f + (ValueNoise(local * 0.035f) - 0.5f) * 0.11f;
+    if (effect & 32u) // gloss
+        fill.rgb += 0.13f * saturate(-local.y / max(halfSize.y, 1.0f) * 3.0f);
+    if (effect & 2u) // bevel
+    {
+        fill.rgb += 0.16f * saturate(1.0f - fromTop / 6.0f);
+        fill.rgb *= 1.0f - 0.35f * saturate(1.0f - fromBottom / 7.0f);
+    }
+    if (effect & 16u) // inset
+        fill.rgb *= (1.0f - 0.38f * saturate(1.0f - fromTop / 11.0f)) * (1.0f - 0.22f * saturate(1.0f + sd / 7.0f));
+    return float4(saturate(fill.rgb), fill.a);
 }
 
 VSOutput vert(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
@@ -54,6 +100,7 @@ VSOutput vert(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
     o.params = shape.params;
     o.color = shape.color;
     o.borderColor = shape.borderColor;
+    o.color2 = shape.color2;
     o.shape = shape.shape;
     // clip rects are in ui units, SV_Position is in swapchain pixels, ui_screen_scale.z is the dpi scale.
     // scaled here: the web build binds the cbuffer to the vertex stage only
@@ -90,6 +137,8 @@ float4 frag(VSOutput input) : SV_Target0
     // Unpack colors
     float4 fill   = UnpackColor4Uint(input.color);
     float4 stroke = UnpackColor4Uint(input.borderColor);
+    uint effect = uint(input.params.w);
+    if (effect != 0u) fill = ApplyEffect(effect, fill, UnpackColor4Uint(input.color2), input.local, input.halfSize, sd);
     // Mix border and background branchlessly
     // If border == 0, innerCoverage is forced to 1.0, yielding pure 'fill'
     float4 color = lerp(stroke, fill, innerCoverage);

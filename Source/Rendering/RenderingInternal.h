@@ -7,6 +7,7 @@
 #include "Include/Camera.h"
 #include "Include/RenderSet.h"
 #include "Include/Scene.h"
+#include "WeatherManager.h"
 
 typedef struct ShadowCascadeData_
 {
@@ -103,6 +104,9 @@ typedef enum ComputePipeline_
     Compute_AutoExposureAdapt,
     Compute_HBAO,
     Compute_HBAOBlur,
+    Compute_GTAOPrefilter,
+    Compute_GTAOMain,
+    Compute_GTAODenoise,
     Compute_ContactShadows,
     Compute_SSR,
     Compute_SkyEnvironment,
@@ -141,11 +145,6 @@ void InitRenderPipelines(void);
 void DestroyRenderPipelines(void);
 
 ShadowCascadeData GetShadowCascades(void);
-// direction used for lighting and shadows, the sun by day and the moon by night. never drops far below the
-// horizon so the shading does not invert
-float3 GetRenderSunDirection(void);
-// rgb scales the direct light (sun or moon, dimmed by the weather), w scales the ambient light
-void GetRenderSunLight(f32 outColor[4]);
 // per vertex lighting of grass and particles, vertex uniform slot 1. matches Shaders/VertexLighting.hlsl
 #define VERTEX_LIGHT_COUNT 16u
 typedef struct VertexLighting_
@@ -159,24 +158,11 @@ typedef struct VertexLighting_
 } VertexLighting;
 // sun or moon plus the local lights closest to the camera
 void GetVertexLighting(VertexLighting* out);
-// 0 night, 1 day, continuous over twilight
-f32 GetDayFactor(void);
 // sky image based lighting is on: the setting, never on mobile builds (the shaders compile it out)
 bool SkyLightingActive(void);
 // uAmbientFill of the forward and vertex shaders. flatColor * the day ambient is the whole diffuse ambient
 // while sky lighting is off (the look before it), the night fill comes on top. boost scales both
 void GetAmbientFill(f32 out[4], const f32 flatColor[3], f32 boost);
-// fog constants shared by the sky composite and tonemap passes. weather: x cloud coverage, y fogginess
-void GetFogParams(f32 colorDensity[4], f32 params[4], f32 weather[4]);
-// advances the weather cycle, call once per frame
-void UpdateWeather(f32 deltaTime);
-// true sun direction (toward the sun) for the sky, god rays and fog tint, goes below the horizon at night
-float3 GetSkySunDirection(void);
-// hour angle in radians, 0 sunrise, pi/2 noon, drives the galaxy rotation
-f32 GetSkyHourAngle(void);
-// advances g_RenderSettings.timeOfDay by the frame time, call once per frame
-void UpdateTimeOfDay(f32 deltaTime);
-
 void DispatchCullDrawArgsCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet,
                                  RenderSetBuffers* buffers,
                                  DrawBuffers*      drawBuffers,
@@ -200,7 +186,7 @@ void DispatchCullDrawArgsLate(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet,
 extern bool g_LateDrawsActive;
 
 void DispatchHiZBuildCompute(SDL_GPUCommandBuffer* cmd);
-void DispatchHBAOCompute(SDL_GPUCommandBuffer* cmd, bool enabled, u32 width, u32 height);
+void DispatchAOCompute(SDL_GPUCommandBuffer* cmd, bool enabled, u32 width, u32 height);
 void DispatchContactShadowsCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4x4 viewProj, u32 width, u32 height);
 // half res reflections into tex_ssr from last frame's tex_scene. run after the normal reconstruct, before the forward pass
 void DispatchSSRCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4x4 viewProj, u32 width, u32 height);
@@ -209,9 +195,8 @@ void DispatchSSRCompute(SDL_GPUCommandBuffer* cmd, bool enabled, mat4x4 viewProj
 void DispatchSkyEnvironmentCompute(SDL_GPUCommandBuffer* cmd);
 // GGX prefilter (Hammersley importance samples) of g_RenderState.envFilterSource into every mip of
 // environment's layer, and its cosine convolution into irradiance's layer. the sky and the probes
-// write their unfiltered equirect + box mips into envFilterSource first. cycle: only for textures
-// whose other layers do not matter (the sky's)
-void FilterEnvironment(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* environment, SDL_GPUTexture* irradiance, u32 layer, bool cycle);
+// write their unfiltered equirect + box mips into envFilterSource first.
+void FilterEnvironment(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* environment, SDL_GPUTexture* irradiance, u32 layer);
 
 // ReflectionProbes.c. true while a probe face renders: the forward pass binds neutral screen space
 // textures, flags the shaders (no light clusters, SSR or probes) and skips grass and particles
@@ -236,17 +221,17 @@ void DispatchAutoExposureAdaptCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 
 // one SPD pass over tex_scene: bloom downsample chain, luminance sums, dof half res prefilter
 void DispatchPostSPDCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
 void DispatchBloomUpsampleCompute(SDL_GPUCommandBuffer* cmd);
-// dof half res gather into tex_dof_far / tex_dof_near (tile maxima come from PostSPD), composited by the tonemap
+// dof half res gather into the far layer (see tex_dof_far) / tex_dof_near (tile maxima come from PostSPD), composited by the tonemap
 void DispatchDOFCompute(SDL_GPUCommandBuffer* cmd);
 // shades the sky and particle coverage into tex_scene, run before bloom and auto exposure
 void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj);
-// half res god ray march into tex_godray, false when skipped (the tonemap then adds nothing)
+// half res god ray march into tex_hbao (the AO scratch, free by then), false when skipped (the tonemap then adds nothing)
 bool DispatchGodRaysCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj);
 // froxel volumetric fog: inject (density, shadowed sun and local light scattering, temporal blend) then integrate.
 // run after the shadows and the light buffer are up to date. false when skipped, the tonemap then uses the analytic fog
 bool DispatchVolumetricFogCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj);
 void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj, u32 tilesX, bool tileHeatEnabled, bool godRaysReady, bool volumetricReady);
-void DispatchMLAACompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, f32 threshold, bool showEdges);
+bool DispatchMLAACompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height); // false: off, keep tex_post
 void DispatchAnimationCompute(SDL_GPUCommandBuffer* cmd, RenderSet* renderSet, RenderSetBuffers* buffers, AnimationSystem* anims);
 
 // compute particles, implemented in Particles.c. public emit api is Include/Particles.h
@@ -271,7 +256,7 @@ void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 vi
 void RenderTerrainTrianglesDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipeline,
                                  mat4x4 viewProj, SDL_GPUBuffer* drawArgs, u32 drawArgsOffset, u32 drawCount);
 
-SDL_GPUDepthStencilTargetInfo MakeDepthTarget(SDL_GPUTexture* texture, SDL_GPULoadOp loadOp, bool cycle);
+SDL_GPUDepthStencilTargetInfo MakeDepthTarget(SDL_GPUTexture* texture, SDL_GPULoadOp loadOp);
 void UploadShadowCascadeBuffer(const ShadowCascadeData* cascades);
 void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_MATRIX_COUNT], const bool updateCascades[SHADOW_MATRIX_COUNT]);
 void UpdateLightShadows(void);

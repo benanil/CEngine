@@ -74,6 +74,7 @@ typedef enum HarvestTarget_
     HarvestTarget_Terrain,
     HarvestTarget_Pickup, // taken by hand, tools pass it by (Pickups.c)
     HarvestTarget_Deadwood, // a fallen log or driftwood, an axe breaks it into logs
+    HarvestTarget_Cactus,   // any tool bursts it into pieces
     HarvestTarget_Count
 } HarvestTarget;
 

@@ -25,6 +25,9 @@ static UIBatch              g_UIBatchStorage[UI_MAX_BATCHES];
 static u8                   g_UILayoutMemory[16u * 1024u * 1024u];
 static char                 g_UIFrameStringMemory[128u * 1024u];
 static Arena                g_UIFrameStringArena;
+static s16                  g_UIFadeMinZ, g_UIFadeMaxZ;
+static f32                  g_UIFadeAlpha = 1.0f; // UISetLayerFade
+static f32                  g_UIAlpha = 1.0f;     // of the command being rendered
 
 void UIRecordTextBatches(u32 firstBatch, u32 batchCount)
 {
@@ -173,17 +176,52 @@ Clay_Color UIPanelColor(void)
     return UIGetClayColor(UIColor_TextBoxBG);
 }
 
+void UISetLayerFade(s16 minZ, s16 maxZ, f32 alpha)
+{
+    g_UIFadeMinZ = minZ;
+    g_UIFadeMaxZ = maxZ;
+    g_UIFadeAlpha = Saturatef32(alpha);
+}
+
+static u32 UIFadeColor(u32 color)
+{
+    u32 alpha = (u32)((f32)(color >> 24) * g_UIAlpha + 0.5f);
+    return (color & 0x00FFFFFFu) | (alpha << 24);
+}
+
+static f32 UICommandRadius(Clay_CornerRadius r)
+{
+    return Maxf32(Maxf32(r.topLeft, r.topRight), Maxf32(r.bottomLeft, r.bottomRight));
+}
+
 static void UIRenderLayoutRectangle(const Clay_RenderCommand* command)
 {
     const Clay_RectangleRenderData* data = &command->renderData.rectangle;
-    f32 radius = Maxf32(Maxf32(data->cornerRadius.topLeft, data->cornerRadius.topRight), Maxf32(data->cornerRadius.bottomLeft, data->cornerRadius.bottomRight));
-    UIPushRoundedRect((float2){ command->boundingBox.x, command->boundingBox.y }, (float2){ command->boundingBox.width, command->boundingBox.height }, radius, UIPackClayColor(data->backgroundColor));
+    const UIStyle* style = (const UIStyle*)command->userData;
+    f32 radius = UICommandRadius(data->cornerRadius);
+    f32 grow = style ? style->grow : 0.0f;
+    float2 pos = { command->boundingBox.x - grow, command->boundingBox.y - grow };
+    float2 size = { command->boundingBox.width + grow * 2.0f, command->boundingBox.height + grow * 2.0f };
+    u32 color = UIFadeColor(UIPackClayColor(data->backgroundColor));
+
+    if (style && (style->shadowColor >> 24))
+    {
+        u32 shadow = UIFadeColor(style->shadowColor);
+        if (UIPushRoundedRect((float2){ pos.x, pos.y + style->shadowOffset }, size, radius, shadow))
+            g_UIRenderer.shapes[g_UIRenderer.count - 1u].params[2] = Maxf32(style->shadowSoftness, 1.0f);
+    }
+    if (!UIPushRoundedRect(pos, size, radius, color) || !style) return;
+
+    UIShape* shape = &g_UIRenderer.shapes[g_UIRenderer.count - 1u];
+    shape->params[3] = (f32)style->effect;
+    shape->color2 = UIFadeColor(style->color2);
 }
 
 static void UIRenderLayoutBorder(const Clay_RenderCommand* command)
 {
     const Clay_BorderRenderData* data = &command->renderData.border;
-    f32 radius = Maxf32(Maxf32(data->cornerRadius.topLeft, data->cornerRadius.topRight), Maxf32(data->cornerRadius.bottomLeft, data->cornerRadius.bottomRight));
+    const UIStyle* style = (const UIStyle*)command->userData;
+    f32 radius = UICommandRadius(data->cornerRadius);
     f32 width = Maxf32(Maxf32((f32)data->width.left, (f32)data->width.right), Maxf32((f32)data->width.top, (f32)data->width.bottom));
     if (width <= 0.0f) return;
 
@@ -195,17 +233,25 @@ static void UIRenderLayoutBorder(const Clay_RenderCommand* command)
         return;
     }
 
-    UIPushRoundedRect((float2){ command->boundingBox.x, command->boundingBox.y }, (float2){ command->boundingBox.width, command->boundingBox.height }, radius, 0u);
-    UIPushBorder(width, UIPackClayColor(data->color));
+    f32 grow = style ? style->grow : 0.0f;
+    UIPushRoundedRect((float2){ command->boundingBox.x - grow, command->boundingBox.y - grow },
+                      (float2){ command->boundingBox.width + grow * 2.0f, command->boundingBox.height + grow * 2.0f }, radius, 0u);
+    UIPushBorder(width, UIFadeColor(UIPackClayColor(data->color)));
 }
 
 static void UIRenderLayoutText(const Clay_RenderCommand* command)
 {
     const Clay_TextRenderData* data = &command->renderData.text;
+    const UIStyle* style = (const UIStyle*)command->userData;
     Clay_StringSlice text = data->stringContents;
     SlugFont* font = SlugGetDemoFont();
     u32 firstBatch = font->numBatches;
-    SlugAppendText2DN(NULL, text.chars, (u32)Maxs32(text.length, 0), (float2){ command->boundingBox.x, command->boundingBox.y }, (f32)Maxu32(data->fontSize, 1u), UIPackClayColor(data->textColor));
+    float2 pos = { command->boundingBox.x, command->boundingBox.y };
+    f32 size = (f32)Maxu32(data->fontSize, 1u);
+    u32 length = (u32)Maxs32(text.length, 0);
+    if (style && (style->shadowColor >> 24))
+        SlugAppendText2DN(NULL, text.chars, length, (float2){ pos.x, pos.y + style->shadowOffset }, size, UIFadeColor(style->shadowColor));
+    SlugAppendText2DN(NULL, text.chars, length, pos, size, UIFadeColor(UIPackClayColor(data->textColor)));
     UIRecordTextBatches(firstBatch, font->numBatches - firstBatch);
 }
 
@@ -323,7 +369,9 @@ static void UIRenderLayoutImage(const Clay_RenderCommand* command)
     out->uv[2] = image->uv[2] != 0.0f ? image->uv[2] : 1.0f;
     out->uv[3] = image->uv[3] != 0.0f ? image->uv[3] : 1.0f;
     MemCopy(out->clip, g_UI.clipRect, sizeof(out->clip));
-    out->tintColor = UIPackClayColor(data->backgroundColor);
+    u32 tint = UIPackClayColor(data->backgroundColor);
+    if (g_UIAlpha < 1.0f) tint = UIFadeColor((tint >> 24) ? tint : 0xFFFFFFFFu); // alpha 0 means no tint
+    out->tintColor = tint;
     out->radius = Maxf32(Maxf32(data->cornerRadius.topLeft, data->cornerRadius.topRight), Maxf32(data->cornerRadius.bottomLeft, data->cornerRadius.bottomRight));
 }
 
@@ -478,7 +526,7 @@ static bool UIPushShape(float2 pos, float2 size, f32 radius, u32 color, UIShapeT
     s->color = color;
     s->borderColor = color;
     s->shape = (u32)shape;
-    s->flags = 0u;
+    s->color2 = color;
     s->clip[0] = g_UI.clipRect[0];
     s->clip[1] = g_UI.clipRect[1];
     s->clip[2] = g_UI.clipRect[2];
@@ -2085,6 +2133,7 @@ void UIRenderCommands(Clay_RenderCommandArray* commands)
 
     s32 currentZ = Clay_RenderCommandArray_Get(commands, 0)->zIndex;
     s32 batchStarted = false;
+    s32 layerZ = currentZ; // clay gives border commands no zIndex, they belong to the layer before them
 
     for (s32 i = 0; i < commands->length; i++)
     {
@@ -2103,6 +2152,8 @@ void UIRenderCommands(Clay_RenderCommandArray* commands)
             UIBeginBatch();
             batchStarted = true;
         }
+        if (command->commandType != CLAY_RENDER_COMMAND_TYPE_BORDER) layerZ = command->zIndex;
+        g_UIAlpha = layerZ >= g_UIFadeMinZ && layerZ <= g_UIFadeMaxZ ? g_UIFadeAlpha : 1.0f;
         switch (command->commandType)
         {
             case CLAY_RENDER_COMMAND_TYPE_RECTANGLE: UIRenderLayoutRectangle(command); break;
@@ -2133,6 +2184,7 @@ void UIRenderCommands(Clay_RenderCommandArray* commands)
         }
     }
     if (batchStarted) UIEndBatch();
+    g_UIAlpha = g_UIFadeAlpha = 1.0f;
 }
 
 

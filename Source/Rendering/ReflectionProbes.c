@@ -234,7 +234,7 @@ static void CaptureFace(SDL_GPUCommandBuffer** cmdInOut, u32 face, ShadowCascade
                                     frustum, viewProj, CullDrawFlag_None, 1u, NULL);
 
     bool msaa = g_RenderState.probeFaceMSAA != NULL;
-    SDL_GPUDepthStencilTargetInfo depth = MakeDepthTarget(g_RenderState.probeFaceDepth, SDL_GPU_LOADOP_CLEAR, false);
+    SDL_GPUDepthStencilTargetInfo depth = MakeDepthTarget(g_RenderState.probeFaceDepth, SDL_GPU_LOADOP_CLEAR);
     depth.clear_depth = 0.0f; // reversed-Z far
     if (!msaa)
     {
@@ -297,7 +297,7 @@ static void FilterProbe(SDL_GPUCommandBuffer* cmd, u32 layer)
     // faces -> unfiltered equirect + box mips in the shared filter source
     SDL_GPUStorageTextureReadWriteBinding outputs[SKY_ENV_MIP_COUNT];
     for (u32 mip = 0; mip < SKY_ENV_MIP_COUNT; mip++)
-        outputs[mip] = (SDL_GPUStorageTextureReadWriteBinding){ .texture = g_RenderState.envFilterSource, .mip_level = mip, .layer = 0, .cycle = mip == 0u };
+        outputs[mip] = (SDL_GPUStorageTextureReadWriteBinding){ .texture = g_RenderState.envFilterSource, .mip_level = mip, .layer = 0 };
     SDL_GPUTextureSamplerBinding inputs[2] = {
         { .texture = g_RenderState.probeFaces,     .sampler = g_RenderState.linearClampSampler },
         { .texture = g_RenderState.skyEnvironment, .sampler = g_RenderState.skyEnvSampler }
@@ -311,7 +311,7 @@ static void FilterProbe(SDL_GPUCommandBuffer* cmd, u32 layer)
     SDL_EndGPUComputePass(pass);
 
     // no cycle: the other probes' layers must survive
-    FilterEnvironment(cmd, g_RenderState.probeEnvironment, g_RenderState.probeIrradiance, layer, false);
+    FilterEnvironment(cmd, g_RenderState.probeEnvironment, g_RenderState.probeIrradiance, layer);
 }
 
 void RenderReflectionProbeCaptures(SDL_GPUCommandBuffer** cmdInOut, ShadowCascadeData shadowCascades)

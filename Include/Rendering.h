@@ -10,10 +10,15 @@
 // VSync_On is 0, so settings that are not filled in yet stay synced
 enum { VSync_On, VSync_Half, VSync_Off, VSync_Count };
 
+enum { AOMethod_HBAO, AOMethod_GTAO, AOMethod_Count };
+// GTAO slice and step counts: 2x2, 3x3, 9x3
+enum { GTAOQuality_Medium, GTAOQuality_High, GTAOQuality_Ultra, GTAOQuality_Count };
+#define GTAO_MAX_DENOISE_PASSES 5
+
 typedef struct RenderSettings_
 {
     bool enableOcclusion;
-    bool enableHBAO;
+    bool enableAO;
     bool enableContactShadows;
     bool enableSSR;          // half res screen space reflections on smooth surfaces, from last frame's HDR scene
     bool enableMLAA;
@@ -37,6 +42,13 @@ typedef struct RenderSettings_
     f32 hbaoBias;
     f32 hbaoIntensity;
     f32 hbaoPower;
+    u32 aoMethod;            // AOMethod_
+    u32 gtaoQuality;         // GTAOQuality_
+    f32 gtaoRadius;          // world space sample radius
+    f32 gtaoFalloff;         // fraction of the radius over which the sample weight tapers
+    f32 gtaoPower;           // contrast of the final term
+    f32 gtaoDenoiseBlurBeta;
+    f32 gtaoDenoisePasses;   // 1..GTAO_MAX_DENOISE_PASSES
     f32 SSSBilinearThreshold;
     f32 SSSThickness;
     f32 SSSIntensity;

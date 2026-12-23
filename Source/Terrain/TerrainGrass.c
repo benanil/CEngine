@@ -30,6 +30,14 @@
 #define GRASS_STAGE_BYTES     (T_GRASS_MAX_JOBS * T_GRASS_STAGE_STRIDE)
 #define GRASS_DRAW_BYTES      (T_GRASS_MAX_DRAWS * sizeof(SDL_GPUIndirectDrawCommand))
 
+//------------------------------------------------------------------------
+// bare ground
+// areas without blades, read by the chunk jobs on the workers, written on the main thread. the lists are short, a
+// job copies the ones near its chunk under the lock and tests blades against its copy
+#define GRASS_CLEAR_PIECES  768u
+#define GRASS_CLEAR_PATCHES 128u
+#define GRASS_CLEAR_NEAR    96u // areas near one chunk
+
 typedef struct GrassVSParams_
 {
     mat4x4 view;
@@ -65,15 +73,6 @@ static v128f tgPushers[TERRAIN_GRASS_MAX_PUSHERS];
 static u32 tgNumPushers;
 static f32 tgWindTime; // sampled once a frame, both grass passes must place the blades identically
 
-//------------------------------------------------------------------------
-// bare ground
-// areas without blades, read by the chunk jobs on the workers, written on the main thread. the lists are short, a
-// job copies the ones near its chunk under the lock and tests blades against its copy
-
-#define GRASS_CLEAR_PIECES  768u
-#define GRASS_CLEAR_PATCHES 128u
-#define GRASS_CLEAR_NEAR    96u // areas near one chunk
-
 typedef struct GrassClear_
 {
     float2 center;
@@ -88,6 +87,11 @@ static u16             tgClearGeneration[GRASS_CLEAR_PIECES];
 static GrassClear      tgClearPatches[GRASS_CLEAR_PATCHES];
 static u32             tgNextPatch;
 static SDL_SpinLock    tgClearLock;
+
+static const char* const grassPaths[2] = {
+    "Assets/Textures/Grass0.png",
+    "Assets/Textures/Grass1.png"
+};
 
 static void GrassClearBounds(const GrassClear* area, float3* mn, float3* mx)
 {
@@ -237,10 +241,6 @@ static f32 GrassClearedAt(const GrassClear* areas, u32 count, f32 x, f32 z)
     return cleared;
 }
 
-static const char* const grassPaths[2] = {
-    "Assets/Textures/Grass0.png",
-    "Assets/Textures/Grass1.png"
-};
 
 static f32 TerrainGrassSampleNoise(const f32* noise, s32 stride, f32 x, f32 z)
 {
@@ -265,17 +265,30 @@ static void TerrainGrassFlushBatch(GrassBatch* batch, GrassOutput* out)
     Vec3W normal = { VecLoad(batch->nx), VecLoad(batch->ny), VecLoad(batch->nz) };
     v128u materials = tTerrainMaterial(position, normal, VecZero(), tTerrainSeaLevelNoise(position.x, position.z));
     ALIGNSIMD f32 island[4];
+    ALIGNSIMD f32 desert[4];
+    ALIGNSIMD f32 mountain[4];
     VecStore(island, TD_IslandFadeV(position.x, position.z));
+    TDBiome biome = TD_BiomeV(position.x, position.z);
+    VecStore(desert, biome.desert);
+    VecStore(mountain, biome.mountain);
 
     for (u32 i = 0; i < batch->num; i++)
     {
         u32 primaryLayer = VeciGetN(materials, i) & 0xFFu;
-        if (primaryLayer != T_GRASS_LAYER || island[i] > GRASS_ISLAND_MAX) continue;
+        bool alpine = mountain[i] >= 0.5f;
+        bool grassy = alpine ? batch->ny[i] >= T_MOUNTAIN_FLAT : primaryLayer == T_GRASS_LAYER;
+        if (!grassy || island[i] > GRASS_ISLAND_MAX) continue;
 
         float3 root = { batch->x[i], batch->y[i], batch->z[i] };
+        // the grass dies out toward the desert, the chance is the blade's own so rebuilds keep it
+        u32 bladeHash = WangHash((u32)(s32)(root.x * 16.0f) * 73856093u ^ (u32)(s32)(root.z * 16.0f) * 19349663u);
+        if (desert[i] > 0.0f && NextFloat01(bladeHash) < desert[i] * 2.0f) continue;
+        if (alpine && (bladeHash & 1u)) continue; // half as dense, the mountain ground is grass mixed with dirt
         GrassInstance* instance = &out->instances[out->count++];
         instance->positionXY = MakeHalf2(FloatToHalf(root.x - out->origin.x), FloatToHalf(root.y - out->origin.y));
         instance->positionZChunkIndex = (u32)FloatToHalf(root.z - out->origin.z);
+        // mountain blades are drawn dry, in a blend band the share of dry ones follows the mountain amount
+        if (NextFloat01(WangHash(bladeHash)) < mountain[i]) instance->positionZChunkIndex |= T_GRASS_DRY_BIT;
         out->aabbMin = F3Min(out->aabbMin, root);
         out->aabbMax = F3Max(out->aabbMax, root);
     }
@@ -547,7 +560,7 @@ bool TerrainGrass_UploadChunk(TerrainGrassState* tg, TerrainGrassChunk* chunk, c
     GrassInstance* instances = (GrassInstance*)stage;
     for (u32 i = 0; i < chunk->count; i++) {
         instances[i].positionXY = src[i].positionXY;
-        instances[i].positionZChunkIndex = (src[i].positionZChunkIndex & 0xFFFFu) | (slot << 16);
+        instances[i].positionZChunkIndex = (src[i].positionZChunkIndex & (T_GRASS_DRY_BIT | 0xFFFFu)) | (slot << 16);
     }
 
     TerrainGrassChunkInfo info = { .origin = { chunk->origin.x, chunk->origin.y, chunk->origin.z, 0.0f } };
@@ -704,7 +717,9 @@ void tRenderGrassDepth(SDL_GPUCommandBuffer* cmd, const SDL_GPUColorTargetInfo* 
     return;
 #endif
 
+    SDL_PushGPUDebugGroup(cmd, "grass_depth");
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, color, 1u, depth);
     TerrainGrassDraw(tg, cmd, pass, tg->depthPipeline);
     SDL_EndGPURenderPass(pass);
+    SDL_PopGPUDebugGroup(cmd);
 }

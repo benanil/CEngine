@@ -9,6 +9,7 @@ bool  EditorGizmoUpdate(Camera* camera);
 bool  EditorLightGizmoUpdate(Camera* camera);
 void  EditorPickingUpdate(Camera* camera);
 bool  EditorSceneInteractAllowed(void); // cursor is over the 3d scene, not an editor panel
+bool  EditorPlayAnimations(void); // skinned entities play their clip in the editor (Settings, Inspector)
 bool  EditorInit();
 void  EditorConsoleInit(void);
 void  EditorSceneStartup(void);

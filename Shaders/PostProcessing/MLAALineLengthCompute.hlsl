@@ -9,7 +9,7 @@ Texture2D<uint> EdgeMaskTexture_RO : register(t0, space0);
 #define EdgeMaskTexture EdgeMaskTexture_RO
 #endif
 #define LOAD_EDGE_MASK(p) EdgeMaskTexture[p]
-[[vk::image_format("rg32ui")]] RWTexture2D<uint2> EdgeCountTexture : register(u0, space1);
+[[vk::image_format(MLAA_COUNT_FORMAT)]] RWTexture2D<uint> EdgeCountTexture : register(u0, space1);
 
 // Fast bit-scanning helper to find how far an edge extends
 uint FindEdgeDistance(uint edgeMask, int2 startPos, int2 stepDir, uint targetBit)
@@ -53,7 +53,7 @@ void main(uint3 tid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID)
     bool anyEdge = (pixel & (MLAA_UPPER_MASK | MLAA_RIGHT_MASK)) != 0u;
     if (!anyEdge)
     {
-        EdgeCountTexture[tid.xy] = uint2(0u, 0u);
+        EdgeCountTexture[tid.xy] = 0u;
         return;
     }
 
@@ -79,5 +79,5 @@ void main(uint3 tid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID)
     uint encodedH = EncodeCount(hCountNeg, hCountPos);
     uint encodedV = EncodeCount(vCountPos, vCountNeg);
 
-    EdgeCountTexture[tid.xy] = uint2(encodedH, encodedV);
+    EdgeCountTexture[tid.xy] = PackEdgeCounts(encodedH, encodedV);
 }

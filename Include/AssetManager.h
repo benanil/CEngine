@@ -222,7 +222,7 @@ typedef enum TreePreset_
     TreePreset_Count
 } TreePreset;
 
-#define TREE_NUM_BARK_TEXTURES 2u
+#define TREE_NUM_BARK_TEXTURES 3u
 extern const char* TreeBarkTextureNames[TREE_NUM_BARK_TEXTURES];
 #define TREE_NUM_LEAF_TEXTURES 7u
 extern const char* TreeLeafTextureNames[TREE_NUM_LEAF_TEXTURES];
@@ -275,6 +275,21 @@ typedef enum Deadwood_
     Deadwood_Count
 } Deadwood;
 SceneBundle* GenerateDeadwood(u32 kind);
+// plants of the desert biome, origin on the ground, world units
+typedef enum DesertPlant_
+{
+    DesertPlant_Saguaro,
+    DesertPlant_SaguaroTall,
+    DesertPlant_Barrel,
+    DesertPlant_DeadTree,
+    DesertPlant_DryShrub,
+    DesertPlant_Count
+} DesertPlant;
+SceneBundle* GenerateDesertPlant(u32 kind);
+#define CACTUS_MAX_PIECES 16u
+// what a hit cactus breaks into, a primitive per piece. outPieces holds CACTUS_MAX_PIECES, the first outSkinCount
+// pieces are skin and the rest flesh. NULL for a plant that is not a cactus
+SceneBundle* GenerateCactusPieces(u32 kind, MeshBuilder* outPieces, u32* outCount, u32* outSkinCount);
 SceneBundle* GenerateTorch(void);
 SceneBundle* GenerateCampfire(void);
 // small things that lie in the world and can be picked up

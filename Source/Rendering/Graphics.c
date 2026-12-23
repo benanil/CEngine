@@ -524,9 +524,6 @@ void CreateWindowBuffers()
     winstate->tex_hbao_blur       = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_STORAGE_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "HBAO Texture");
     winstate->tex_hbao_normal     = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_8UNORM4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "HBAO Normal Texture");
     winstate->tex_contact_shadow  = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_STORAGE_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "Contact Shadow Texture");
-    // the mip chain needs a full 16x16 reduction tile, smaller renders skip SSR (DispatchSSRCompute)
-    bool ssrMips = hbaoWidth >= (1u << (SSR_MIP_COUNT - 1u)) && hbaoHeight >= (1u << (SSR_MIP_COUNT - 1u));
-    winstate->tex_ssr             = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, ssrMips ? SSR_MIP_COUNT : 1u, "SSR Texture");
     if (!winstate->tex_ssr_off)
     {
         winstate->tex_ssr_off = CreateTexture2D(1u, 1u, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COLOR_TARGET, TEX_SMP_CNT1, 1, "SSR Off Texture");
@@ -553,9 +550,6 @@ void CreateWindowBuffers()
         if (!winstate->tex_bloom_spd_dummy[i])
             winstate->tex_bloom_spd_dummy[i] = CreateTexture2D(1u, 1u, TEX_FMT_HALF4, TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "Bloom SPD Dummy Texture");
     }
-    winstate->tex_mlaa_edge_mask  = CreateTexture2D(width, height, TEX_FMT_R32_UINT, TEX_COMP_READ | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "MLAA Edge Mask Texture");
-    winstate->tex_mlaa_edge_count = CreateTexture2D(width, height, TEX_FMT_D32_FLT2, TEX_COMP_READ | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "MLAA Edge Count Texture");
-    winstate->tex_mlaa_output     = CreateTexture2D(width, height, TEX_FMT_8UNORM4 , TEX_SAMPLER | TEX_COLOR_TARGET | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "MLAA Output Texture");
     winstate->tex_hiz_depth = CreateHiZDepthTexture(width, height);
     winstate->tex_hiz       = CreateHiZTexture(width, height, &winstate->hiz_mip_count);
     winstate->hiz_width     = width;
@@ -574,7 +568,6 @@ void CreateWindowBuffers()
     }
     winstate->tex_scene  = CreateTexture2D(width, height, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "Scene HDR Texture");
     winstate->ssr_history_valid = false; // the new tex_scene is empty until the sky composite fills it
-    winstate->tex_godray = CreateTexture2D(hbaoWidth, hbaoHeight, TEX_FMT_STORAGE_8UNORM1, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "God Ray Texture");
     if (!winstate->buf_lum_partial)
     {
         // persistent across resizes, the adapt pass reads last frame's sums so start from zeros
@@ -584,15 +577,12 @@ void CreateWindowBuffers()
     // depth of field, half res layers + 8x8 tile maxima (persistent buffer, sized for the largest render)
     winstate->dof_tiles_x  = (bloomWidth  + 7u) / 8u;
     winstate->dof_tiles_y  = (bloomHeight + 7u) / 8u;
-    winstate->tex_dof_half = CreateTexture2D(bloomWidth, bloomHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Half Res Texture");
 #ifdef IS_WEB
     if (!winstate->buf_spd_mip5)
         winstate->buf_spd_mip5 = CreateBuffer(NULL, 64u * 64u * sizeof(u32) * 2u, BWriteComputeBit | BReadCompute, "SPDMip5Buffer");
 #endif
     if (!winstate->buf_dof_tile)
         winstate->buf_dof_tile = CreateBuffer(NULL, sizeof(f32) * DOF_MAX_TILES, BWriteComputeBit | BReadCompute, "CPDOFTileBuffer");
-    winstate->tex_dof_far  = CreateTexture2D(bloomWidth, bloomHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Far Texture");
-    winstate->tex_dof_near = CreateTexture2D(bloomWidth, bloomHeight, TEX_FMT_HALF4, TEX_SAMPLER | TEX_COMP_WRITE, TEX_SMP_CNT1, 1, "DOF Near Texture");
     winstate->bloom_width   = bloomWidth;
     winstate->bloom_height  = bloomHeight;
     winstate->bloom_mip_count = bloomMipCount;
@@ -725,6 +715,18 @@ static u32 GetMipCount(u32 width, u32 height)
 static u32 GetBloomMipSize(u32 size, u32 mip)
 {
     return Maxu32(size >> mip, 1u);
+}
+
+void UpdateOptionalTexture(SDL_GPUTexture** texture, bool needed, u32 width, u32 height, SDL_GPUTextureFormat format,
+                           SDL_GPUTextureUsageFlags usage, u32 mipLevels, const char* label)
+{
+    if (needed && !*texture)
+        *texture = CreateTexture2D(width, height, format, usage, TEX_SMP_CNT1, mipLevels, label);
+    else if (!needed && *texture)
+    {
+        SDL_ReleaseGPUTexture(g_GPUDevice, *texture);
+        *texture = NULL;
+    }
 }
 
 SDL_GPUTexture* CreateTexture2D(u32 width, u32 height, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage,
@@ -1159,25 +1161,24 @@ void GraphicsDestroy()
     if (winstate->tex_depth_msaa) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_depth_msaa);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_post);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hiz);
-    if (winstate->tex_dof_half) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_dof_half);
     if (winstate->tex_dof_far)  SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_dof_far);
     if (winstate->tex_dof_near) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_dof_near);
     if (winstate->tex_scene)  SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_scene);
-    if (winstate->tex_godray) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_godray);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hbao);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hbao_blur);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_hbao_normal);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_contact_shadow);
-    SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_ssr);
+    if (winstate->tex_gtao_depth) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_gtao_depth);
+    if (winstate->tex_ssr) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_ssr);
     if (winstate->tex_ssr_off) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_ssr_off);
     for (u32 i = 0; i < BLOOM_MAX_MIPS; i++)
     {
         if (winstate->tex_bloom_downsample[i]) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_bloom_downsample[i]);
         if (winstate->tex_bloom_upsample[i])   SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_bloom_upsample[i]);
     }
-    SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_mlaa_edge_mask);
-    SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_mlaa_edge_count);
-    SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_mlaa_output);
+    if (winstate->tex_mlaa_edge_mask) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_mlaa_edge_mask);
+    if (winstate->tex_mlaa_edge_count) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_mlaa_edge_count);
+    if (winstate->tex_mlaa_output) SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_mlaa_output);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_shadow_depth);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_shadow_color);
     SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_point_shadow_depth);

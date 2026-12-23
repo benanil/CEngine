@@ -10,8 +10,8 @@
 // after a few seconds (or when a newer one needs its place) a ragdoll freezes: no bodies, the last pose stays
 
 #define RAGDOLL_MAX_BONES      16u
-#define RAGDOLL_MAX            64u // ragdolls that exist, frozen ones too
-#define RAGDOLL_MAX_SIMULATING 6u
+#define RAGDOLL_MAX            1023u // ragdolls that exist, frozen ones too
+#define RAGDOLL_MAX_SIMULATING 1023u
 
 typedef enum RagdollJoint_
 {

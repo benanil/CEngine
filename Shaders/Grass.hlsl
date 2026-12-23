@@ -16,11 +16,15 @@
 #define GRASS_SHADOW_LIFT  0.3f    // meters above the root, keeps the base out of the terrain depth
 #define GRASS_MAX_PUSHERS  8            // TERRAIN_GRASS_MAX_PUSHERS
 #define GRASS_LEAN_START   0.5          // view steepness (sin of the angle) where blades start to lean
-#define GRASS_LEAN_END     0.95         // from here up they fully face the camera
+#define GRASS_LEAN_END     0.95         // from here up they lean the most
+#define GRASS_LEAN_MAX     0.5          // share of screen up at most, fully facing the camera lies flat and sinks into the ground
+#define GRASS_FLATTEN_MAX  0.6          // share of the blade height a pusher may take, the tip stays above ground
 #define WIND_STRENGTH      0.15         // tip sway in meters
 
 static const float3 kTint        = float3(0.286, 0.341, 0.153); // #495727
 static const float3 kTintVariant = float3(0.386, 0.460, 0.206);
+static const float3 kTintDryYellow = float3(0.560, 0.455, 0.155); // mountain blades
+static const float3 kTintDryBrown  = float3(0.360, 0.235, 0.105);
 
 cbuffer vs_params : register(b0, space1)
 {
@@ -47,7 +51,7 @@ SamplerState           GrassSampler : register(s0, space2);
 
 struct VSInput
 {
-    uint2 packed   : TEXCOORD0; // .x = fp16 x | fp16 y, .y = fp16 z | (chunkIndex << 16)
+    uint2 packed   : TEXCOORD0; // .x = fp16 x | fp16 y, .y = fp16 z | (chunkIndex << 16) | (dry << 31)
     uint  vertexID : SV_VertexID;
 };
 
@@ -85,7 +89,8 @@ VSOutput vert(VSInput input)
 
     float2 xy = float2(UnpackHalf2(input.packed.x));
     float  z  = float(UnpackHalf(input.packed.y));
-    uint chunkIndex = input.packed.y >> 16;
+    uint chunkIndex = (input.packed.y >> 16) & 0x7FFFu;
+    bool dry = (input.packed.y >> 31) != 0u; // T_GRASS_DRY_BIT
     float3 worldPos = Chunks[chunkIndex].origin.xyz + float3(xy.x, xy.y, z);
 
     float2 corner = kCorners[input.vertexID];
@@ -103,20 +108,24 @@ VSOutput vert(VSInput input)
     local.x += corner.y * sin(time + worldPos.x + worldPos.z * 0.6) * WIND_STRENGTH; // wind sway, tip bends most
 
     float4 camPos = mul(uView, float4(worldPos, 1.0));
-    float3 bent = worldPos + GrassPush(worldPos) * corner.y; // only the tip moves
     // blades stand along world up. seen from above that is edge on, so the up axis leans
     // toward the screen up as the view gets steeper
     float dist = distance(worldPos, uCameraTime.xyz);
     float steepness = (uCameraTime.y - worldPos.y) / max(dist, 0.001);
     float3 worldUp = mul(uView, float4(0.0, 1.0, 0.0, 0.0)).xyz;
-    float3 up = normalize(lerp(worldUp, float3(0.0, 1.0, 0.0), smoothstep(GRASS_LEAN_START, GRASS_LEAN_END, steepness)));
+    float3 up = normalize(lerp(worldUp, float3(0.0, 1.0, 0.0), GRASS_LEAN_MAX * smoothstep(GRASS_LEAN_START, GRASS_LEAN_END, steepness)));
+    float3 push = GrassPush(worldPos);
+    push.y = max(push.y, -GRASS_FLATTEN_MAX * scaleMul * dot(up, worldUp));
+    float3 bent = worldPos + push * corner.y; // only the tip moves
     float3 offset = float3(local.x, 0.0, 0.0) + up * local.y;
     o.position    = mul(uProj, mul(uView, float4(bent, 1.0)) + float4(offset, 0.0));
     o.uv          = uv;
     o.occlusion   = corner.y; // 0 root -> darker, 1 tip -> lit
-    float texNoise = Noise(worldPos.xz * 0.05);
+    float texNoise = (perlin2D(worldPos.xz * 0.05, 2314u) + 1.0f) * 0.5f;
     o.layer       = texNoise > 0.6 ? 1u : 0u;
     o.tint        = lerp(kTint, kTintVariant, smoothstep(0.6, 0.7, texNoise));
+    if (dry) // patches of yellow and brown, each blade a little different
+        o.tint = lerp(kTintDryYellow, kTintDryBrown, smoothstep(0.35, 0.65, Noise(worldPos.xz * 0.12))) * lerp(0.85, 1.15, rnd);
     // lit per vertex at an upright position instead of the billboard corner so the light does not swim with the camera
     float3 lightSample = worldPos + float3(0.0, max(local.y, GRASS_SHADOW_LIFT), 0.0);
     float shadow  = VertexSunShadow(lightSample, -camPos.z);
@@ -127,6 +136,7 @@ VSOutput vert(VSInput input)
     // blades have no normal to bend the glow with, and it grows toward the tip
     float glow = SubsurfaceScatter(uCameraTime.xyz - lightSample, normalize(uSunDirection.xyz), float3(0.0, 0.0, 0.0));
     float3 scatter = SSS_COLOR * uSunColor.rgb * (glow * corner.y * shadow * SunMoonGlow(uSunColor.w));
+    if (dry) scatter *= float3(1.3, 0.8, 0.6); // dry blades don't glow green
     o.light       = ambient + diffuse + scatter + VertexLocalLights(lightSample);
     return o;
 }

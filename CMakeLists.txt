@@ -241,6 +241,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Rendering/Shadow.c
     Source/Rendering/ReflectionProbes.c
     Source/Rendering/ShaderPack.c
+    Source/Rendering/WeatherManager.c
 
     Source/UI/KBTextShape.c
     Source/UI/Slug.c

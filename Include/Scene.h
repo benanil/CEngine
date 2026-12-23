@@ -163,8 +163,9 @@ typedef struct SpawnResult_
     u32 numEntityAdded;
 } SpawnResult;
 // instances the bundle node hierarchy with the given transform. out: number of entities added
-// editor without a game: loops the first clip of every skinned entity and runs the animation compute for it
-void Scene_UpdateEditorAnimations(Scene* scene, f32 dt);
+// editor without a game: loops the clip of every skinned entity and runs the animation compute for it.
+// play off holds the poses, the compute then only runs after an instance changed
+void Scene_UpdateEditorAnimations(Scene* scene, f32 dt, bool play);
 SpawnResult Scene_Spawn(Scene* scene, u32 bundleIdx, v128f position, v128f rotation, v128f scale, EntityFlags flags);
 
 void Scene_ClearEntities(Scene* scene);

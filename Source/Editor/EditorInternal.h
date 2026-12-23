@@ -79,6 +79,7 @@ typedef struct EditorSettings_
     bool ContinueLastUI;
     bool ShowLightIcons; // scene view icons of the local lights, also what picks them
     bool ShowProbeIcons; // scene view icons of the reflection probes
+    bool PlayAnimations; // skinned entities play their clip in the editor, off holds the pose they have
     char LastScene[512];
 } EditorSettings;
 

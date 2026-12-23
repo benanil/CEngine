@@ -48,7 +48,12 @@
 #define TEX_SMP_CNT1       SDL_GPU_SAMPLECOUNT_1
 
 #define TEX_FMT_D32_FLT    SDL_GPU_TEXTUREFORMAT_D32_FLOAT
-#define TEX_FMT_D32_FLT2   SDL_GPU_TEXTUREFORMAT_R32G32_UINT
+// MLAA's two 8 bit edge counts in one texel, matches MLAA_COUNT_FORMAT in MLAACommon.hlsl
+#if defined(IS_WEB) || defined(IS_MOBILE)
+#define TEX_FMT_MLAA_COUNT SDL_GPU_TEXTUREFORMAT_R32_UINT
+#else
+#define TEX_FMT_MLAA_COUNT SDL_GPU_TEXTUREFORMAT_R16_UINT
+#endif
 #define TEX_FMT_R32_FLT    SDL_GPU_TEXTUREFORMAT_R32_FLOAT
 #define TEX_FMT_HALF4      SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
 #define TEX_FMT_R32_UINT   SDL_GPU_TEXTUREFORMAT_R32_UINT
@@ -202,8 +207,14 @@ static inline void LightGPU_GetDirectionCone(const LightGPU* light, f32* directi
 typedef struct WindowState
 {
     SDL_GPUTexture* tex_depth, *tex_hiz_depth, *tex_color, *tex_color_msaa, *tex_depth_msaa, *tex_post, *tex_hiz;
+    // half res 8 bit targets are shared by lifetime within one frame:
+    // tex_hbao: AO scratch, then the god ray intensity (marched after the forward pass)
+    // tex_contact_shadow: GTAO's packed depth edges during the AO passes, then the contact shadows
     SDL_GPUTexture* tex_hbao, *tex_hbao_blur, *tex_hbao_normal, *tex_contact_shadow;
-    SDL_GPUTexture* tex_ssr;               // half res screen space reflections + SSR_MIP_COUNT-1 blur mips, rgb premultiplied by confidence a
+    SDL_GPUTexture* tex_gtao_depth;        // half res linear depth mips, only while GTAO is selected
+    // half res HDR: reflections + SSR_MIP_COUNT-1 blur mips (rgb premultiplied by confidence a) until the forward
+    // pass, then mip 0 is the depth of field input, rgb + signed CoC from PostSPD. only while SSR or DOF is on
+    SDL_GPUTexture* tex_ssr;
     SDL_GPUTexture* tex_ssr_off;           // 1x1 zero, bound in place of tex_ssr when the pass is skipped. persistent across resizes
     SDL_GPUTexture* tex_bloom_ping, *tex_bloom_pong;
     SDL_GPUTexture* tex_bloom_downsample[BLOOM_MAX_MIPS];
@@ -212,14 +223,14 @@ typedef struct WindowState
     SDL_GPUTexture* tex_bloom_spd_dummy[8]; // distinct 1x1 padding targets for SPD UAV slots >= bloom_mip_count (never written; must not alias a real mip texture or SDL_GPU's layout tracker double-transitions it)
     SDL_GPUBuffer*  buf_hiz_spd_counter; // AMD FFX SPD global atomic counter for the Hi-Z downscale chain, zero-initialized once at creation
     SDL_GPUTexture* tex_scene;             // HDR scene with the sky composited in (SkyCompositeCompute), source of bloom, auto exposure and tonemap
-    SDL_GPUTexture* tex_godray;            // half res god ray intensity
     SDL_GPUBuffer*  buf_lum_partial;       // POST_SPD_MAX_GROUPS floats, per PostSPD workgroup sum of log2 luminance, read by the auto exposure adapt pass
-    SDL_GPUTexture* tex_dof_half;          // half res rgb + signed CoC, written by PostSPDCompute
 #ifdef IS_WEB
     SDL_GPUBuffer*  buf_spd_mip5;          // 64x64 packed half4 mirror of SPD mip 5, rgba16f storage can't be read back on webgpu
 #endif
     SDL_GPUBuffer*  buf_dof_tile;          // DOF_MAX_TILES floats, max |CoC| per 8x8 half res tile, written by PostSPDCompute
-    SDL_GPUTexture* tex_dof_far, *tex_dof_near; // half res gathered layers, composited in the tonemap
+    // half res gathered layers, composited in the tonemap, only while DOF is on. the far layer reuses bloom downsample
+    // mip 0 (dead after the upsample), tex_dof_far exists only when there is no upsample chain
+    SDL_GPUTexture* tex_dof_far, *tex_dof_near;
     SDL_GPUTexture* tex_froxel_scatter[2]; // 3D, rgb in-scattered light * scattering, a extinction. ping-pong, the other one is the history
     SDL_GPUTexture* tex_froxel_integrated; // 3D, rgb in-scatter from the camera to the slice, a transmittance. read by the tonemap
     SDL_GPUTexture* tex_hiz_spd_dummy[8]; // distinct 1x1 r32f padding targets for SPD UAV slots with no real tex_hiz mip level (tiny-resolution edge case)
@@ -440,6 +451,13 @@ Texture rCreateTexture2DArray(int width, int height, int layers, const void* dat
                               TexFlags flags, SDL_GPUTextureUsageFlags usage, const char* label);
 
 SDL_GPUTexture* CreateSceneColorTexture(u32 drawablew, u32 drawableh, SDL_GPUSampleCount sampleCount);
+
+#define GTAO_DEPTH_MIP_COUNT 4u // mirrored by GTAOCommon.hlsl
+
+// frame targets of optional effects: created when first needed, released when the effect is turned off
+// (SDL defers the release until the gpu is done with it)
+void UpdateOptionalTexture(SDL_GPUTexture** texture, bool needed, u32 width, u32 height, SDL_GPUTextureFormat format,
+                           SDL_GPUTextureUsageFlags usage, u32 mipLevels, const char* label);
 
 SDL_GPUTexture* CreateTexture2D(u32 width, u32 height,
                                 SDL_GPUTextureFormat format,

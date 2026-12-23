@@ -37,21 +37,33 @@ const char* const tAlbedoPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/rocky_terrain_02_diff_2k.png",
     "Assets/Textures/Terrain/brown_mud_leaves_01_diff_2k.png",
     "Assets/Textures/Terrain/rocky_terrain_diff_2k.png",
-    "Assets/Textures/Terrain/sandydrysoil-albedo2b.png"
+    "Assets/Textures/Terrain/sandydrysoil-albedo2b.png",
+    "Assets/Textures/Terrain/ground054_diff_1k.png",
+    "Assets/Foliage/Textures/RockSandstone_Albedo.png",
+    "Assets/Textures/Terrain/rock062_diff_1k.png",
+    "Assets/Textures/Terrain/ground047_diff_1k.png"
 };
 
 const char* const tNormalPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/rocky_terrain_02_nor_dx_1k.png",
     "Assets/Textures/Terrain/brown_mud_leaves_01_nor_dx_1k.png",
     "Assets/Textures/Terrain/rocky_terrain_nor_dx_1k.png",
-    "Assets/Textures/Terrain/sandydrysoil-normal.png"
+    "Assets/Textures/Terrain/sandydrysoil-normal.png",
+    "Assets/Textures/Terrain/ground054_nor_dx_1k.png",
+    "Assets/Foliage/Textures/RockSandstone_Normal.png",
+    "Assets/Textures/Terrain/rock062_nor_dx_1k.png",
+    "Assets/Textures/Terrain/ground047_nor_dx_1k.png"
 };
 
 const char* const tMetallicRoughnessPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/rocky_terrain_02_arm_1k.png",
     "Assets/Textures/Terrain/brown_mud_leaves_01_arm_2k.png",
     "Assets/Textures/Terrain/rocky_terrain_arm_1k.png",
-    "Assets/Textures/Terrain/brown_mud_leaves_01_arm_2k.png"
+    "Assets/Textures/Terrain/brown_mud_leaves_01_arm_2k.png",
+    "Assets/Textures/Terrain/ground054_arm_1k.png",
+    "Assets/Textures/Terrain/desert_rock_arm_1k.png",
+    "Assets/Textures/Terrain/rock062_arm_1k.png",
+    "Assets/Textures/Terrain/ground047_arm_1k.png"
 };
 
 void TerrainInitMaterialTextures(void) {

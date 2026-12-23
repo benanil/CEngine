@@ -5,11 +5,18 @@
 #include "PBR.hlsl"
 #include "Shadow/Shadow.hlsl"
 #include "CommonStructs.hlsl"
+#include "NoiseHash.hlsl"
 
 #define TERRAIN_UV_SCALE  (1.0 / 6.0)
 #define TERRAIN_NORMAL_DX 1
 #define TERRAIN_NORMAL_STRENGTH 0.35
 #define T_CHUNK_CELLS 16.0 /* equal to T_CHUNK_CELLS */
+#define T_DESERT_SAND_LAYER 4u /* equal to T_DESERT_SAND_LAYER */
+#define T_DESERT_ROCK_LAYER 5u /* equal to T_DESERT_ROCK_LAYER */
+#define T_MOUNTAIN_ROCK_LAYER 6u /* equal to T_MOUNTAIN_ROCK_LAYER */
+#define T_MOUNTAIN_GROUND_LAYER 7u /* equal to T_MOUNTAIN_GROUND_LAYER */
+#define T_HIGH_ROCK_START 33.0 /* temperate ground turns to rock between these world heights */
+#define T_HIGH_ROCK_END   41.0
 
 Texture2DArray<float4> AlbedoLayers : register(t0, space2);
 Texture2DArray<float4> NormalLayers : register(t1, space2);
@@ -52,6 +59,7 @@ struct VSOutput
     float3 worldPos : TEXCOORD0;
     float3 normal   : NORMAL;
     nointerpolation uint materials : TEXCOORD1;
+    float2 biome : TEXCOORD8; // x desert, y mountain amount, interpolated so borders don't follow triangles
     float4 shadowPos0 : TEXCOORD2;
     float4 shadowPos1 : TEXCOORD3;
     float4 shadowPos2 : TEXCOORD4;
@@ -105,6 +113,7 @@ VSOutput vert(VSInput i, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
     f16_3 normal = UnpackNormal(i.normal);
     o.normal = float3(normal);
     o.materials = i.materials;
+    o.biome = float2((i.materials >> 24) & 0xFu, i.materials >> 28) * (1.0 / 15.0);
     ShadowCascadeBuffer cascades = sShadowCascades[0];
     o.shadowPos0 = MulShadowCascade(cascades, 0u, float4(worldPos, 1.0));
     o.shadowPos1 = MulShadowCascade(cascades, 1u, float4(worldPos, 1.0));
@@ -133,6 +142,13 @@ float4 SampleTriplanarLayer(Texture2DArray<float4> tex, float layer, float3 wpos
     return sx * blend.x + sy * blend.y + sz * blend.z;
 #endif
 }
+// biome ground by slope, rockness 1 on the steep parts
+float4 SampleSlope(Texture2DArray<float4> tex, uint flatLayer, uint steepLayer, float rockness, float3 wpos, float3 blend)
+{
+    return lerp(SampleTriplanarLayer(tex, float(flatLayer), wpos, blend),
+                SampleTriplanarLayer(tex, float(steepLayer), wpos, blend), rockness);
+}
+
 /*
 // https://bgolus.medium.com/normal-mapping-for-a-triplanar-shader-10bf39dca05a
 float3 SampleTriplanarNormal(float layer, float3 wpos, float3 blend, float3 N)
@@ -169,28 +185,55 @@ float4 frag(VSOutput i) : SV_Target0
     float3 triBlend = pow(abs(N), 4.0);
     triBlend /= max(triBlend.x + triBlend.y + triBlend.z, 1.0e-4);
 
-    float layerA = float(i.materials & 0xFFu);
-    float layerB = float((i.materials >> 8) & 0xFFu);
+    uint layerA = i.materials & 0xFFu;
+    uint layerB = (i.materials >> 8) & 0xFFu;
     float wA = float((i.materials >> 16) & 0xFFu) * (1.0 / 255.0);
     float wB = 1.0 - wA;
 
-#ifdef IS_MOBILE
-    // a layer with almost no weight is not sampled at all, most of the ground is one material
+    float desert = i.biome.x;
+    float mountain = i.biome.y;
+    float temperate = saturate(1.0 - desert - mountain);
+    float desertRock = 1.0 - smoothstep(0.68, 0.82, N.y);
+
     float4 albedoSample = 0.0;
-    float wSum = 0.0;
-    if (wA > 0.03) { albedoSample += SampleTriplanarLayer(AlbedoLayers, layerA, i.worldPos, triBlend) * wA; wSum += wA; }
-    if (wB > 0.03) { albedoSample += SampleTriplanarLayer(AlbedoLayers, layerB, i.worldPos, triBlend) * wB; wSum += wB; }
-    albedoSample /= max(wSum, 1.0e-4);
-#else
-    float4 albedoSample = SampleTriplanarLayer(AlbedoLayers, layerA, i.worldPos, triBlend) * wA
-                        + SampleTriplanarLayer(AlbedoLayers, layerB, i.worldPos, triBlend) * wB;
-#endif
+    float4 armSample = 0.0;
+    if (temperate > 0.0)
+    {
 #ifdef IS_MOBILE
-    float4 armSample = SampleTriplanarLayer(ArmLayers, wA >= wB ? layerA : layerB, i.worldPos, triBlend);
+        // a layer with almost no weight is not sampled at all, most of the ground is one material
+        float4 albedo = 0.0;
+        float wSum = 0.0;
+        if (wA > 0.03) { albedo += SampleTriplanarLayer(AlbedoLayers, float(layerA), i.worldPos, triBlend) * wA; wSum += wA; }
+        if (wB > 0.03) { albedo += SampleTriplanarLayer(AlbedoLayers, float(layerB), i.worldPos, triBlend) * wB; wSum += wB; }
+        albedo /= max(wSum, 1.0e-4);
+        float4 arm = SampleTriplanarLayer(ArmLayers, float(wA >= wB ? layerA : layerB), i.worldPos, triBlend);
 #else
-    float4 armSample = SampleTriplanarLayer(ArmLayers, layerA, i.worldPos, triBlend) * wA
-                     + SampleTriplanarLayer(ArmLayers, layerB, i.worldPos, triBlend) * wB;
+        float4 albedo = SampleTriplanarLayer(AlbedoLayers, float(layerA), i.worldPos, triBlend) * wA
+                      + SampleTriplanarLayer(AlbedoLayers, float(layerB), i.worldPos, triBlend) * wB;
+        float4 arm = SampleTriplanarLayer(ArmLayers, float(layerA), i.worldPos, triBlend) * wA
+                   + SampleTriplanarLayer(ArmLayers, float(layerB), i.worldPos, triBlend) * wB;
 #endif
+        // the highest temperate ground is bare rock
+        float highRock = smoothstep(T_HIGH_ROCK_START, T_HIGH_ROCK_END, i.worldPos.y);
+        if (highRock > 0.0)
+        {
+            albedo = lerp(albedo, SampleTriplanarLayer(AlbedoLayers, float(T_MOUNTAIN_ROCK_LAYER), i.worldPos, triBlend), highRock);
+            arm = lerp(arm, SampleTriplanarLayer(ArmLayers, float(T_MOUNTAIN_ROCK_LAYER), i.worldPos, triBlend), highRock);
+        }
+        albedoSample += albedo * temperate;
+        armSample += arm * temperate;
+    }
+    if (desert > 0.0)
+    {
+        albedoSample += SampleSlope(AlbedoLayers, T_DESERT_SAND_LAYER, T_DESERT_ROCK_LAYER, desertRock, i.worldPos, triBlend) * desert;
+        armSample += SampleSlope(ArmLayers, T_DESERT_SAND_LAYER, T_DESERT_ROCK_LAYER, desertRock, i.worldPos, triBlend) * desert;
+    }
+    if (mountain > 0.0)
+    {
+        float rock = 1.0 - smoothstep(0.70, 0.84, N.y);
+        albedoSample += SampleSlope(AlbedoLayers, T_MOUNTAIN_GROUND_LAYER, T_MOUNTAIN_ROCK_LAYER, rock, i.worldPos, triBlend) * mountain;
+        armSample += SampleSlope(ArmLayers, T_MOUNTAIN_GROUND_LAYER, T_MOUNTAIN_ROCK_LAYER, rock, i.worldPos, triBlend) * mountain;
+    }
 
     // float normalLayer = wA >= wB ? layerA : layerB;
     float3 shadingN = N; // SampleTriplanarNormal(normalLayer, i.worldPos, triBlend, N);

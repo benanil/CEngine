@@ -83,6 +83,28 @@ typedef enum UIShapeType_
     UIShapeType_Capsule
 } UIShapeType;
 
+typedef enum UIEffectBits_
+{
+    UIEffect_Gradient = 1u << 0, // background color at the top, color2 at the bottom
+    UIEffect_Bevel    = 1u << 1, // light top edge, dark bottom edge
+    UIEffect_Wood     = 1u << 2, // procedural grain
+    UIEffect_Paper    = 1u << 3, // procedural mottling
+    UIEffect_Inset    = 1u << 4, // sunken: shadow inside the top and the edges
+    UIEffect_Gloss    = 1u << 5  // bright upper half
+} UIEffectBits;
+
+// optional look of a clay element, passed as its .userData (text: in the text config). NULL: flat.
+// the pointer has to stay valid until the frame is drawn, static const presets do
+typedef struct UIStyle_
+{
+    u32 color2;         // packed like UIPackClayColor, UIEffect_Gradient
+    u32 shadowColor;    // alpha 0: no shadow. text: only shadowColor and shadowOffset are used
+    u32 effect;         // UIEffectBits
+    f32 shadowOffset;   // ui units, downwards
+    f32 shadowSoftness; // ui units, 1: a hard lip
+    f32 grow;           // ui units the drawn rect is larger than the layout rect
+} UIStyle;
+
 typedef struct UIImageData_
 {
     SDL_GPUTexture* texture;
@@ -146,6 +168,8 @@ UIImageData UIImageFromTexture(Texture* texture);
 
 Clay_RenderCommandArray UIEndLayout(void);
 void UIRenderCommands(Clay_RenderCommandArray* commands);
+// fades everything of the layout with minZ <= zIndex <= maxZ, for this frame only
+void UISetLayerFade(s16 minZ, s16 maxZ, f32 alpha);
 bool UIClicked(void);
 bool UIButton(const char* label, Clay_Dimensions size, bool selected);
 bool UIButtonID(const char* labelS, s32 id, Clay_Dimensions size, bool selected);

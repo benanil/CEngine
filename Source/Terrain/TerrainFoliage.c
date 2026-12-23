@@ -50,6 +50,17 @@
 #define T_MIN_DENSITY 0.25f
 #define T_NOISE_AXIS_MAX (int)(T_CHUNK_CELLS * (1.0f / T_MIN_DENSITY)) 
 
+// where a type grows, bits. zeroed types are green: everywhere but the desert
+enum FoliageBiome_
+{
+    FoliageBiome_Oak      = 1, // temperate cells growing oak
+    FoliageBiome_Ash      = 2,
+    FoliageBiome_Mountain = 4,
+    FoliageBiome_Desert   = 8,
+    FoliageBiome_Green    = FoliageBiome_Oak | FoliageBiome_Ash | FoliageBiome_Mountain,
+    FoliageBiome_Any      = FoliageBiome_Green | FoliageBiome_Desert
+};
+
 typedef struct tFoliageType_
 {
     char  path[T_FOLIAGE_MAX_PATH];
@@ -66,6 +77,8 @@ typedef struct tFoliageType_
     u32   pickup;        // FoliagePickup
     u32   berry;         // FoliageBerry
     bool  coal;          // a rock that breaks into coal, the black basalt
+    u8    biome;         // FoliageBiome bits, 0 = green
+    bool  placableOnRock; // may stand on rock ground, everything else stays off it
 } FoliageType;
 
 
@@ -280,6 +293,8 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex)
     rock->hull          = b3CreateHull((const b3Vec3*)meshes.visual.positions, meshes.visual.primitive->numVertices, T_ROCK_HULL_VERTS);
     if (!rock->hull) AX_WARN("rock hull failed, using box collider");
     rock->debrisSet     = debrisSet;
+    rock->biome         = FoliageBiome_Any;
+    rock->placableOnRock = true;
     rock->params = (FoliageParams){
         .density        = 6.0f,
         .rarity         = 0.9f,
@@ -377,6 +392,9 @@ static void PrepareTrees()
         FoliageType* type = &gFoliage.types[index];
         bool bush = treeSpecies[tree / T_TREE_VARIANTS] == TreePreset_Bush;
         MemSet(type, 0, sizeof(*type));
+        // oak and ash keep to their own temperate cells, spruce is the only mountain tree
+        static const u8 speciesBiome[T_TREE_SPECIES] = { FoliageBiome_Oak, FoliageBiome_Ash, FoliageBiome_Mountain, FoliageBiome_Green };
+        type->biome       = speciesBiome[tree / T_TREE_VARIANTS];
         type->debrisSet   = DEBRIS_INVALID_SET;
         type->localBaseY  = 0.0f; // origin is the ground, sunk trunks, roots and hanging leaves go below
         type->normalAlign = 0.05f;
@@ -432,6 +450,7 @@ static void PrepareDeadwood(void)
             points[c] = (b3Vec3){ (c & 1u) ? hi.x : lo.x, (c & 2u) ? hi.y * 0.8f : lo.y, (c & 4u) ? hi.z * 0.6f : lo.z * 0.6f };
         type->hull = b3CreateHull(points, 8, T_ROCK_HULL_VERTS);
         type->harvestTarget = HarvestTarget_Deadwood;
+        type->biome         = kind == Deadwood_Driftwood ? FoliageBiome_Any : FoliageBiome_Green;
         type->params = (FoliageParams){
             .density        = 9.0f,
             .rarity         = 0.85f,
@@ -442,6 +461,79 @@ static void PrepareDeadwood(void)
             .sizeVariance   = true,
             .colliderType   = b3_hullShape,
             .colliderRadius = 1.0f
+        };
+    }
+}
+
+// the pieces a cactus bursts into, skin pieces reuse the plant's material so the textures are only loaded once
+static u32 RegisterCactusDebris(u32 kind, u16 skin)
+{
+    MeshBuilder pieces[CACTUS_MAX_PIECES];
+    u32 count = 0u, skinCount = 0u;
+    SceneBundle* bundle = GenerateCactusPieces(kind, pieces, &count, &skinCount);
+    RenderSet* set = &gFoliage.scene.surfaceSet;
+    u32 slot = bundle ? Scene_AddRuntimeBundle(&gFoliage.scene, bundle, "CactusPieces") : INVALID_BUNDLE;
+    if (slot == INVALID_BUNDLE) { AX_WARN("cactus pieces add failed"); return DEBRIS_INVALID_SET; }
+    Range range = set->bundlePrimRange[Scene_BundleRenderIdx(&gFoliage.scene, slot)];
+    for (u32 g = range.start; g < range.start + skinCount; g++)
+        set->primitiveGroups[g].materialIndex = skin;
+    return Gameplay_RegisterDebrisSet(slot, pieces, count);
+}
+
+// cacti, dead trees and dry shrubs (PropGen.c), they only grow in the desert
+static void PrepareDesertPlants(void)
+{
+    // entries with the same group mix, collider radius 0 is walked through
+    static const struct { const char* name; u32 group; f32 density, rarity, radius; } plants[DesertPlant_Count] = {
+        [DesertPlant_Saguaro]     = { "Saguaro",      0u, 11.0f, 0.80f, 0.6f },
+        [DesertPlant_SaguaroTall] = { "SaguaroTall",  0u, 11.0f, 0.80f, 0.6f },
+        [DesertPlant_Barrel]      = { "BarrelCactus", 1u,  7.0f, 0.82f, 0.7f },
+        [DesertPlant_DeadTree]    = { "DeadTree",     2u, 15.0f, 0.90f, 0.45f },
+        [DesertPlant_DryShrub]    = { "DryShrub",     3u,  4.0f, 0.72f, 0.0f }
+    };
+    RenderSet* set = &gFoliage.scene.surfaceSet;
+    u32 groupIndices[DesertPlant_Count] = {0};
+    for (u32 kind = 0; kind < DesertPlant_Count; kind++)
+    {
+        if (gFoliage.numTypes >= T_MAX_FOLIAGE_SCENE) { AX_WARN("no free foliage type for desert plants"); return; }
+        SceneBundle* bundle = GenerateDesertPlant(kind);
+        u32 bundleSlot = bundle ? Scene_AddRuntimeBundle(&gFoliage.scene, bundle, plants[kind].name) : INVALID_BUNDLE;
+        u32 bundleIdx = Scene_BundleRenderIdx(&gFoliage.scene, bundleSlot);
+        if (bundleIdx == INVALID_BUNDLE) { AX_WARN("desert plant add failed: %s", plants[kind].name); continue; }
+
+        u32 group = plants[kind].group;
+        if (!groupIndices[group]) groupIndices[group] = gFoliage.numTypes + 1u;
+        FoliageType* type = &gFoliage.types[gFoliage.numTypes++];
+        MemSet(type, 0, sizeof(*type));
+        SDL_strlcpy(type->path, plants[kind].name, sizeof(type->path));
+        SDL_strlcpy(type->name, plants[kind].name, sizeof(type->name));
+        type->bundleSlot  = bundleSlot;
+        type->renderIdx   = bundleIdx;
+        type->numEntities = CountNumEntities(set, bundleIdx, 1, NULL, false);
+        type->localBaseY  = 0.0f; // the origin is the ground, stems start below it
+        type->normalAlign = 0.05f;
+        type->debrisSet   = DEBRIS_INVALID_SET;
+        type->biome       = FoliageBiome_Desert;
+        if (kind <= DesertPlant_Barrel)
+        {
+            type->harvestTarget = HarvestTarget_Cactus;
+            type->debrisSet     = RegisterCactusDebris(kind, set->primitiveGroups[set->bundlePrimRange[bundleIdx].start].materialIndex);
+        }
+        if (kind == DesertPlant_DryShrub)
+        {
+            type->harvestTarget = HarvestTarget_Pickup;
+            type->pickup        = FoliagePickup_Branch;
+        }
+        type->params = (FoliageParams){
+            .density        = plants[kind].density,
+            .rarity         = plants[kind].rarity,
+            .size           = 1.0f,
+            .groupIndex     = (f32)groupIndices[group],
+            .frequency      = 0.5f,
+            .enabled        = true,
+            .sizeVariance   = true,
+            .colliderType   = plants[kind].radius > 0.0f ? b3_capsuleShape : b3_shapeTypeCount,
+            .colliderRadius = plants[kind].radius
         };
     }
 }
@@ -484,6 +576,7 @@ static void PrepareItems(void)
         type->harvestTarget = HarvestTarget_Pickup;
         type->pickup        = loose[i].pickup;
         type->debrisSet     = DEBRIS_INVALID_SET;
+        type->biome         = FoliageBiome_Any;
         type->params = (FoliageParams){
             .density        = loose[i].density,
             .rarity         = loose[i].rarity,
@@ -675,6 +768,7 @@ static void Foliage_LoadTypes(void)
     PrepareRocks();
     PrepareTrees();
     PrepareItems();
+    PrepareDesertPlants();
     PregenerateTreeCuts();
     if (sFoliagePendingParams[0])
     {
@@ -934,7 +1028,13 @@ static void RunFoliageJob(void* userData)
     ALIGNSIMD f32 rarity[T_NOISE_AXIS_MAX * T_NOISE_AXIS_MAX];
     ALIGNSIMD f32 densityX[T_NOISE_AXIS_MAX];
     ALIGNSIMD f32 densityY[T_NOISE_AXIS_MAX];
-    
+
+    // biome weights blend over T_BIOME_BLEND meters, far wider than a chunk: evaluate the
+    // four chunk corners once (one per lane) and interpolate them for each placement
+    const f32 minX = (f32)job->chunkMin.x, minZ = (f32)job->chunkMin.z;
+    const f32 maxX = minX + T_CHUNK_CELLS, maxZ = minZ + T_CHUNK_CELLS;
+    const TDBiome corners = TD_BiomeV(VecSetR(minX, maxX, minX, maxX), VecSetR(minZ, minZ, maxZ, maxZ));
+
     for (u8 g = 0; g < T_MAX_FOLIAGE_GROUPS; g++)
     {
         u8 group = g;
@@ -972,8 +1072,27 @@ static void RunFoliageJob(void* userData)
                 
                 f32 localX = Clampf32(rnd[rId++] * density * 0.2f + x, 0.0f, T_CHUNK_CELLS);
                 f32 localZ = Clampf32(rnd[rId++] * density * 0.2f + z, 0.0f, T_CHUNK_CELLS);
+                f32 u = localX * (1.0f / T_CHUNK_CELLS), v = localZ * (1.0f / T_CHUNK_CELLS);
+                v128f bilinear = VecMul(VecSetR(1.0f - u, u, 1.0f - u, u), VecSetR(1.0f - v, 1.0f - v, v, v));
+                f32 desert   = VecDotf(corners.desert, bilinear);
+                f32 mountain = VecDotf(corners.mountain, bilinear);
+                // each biome keeps its own types. in a blend band the chance crosses over
+                if (type->biome != FoliageBiome_Any)
+                {
+                    f32 ash = VecDotf(corners.ash, bilinear);
+                    f32 chance = NextFloat01(WangHash(seed ^ (noiseIdx * 2654435761u)));
+                    u32 region = FoliageBiome_Oak;
+                    if (chance < desert) region = FoliageBiome_Desert;
+                    else if (chance < desert + mountain) region = FoliageBiome_Mountain;
+                    else if (chance < desert + mountain + ash) region = FoliageBiome_Ash;
+                    u32 allowed = type->biome ? type->biome : FoliageBiome_Green;
+                    if (!(allowed & region)) continue;
+                }
+
                 f32 localY; float3 normal;
                 if (!tFoliageFindSurfaceY(job->density, localX, localZ, &localY, &normal)) continue;
+                float3 worldPos = F3Add(ToFloat3(job->chunkMin), (float3){ localX, localY, localZ });
+                if (!type->placableOnRock && tTerrainIsRock(worldPos, normal, desert, mountain)) continue;
                 
                 float3 localPos = F3Sub((float3){ localX, localY, localZ }, F3MulF(normal, T_FOLIAGE_GROUND_SNAP_OFFSET));
                 tFoliagePlacement* placement = &job->placements[job->count++];

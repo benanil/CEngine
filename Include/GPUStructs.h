@@ -171,11 +171,11 @@ GPU_STRIDE(TerrainGrassChunkInfo, 16)
 typedef struct UIShape_
 {
     GPU_F32X4(rect);   // x, y, width, height in framebuffer pixels.
-    GPU_F32X4(params); // radius, border width, softness, unused.
+    GPU_F32X4(params); // radius, border width, softness, effect (UIEffect_ bits).
     u32 color;
     u32 borderColor;
     u32 shape;
-    u32 flags;
+    u32 color2;        // bottom color of UIEffect_Gradient
     GPU_F32X4(clip);   // x0, y0, x1, y1 in framebuffer pixels.
 } UIShape;
 GPU_STRIDE(UIShape, 64)

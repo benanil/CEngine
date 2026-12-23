@@ -14,7 +14,10 @@
 // extra mountain height toward the island center (island mode only). elevation above the
 // base is scaled by up to (1 + this) at the center, tapering to 1 at the coast.
 #define TD_CENTER_GAIN  0.75f
-
+#define TD_CELLS          9      // the 3x3 grid cells around a point
+#define TD_CELL_JITTER    0.7f
+#define TD_CHANCE_DESERT  0.70f  // cells below are temperate
+#define TD_CHANCE_MOUNT   0.85f  // cells above are mountains, between is desert
 // seed turns into a large noise domain offset, world coords stay near the origin
 // so the s8 quantization and chunk keys are unaffected
 
@@ -66,13 +69,13 @@ static inline v128f Ridge(v128f n)
 }
 
 // https://www.shadertoy.com/view/sXVSWt
-static v128f NoiseDensity01V(v128f x, v128f z)
+static v128f NoiseDensity01V(v128f x, v128f z, v128f frequency)
 {
     const TerrainGenParams* p = &td_Params;
     const f32 f = p->landFreq * 0.1f;
     Vec2W pos = (Vec2W) {
-        VecMulf(VecAddf(x, p->offsetX), f),
-        VecMulf(VecAddf(z, p->offsetZ), f)
+        VecMul(VecMulf(VecAddf(x, p->offsetX), f), frequency),
+        VecMul(VecMulf(VecAddf(z, p->offsetZ), f), frequency)
     };
 
     const v128u base = VeciSet1(p->seed ^ 0x687453u);
@@ -117,10 +120,158 @@ v128f TD_IslandFadeV(v128f x, v128f z)
     return VecMul(VecMul(t, t), VecSub(VecSet1(3.0f), VecMulf(t, 2.0f)));
 }
 
+typedef struct BiomeCell_
+{
+    v128f weight; // of this cell at the point, all cells of a point add up to 1
+    v128f desert, mountain, ash; // 0 or 1
+    v128f frequency, height;     // terrain multipliers of the cell
+} BiomeCell;
+
+static void BiomeCellsV(v128f x, v128f z, BiomeCell cells[TD_CELLS])
+{
+    const u32 seed = td_Params.seed ^ 0xB103E5u;
+    Vec2W wp = (Vec2W){ VecMulf(x, 1.0f / 90.0f), VecMulf(z, 1.0f / 90.0f) };
+    v128f gx = VecFmadd(Perlin2(wp, VeciSet1(seed)), VecSet1(T_BIOME_WARP), x);
+    v128f gz = VecFmadd(Perlin2(wp, VeciSet1(seed + 1u)), VecSet1(T_BIOME_WARP), z);
+    gx = VecMulf(gx, 1.0f / T_BIOME_CELL);
+    gz = VecMulf(gz, 1.0f / T_BIOME_CELL);
+    Vec2W base = Floor2W((Vec2W){ VecAddf(gx, 0.5f), VecAddf(gz, 0.5f) });
+
+    v128f distance[TD_CELLS];
+    v128f nearest = VecSet1(1.0e9f);
+    for (s32 k = 0; k < TD_CELLS; k++)
+    {
+        v128f cx = VecAddf(base.x, (f32)(k % 3 - 1));
+        v128f cz = VecAddf(base.y, (f32)(k / 3 - 1));
+        iVec2W c = ToiVec2W((Vec2W){ cx, cz });
+        v128u h0 = HashFinish(HashPartial(HashKey(c.x), VeciSet1(seed)), HashKey(c.y));
+        v128u h1 = HashKey(VeciAddi(h0, 1));
+        v128u h2 = HashKey(VeciAddi(h0, 2));
+        v128u h3 = HashKey(VeciAddi(h0, 3));
+        v128u h4 = HashKey(VeciAddi(h0, 4));
+        v128u h5 = HashKey(VeciAddi(h0, 5));
+        // the cell the player starts in is temperate and centered on the origin
+        v128f origin = VecAnd(VecCmpEq(cx, VecZero()), VecCmpEq(cz, VecZero()));
+
+        v128f px = VecFmadd(VecSubf(HashToF01(h0), 0.5f), VecSet1(TD_CELL_JITTER), cx);
+        v128f pz = VecFmadd(VecSubf(HashToF01(h1), 0.5f), VecSet1(TD_CELL_JITTER), cz);
+        v128f dx = VecSub(VecSelect(px, VecZero(), origin), gx);
+        v128f dz = VecSub(VecSelect(pz, VecZero(), origin), gz);
+        distance[k] = VecMulf(VecSqrt(VecAdd(VecMul(dx, dx), VecMul(dz, dz))), T_BIOME_CELL);
+        nearest = VecMin(nearest, distance[k]);
+
+        v128f kind = VecSelect(HashToF01(h2), VecZero(), origin);
+        BiomeCell* cell = &cells[k];
+        cell->mountain = VecSelect(VecZero(), VecOne(), VecCmpGt(kind, VecSet1(TD_CHANCE_MOUNT)));
+        cell->desert = VecMul(VecSelect(VecZero(), VecOne(), VecCmpGt(kind, VecSet1(TD_CHANCE_DESERT))), Vec1Minus(cell->mountain));
+        v128f temperate = VecMul(Vec1Minus(cell->desert), Vec1Minus(cell->mountain));
+        cell->ash = VecMul(temperate, VecSelect(VecZero(), VecOne(), VecCmpGt(HashToF01(h3), VecSet1(0.5f))));
+        cell->frequency = VecFmadd(HashToF01(h4), VecSet1(0.6f), VecSet1(0.75f));
+        cell->height = VecFmadd(HashToF01(h5), VecSet1(T_BIOME_AMP_MAX - 0.7f), VecSet1(0.7f));
+    }
+
+    v128f total = VecZero();
+    for (s32 k = 0; k < TD_CELLS; k++)
+    {
+        v128f w = VecMax(VecSub(VecSet1(T_BIOME_BLEND), VecSub(distance[k], nearest)), VecZero());
+        cells[k].weight = VecMul(w, w);
+        total = VecAdd(total, cells[k].weight);
+    }
+    for (s32 k = 0; k < TD_CELLS; k++)
+        cells[k].weight = VecDiv(cells[k].weight, total);
+}
+
+TDBiome TD_BiomeV(v128f x, v128f z)
+{
+    BiomeCell cells[TD_CELLS];
+    BiomeCellsV(x, z, cells);
+    TDBiome biome = { VecZero(), VecZero(), VecZero() };
+    for (s32 k = 0; k < TD_CELLS; k++)
+    {
+        biome.desert   = VecFmadd(cells[k].weight, cells[k].desert, biome.desert);
+        biome.mountain = VecFmadd(cells[k].weight, cells[k].mountain, biome.mountain);
+        biome.ash      = VecFmadd(cells[k].weight, cells[k].ash, biome.ash);
+    }
+    return biome;
+}
+
+// height function of the "Desert Sand" shadertoy (surfFunc and map), in its own units: 1 unit = 1 meter.
+// the shader's own look is size 1, height 2
+#define TD_DUNE_SIZE    5.0f // horizontal stretch: bigger = lower frequency, wider dunes
+#define TD_DUNE_HEIGHT  20.0f // meters from the lowest to the highest point
+#define TD_DESERT_FLOOR 22.0f // mean desert elevation above baseHeight
+
+static v128f DesertElevationV(v128f x, v128f z, v128f frequency, v128f height)
+{
+    const f32 toNoise = 1.0f / (2.5f * TD_DUNE_SIZE);
+    Vec2W p = (Vec2W){
+        VecMul(VecMulf(VecAddf(x, td_Params.offsetX), toNoise), frequency),
+        VecMul(VecMulf(VecAddf(z, td_Params.offsetZ), toNoise), frequency)
+    };
+    const u32 seed = td_Params.seed ^ 0x5A4Du;
+
+    // broad plateaus with a soft edge
+    v128f layer1 = VecFmadd(Value2(Vec2WMulf(p, 0.2f), VeciSet1(seed)), VecSet1(2.0f), VecSet1(-0.5f));
+    layer1 = SmoothstepV(layer1, 0.0f, 1.05f);
+    // triangle wave of the noise gives the sharp dune ridges
+    v128f n = Value2(Vec2WMulf(p, 0.275f), VeciSet1(seed + 1u));
+    v128f ridge = Vec1Minus(VecMulf(VecFabs(VecSubf(n, 0.5f)), 2.0f));
+    v128f layer2 = SmoothstepV(VecMul(ridge, ridge), 0.2f, 1.0f);
+    v128f layer3 = Value2(Vec2WMulf(p, 1.5f), VeciSet1(seed + 2u));
+
+    v128f surf = VecFmadd(layer1, VecSet1(0.7f), VecMulf(layer3, 0.05f));
+    surf = VecFmadd(layer2, VecSet1(0.25f), surf);
+    // map(): height = (surf - 0.5) * 2
+    return VecFmadd(VecSubf(surf, 0.5f), VecMulf(height, TD_DUNE_HEIGHT), VecSet1(TD_DESERT_FLOOR));
+}
+
+static v128f TemperateElevationV(v128f x, v128f z, v128f frequency, v128f height)
+{
+    v128f density = NoiseDensity01V(x, z, frequency);
+    v128f elev = VecAddf(VecMulf(VecSubf(VecMulf(density, 255.0f), 7.0f), 0.3333333f), 9.666667f);
+    // the cell scales the hills around the usual ground level
+    return VecFmadd(VecSubf(elev, TD_DESERT_FLOOR), height, VecSet1(TD_DESERT_FLOOR));
+}
+
+// a raised massif: never lower than MIN, soft fbm hills on top of it, no creases so the tops stay round
+#define TD_MOUNTAIN_MIN     35.0f // lowest mountain ground above baseHeight
+#define TD_MOUNTAIN_RISE    40.0f // from that floor to the tallest summits, scaled by the cell
+#define TD_MOUNTAIN_SPREAD  0.05f // noise frequency: smaller = wider and gentler mountains
+static v128f MountainElevationV(v128f x, v128f z, v128f frequency, v128f height)
+{
+    const u32 seed = td_Params.seed ^ 0x40C7u;
+    const f32 f = td_Params.landFreq * 0.1f * TD_MOUNTAIN_SPREAD;
+    Vec2W pos = (Vec2W) {
+        VecMul(VecMulf(VecAddf(x, td_Params.offsetX), f), frequency),
+        VecMul(VecMulf(VecAddf(z, td_Params.offsetZ), f), frequency)
+    };
+
+    v128f hills = Perlin2FBM(pos, 4, 0.45f, 2.0f, seed);
+    // most of the noise stays near zero, the smoothstep spreads it from the floor to the summits
+    v128f shape = SmoothstepV(hills, -0.6f, 0.7f);
+    return VecFmadd(shape, VecMulf(height, TD_MOUNTAIN_RISE), VecSet1(TD_MOUNTAIN_MIN));
+}
+
 v128f TD_HeightV(v128f x, v128f z)
 {
-    v128f density = NoiseDensity01V(x, z);
-    v128f elev = VecAddf(VecMulf(VecSubf(VecMulf(density, 255.0f), 7.0f), 0.3333333f), 9.666667f);
+    BiomeCell cells[TD_CELLS];
+    BiomeCellsV(x, z, cells);
+    v128f elev = VecZero();
+    for (s32 k = 0; k < TD_CELLS; k++)
+    {
+        const BiomeCell* cell = &cells[k];
+        if (!VecMovemask(VecCmpGt(cell->weight, VecZero()))) continue;
+
+        v128f desert = VecMul(cell->weight, cell->desert);
+        v128f mountain = VecMul(cell->weight, cell->mountain);
+        v128f temperate = VecSub(cell->weight, VecAdd(desert, mountain));
+        if (VecMovemask(VecCmpGt(temperate, VecZero())))
+            elev = VecFmadd(TemperateElevationV(x, z, cell->frequency, cell->height), temperate, elev);
+        if (VecMovemask(VecCmpGt(desert, VecZero())))
+            elev = VecFmadd(DesertElevationV(x, z, cell->frequency, cell->height), desert, elev);
+        if (VecMovemask(VecCmpGt(mountain, VecZero())))
+            elev = VecFmadd(MountainElevationV(x, z, cell->frequency, cell->height), mountain, elev);
+    }
 
     if (td_Params.island)
     {
@@ -221,6 +372,10 @@ void TD_GetYRange(f32* outMin, f32* outMax)
     // Ported algorithm maps density 0.04..1.0 through the original y formula.
     f32 minElev = ((0.04f * 255.0f - 7.0f) * 0.3333333f + 9.666667f);
     f32 maxElev = ((1.00f * 255.0f - 7.0f) * 0.3333333f + 9.666667f);
+    // biome cells scale the hills, mountains have their own peaks
+    minElev = TD_DESERT_FLOOR + (minElev - TD_DESERT_FLOOR) * T_BIOME_AMP_MAX;
+    maxElev = TD_DESERT_FLOOR + (maxElev - TD_DESERT_FLOOR) * T_BIOME_AMP_MAX;
+    maxElev = Maxf32(maxElev, TD_MOUNTAIN_MIN + TD_MOUNTAIN_RISE * T_BIOME_AMP_MAX);
     if (td_Params.island) maxElev *= 1.0f + TD_CENTER_GAIN; // center peaks are the tallest
     f32 lo = td_Params.baseHeight + minElev - td_Params.carveAmplitude - 2.0f;
     f32 hi = td_Params.baseHeight + maxElev + td_Params.carveAmplitude + 2.0f;
