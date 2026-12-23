@@ -287,11 +287,11 @@ void EventCallback(const SDL_Event* event)
         #endif
             PlatformCtx.MousePosX = event->motion.x;
             PlatformCtx.MousePosY = event->motion.y;
-            PlatformCtx.MouseMotionX = event->motion.xrel;
-            PlatformCtx.MouseMotionY = event->motion.yrel;
+            PlatformCtx.MouseMotionX += event->motion.xrel; // many events a frame, cleared at its end
+            PlatformCtx.MouseMotionY += event->motion.yrel;
             break;
         case SDL_EVENT_MOUSE_WHEEL:
-            PlatformCtx.MouseWheelDelta = event->wheel.y;
+            PlatformCtx.MouseWheelDelta += event->wheel.y;
             break;
             
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {

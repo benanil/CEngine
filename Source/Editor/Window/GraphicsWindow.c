@@ -3,6 +3,7 @@
 #include "Include/UIWindow.h"
 #include "Include/Random.h"
 #include "Include/Rendering.h"
+#include "Include/Terrain.h"
 #include "Include/Algorithm.h"
 #include "Include/RenderDoc.h"
 #include "../EditorInternal.h"
@@ -74,6 +75,7 @@ void DrawGraphicsWindow(bool* open)
                 UIDropdown("VSync", vsyncOptions, VSync_Count, &settings->vsyncMode);
                 UICheckbox("Show MLAA edge mask", &settings->showMLAAEdges);
                 UISliderFloatValue("LOD distance", &settings->lodDistanceModifier, 0.05f, 16.0f, 2);
+                UISliderFloatValue("Terrain view distance", &settings->terrainDrawDistance, TERRAIN_DRAW_DISTANCE_MIN, TERRAIN_DRAW_DISTANCE_MAX, 0);
                 UISliderFloatValue("Terrain LOD distance", &settings->terrainLodDistance, 0.05f, 16.0f, 2);
                 UICheckbox("Terrain wireframe (hides grass)", &settings->terrainWireframe);
                 // scene resolution multiplier, the ui stays at native resolution

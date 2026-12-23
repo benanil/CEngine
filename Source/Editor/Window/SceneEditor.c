@@ -33,7 +33,7 @@ static bool sceneInfoOpen       = true;
 
 SceneObjectSelection sceneObjectSelection;
 u32 sceneSelectedEntity = INVALID_ENTITY;
-s32 sceneSelectedBundle = -1;
+BundleHandle sceneSelectedBundle = INVALID_BUNDLE;
 
 static EditorSceneFile sceneFiles[EDITOR_SCENE_MAX_FILES];
 static f32  sceneFilesLastScan;
@@ -51,7 +51,7 @@ void EditorSceneResetState(void)
 {
     EditorGizmoClear();
     sceneSelectedBundle  = INVALID_BUNDLE;
-    sceneSelectedLight   = -1;
+    sceneSelectedLight   = 0u;
     sceneSelectedEntity  = INVALID_ENTITY;
     sceneObjectSelection.valid = false;
 }
@@ -115,7 +115,7 @@ void EditorPickingUpdate(Camera* camera)
     }
     
     scene = hit.scene;
-    sceneSelectedEntity = hit.bundleIdx;
+    sceneSelectedEntity = hit.entityID;
     SceneSelectObject(hit.entityID);
     // the gizmo submits the outlines of the whole selection every frame
     if (GetKeyDown(SDLK_LCTRL)) // ctrl click toggles the object in the multi selection
@@ -302,7 +302,7 @@ void DrawSceneWindow(bool* open)
                 sceneSelectedBundle = INVALID_BUNDLE;
             }
             else if (sceneObjectSelection.valid) SceneDeleteSelectedObject();
-            else if (sceneSelectedBundle != INVALID_BUNDLE && sceneSelectedBundle < scene->numBundles)
+            else if (Scene_Bundle(scene, sceneSelectedBundle))
             {
                  SceneEventDeleteBundle(NULL);
             }
@@ -315,7 +315,7 @@ void DrawSceneWindow(bool* open)
         UIRightClickAddEvent("Create Cone"    , SceneAddPrimitive, (void*)(u64)MeshType_Cone);
         UIRightClickAddEvent("Create Sphere"  , SceneAddPrimitive, (void*)(u64)MeshType_Sphere);
 
-        if (sceneSelectedBundle != INVALID_BUNDLE && sceneSelectedBundle < scene->numBundles)
+        if (Scene_Bundle(scene, sceneSelectedBundle))
         {
             UIRightClickAddEvent("Delete", SceneEventDeleteBundle, NULL);
             UIRightClickAddEvent("Duplicate", SceneEventDuplicateBundle, NULL);

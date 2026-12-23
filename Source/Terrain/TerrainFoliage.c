@@ -79,6 +79,9 @@ typedef struct tFoliageType_
     bool  coal;          // a rock that breaks into coal, the black basalt
     u8    biome;         // FoliageBiome bits, 0 = green
     bool  placableOnRock; // may stand on rock ground, everything else stays off it
+    // ground this type keeps free of grass, local units before the instance scale
+    f32   clearHalfX, clearHalfZ, clearCenterX, clearCenterZ;
+    u8    clearShape;    // as GrassClear.shape, 0 lets grass through
 } FoliageType;
 
 
@@ -349,6 +352,48 @@ static TreeDesc TreeDescOfVariant(u32 tree)
     return desc;
 }
 
+// solid footprint: trunks only for trees, so grass stays under the canopy
+static void SetGrassFootprint(FoliageType* type)
+{
+    type->clearShape = 0u;
+    type->clearCenterX = type->clearCenterZ = 0.0f;
+    if (type->renderIdx == INVALID_BUNDLE || SDL_strncmp(type->name, "Loose", 5) == 0) return; // grass hides loose items
+
+    bool trunk = type->harvestTarget == HarvestTarget_Wood;
+    bool stem = type->biome == FoliageBiome_Desert && type->params.colliderType == b3_capsuleShape; // cacti, dead trees
+    if (trunk || stem)
+    {
+        type->clearShape = 2u;
+        type->clearHalfX = type->clearHalfZ = type->params.colliderRadius + (trunk ? 0.4f : 0.2f); // roots
+        return;
+    }
+
+    const RenderSet* set = &gFoliage.scene.surfaceSet;
+    Range range = set->bundlePrimRange[type->renderIdx];
+    if (range.count == 0u) return;
+    v128f mn = set->primitiveGroups[range.start].aabbMin;
+    v128f mx = set->primitiveGroups[range.start].aabbMax;
+    for (u32 g = range.start + 1u; g < range.start + range.count; g++)
+    {
+        mn = VecMin(mn, set->primitiveGroups[g].aabbMin);
+        mx = VecMax(mx, set->primitiveGroups[g].aabbMax);
+    }
+    float3 lo = Vec3Get(mn), hi = Vec3Get(mx);
+    f32 halfX = (hi.x - lo.x) * 0.5f, halfZ = (hi.z - lo.z) * 0.5f;
+    type->clearCenterX = (lo.x + hi.x) * 0.5f;
+    type->clearCenterZ = (lo.z + hi.z) * 0.5f;
+
+    if (type->harvestTarget == HarvestTarget_Rock || type->harvestTarget == HarvestTarget_Deadwood)
+    {
+        type->clearShape = 1u;
+        type->clearHalfX = halfX * 0.85f;
+        type->clearHalfZ = halfZ * 0.85f;
+        return;
+    }
+    type->clearShape = 2u; // leaves reach further than the plant covers the ground
+    type->clearHalfX = type->clearHalfZ = (halfX + halfZ) * 0.5f * 0.7f;
+}
+
 // generates the mesh of one variant and points the foliage type at it
 static bool BuildTreeType(u32 index, u32 tree)
 {
@@ -374,6 +419,7 @@ static bool BuildTreeType(u32 index, u32 tree)
     type->berry                 = bush ? bushBerry[tree % T_TREE_VARIANTS] : FoliageBerry_None;
     type->pickup                = desc.createTrunk ? FoliagePickup_None
                                 : (type->berry ? FoliagePickup_Berry : FoliagePickup_Plant);
+    SetGrassFootprint(type);
     return true;
 }
 
@@ -643,12 +689,6 @@ void Foliage_ReloadTrees(void)
 
     // drop every placement, resident chunks place again with the new meshes
     Foliage_ClearEntities();
-    const u64* occupied = tGetOccupiedChunksBitset();
-    IterateSetBits(occupied, T_CHUNK_BITSET_WORDS * 64,
-    {
-        tChunk* chunk = tGetChunkByIndex(bitId);
-        if (chunk) { chunk->foliageCount = 0u; chunk->foliageBuilt = false; }
-    });
 
     for (u32 tree = 0; tree < T_TREE_SPECIES * T_TREE_VARIANTS; tree++)
     {
@@ -775,6 +815,8 @@ static void Foliage_LoadTypes(void)
         Foliage_Load(sFoliagePendingParams);
         sFoliagePendingParams[0] = '\0';
     }
+    for (u32 i = 0; i < gFoliage.numTypes; i++)
+        SetGrassFootprint(&gFoliage.types[i]);
     MemoryLogUsage("after foliage");
     GeometryHeapLogUsage("after foliage");
     AX_LOG("terrain chunks resident peak %u of %u", tPeakChunkCount(), T_MAX_CHUNKS);
@@ -1140,6 +1182,70 @@ void Foliage_ClearEntities()
     DiscardPendingFoliage();
     Gameplay_ResetDebris();
     RenderSet_ClearEntities(&gFoliage.scene.surfaceSet);
+
+    const u64* occupied = tGetOccupiedChunksBitset();
+    IterateSetBits(occupied, T_CHUNK_BITSET_WORDS * 64,
+    {
+        tChunk* chunk = tGetChunkByIndex(bitId);
+        if (chunk) { chunk->foliageCount = 0u; chunk->foliageBuilt = false; chunk->foliagePlaced = false; }
+    });
+}
+
+bool Foliage_IsReady(void) { return sFoliageTypesLoaded; }
+
+// grass within reach of a box places again
+static void InvalidateGrassAround(float3 mn, float3 mx)
+{
+    const f32 reach = 4.0f; // larger than any footprint
+    tInvalidateGrass((float3){ mn.x - reach, mn.y, mn.z - reach }, (float3){ mx.x + reach, mx.y, mx.z + reach });
+}
+
+u32 Foliage_GatherGrassClears(int3 chunkMin, GrassClear* out, u32 capacity)
+{
+    static const s32 offsets[3] = { 0, -1, 1 }; // own chunk first, a full list drops neighbors
+    const RenderSet* set = &gFoliage.scene.surfaceSet;
+    const f32 soft = 0.35f, size = (f32)T_CHUNK_CELLS;
+    const f32 minX = (f32)chunkMin.x, minY = (f32)chunkMin.y, minZ = (f32)chunkMin.z;
+    u32 count = 0u;
+
+    for (u32 x = 0; x < 3; x++)
+    for (u32 y = 0; y < 3; y++)
+    for (u32 z = 0; z < 3; z++)
+    {
+        const tChunk* chunk = tFindChunkByMin((int3){ chunkMin.x + offsets[x] * T_CHUNK_CELLS,
+                                                      chunkMin.y + offsets[y] * T_CHUNK_CELLS,
+                                                      chunkMin.z + offsets[z] * T_CHUNK_CELLS });
+        for (u32 j = 0; chunk && j < chunk->foliageCount; j++)
+        {
+            const FoliageEntity* foliage = &chunk->foliageEntities[j];
+            const FoliageType* type = &gFoliage.types[foliage->typeIndex];
+            if (!type->clearShape) continue;
+
+            const Entity* entity = &set->entities[set->sparseData[foliage->range.start].id];
+            float3 position = EntityGetPos(entity);
+            if (position.y < minY - 2.0f || position.y > minY + size + 2.0f) continue;
+
+            f32 scale = EntityGetScale(entity).x;
+            Quaternion rotation = EntityGetRotation(entity);
+            float3 center = F3Add(position, QMulVec3((float3){ type->clearCenterX * scale, 0.0f, type->clearCenterZ * scale }, rotation));
+            float3 axis = QMulVec3((float3){ 1.0f, 0.0f, 0.0f }, rotation);
+            f32 axisLength = Maxf32(Sqrtf(axis.x * axis.x + axis.z * axis.z), 1.0e-3f);
+
+            GrassClear area = {
+                .center = { center.x, center.z },
+                .halfX = type->clearHalfX * scale, .halfZ = type->clearHalfZ * scale,
+                .sinA = axis.z / axisLength, .cosA = axis.x / axisLength,
+                .soft = soft, .shape = type->clearShape
+            };
+            area.reach = (area.shape == 1u ? Sqrtf(area.halfX * area.halfX + area.halfZ * area.halfZ) : area.halfX) + soft;
+            if (center.x + area.reach < minX || center.x - area.reach > minX + size ||
+                center.z + area.reach < minZ || center.z - area.reach > minZ + size) continue;
+
+            if (count == capacity) { AX_WARN("too much foliage for one grass chunk"); return count; }
+            out[count++] = area;
+        }
+    }
+    return count;
 }
 
 void Foliage_DestroyChunkFoliage(tChunk* chunk)
@@ -1154,6 +1260,8 @@ void Foliage_DestroyChunkFoliage(tChunk* chunk)
     }
     
     chunk->foliageCount = 0u;
+    DeAllocTLSF(chunk->foliageEntities);
+    chunk->foliageEntities = NULL;
 }
 
 static void SetFolliageCollider(const FoliageType* type, u32 numEntityAdded, RenderSet* set, u32 sparseCursor, float rise)
@@ -1503,6 +1611,8 @@ void Foliage_RemoveInstance(const FoliageInstance* instance)
     RenderSet_RemoveEntityRangeStaged(set, foliage->range);
     RenderSet_CompactEntities(set);
     chunk->foliageEntities[slotInChunk] = chunk->foliageEntities[--chunk->foliageCount]; // unordered remove
+    float3 position = EntityGetPos(&instance->entity);
+    InvalidateGrassAround(position, position); // grass grows back
 }
 
 u32 Foliage_GetBroken(u32* out, u32 capacity)
@@ -1548,6 +1658,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
         if (chunk && !chunk->foliageBuilt) chunk = NULL;
         resolvedChunks[i] = chunk;
         if (!chunk) continue;
+        chunk->foliagePlaced = true; // grass runs after this function, and also goes on when the add below fails
         // remove invalidated foliages only
         for (s32 j = 0; j < chunk->foliageCount; j++)
         {
@@ -1615,6 +1726,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
             u32 sparseCursor = RenderSet_AllocateSparseIDRange(set, type->numEntities);
             if (AX_UNLIKELY(sparseCursor == INVALID_ENTITY)) break;
             u32 numEntityAdded = AddBundleAsScene(set, type->renderIdx, sparseCursor, &e, false);
+            if (!chunk->foliageEntities) chunk->foliageEntities = AllocTLSFArray(FoliageEntity, T_FOLIAGE_MAX_PER_CHUNK);
             chunk->foliageEntities[chunk->foliageCount++] = (FoliageEntity){
                 (Range){ sparseCursor, numEntityAdded},
                 placement->typeIndex,
@@ -1625,6 +1737,8 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
             SetFolliageCollider(type, numEntityAdded, set, sparseCursor, rise);
             ProfilerEnd(CpuZone_FoliageCollider);
         }
+        float3 mn = ToFloat3(chunk->min);
+        InvalidateGrassAround(mn, F3Add(mn, (float3){ T_CHUNK_CELLS, T_CHUNK_CELLS, T_CHUNK_CELLS }));
     }
     ProfilerEnd(CpuZone_FoliageAdd);
     ArenaPopGlobal(set->numGroups * sizeof(u32)); // primitiveCounts

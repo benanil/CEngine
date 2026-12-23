@@ -73,15 +73,6 @@ static v128f tgPushers[TERRAIN_GRASS_MAX_PUSHERS];
 static u32 tgNumPushers;
 static f32 tgWindTime; // sampled once a frame, both grass passes must place the blades identically
 
-typedef struct GrassClear_
-{
-    float2 center;
-    f32    halfX, halfZ, sinA, cosA;
-    f32    soft;
-    f32    reach;  // distance from the center that can be affected
-    u32    shape;  // 0 free slot, 1 box, 2 disc
-} GrassClear;
-
 static GrassClear      tgClearPieces[GRASS_CLEAR_PIECES];
 static u16             tgClearGeneration[GRASS_CLEAR_PIECES];
 static GrassClear      tgClearPatches[GRASS_CLEAR_PATCHES];
@@ -222,6 +213,7 @@ static f32 GrassClearedAt(const GrassClear* areas, u32 count, f32 x, f32 z)
     {
         const GrassClear* a = &areas[i];
         f32 dx = x - a->center.x, dz = z - a->center.y;
+        if (dx * dx + dz * dz > a->reach * a->reach) continue; // foliage brings many areas, most are far
         f32 outside; // meters beyond the edge, negative inside
         if (a->shape == 1u)
         {
@@ -295,7 +287,8 @@ static void TerrainGrassFlushBatch(GrassBatch* batch, GrassOutput* out)
     batch->num = 0u;
 }
 
-u32 Terrain_BuildChunkGrass(int3 chunkMin, const s8* density, GrassInstance* instances, float3* outMin, float3* outMax)
+u32 Terrain_BuildChunkGrass(int3 chunkMin, const s8* density, const GrassClear* foliage, u32 numFoliage,
+                            GrassInstance* instances, float3* outMin, float3* outMax)
 {
     // 2x2 interleave: the first quarter of the blades is every other cell on both axes and
     // the first half is a checkerboard. each pass is shuffled, so any other prefix length
@@ -323,7 +316,7 @@ u32 Terrain_BuildChunkGrass(int3 chunkMin, const s8* density, GrassInstance* ins
         VecStore(height + x * GRASS_HEIGHT_STRIDE + z,
                  TD_HeightV(VecSet1(out.origin.x + (f32)(x * GRASS_HEIGHT_SPACING)), worldZ));
     }
-    f32 maxDepth = GRASS_MAX_DEPTH + (params ? params->carveAmplitude : 0.0f);
+    f32 maxDepth = GRASS_MAX_DEPTH + TD_ROCK_REACH + (params ? TD_CarveReach(params->carveAmplitude) : 0.0f);
 
     s32 cx = FloorDiv(chunkMin.x, T_CHUNK_CELLS);
     s32 cz = FloorDiv(chunkMin.z, T_CHUNK_CELLS);
@@ -348,10 +341,12 @@ u32 Terrain_BuildChunkGrass(int3 chunkMin, const s8* density, GrassInstance* ins
             f32 cover = TerrainGrassSampleNoise(existance, GRASS_NOISE_AXIS, localX, localZ) - gate + GRASS_PATCH_SOFTNESS;
             if (chance * 2.0f * GRASS_PATCH_SOFTNESS >= cover) continue;
 
-            if (numClears)
+            if (numClears || numFoliage)
             {
                 // the chance is the blade's own, so the thinning is stable when the chunk is built again
-                f32 cleared = GrassClearedAt(clears, numClears, out.origin.x + localX, out.origin.z + localZ);
+                f32 worldX = out.origin.x + localX, worldZ = out.origin.z + localZ;
+                f32 cleared = Maxf32(GrassClearedAt(clears, numClears, worldX, worldZ),
+                                     GrassClearedAt(foliage, numFoliage, worldX, worldZ));
                 if (cleared >= 1.0f || (cleared > 0.0f && NextFloat01(WangHash(((u32)ix << 8) ^ (u32)iz ^ (u32)cx * 2654435761u ^ (u32)cz * 40503u)) < cleared))
                     continue;
             }
@@ -655,13 +650,23 @@ static void TerrainGrassDraw(TerrainGrassState* tg, SDL_GPUCommandBuffer* cmd, S
     SDL_BindGPUGraphicsPipeline(pass, pipeline);
     SDL_GPUBufferBinding instanceBinding = { tg->grassBuffer, 0 };
     SDL_BindGPUVertexBuffers(pass, 0, &instanceBinding, 1);
-    SDL_GPUTextureSamplerBinding vertexTextures[2] = {
+    // same order as the registers in Grass.hlsl, mobile has no local light shadows
+    SDL_GPUTextureSamplerBinding vertexTextures[] = {
         { .texture = g_WindowState.tex_shadow_color, .sampler = g_RenderState.shadowSampler },
-        { .texture = g_RenderState.skyIrradiance,    .sampler = g_RenderState.skyEnvSampler }
+        { .texture = g_RenderState.skyIrradiance,    .sampler = g_RenderState.skyEnvSampler },
+#ifndef IS_MOBILE
+        { .texture = g_WindowState.tex_point_shadow_color, .sampler = g_RenderState.shadowSampler },
+        { .texture = g_WindowState.tex_spot_shadow_color,  .sampler = g_RenderState.shadowSampler },
+#endif
     };
-    SDL_BindGPUVertexSamplers(pass, 0, vertexTextures, 2);
-    SDL_GPUBuffer* storage[3] = { tg->chunkBuffer, g_RenderState.shadowCascadeBuffer, g_RenderState.lightBuffer };
-    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 3);
+    SDL_BindGPUVertexSamplers(pass, 0, vertexTextures, SDL_arraysize(vertexTextures));
+    SDL_GPUBuffer* storage[] = {
+        tg->chunkBuffer, g_RenderState.shadowCascadeBuffer, g_RenderState.lightBuffer,
+#ifndef IS_MOBILE
+        g_RenderState.pointShadowMatrixBuffer, g_RenderState.spotShadowMatrixBuffer,
+#endif
+    };
+    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, SDL_arraysize(storage));
     SDL_GPUTextureSamplerBinding grassTex = { .texture = tg->grassLayers.handle, .sampler = g_RenderState.sampler };
     SDL_BindGPUFragmentSamplers(pass, 0, &grassTex, 1);
 

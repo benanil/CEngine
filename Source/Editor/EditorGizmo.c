@@ -75,12 +75,12 @@ static EntityID gizmoTargets[GIZMO_MAX_TARGETS];
 static u32 gizmoNumTargets;
 
 // a bare scene owned position (light, reflection probe) instead of entities: translate, and scale
-// when it has box half extents. resolved through EditorPointTargetResolve every frame, so deleting
-// or reordering the owner array never leaves a dangling pointer
+// when it has box half extents. a handle resolved through EditorPointTargetResolve every frame, so
+// deleting it or an element before it never retargets the gizmo
 static struct
 {
     u32 kind;  // EditorPointKind
-    u32 index;
+    u32 handle;
     f32 startPos[3];
     f32 startExtents[3];
 } gizmoPoint;
@@ -113,21 +113,21 @@ static void RecAddEntity(EntityID id, const RenderSet* set, const Scene* scene)
     }
 }
 
-void EditorGizmoSetPointTarget(u32 kind, u32 index)
+void EditorGizmoSetPointTarget(u32 kind, u32 handle)
 {
     gizmo.dragging = false;
     gizmo.hotAxis = GizmoAxis_None;
     gizmoNumTargets = 0;
     RendererClearOutlineTarget();
     gizmoPoint.kind = kind;
-    gizmoPoint.index = index;
+    gizmoPoint.handle = handle;
 }
 
-bool EditorGizmoPointTarget(u32* kind, u32* index)
+bool EditorGizmoPointTarget(u32* kind, u32* handle)
 {
     if (gizmoPoint.kind == EditorPoint_None) return false;
     *kind = gizmoPoint.kind;
-    *index = gizmoPoint.index;
+    *handle = gizmoPoint.handle;
     return true;
 }
 
@@ -178,7 +178,9 @@ bool EditorGizmoDuplicateSelected(void)
 
         SparseData* sparse;
         if (GetKeyDown(SDLK_LSHIFT)) {
-            sparse = Scene_Spawn(scene, EntityGetBundleId(set, target), pos, EntityGetRotation(target), 
+            BundleHandle bundle = Scene_BundleFromRenderIdx(scene, set->skinned ? RenderKind_Skinned : RenderKind_Surface,
+                                                            EntityGetBundleId(set, target));
+            sparse = Scene_Spawn(scene, bundle, pos, EntityGetRotation(target), 
                                  EntityGetScaleV(target), (EntityFlags)(EntityGetFlags(target) & ~EntityFlags_Transient)).sparse;
         }
         else {
@@ -663,7 +665,7 @@ static void GizmoApplyPoint(const v128f axes[3], f32 mouseY)
 {
     f32* position;
     f32* extents;
-    if (!EditorPointTargetResolve(gizmoPoint.kind, gizmoPoint.index, &position, &extents)) return;
+    if (!EditorPointTargetResolve(gizmoPoint.kind, gizmoPoint.handle, &position, &extents)) return;
     if (gizmo.mode == GizmoMode_Translate)
     {
         v128f delta = gizmo.hotAxis >= GizmoAxis_PlaneX ? gizmo.planeDelta : VecMulf(axes[gizmo.hotAxis], gizmo.dragStart);
@@ -687,7 +689,7 @@ static bool GizmoCollectPoint(v128f* outCenter)
 {
     f32* position;
     f32* extents;
-    if (!EditorPointTargetResolve(gizmoPoint.kind, gizmoPoint.index, &position, &extents)) return false;
+    if (!EditorPointTargetResolve(gizmoPoint.kind, gizmoPoint.handle, &position, &extents)) return false;
     // a point has no rotation, and only a box can scale
     if (gizmo.mode == GizmoMode_Rotate || (gizmo.mode == GizmoMode_Scale && !extents)) gizmo.mode = GizmoMode_Translate;
     for (u32 i = 0; i < 3u; i++)
@@ -944,7 +946,7 @@ bool EditorGizmoUpdate(Camera* camera)
     {
         f32* position;
         f32* extents;
-        if (EditorPointTargetResolve(gizmoPoint.kind, gizmoPoint.index, &position, &extents))
+        if (EditorPointTargetResolve(gizmoPoint.kind, gizmoPoint.handle, &position, &extents))
         {
             gizmoCenter = VecSetR(position[0], position[1], position[2], 0.0f);
             if (extents) GizmoCube(gizmoCenter, VecSetR(extents[0], extents[1], extents[2], 0.0f), GIZMO_CENTER_COLOR);

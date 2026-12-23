@@ -104,12 +104,18 @@ void FlattenBoneMatrices(uint numNodes, uint hierarchyOffset, inout Pose poses[M
 // +-1 maps to +-45 degree
 static const f32 MaxBoneAngle = 0.78539816f;
 
-// four snorm8 angles (radians), low byte first
-float4 UnpackSnorm8x4Angles(uint packedValue)
+// four snorm8, low byte first
+float4 UnpackSnorm8x4(uint packedValue)
 {
     int4 v = int4(int(packedValue << 24u), int(packedValue << 16u),
                   int(packedValue << 8u),  int(packedValue)) >> 24;
-    return max(float4(v) * (1.0f / 127.0f), -1.0f) * MaxBoneAngle;
+    return max(float4(v) * (1.0f / 127.0f), -1.0f);
+}
+
+// four snorm8 angles (radians)
+float4 UnpackSnorm8x4Angles(uint packedValue)
+{
+    return UnpackSnorm8x4(packedValue) * MaxBoneAngle;
 }
 
 // rotates a node by pitch (angles.x, around pitchAxis) then yaw (angles.y) in its local space,
@@ -130,6 +136,88 @@ void ApplyParentBoneAngles(inout Pose poses[MAX_BONES], uint numNodes, uint node
     f16_4 pitch = QFromXAngle(angles.x);
     f16_4 q = QMul(QFromYAngle(angles.y), pitch);
     poses[node].rotation = QMul(poses[node].rotation, q);
+}
+
+// model space transform of one node from the local poses, before they are flattened
+Pose ModelSpacePose(inout Pose poses[MAX_BONES], uint node, uint hierarchyOffset)
+{
+    Pose result = poses[node];
+    uint parent = GetParentIndex(node, hierarchyOffset);
+    for (uint depth = 0; depth < MaxBoneDepth && parent < MAX_BONES; depth++)
+    {
+        Pose pose = poses[parent];
+        result.translation = VecAdd(QMulVec3V(pose.rotation, result.translation), pose.translation);
+        result.rotation = QMul(result.rotation, pose.rotation);
+        parent = GetParentIndex(parent, hierarchyOffset);
+    }
+    return result;
+}
+
+f16_4 QInverseUnit(f16_4 q)
+{
+    return q * f16_4(-1.0f, -1.0f, -1.0f, 1.0f);
+}
+
+// two bone IK: bends the knee and swings the hip so the foot moves height units up, the foot keeps its orientation
+void SolveLeg(inout Pose poses[MAX_BONES], uint footNode, uint hierarchyOffset, float height)
+{
+    uint kneeNode = GetParentIndex(footNode, hierarchyOffset);
+    uint hipNode  = GetParentIndex(kneeNode, hierarchyOffset);
+    Pose hip  = ModelSpacePose(poses, hipNode, hierarchyOffset);
+    Pose knee = ModelSpacePose(poses, kneeNode, hierarchyOffset);
+    Pose foot = ModelSpacePose(poses, footNode, hierarchyOffset);
+
+    float3 a = hip.translation.xyz;
+    float3 b = knee.translation.xyz;
+    float3 c = foot.translation.xyz;
+    float3 target = c + float3(0.0f, height, 0.0f);
+
+    float thigh = max(length(b - a), 0.0001f);
+    float shin  = max(length(c - b), 0.0001f);
+    float maxReach = max((thigh + shin) * 0.999f, length(c - a));
+    float reach = clamp(length(target - a), abs(thigh - shin) + 0.001f, maxReach);
+
+    float3 u = (a - b) / thigh;
+    float3 v = (c - b) / shin;
+    // a straight leg has no bend plane, the bias makes the knee go forward
+    float3 axis = normalize(cross(u, v) + float3(-0.0001f, 0.0f, 0.0f));
+    float current = acos(clamp(dot(u, v), -1.0f, 1.0f));
+    float wanted  = acos(clamp((thigh * thigh + shin * shin - reach * reach) / (2.0f * thigh * shin), -1.0f, 1.0f));
+    float halfBend = 0.5f * (wanted - current);
+    f16_4 bend = f16_4(axis * sin(halfBend), cos(halfBend));
+
+    float3 bentFoot = b + QMulVec3(bend, c - b);
+    float3 from = normalize(bentFoot - a);
+    float3 to   = normalize(target - a);
+    f16_4 swing = normalize(f16_4(cross(from, to), 1.0f + dot(from, to)));
+
+    f16_4 hipParent = QMul(QInverseUnit(poses[hipNode].rotation), hip.rotation);
+    f16_4 newHip    = QMul(hip.rotation, swing);
+    f16_4 newKnee   = QMul(QMul(knee.rotation, bend), swing);
+    poses[hipNode].rotation  = QMul(newHip, QInverseUnit(hipParent));
+    poses[kneeNode].rotation = QMul(newKnee, QInverseUnit(newHip));
+    poses[footNode].rotation = QMul(foot.rotation, QInverseUnit(newKnee));
+}
+
+// lowers the hips to the lower foot, then moves each foot to the ground under it. packed 0 leaves the pose alone
+void ApplyFootIK(inout Pose poses[MAX_BONES], GPUAnimClip data, uint packedHeights)
+{
+    uint leftFoot  = data.footNodes & 0xFFFFu;
+    uint rightFoot = data.footNodes >> 16u;
+    if (packedHeights == 0u || leftFoot >= data.numNodes || rightFoot >= data.numNodes) return;
+
+    float2 height = UnpackSnorm8x4(packedHeights).xy * FOOT_IK_MAX_OFFSET;
+    float drop = min(0.0f, min(height.x, height.y));
+
+    uint leftKnee = GetParentIndex(leftFoot, data.hierarchyOffset);
+    uint leftHip  = GetParentIndex(leftKnee, data.hierarchyOffset);
+    uint hips     = GetParentIndex(leftHip, data.hierarchyOffset);
+    Pose hipsModel = ModelSpacePose(poses, hips, data.hierarchyOffset);
+    f16_4 parentRotation = QMul(QInverseUnit(poses[hips].rotation), hipsModel.rotation);
+    poses[hips].translation.xyz += QMulVec3(QInverseUnit(parentRotation), float3(0.0f, drop, 0.0f));
+
+    SolveLeg(poses, leftFoot,  data.hierarchyOffset, height.x - drop);
+    SolveLeg(poses, rightFoot, data.hierarchyOffset, height.y - drop);
 }
 
 [numthreads(32, 1, 1)]
@@ -187,6 +275,8 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
     float2 arm = UnpackSnorm8x4Angles(anim.armSnorm8x4).xy;
     ApplyParentBoneAngles(poses, data.numNodes,  data.shoulderNodes & 0xFFFFu, arm);
     ApplyParentBoneAngles(poses, data.numNodes, (data.shoulderNodes >> 16u) & 0xFFFFu, arm);
+
+    ApplyFootIK(poses, data, anim.footIkSnorm8x4);
 
     FlattenBoneMatrices(data.numNodes, data.hierarchyOffset, poses);
 

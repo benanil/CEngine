@@ -36,8 +36,9 @@ static struct
 static bool PreviewActive(void)
 {
     Scene* scene = GetActiveScene();
-    return gTrees.scene && scene == gTrees.scene && gTrees.cube < scene->numBundles &&
-           scene->bundleRefs[gTrees.cube].bundle == GetUnitCube();
+    if (!gTrees.scene || scene != gTrees.scene) return false;
+    const SceneBundleRef* cube = Scene_Bundle(scene, gTrees.cube);
+    return cube && cube->bundle == GetUnitCube();
 }
 
 static void RebuildTrees(void)

@@ -7,7 +7,8 @@
 // ragdolls of skinned entities: one box3d capsule body per listed bone, joined by limited joints. the bones are built on
 // the cpu from the bodies and override the animation compute (AnimationSystem_SetBoneOverride). the entity itself stays
 // with the caller, which places it where Ragdoll_Update says so culling and shadows follow the body.
-// after a few seconds (or when a newer one needs its place) a ragdoll freezes: no bodies, the last pose stays
+// the bodies stay (asleep once at rest) so the player can walk into them, Ragdoll_Interact does that. only when a
+// newer one needs its place a ragdoll freezes: no bodies, the last pose stays
 
 #define RAGDOLL_MAX_BONES      16u
 #define RAGDOLL_MAX            1023u // ragdolls that exist, frozen ones too
@@ -62,6 +63,9 @@ typedef struct RagdollState_
 u32  Ragdoll_Start(const RagdollDesc* desc);
 // once per frame after the physics step. false: the handle is not alive
 bool Ragdoll_Update(u32 handle, f32 dt, RagdollState* out);
+// once per frame: a player moving through bodies kicks them along. also switches off the bodies far from the player,
+// the terrain has colliders only near the camera. feet and height and radius in world units, velocity per second
+void Ragdoll_Interact(float3 feet, f32 height, f32 radius, float3 velocity);
 // removes bodies and bone overrides
 void Ragdoll_Stop(u32 handle);
 

@@ -224,7 +224,7 @@ void DispatchBloomUpsampleCompute(SDL_GPUCommandBuffer* cmd);
 // dof half res gather into the far layer (see tex_dof_far) / tex_dof_near (tile maxima come from PostSPD), composited by the tonemap
 void DispatchDOFCompute(SDL_GPUCommandBuffer* cmd);
 // shades the sky and particle coverage into tex_scene, run before bloom and auto exposure
-void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj);
+void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
 // half res god ray march into tex_hbao (the AO scratch, free by then), false when skipped (the tonemap then adds nothing)
 bool DispatchGodRaysCompute(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj);
 // froxel volumetric fog: inject (density, shadowed sun and local light scattering, temporal blend) then integrate.

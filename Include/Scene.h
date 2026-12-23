@@ -9,6 +9,7 @@
 #include "Physics.h"
 #include "Event.h"
 #include "DataStructures/HashMap.h"
+#include "Handle.h"
 
 #define MAX_SCENE_BUNDLES  1024u
 #define MAX_SCENE_LIGHTS   256u
@@ -28,6 +29,7 @@ typedef struct SceneBundleRef_
     u32          renderIdx;      // bundle index inside its render set
     u32          materialOffset; // gpu material slot base of the bundle in this scene
     u32          animOffset;     // first animation of the bundle inside the scene's animation system
+    u16          gen;            // generation of the BundleHandle, 0 while the slot is free
     RenderKind   kind;
     u16          isRuntime;
     u16          isTransient;
@@ -58,8 +60,8 @@ typedef struct Scene_
     bool leafShading;    // surface meshes draw with the leaf wind and backlight shaders
     f32  ambientBoost; // default 1.0f, max 4.0f
 
-    SceneBundleRef*  bundleRefs;   // fixed MAX_SCENE_BUNDLES allocation. bundle indices are stable
-    // handles, removing one never shifts the others
+    SceneBundleRef*  bundleRefs;   // fixed MAX_SCENE_BUNDLES allocation, indexed by slot. removing one
+    // never shifts the others. outside code holds a BundleHandle, see Scene_Bundle
     u64*             usedBundleBits;  // MAX_SCENE_BUNDLES bits, 1 means occupied
     u64*             materialSlots;// MAX_GPU_MATERIALS bits, 1 means occupied
 
@@ -67,6 +69,8 @@ typedef struct Scene_
     u32                numLights;
     ReflectionProbeGPU probes[MAX_REFLECTION_PROBES]; // authored, pushed with the lights by Scene_SubmitLights
     u32                numProbes;
+    HandleList         lightHandles; // LightHandle -> index into lights
+    HandleList         probeHandles; // ProbeHandle -> index into probes
 
     u32 numBundles;      // watermark: highest used bundle slot + 1, slots below may be empty
     u32 numMaterials;    // material slot watermark, offsets stay stable while occupied
@@ -139,6 +143,46 @@ u32 Scene_BundleFindFromPath(const Scene* scene, const char* path);
 u32 Scene_DefaultAnimation(const Scene* scene, u32 bundleIdx);
 u32 Scene_FindBundleForRenderGroup(const Scene* scene, RenderKind kind, u32 groupIdx);
 
+// authored lights and reflection probes. the arrays stay dense, so a remove shifts the later elements:
+// keep the handle, not the index or the pointer
+STATIC_ASSERT(MAX_SCENE_LIGHTS <= HANDLE_LIST_CAPACITY && MAX_REFLECTION_PROBES <= HANDLE_LIST_CAPACITY, "handle list too small");
+LightHandle         Scene_AddLight(Scene* scene, const LightGPU* light); // out: 0 when full
+void                Scene_RemoveLight(Scene* scene, LightHandle handle); // stale handles are ignored
+ProbeHandle         Scene_AddProbe(Scene* scene, const ReflectionProbeGPU* probe);
+void                Scene_RemoveProbe(Scene* scene, ProbeHandle handle);
+
+static inline LightGPU* Scene_GetLight(const Scene* scene, LightHandle handle) // NULL when stale
+{
+    s32 index = HandleList_Index(&scene->lightHandles, handle);
+    return index < 0 ? NULL : &scene->lights[index];
+}
+
+static inline ReflectionProbeGPU* Scene_GetProbe(Scene* scene, ProbeHandle handle) // NULL when stale
+{
+    s32 index = HandleList_Index(&scene->probeHandles, handle);
+    return index < 0 ? NULL : &scene->probes[index];
+}
+
+// every scene bundle argument and return value below is a BundleHandle, INVALID_BUNDLE when there is none.
+// out: NULL when the handle is stale
+static inline SceneBundleRef* Scene_Bundle(const Scene* scene, BundleHandle handle)
+{
+    u32 slot = Handle_Slot(handle);
+    if (slot >= scene->numBundles) return NULL;
+    SceneBundleRef* ref = &scene->bundleRefs[slot];
+    return ref->bundle && ref->gen == Handle_Gen(handle) ? ref : NULL;
+}
+
+// handle of a slot, for loops over 0..numBundles and for PrimitiveGroup.bundleIdx
+static inline BundleHandle Scene_BundleHandle(const Scene* scene, u32 slot)
+{
+    if (slot >= scene->numBundles || !scene->bundleRefs[slot].bundle) return INVALID_BUNDLE;
+    return Handle_Make(slot, scene->bundleRefs[slot].gen);
+}
+
+// render set bundle index (EntityGetBundleId) to the scene bundle handle
+BundleHandle Scene_BundleFromRenderIdx(const Scene* scene, RenderKind kind, u32 renderIdx);
+
 // pushes the active scene's authored lights to the renderer, call once per frame
 void Scene_SubmitLights(void);
 
@@ -148,8 +192,7 @@ void Scene_SubmitLights(void);
 void Scene_SetDynamicLights(const LightGPU* lights, u32 count);
 
 // removes the bundle's entities and primitive groups from the render set and clears its
-// material slots. page space leaks until Scene_RepackTextures. scene bundle indices after
-// bundleIdx shift down by one. out: number of entities removed
+// material slots. page space leaks until Scene_RepackTextures. out: number of entities removed
 u32 Scene_RemoveBundle(Scene* scene, u32 bundleIdx);
 
 // rebuilds the texture pages from the remaining bundles, reclaiming the space of removed

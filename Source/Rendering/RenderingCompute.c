@@ -1105,7 +1105,7 @@ typedef struct SkyParams_
     f32 weather[4];
 } SkyParams;
 
-static SkyParams MakeSkyParams(u32 width, u32 height, mat4x4 viewProj)
+static SkyParams MakeSkyParams(u32 width, u32 height)
 {
     SkyParams params = {0};
     float3 sunDir = GetSkySunDirection();
@@ -1113,7 +1113,10 @@ static SkyParams MakeSkyParams(u32 width, u32 height, mat4x4 viewProj)
     params.outputSize[1] = height;
     params.cloudTime = TimeSinceStartup();
     params.time = params.cloudTime;
-    params.invViewProj = M44Inverse(viewProj);
+    // camera relative: with the translation in the matrix, float precision far from the origin shakes the sun and moon
+    mat4x4 viewRotation = g_Camera.view;
+    viewRotation.r[3] = VecSetR(0.0f, 0.0f, 0.0f, 1.0f);
+    params.invViewProj = M44Inverse(M44Multiply(viewRotation, g_Camera.projection));
     params.cameraPosition[0] = g_Camera.position.x;
     params.cameraPosition[1] = g_Camera.position.y;
     params.cameraPosition[2] = g_Camera.position.z;
@@ -1180,7 +1183,7 @@ void DispatchSkyEnvironmentCompute(SDL_GPUCommandBuffer* cmd)
                   "the sky environment is reduced in whole 16x16 tiles");
 
     // the camera only matters for the cloud parallax, the environment is per direction
-    SkyParams params = MakeSkyParams(SKY_ENV_WIDTH, SKY_ENV_HEIGHT, M44Multiply(g_Camera.view, g_Camera.projection));
+    SkyParams params = MakeSkyParams(SKY_ENV_WIDTH, SKY_ENV_HEIGHT);
     SDL_GPUStorageTextureReadWriteBinding envOutputs[SKY_ENV_MIP_COUNT];
     for (u32 mip = 0; mip < SKY_ENV_MIP_COUNT; mip++)
         envOutputs[mip] = (SDL_GPUStorageTextureReadWriteBinding){ .texture = source, .mip_level = mip, .layer = 0 };
@@ -1222,7 +1225,7 @@ void FilterEnvironment(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* environment, S
     SDL_EndGPUComputePass(pass);
 }
 
-void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, mat4x4 viewProj)
+void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
 {
     WindowState* winstate = &g_WindowState;
     if (!winstate->tex_color || !winstate->tex_scene || !winstate->tex_hiz_depth || !g_RenderState.skyNoise3D) {
@@ -1231,7 +1234,7 @@ void DispatchSkyCompositeCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 heigh
     }
     CHECK_CREATE(g_Compute[Compute_SkyComposite], "Sky Composite Compute Pipeline");
 
-    SkyParams params = MakeSkyParams(width, height, viewProj);
+    SkyParams params = MakeSkyParams(width, height);
 
     SDL_PushGPUDebugGroup(cmd, "sky_composite");
 #ifdef IS_MOBILE

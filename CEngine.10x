@@ -473,6 +473,9 @@
 					<File>
 						<Path>Include/Ragdoll.h</Path>
 					</File>
+					<File>
+						<Path>Include/Handle.h</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>

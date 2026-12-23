@@ -1,5 +1,9 @@
 // transvoxel-unity port terrain surface: heap-resident triangle soup, every chunk lives
 // in one shared vertex buffer and draws in a single indirect multidraw.
+// share of the grazing sun and sky reflection the ground keeps, rough soil has no mirror edge
+#define TERRAIN_GRAZING_SPECULAR 0.25f
+#define PBR_GRAZING_F90          TERRAIN_GRAZING_SPECULAR
+
 #include "Bitpack.hlsl"
 #include "TextureSampling.hlsl"
 #include "PBR.hlsl"
@@ -268,7 +272,9 @@ float4 frag(VSOutput i) : SV_Target0
     {
         SkyLookup sky = MakeSkyLookup(shadingN, normalize(viewDir), roughness);
         diffuseLight += SampleSkyIrradiance(SkyIrradiance, SkyEnvSampler, sky.normalUV) * uSkyLight.x;
-        specularLight = SampleSkySpecular(SkyEnvironment, SkyEnvSampler, sky) * uSkyLight.y;
+        float facing = saturate(dot(shadingN, normalize(viewDir)));
+        specularLight = SampleSkySpecular(SkyEnvironment, SkyEnvSampler, sky) * uSkyLight.y
+                      * lerp(TERRAIN_GRAZING_SPECULAR, 1.0f, facing);
     }
 #endif
     color += ApplyAmbientLighting(baseColor, shadingN, viewDir, metallic, roughness, ao,

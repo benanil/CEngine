@@ -39,7 +39,14 @@
 #define TERRAIN_BEDROCK_Y      (-60.0f)
 #define TERRAIN_BEDROCK_SURFACE_Y (TERRAIN_BEDROCK_Y + 0.5f)
 
-#define T_MAX_CHUNKS                 (16384u*2)
+// resident chunk slots, sized for TERRAIN_DRAW_DISTANCE_MAX (~15 vertical chunks per column)
+#if defined(IS_MOBILE)
+#define T_MAX_CHUNKS                 16384u
+#elif defined(IS_WEB)
+#define T_MAX_CHUNKS                 24576u
+#else
+#define T_MAX_CHUNKS                 81920u
+#endif
 #define T_CHUNK_BITSET_WORDS        ((T_MAX_CHUNKS + 63ull) / 64ull)
 #define T_CHUNK_CELLS_PER_VOLUME (T_CHUNK_CELLS * T_CHUNK_CELLS * T_CHUNK_CELLS)
 // Regular cells: max 12 edge vertices/cell before sharing. Shared-grid edge count is lower,
@@ -108,10 +115,13 @@
 
 // biomes are cells of a jittered grid (cellular noise), one biome each, and every cell has its own terrain
 // frequency and height. the borders are bent with noise and BLEND meters around them mix the neighbours
-#define T_BIOME_CELL        320.0f // meters between cell centers
+#define T_BIOME_CELL        820.0f // meters between cell centers
 #define T_BIOME_BLEND       130.0f // meters of the mix between two cells
 #define T_BIOME_WARP        45.0f  // how far noise bends the borders
 #define T_BIOME_AMP_MAX     1.25f  // largest height multiplier of a cell
+#define TD_ROCK_REACH       7.0f   // meters the rock crags can move the surface
+// meters the 3D carve can move the surface at most: its first octave is 1, carveAmplitude scales the second
+purefn f32 TD_CarveReach(f32 carveAmplitude) { return 1.0f + carveAmplitude; }
 #define T_MOUNTAIN_FLAT     0.82f  // mountain ground at least this level (normal y) grows grass blades
 
 // biome weights of four points, temperate is what desert and mountain leave. ash is the part of the
@@ -250,6 +260,18 @@ typedef enum PendingMeshState_
     PENDING_EMPTY
 } PendingMeshState;
 
+// an area without grass blades: building pieces, patches and the footprints of foliage
+typedef struct GrassClear_
+{
+    float2 center;
+    f32    halfX, halfZ, sinA, cosA;
+    f32    soft;
+    f32    reach;  // distance from the center that can be affected
+    u32    shape;  // 0 free slot, 1 box, 2 disc
+} GrassClear;
+
+#define T_GRASS_FOLIAGE_CLEARS 256u // foliage footprints near one chunk
+
 typedef struct FoliageEntity_
 {
     Range range;
@@ -271,9 +293,9 @@ typedef struct tChunk_
     // MarchingTerrain.c IntegrateFinishedBuilds). Foliage placement reads this directly
     // instead of resampling the field (noise + edit overlay), which is expensive.
     s8*   density;
-    // procedural foliage instances for this chunk, TLSF-owned; rebuilt whenever a
+    // procedural foliage instances for this chunk, T_FOLIAGE_MAX_PER_CHUNK, TLSF-owned, NULL until it places one; rebuilt whenever a
     // foliage type's params change (see tFoliageType.paramsDirty in TerrainFoliage.c)
-    FoliageEntity foliageEntities[T_FOLIAGE_MAX_PER_CHUNK];
+    FoliageEntity* foliageEntities;
 
     u32   lastTouchedFrame;
     // intrusive residency LRU (MarchingTerrain.c), T_CHUNK_LRU_NONE-terminated; lets
@@ -286,6 +308,7 @@ typedef struct tChunk_
     // foliage"). Lets newly streamed-in chunks get an initial placement pass even on a
     // frame where no foliage type's params changed; MemsetZero on chunk reuse resets it.
     bool  foliageBuilt;
+    bool  foliagePlaced; // the first placement is in the scene, grass waits for it
     u64   foliageDirtyGroups; // changed foliage groups this chunk still has to rebuild
     u8    pendingFrames;
     // terrain collider owned directly by this chunk (no shared slot pool/cap anymore).
@@ -318,6 +341,10 @@ void Foliage_DestroyChunkFoliage(tChunk* chunk);
 // per-frame: integrates the finished batch of worker jobs and schedules the next one for stale
 // resident chunks. never waits, foliage shows up a few frames after its chunk. called once from tUpdate
 void Foliage_Update(void);
+// false while the types are still streaming in, grass does not wait for foliage then
+bool Foliage_IsReady(void);
+// footprints of the foliage standing on or reaching into a chunk, for its grass job. main thread only
+u32  Foliage_GatherGrassClears(int3 chunkMin, GrassClear* out, u32 capacity);
 // placement noises over an axis*axis grid of world meters starting at (chunkX, chunkZ),
 // indexed [x * axis + z]. axis must be a multiple of 4, outputs SIMD aligned. thread safe
 void Foliage_GetExistance(s32 chunkX, s32 chunkZ, s32 axis, f32 frequency, u32 seed, f32* cx);
@@ -464,7 +491,8 @@ bool TerrainEdit_Deserialize(const void* data, u64 size);
 
 // density-driven grass helpers. Transvoxel owns the state and chunk lifetime;
 // this file owns only placement, GPU upload, draw submission, and shader binding.
-u32  Terrain_BuildChunkGrass(int3 chunkMin, const s8* density, GrassInstance* out, float3* outMin, float3* outMax);
+u32  Terrain_BuildChunkGrass(int3 chunkMin, const s8* density, const GrassClear* foliage, u32 numFoliage,
+                             GrassInstance* out, float3* outMin, float3* outMax);
 bool TerrainGrass_Init(TerrainGrassState* tf);
 void TerrainGrass_BeginFrame(TerrainGrassState* tf, const FrustumPlanes* frustum);
 bool TerrainGrass_UploadChunk(TerrainGrassState* tf, TerrainGrassChunk* chunk, const GrassInstance* src);

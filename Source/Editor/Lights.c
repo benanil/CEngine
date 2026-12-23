@@ -13,41 +13,43 @@
 #define SCENE_ICON_RADIUS 9.0f // ui units
 
 
-s32  sceneSelectedLight  = -1;
-static s32  sceneSelectedProbe  = -1;
+LightHandle         sceneSelectedLight; // 0 none, a removed light or another scene's resolves to none
+static ProbeHandle  sceneSelectedProbe;
 static bool sceneLightsOpen     = true;
 static bool sceneProbesOpen     = true;
 static bool sceneLightDragging;
 static f32  sceneLightDragDepth; // distance along the camera forward of the dragged light's plane
 
-static void SceneSelectLight(s32 index)
+static void SceneSelectLight(LightHandle light)
 {
-    sceneSelectedLight = index;
-    sceneSelectedProbe = -1;
+    sceneSelectedLight = light;
+    sceneSelectedProbe = 0u;
     EditorGizmoClear(); // lights move by dragging their icon, no gizmo
 }
 
-static void SceneSelectProbe(s32 index)
+static void SceneSelectProbe(ProbeHandle probe)
 {
-    sceneSelectedProbe = index;
-    sceneSelectedLight = -1;
-    if (index >= 0) EditorGizmoSetPointTarget(EditorPoint_Probe, (u32)index);
+    sceneSelectedProbe = probe;
+    sceneSelectedLight = 0u;
+    if (probe) EditorGizmoSetPointTarget(EditorPoint_Probe, probe);
 }
 
-bool EditorPointTargetResolve(u32 kind, u32 index, f32** position, f32** halfExtents)
+bool EditorPointTargetResolve(u32 kind, u32 handle, f32** position, f32** halfExtents)
 {
     Scene* scene = GetActiveScene();
     if (!scene) return false;
-    if (kind == EditorPoint_Light && index < scene->numLights)
+    LightGPU* light = kind == EditorPoint_Light ? Scene_GetLight(scene, handle) : NULL;
+    if (light)
     {
-        *position = scene->lights[index].positionRadius;
+        *position = light->positionRadius;
         *halfExtents = NULL;
         return true;
     }
-    if (kind == EditorPoint_Probe && index < scene->numProbes)
+    ReflectionProbeGPU* probe = kind == EditorPoint_Probe ? Scene_GetProbe(scene, handle) : NULL;
+    if (probe)
     {
-        *position = scene->probes[index].positionBlend;
-        *halfExtents = scene->probes[index].halfExtentsIntensity;
+        *position = probe->positionBlend;
+        *halfExtents = probe->halfExtentsIntensity;
         return true;
     }
     return false;
@@ -55,12 +57,8 @@ bool EditorPointTargetResolve(u32 kind, u32 index, f32** position, f32** halfExt
 
 static void SceneAddLight(Scene* scene, u32 type)
 {
-    if (scene->numLights >= MAX_SCENE_LIGHTS)
-    {
-        AX_WARN("maximum scene lights reached: %d", MAX_SCENE_LIGHTS);
-        return;
-    }
-    LightGPU* light = &scene->lights[scene->numLights];
+    LightGPU newLight;
+    LightGPU* light = &newLight;
     MemsetZero(light, sizeof(*light));
     light->positionRadius[1] = 4.0f;
     light->positionRadius[3] = 12.0f;
@@ -72,18 +70,15 @@ static void SceneAddLight(Scene* scene, u32 type)
     light->type = type;
     light->flags = LIGHT_FLAG_SHADOWED;
     light->shadowIndex = LIGHT_SHADOW_INDEX_INVALID;
-    SceneSelectLight((s32)scene->numLights++);
+    SceneSelectLight(Scene_AddLight(scene, light));
 }
 
 // a new probe goes a few meters in front of the camera, sized like a small room
 static void SceneAddProbe(Scene* scene)
 {
-    if (scene->numProbes >= MAX_REFLECTION_PROBES)
-    {
-        AX_WARN("maximum reflection probes reached: %u", MAX_REFLECTION_PROBES);
-        return;
-    }
-    ReflectionProbeGPU* probe = &scene->probes[scene->numProbes];
+    ReflectionProbeGPU newProbe;
+    ReflectionProbeGPU* probe = &newProbe;
+    MemsetZero(probe, sizeof(*probe));
     probe->positionBlend[0] = g_Camera.position.x + g_Camera.front.x * 5.0f;
     probe->positionBlend[1] = g_Camera.position.y + g_Camera.front.y * 5.0f;
     probe->positionBlend[2] = g_Camera.position.z + g_Camera.front.z * 5.0f;
@@ -92,7 +87,7 @@ static void SceneAddProbe(Scene* scene)
     probe->halfExtentsIntensity[1] = 3.0f;
     probe->halfExtentsIntensity[2] = 5.0f;
     probe->halfExtentsIntensity[3] = 1.0f;
-    SceneSelectProbe((s32)scene->numProbes++);
+    SceneSelectProbe(Scene_AddProbe(scene, probe));
 }
 
 static u32 SceneLightIconColor(const LightGPU* light)
@@ -118,7 +113,8 @@ bool EditorLightGizmoUpdate(Camera* camera)
     }
     if (sceneLightDragging)
     {
-        if (!GetMouseDown(MouseButton_Left) || sceneSelectedLight < 0 || sceneSelectedLight >= (s32)scene->numLights)
+        LightGPU* dragged = Scene_GetLight(scene, sceneSelectedLight);
+        if (!GetMouseDown(MouseButton_Left) || !dragged)
         {
             sceneLightDragging = false;
             return true;
@@ -130,7 +126,7 @@ bool EditorLightGizmoUpdate(Camera* camera)
         v128f hit;
         if (RayPlaneHit(ray.origin, ray.dir, planePoint, normal, &hit))
         {
-            f32* position = scene->lights[sceneSelectedLight].positionRadius;
+            f32* position = dragged->positionRadius;
             position[0] = VecGetX(hit);
             position[1] = VecGetY(hit);
             position[2] = VecGetZ(hit);
@@ -161,12 +157,12 @@ bool EditorLightGizmoUpdate(Camera* camera)
     }
     if (bestLight >= 0)
     {
-        SceneSelectLight(bestLight);
+        SceneSelectLight(HandleList_At(&scene->lightHandles, (u32)bestLight));
         float2 icon;
         const f32* position = scene->lights[bestLight].positionRadius;
         sceneLightDragging = EditorSceneProject(camera, VecSetR(position[0], position[1], position[2], 1.0f), &icon, &sceneLightDragDepth);
     }
-    else if (bestProbe >= 0) SceneSelectProbe(bestProbe);
+    else if (bestProbe >= 0) SceneSelectProbe(HandleList_At(&scene->probeHandles, (u32)bestProbe));
     return bestLight >= 0 || bestProbe >= 0;
 }
 
@@ -176,8 +172,10 @@ void DrawSceneLightGizmos(Camera* camera)
     if (!scene) return;
 
     // the gizmo owns the selection, a click elsewhere or escape clears it
-    u32 kind = EditorPoint_None, index = 0u;
-    EditorGizmoPointTarget(&kind, &index);
+    u32 kind = EditorPoint_None, handle = 0u;
+    EditorGizmoPointTarget(&kind, &handle);
+    s32 selectedProbe = kind == EditorPoint_Probe ? HandleList_Index(&scene->probeHandles, handle) : -1;
+    s32 selectedLight = HandleList_Index(&scene->lightHandles, sceneSelectedLight);
     bool sceneView = EditorSceneViewActive();
     u32 numLights = g_EditorSettings.ShowLightIcons ? scene->numLights : 0u;
     u32 numProbes = g_EditorSettings.ShowProbeIcons ? scene->numProbes : 0u;
@@ -188,7 +186,7 @@ void DrawSceneLightGizmos(Camera* camera)
         // in scene view mode the icons draw after the window quads, skip the spots
         // where another window covers the view so they don't bleed over it
         if (sceneView && !EditorSceneViewPointVisible(icon)) continue;
-        bool selected = (s32)i == sceneSelectedLight;
+        bool selected = (s32)i == selectedLight;
         UIPushCircle(icon, selected ? SCENE_ICON_RADIUS + 3.0f : SCENE_ICON_RADIUS, selected ? 0xFFFFFFFFu : 0xAA000000u);
         UIPushCircle(icon, SCENE_ICON_RADIUS - 2.0f, SceneLightIconColor(&scene->lights[i]));
     }
@@ -197,7 +195,7 @@ void DrawSceneLightGizmos(Camera* camera)
         float2 icon;
         if (!SceneIconProject(camera, scene->probes[i].positionBlend, &icon)) continue;
         if (sceneView && !EditorSceneViewPointVisible(icon)) continue;
-        bool selected = kind == EditorPoint_Probe && index == i;
+        bool selected = (s32)i == selectedProbe;
         f32 outer = selected ? SCENE_ICON_RADIUS + 3.0f : SCENE_ICON_RADIUS;
         f32 inner = SCENE_ICON_RADIUS - 2.0f;
         UIPushRoundedRect((float2){ icon.x - outer, icon.y - outer }, (float2){ outer * 2.0f, outer * 2.0f }, 3.0f, selected ? 0xFFFFFFFFu : 0xAA000000u);
@@ -205,14 +203,13 @@ void DrawSceneLightGizmos(Camera* camera)
     }
 }
 
-static void SceneRemoveLight(Scene* scene, u32 lightIdx)
+static void SceneRemoveLight(Scene* scene, LightHandle light)
 {
-    if (lightIdx >= scene->numLights) return;
-    EditorGizmoClear(); // indices shift, the gizmo would hold another light
-    for (u32 i = lightIdx + 1; i < scene->numLights; i++)
-        scene->lights[i - 1] = scene->lights[i];
-    scene->numLights--;
-    if (sceneSelectedLight >= (s32)scene->numLights) sceneSelectedLight = (s32)scene->numLights - 1;
+    s32 index = HandleList_Index(&scene->lightHandles, light);
+    if (index < 0) return;
+    Scene_RemoveLight(scene, light);
+    // the next light takes the selection
+    sceneSelectedLight = scene->numLights ? HandleList_At(&scene->lightHandles, Minu32((u32)index, scene->numLights - 1u)) : 0u;
     if (scene->numLights == 0u)
         RendererSetLights(NULL, 0u); // clear the renderer's copy, submit skips empty scenes
 }
@@ -242,9 +239,9 @@ void SceneLightsUI(Scene* scene)
             SceneAddLight(scene, LightType_Point);
         if (UIButton("Add Spot", (Clay_Dimensions){ 100.0f, 26.0f }, false))
             SceneAddLight(scene, LightType_Spot);
-        if (sceneSelectedLight >= 0 && sceneSelectedLight < (s32)scene->numLights &&
+        if (Scene_GetLight(scene, sceneSelectedLight) &&
             UIButton("Delete", (Clay_Dimensions){ 90.0f, 26.0f }, false))
-            SceneRemoveLight(scene, (u32)sceneSelectedLight);
+            SceneRemoveLight(scene, sceneSelectedLight);
         UIPopFloat(UIFloat_TextScale);
     }
 
@@ -252,14 +249,15 @@ void SceneLightsUI(Scene* scene)
     {
         Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("SceneLightRow"), i);
         u32 flags = UITreeNodeFlags_Leaf;
-        if ((s32)i == sceneSelectedLight) flags |= UITreeNodeFlags_Selected;
+        LightHandle handle = HandleList_At(&scene->lightHandles, i);
+        if (handle == sceneSelectedLight) flags |= UITreeNodeFlags_Selected;
         bool selected = false;
         UITreeNode(id, SceneLightLabel(&scene->lights[i], i), 1u, flags, false, &selected);
-        if (selected) SceneSelectLight((s32)i);
+        if (selected) SceneSelectLight(handle);
     }
 
-    if (sceneSelectedLight < 0 || sceneSelectedLight >= (s32)scene->numLights) return;
-    LightGPU* light = &scene->lights[sceneSelectedLight];
+    LightGPU* light = Scene_GetLight(scene, sceneSelectedLight);
+    if (!light) return;
 
     UIEditFloatN("Position", light->positionRadius, 3u, -10000.0f, 10000.0f, 2);
     UISliderFloatValue("Radius", &light->positionRadius[3], 0.1f, 200.0f, 1);
@@ -286,16 +284,6 @@ void SceneLightsUI(Scene* scene)
     light->flags = shadowed ? LIGHT_FLAG_SHADOWED : 0u;
 }
 
-static void SceneRemoveProbe(Scene* scene, u32 probeIdx)
-{
-    if (probeIdx >= scene->numProbes) return;
-    EditorGizmoClear(); // indices shift, the gizmo would hold another probe
-    for (u32 i = probeIdx + 1; i < scene->numProbes; i++)
-        scene->probes[i - 1] = scene->probes[i];
-    scene->numProbes--;
-    sceneSelectedProbe = -1;
-}
-
 void SceneProbesUI(Scene* scene)
 {
     sceneProbesOpen ^= UICollapsingHeader(CLAY_ID("SceneProbesHeader"), CLAY_STRING("Reflection Probes"), sceneProbesOpen);
@@ -303,9 +291,8 @@ void SceneProbesUI(Scene* scene)
     if (UICheckbox("Show probe icons", &g_EditorSettings.ShowProbeIcons)) EditorSettingsSave();
 
     // the gizmo selection may have moved to something else
-    u32 kind = EditorPoint_None, index = 0u;
-    if (EditorGizmoPointTarget(&kind, &index) && kind == EditorPoint_Probe) sceneSelectedProbe = (s32)index;
-    if (sceneSelectedProbe >= (s32)scene->numProbes) sceneSelectedProbe = -1;
+    u32 kind = EditorPoint_None, target = 0u;
+    if (EditorGizmoPointTarget(&kind, &target) && kind == EditorPoint_Probe) sceneSelectedProbe = target;
 
     CLAY(CLAY_ID("SceneProbeButtons"), {
         .layout = {
@@ -319,8 +306,11 @@ void SceneProbesUI(Scene* scene)
             SceneAddProbe(scene);
         if (UIButton("Recapture", (Clay_Dimensions){ 100.0f, 26.0f }, false))
             RendererInvalidateReflectionProbes();
-        if (sceneSelectedProbe >= 0 && UIButton("Delete", (Clay_Dimensions){ 90.0f, 26.0f }, false))
-            SceneRemoveProbe(scene, (u32)sceneSelectedProbe);
+        if (Scene_GetProbe(scene, sceneSelectedProbe) && UIButton("Delete", (Clay_Dimensions){ 90.0f, 26.0f }, false))
+        {
+            Scene_RemoveProbe(scene, sceneSelectedProbe); // the gizmo target goes stale with it
+            sceneSelectedProbe = 0u;
+        }
         UIPopFloat(UIFloat_TextScale);
     }
 
@@ -328,14 +318,15 @@ void SceneProbesUI(Scene* scene)
     {
         Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("SceneProbeRow"), i);
         u32 flags = UITreeNodeFlags_Leaf;
-        if ((s32)i == sceneSelectedProbe) flags |= UITreeNodeFlags_Selected;
+        ProbeHandle handle = HandleList_At(&scene->probeHandles, i);
+        if (handle == sceneSelectedProbe) flags |= UITreeNodeFlags_Selected;
         bool selected = false;
         UITreeNode(id, CLAY_STRING("Probe"), 1u, flags, false, &selected);
-        if (selected) SceneSelectProbe((s32)i);
+        if (selected) SceneSelectProbe(handle);
     }
 
-    if (sceneSelectedProbe < 0) return;
-    ReflectionProbeGPU* probe = &scene->probes[sceneSelectedProbe];
+    ReflectionProbeGPU* probe = Scene_GetProbe(scene, sceneSelectedProbe);
+    if (!probe) return;
     UIEditFloatN("Position", probe->positionBlend, 3u, -10000.0f, 10000.0f, 2);
     UIEditFloatN("Half extents", probe->halfExtentsIntensity, 3u, 0.05f, 1000.0f, 2);
     UISliderFloatValue("Blend distance", &probe->positionBlend[3], 0.0f, 10.0f, 2);

@@ -14,10 +14,11 @@
 #include "Math/Bitpack.h"
 #include "Extern/meshoptimizer/src/meshoptimizer.h"
 
-// residency and draw radius in meters, phones lower it at startup (tSetDrawDistance): every chunk is lod 0
-static f32 gTerrainDrawDistance = 400.0f;
-#define T_MARCHING_DRAW_DISTANCE gTerrainDrawDistance
-void tSetDrawDistance(f32 meters) { gTerrainDrawDistance = meters; }
+// residency and draw radius in meters
+static f32 tDrawDistance(void)
+{
+    return Clampf32(g_RenderSettings.terrainDrawDistance, TERRAIN_DRAW_DISTANCE_MIN, TERRAIN_DRAW_DISTANCE_MAX);
+}
 // off screen chunks within shadowMaxDistance * this can cast shadows
 #define T_SHADOW_CASTER_RADIUS_SCALE 2.0f
 // box3d's collider build (b3CreateMesh, BVH) runs synchronously on the main thread; terrain
@@ -33,6 +34,8 @@ typedef struct tGrassJob_
     u32           count;
     bool          busy;
     s8            density[T_SAMPLES_TOTAL]; // copy, the chunk may rebuild or evict mid job
+    u32           numFoliage;
+    GrassClear    foliage[T_GRASS_FOLIAGE_CLEARS]; // footprints copied at schedule time
     GrassInstance instances[GRASS_PER_CHUNK];
 } tGrassJob;
 
@@ -687,7 +690,7 @@ static void IntegrateFinishedBuilds(void)
 static void RunGrassJob(void* userData)
 {
     tGrassJob* job = (tGrassJob*)userData;
-    job->count = Terrain_BuildChunkGrass(job->min, job->density, job->instances, &job->aabbMin, &job->aabbMax);
+    job->count = Terrain_BuildChunkGrass(job->min, job->density, job->foliage, job->numFoliage, job->instances, &job->aabbMin, &job->aabbMax);
 }
 
 static void tIntegrateGrassJobs(void)
@@ -729,6 +732,22 @@ static bool tGrassJobInFlight(int3 min)
     return false;
 }
 
+// true while the chunk or a neighbor still waits for its first foliage, blades would be placed under it
+static bool tGrassWaitsForFoliage(int3 min)
+{
+    if (!Foliage_IsReady()) return false;
+    for (s32 x = -1; x <= 1; x++)
+    for (s32 y = -1; y <= 1; y++)
+    for (s32 z = -1; z <= 1; z++)
+    {
+        const tChunk* chunk = tFindChunkByMin((int3){ min.x + x * T_CHUNK_CELLS, min.y + y * T_CHUNK_CELLS, min.z + z * T_CHUNK_CELLS });
+        // the same chunks Foliage_Update places on
+        if (chunk && !chunk->foliagePlaced && chunk->buildState == CHUNK_READY && chunk->mesh.vertices.heapPtr && chunk->density)
+            return true;
+    }
+    return false;
+}
+
 static void tScheduleGrassJob(tChunk* chunk)
 {
     if (!chunk->density || tGrassJobInFlight(chunk->min)) return;
@@ -737,8 +756,10 @@ static void tScheduleGrassJob(tChunk* chunk)
     {
         tGrassJob* job = &gMarchingTerrain.grassJobs[i];
         if (job->busy) continue;
+        if (tGrassWaitsForFoliage(chunk->min)) return; // stays stale, tried again next frame
 
         job->min = chunk->min;
+        job->numFoliage = Foliage_GatherGrassClears(chunk->min, job->foliage, T_GRASS_FOLIAGE_CLEARS);
         MemCopy(job->density, chunk->density, T_SAMPLES_TOTAL);
         job->busy = true;
         job->handle = JobSystem_Execute(gMarchingTerrain.jobSystem, RunGrassJob, job);
@@ -866,7 +887,7 @@ static void tRemoveOutOfRangeChunks(void)
     for (u32 i = gMarchingTerrain.chunkCount; i-- > 0;)
     {
         tChunk* chunk = &gMarchingTerrain.chunks[i];
-        if (!ChunkBuildInFlight(i) && !tChunkWithinRadius(chunk, T_MARCHING_DRAW_DISTANCE))
+        if (!ChunkBuildInFlight(i) && !tChunkWithinRadius(chunk, tDrawDistance()))
         {
             tFreeChunkSlot(i);
             totalRemoved++;
@@ -906,7 +927,7 @@ static void tClearChunks(void)
         tFreePendingMesh(chunk);
         DeAllocTLSF(chunk->density);
         chunk->density = NULL;
-        chunk->foliageCount = 0;
+        Foliage_DestroyChunkFoliage(chunk);
     );
 
     gMarchingTerrain.chunkCount = 0;
@@ -1121,7 +1142,7 @@ static bool tSubmitChunkColumn(s32 chunkX, s32 chunkZ, bool useFrustum)
         float3 aabbMax = F3AddF(aabbMin, (f32)step);
 
         // Distance controls residency. Frustum culling only controls drawing.
-        if (!tAABBWithinRadius(aabbMin, aabbMax, T_MARCHING_DRAW_DISTANCE))
+        if (!tAABBWithinRadius(aabbMin, aabbMax, tDrawDistance()))
             continue;
 
         tChunk* chunk = GetOrCreateChunk(min);
@@ -1147,7 +1168,7 @@ static void tSubmitTerrain(bool useFrustum)
 {
     s32 centerX = (s32)Floorf32(g_Camera.position.x / (f32)T_CHUNK_CELLS);
     s32 centerZ = (s32)Floorf32(g_Camera.position.z / (f32)T_CHUNK_CELLS);
-    s32 radius = (s32)(T_MARCHING_DRAW_DISTANCE / (f32)T_CHUNK_CELLS) + 1;
+    s32 radius = (s32)(tDrawDistance() / (f32)T_CHUNK_CELLS) + 1;
 
     // Near shells first so the build budget fills terrain around the camera.
     for (s32 shell = 0; shell <= radius; shell++)

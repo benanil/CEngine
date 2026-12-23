@@ -735,6 +735,7 @@ s32 SceneSerializer_Load(Scene* scene, const char* path, SceneFileData* data)
                     instance.weightsUnorm8x4  = 255;
                     instance.neckSpineSnorm8x4 = 0;
                     instance.armSnorm8x4 = 0;
+                    instance.footIkSnorm8x4 = 0;
                     MemSet(instance.activeBoneBitset, 0, sizeof(u32) * 9);
                     AnimationSystem_SetInstance(&scene->animSystem, record->sparseIdx, instance);
                 }
@@ -748,6 +749,8 @@ s32 SceneSerializer_Load(Scene* scene, const char* path, SceneFileData* data)
     scene->numLights = data->numLights;
     if (data->numProbes) MemCopy(scene->probes, data->probes, data->numProbes * sizeof(ReflectionProbeGPU));
     scene->numProbes = data->numProbes;
+    HandleList_Reset(&scene->lightHandles, scene->numLights);
+    HandleList_Reset(&scene->probeHandles, scene->numProbes);
     RendererInvalidateReflectionProbes(); // same positions in another scene still need new captures
 
     g_RenderSettings.sunYaw   = data->sunYaw;

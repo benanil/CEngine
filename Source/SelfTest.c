@@ -82,15 +82,15 @@ static void OpenTestScene(void)
 
 static bool BundleHasAlbedo(const Scene* scene, u32 bundleIdx)
 {
-    if (bundleIdx >= scene->numBundles || !scene->bundleRefs[bundleIdx].bundle) return false;
-    const SceneBundleRef* ref = &scene->bundleRefs[bundleIdx];
+    const SceneBundleRef* ref = Scene_Bundle(scene, bundleIdx);
+    if (!ref) return false;
     return scene->textureSystem.materials[ref->materialOffset].albedoDescriptor != SELF_TEST_DEFAULT_ALBEDO;
 }
 
 static bool AllRuntimeBundlesHaveAlbedo(const Scene* scene)
 {
     for (u32 b = 0; b < scene->numBundles; b++)
-        if (scene->bundleRefs[b].bundle && scene->bundleRefs[b].isRuntime && !BundleHasAlbedo(scene, b))
+        if (scene->bundleRefs[b].bundle && scene->bundleRefs[b].isRuntime && !BundleHasAlbedo(scene, Scene_BundleHandle(scene, b)))
             return false;
     return true;
 }
@@ -160,7 +160,7 @@ static u32 BundleEntityCount(const Scene* scene, const char* path)
 {
     u32 bundleIdx = Scene_BundleFindFromPath(scene, path);
     if (bundleIdx == INVALID_BUNDLE) return 0u;
-    const SceneBundleRef* ref = &scene->bundleRefs[bundleIdx];
+    const SceneBundleRef* ref = Scene_Bundle(scene, bundleIdx);
     const RenderSet* set = SceneBundleRef_IsSkinned(ref) ? &scene->skinnedSet : &scene->surfaceSet;
     Range range = set->bundlePrimRange[ref->renderIdx];
     u32 count = 0;
@@ -209,6 +209,29 @@ static void TestTransientSave(void)
     CHECK(WaitForGeometry(baseline));
 }
 
+// removing a light shifts the array, the handles of the others must follow their light
+static void TestLightHandles(void)
+{
+    OpenTestScene();
+    LightGPU light;
+    MemsetZero(&light, sizeof(light));
+    LightHandle handles[3];
+    for (u32 i = 0; i < 3u; i++)
+    {
+        light.positionRadius[0] = (f32)i;
+        handles[i] = Scene_AddLight(&gTestScene, &light);
+        CHECK(handles[i] != 0u);
+    }
+    Scene_RemoveLight(&gTestScene, handles[1]);
+    CHECK(gTestScene.numLights == 2u);
+    CHECK(!Scene_GetLight(&gTestScene, handles[1]));
+    CHECK(Scene_GetLight(&gTestScene, handles[0])->positionRadius[0] == 0.0f);
+    CHECK(Scene_GetLight(&gTestScene, handles[2])->positionRadius[0] == 2.0f);
+    LightHandle added = Scene_AddLight(&gTestScene, &light);
+    CHECK(added != handles[1] && !Scene_GetLight(&gTestScene, handles[1]));
+    Scene_Destroy(&gTestScene);
+}
+
 static void TestBundleLifetime(void)
 {
     GeometryCounts baseline = CurrentGeometry();
@@ -226,9 +249,15 @@ static void TestBundleLifetime(void)
     u32 reAddIndices[3] = { 0 };
     for (u32 i = 0; i < 3u; i++)
     {
+        BundleHandle removed = cube;
         Scene_RemoveBundle(&gTestScene, cube);
         cube = Scene_AddRuntimeBundle(&gTestScene, GetUnitCube(), "Cube");
         if (!CHECK(cube != INVALID_BUNDLE)) break;
+        // the slot is reused, the old handle must not reach the new bundle
+        CHECK(Handle_Slot(cube) == Handle_Slot(removed) && cube != removed);
+        CHECK(!Scene_Bundle(&gTestScene, removed));
+        CHECK(Scene_Spawn(&gTestScene, removed, VecZero(), QIdentity(), VecOne(), EntityFlags_None).numEntityAdded == 0);
+        CHECK(Scene_RemoveBundle(&gTestScene, removed) == 0 && Scene_Bundle(&gTestScene, cube));
         reAddIndices[i] = (u32)GetUnitCube()->totalIndices;
         CHECK(BundleHasAlbedo(&gTestScene, cube));
     }
@@ -554,6 +583,7 @@ bool SelfTest_Run(void)
     SDL_Log("SELFTEST image memory");
     TestImageMemory();
     SDL_Log("SELFTEST bundle lifetime");
+    TestLightHandles();
     TestBundleLifetime();
     SDL_Log("SELFTEST transient save");
     TestTransientSave();

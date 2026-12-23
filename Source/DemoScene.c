@@ -31,6 +31,7 @@ static void RandomizeAnimInstances(void)
         instances[i].weightsUnorm8x4  = 255;
         instances[i].neckSpineSnorm8x4 = 0;
         instances[i].armSnorm8x4 = 0;
+        instances[i].footIkSnorm8x4 = 0;
     }
     AnimationSystem_UpdateInstances(anims, instances, MAX_ANIM_INSTANCES);
 }

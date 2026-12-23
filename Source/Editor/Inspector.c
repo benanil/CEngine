@@ -34,10 +34,9 @@ void SceneEventDuplicateBundle(void* unused)
 {
     (void)unused;
     Scene* scene = GetActiveScene();
-    if (!scene || sceneSelectedEntity >= scene->numBundles || !scene->bundleRefs[sceneSelectedEntity].bundle) return;
+    const SceneBundleRef* ref = scene ? Scene_Bundle(scene, sceneSelectedBundle) : NULL;
+    if (!ref) return;
 
-    Entity* entity = Scene_GetEntity(scene, sceneSelectedEntity);
-    const SceneBundleRef* ref = &scene->bundleRefs[sceneSelectedEntity];
     const RenderSet* set = SceneBundleRef_IsSkinned(ref) ? &scene->skinnedSet : &scene->surfaceSet;
 
     v128f position = VecZero();
@@ -58,14 +57,14 @@ void SceneEventDuplicateBundle(void* unused)
         }
     }
     position = VecAdd(position, VecSetR(1.0f, 0.0f, 0.0f, 0.0f));
-    Scene_Spawn(scene, EntityGetBundleId(set, entity), position, rotation, scale, EntityFlags_ColliderEnabled);
+    Scene_Spawn(scene, sceneSelectedBundle, position, rotation, scale, EntityFlags_ColliderEnabled);
 }
 
 void SceneEventDeleteBundle(void* unused)
 {
     (void)unused;
     Scene* scene = GetActiveScene();
-    Scene_RemoveBundle(scene, sceneSelectedEntity);
+    Scene_RemoveBundle(scene, sceneSelectedBundle);
     sceneSelectedBundle = INVALID_BUNDLE;
     sceneObjectSelection.valid = false;
     EditorGizmoClear(); // group indices shifted
@@ -347,12 +346,12 @@ void SceneInspectorUI(Scene* scene)
     SceneInspectorPhysicsUI(scene, entity);
 
     if (!sceneObjectSelection.skinned) return;
-    if (sceneObjectSelection.bundleIdx >= scene->numBundles) return;
+    if (sceneObjectSelection.bundleIdx >= scene->skinnedSet.numBundles) return;
     const SceneBundle* bundle = scene->skinnedSet.bundles[sceneObjectSelection.bundleIdx];
     if (!bundle || bundle->numAnimations <= 0) return;
     u32 sceneBundleIdx = Scene_BundleIdx(scene, bundle);
     if (sceneBundleIdx == INVALID_BUNDLE) return;
-    const SceneBundleRef* ref = &scene->bundleRefs[sceneBundleIdx];
+    const SceneBundleRef* ref = Scene_Bundle(scene, sceneBundleIdx);
 
     UIDivider(CLAY_ID("InspectorAnimDivider"));
     u32 numOptions = Minu32((u32)bundle->numAnimations, 64u);
@@ -377,6 +376,7 @@ void SceneInspectorUI(Scene* scene)
         instance.ratioUnorm16x4[0] = PackUnorm16(sceneObjectSelection.animTime);
         instance.neckSpineSnorm8x4 = 0;
         instance.armSnorm8x4 = 0;
+        instance.footIkSnorm8x4 = 0;
 
         instance.weightsUnorm8x4   = 255;
         instance.Idx8x4     *= 0x01010101U; // set all anim indices to animIdx0

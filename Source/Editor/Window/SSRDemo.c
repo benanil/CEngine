@@ -142,9 +142,8 @@ static void CheckerFloor(float3 center, u32 tilesX, u32 tilesZ)
 
 static void AddLight(float3 position, f32 radius, f32 intensity, f32 r, f32 g, f32 b)
 {
-    Scene* scene = gSSRDemo.scene;
-    if (scene->numLights >= MAX_SCENE_LIGHTS) { AX_WARN("ssr demo: too many lights"); return; }
-    LightGPU* light = &scene->lights[scene->numLights++];
+    LightGPU newLight;
+    LightGPU* light = &newLight;
     MemsetZero(light, sizeof(*light));
     light->positionRadius[0] = position.x;
     light->positionRadius[1] = position.y;
@@ -157,7 +156,7 @@ static void AddLight(float3 position, f32 radius, f32 intensity, f32 r, f32 g, f
     LightGPU_SetIntensity(light, intensity);
     light->type = LightType_Point;
     light->shadowIndex = LIGHT_SHADOW_INDEX_INVALID;
-    gSSRDemo.numLights++;
+    if (Scene_AddLight(gSSRDemo.scene, light)) gSSRDemo.numLights++;
 }
 
 // optional asset, the scene still builds without it

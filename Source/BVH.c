@@ -395,7 +395,7 @@ static s32 BVH_RaycastSet(const Scene* scene, const RenderSet* set, bool skinned
         if (range.count == 0) continue;
 
         // every group of the bundle carries the same owning scene bundle index
-        u32 sceneBundleIdx = set->primitiveGroups[range.start].bundleIdx;
+        u32 sceneBundleIdx = Scene_BundleHandle(scene, set->primitiveGroups[range.start].bundleIdx);
         BundleBVH bvh;
         if (!BundleCache_GetBVH(scene, sceneBundleIdx, &bvh) || !bvh.nodes) continue;
         for (u32 g = range.start; g < range.start + range.count; g++)

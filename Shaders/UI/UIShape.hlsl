@@ -1,6 +1,5 @@
 #include "../Bitpack.hlsl"
 #include "../../Include/GPUStructs.h"
-
 struct VSOutput
 {
     float4 position : SV_Position;
@@ -60,11 +59,21 @@ float4 ApplyEffect(uint effect, float4 fill, float4 bottom, float2 local, float2
     {
         float warp = ValueNoise(local * float2(0.012f, 0.06f));
         float grain = sin(local.y * 0.42f + warp * 11.0f);
+#ifdef IS_MOBILE
+        fill.rgb *= 1.0f + grain * 0.055f; // no fiber noise, panels cover most of a phone screen
+#else
         float fiber = ValueNoise(local * float2(0.06f, 0.7f));
         fill.rgb *= 1.0f + grain * 0.055f + (fiber - 0.5f) * 0.13f;
+#endif
     }
     if (effect & 8u) // paper
-        fill.rgb *= 1.0f + (ValueNoise(local * 0.45f) - 0.5f) * 0.08f + (ValueNoise(local * 0.035f) - 0.5f) * 0.11f;
+    {
+        float blotch = (ValueNoise(local * 0.035f) - 0.5f) * 0.11f;
+#ifndef IS_MOBILE
+        blotch += (ValueNoise(local * 0.45f) - 0.5f) * 0.08f; // fine speckle
+#endif
+        fill.rgb *= 1.0f + blotch;
+    }
     if (effect & 32u) // gloss
         fill.rgb += 0.13f * saturate(-local.y / max(halfSize.y, 1.0f) * 3.0f);
     if (effect & 2u) // bevel

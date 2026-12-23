@@ -9,6 +9,11 @@
     #define PBR_DEBUG_OUTPUT 0
 #endif
 
+// highest reflectance at grazing angles, a shader lowers it before including this to tame its glare
+#ifndef PBR_GRAZING_F90
+    #define PBR_GRAZING_F90 1.0f
+#endif
+
 float Pow5(float x)
 {
     float x2 = x * x;
@@ -76,7 +81,7 @@ float Visibility(float roughness, float NoV, float NoL)
 
 float3 Fresnel(float3 f0, float LoH)
 {
-    float f90 = saturate(dot(f0, float3(16.5f, 16.5f, 16.5f)));
+    float f90 = min(saturate(dot(f0, float3(16.5f, 16.5f, 16.5f))), PBR_GRAZING_F90);
     return F_Schlick(f0, f90, LoH);
 }
 

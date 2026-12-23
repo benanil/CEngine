@@ -117,7 +117,7 @@ static void AndroidApplyTuning(void)
     if ((v = AndroidProp("debug.cengine.bloom", -1)) >= 0)   s->enableBloom = v != 0;
     if ((v = AndroidProp("debug.cengine.lights", -1)) >= 0)  s->enableLocalLights = v != 0;
     if ((v = AndroidProp("debug.cengine.lod", 0)) > 0)       s->lodDistanceModifier = (f32)v * 0.01f;
-    tSetDrawDistance((f32)AndroidProp("debug.cengine.terrain", 150)); // meters
+    if ((v = AndroidProp("debug.cengine.terrain", 0)) > 0)   s->terrainDrawDistance = (f32)v; // meters
     SDL_Log("tuning: scale %.2f msaa %u occlusion %d shadow %.1f grass %.2f bloom %d lights %d", s->renderScale, s->msaaSamples,
             (int)s->enableOcclusion, s->shadowMaxDistance, s->grassDensity, (int)s->enableBloom, (int)s->enableLocalLights);
 }

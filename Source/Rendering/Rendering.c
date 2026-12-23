@@ -190,7 +190,8 @@ RenderSettings RenderSettingsDefaults()
         .maxVisiblePointShadows      = 8.0f,
         .maxVisibleSpotShadows       = 8.0f,
         .grassDensity                = 1.0f,
-        .grassDistance               = TERRAIN_GRASS_MAX_DISTANCE
+        .grassDistance               = TERRAIN_GRASS_MAX_DISTANCE,
+        .terrainDrawDistance         = TERRAIN_DRAW_DISTANCE_DEFAULT
     };
 }
 
@@ -207,6 +208,14 @@ void ApplyQualityPreset(u32 quality)
     settings->enableVolumetricFog = quality != 0 && !IsMobilePlatform();
     static const u32 shadowMapSizes[] = { SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE_ULTRA };
     settings->shadowMapSize = shadowMapSizes[Minu32(quality, 3u)];
+#if defined(IS_MOBILE)
+    static const f32 drawDistances[] = { TERRAIN_DRAW_DISTANCE_DEFAULT, 170.0f, 200.0f, TERRAIN_DRAW_DISTANCE_MAX };
+#elif defined(IS_WEB)
+    static const f32 drawDistances[] = { 200.0f, TERRAIN_DRAW_DISTANCE_DEFAULT, TERRAIN_DRAW_DISTANCE_MAX, TERRAIN_DRAW_DISTANCE_MAX };
+#else
+    static const f32 drawDistances[] = { 250.0f, 320.0f, TERRAIN_DRAW_DISTANCE_DEFAULT, TERRAIN_DRAW_DISTANCE_MAX };
+#endif
+    settings->terrainDrawDistance = drawDistances[Minu32(quality, 3u)];
     switch (quality)
     {
         case 0: // Low
@@ -1310,7 +1319,7 @@ void Render(void)
     bool volumetricFog = scene && DispatchVolumetricFogCompute(passCmd, viewProj);
     if (!scene) g_WindowState.froxel_history_valid = false;
     ProfilerGpuSplit(&passCmd, GpuZone_Fog);
-    DispatchSkyCompositeCompute(passCmd, renderW, renderH, viewProj); // before bloom and auto exposure so both see the sky
+    DispatchSkyCompositeCompute(passCmd, renderW, renderH); // before bloom and auto exposure so both see the sky
     // tex_scene now holds this frame, next frame's reflections reproject into it
     winstate->ssr_prev_view_proj = viewProj;
     winstate->ssr_history_valid  = true;

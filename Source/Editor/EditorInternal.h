@@ -22,8 +22,8 @@ typedef struct SceneObjectSelection_
 } SceneObjectSelection;
 
 extern u32 sceneSelectedEntity;
-extern s32 sceneSelectedBundle;
-extern s32 sceneSelectedLight;
+extern u32 sceneSelectedBundle; // BundleHandle
+extern u32 sceneSelectedLight;  // LightHandle
 extern SceneObjectSelection sceneObjectSelection;
 extern bool sceneSavePopupOpen;
 extern bool sceneSaveConfirmOpen;
@@ -129,10 +129,10 @@ bool   EditorSceneViewPointVisible(float2 point); // screen point shows the scen
 void EditorGizmoSetTarget(u32 id);
 // gizmo targets that are a bare scene owned position instead of entities (Lights.c resolves them)
 typedef enum EditorPointKind_ { EditorPoint_None, EditorPoint_Light, EditorPoint_Probe } EditorPointKind;
-void EditorGizmoSetPointTarget(u32 kind, u32 index);
-bool EditorGizmoPointTarget(u32* kind, u32* index); // false when the selection is entities or nothing
+void EditorGizmoSetPointTarget(u32 kind, u32 handle); // LightHandle or ProbeHandle
+bool EditorGizmoPointTarget(u32* kind, u32* handle); // false when the selection is entities or nothing
 // implemented in Lights.c: the position (and box half extents, NULL for lights) of a point target, false when gone
-bool EditorPointTargetResolve(u32 kind, u32 index, f32** position, f32** halfExtents);
+bool EditorPointTargetResolve(u32 kind, u32 handle, f32** position, f32** halfExtents);
 void EditorGizmoAddTarget(u32 id);
 void EditorGizmoClear(void);
 bool EditorGizmoDuplicateSelected(void);

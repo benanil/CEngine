@@ -1,5 +1,5 @@
 // sky helpers without noise taps, shared by Sky.hlsl, the sky composite and the mobile sky panorama.
-// needs invViewProj, cameraPosition, sunDirection and weather of the sky cbuffer in scope
+// needs invViewProj (camera relative, no view translation), sunDirection and weather of the sky cbuffer in scope
 
 #ifndef SKY_COMMON_HLSL
 #define SKY_COMMON_HLSL
@@ -13,7 +13,7 @@ float3 SkyRayDirection(float2 uv)
     float4 clip = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, 1.0f, 1.0f);
     float4 world = mul(invViewProj, clip);
     world.xyz /= max(abs(world.w), 0.00001f);
-    return normalize(world.xyz - cameraPosition.xyz);
+    return normalize(world.xyz);
 }
 
 // Sun / moon: sharp soft-edged disc plus smooth halos. All terms are smooth in the angle so the

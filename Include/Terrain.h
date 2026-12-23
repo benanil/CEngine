@@ -299,7 +299,6 @@ TerrainStats tGetStats(void);
 
 // grass multidraw for the port terrain path, called inside the forward pass right
 // after the port terrain surface; no-op until the grass system is initialized
-void tSetDrawDistance(f32 meters); // terrain residency and draw radius, default 400
 void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
 // its own pass, after the forward one: adds the blades to the single sampled depth that fog and dof read
 void tRenderGrassDepth(SDL_GPUCommandBuffer* cmd, const SDL_GPUColorTargetInfo* color, const SDL_GPUDepthStencilTargetInfo* depth);
@@ -323,6 +322,20 @@ u32  Terrain_GetGrassPatches(TerrainGrassPatch* out, u32 capacity);
 void Terrain_SetGrassPatches(const TerrainGrassPatch* patches, u32 count);
 
 #define TERRAIN_GRASS_MAX_DISTANCE 200.0f // more needs more grass slots
+
+// terrain view distance (RenderSettings.terrainDrawDistance) in meters. residency grows with its square, so the max is
+// what the fixed budgets hold: T_MAX_CHUNKS, T_MAX_VERTICES and MAX_TERRAIN_CHUNK_DRAWS
+#define TERRAIN_DRAW_DISTANCE_MIN 100.0f
+#if defined(IS_MOBILE)
+#define TERRAIN_DRAW_DISTANCE_MAX     220.0f
+#define TERRAIN_DRAW_DISTANCE_DEFAULT 150.0f
+#elif defined(IS_WEB)
+#define TERRAIN_DRAW_DISTANCE_MAX     300.0f
+#define TERRAIN_DRAW_DISTANCE_DEFAULT 250.0f
+#else
+#define TERRAIN_DRAW_DISTANCE_MAX     600.0f
+#define TERRAIN_DRAW_DISTANCE_DEFAULT 400.0f
+#endif
 #define TERRAIN_GRASS_MAX_PUSHERS  8u
 
 // spheres that bend the grass away this frame: xyz world position, w radius

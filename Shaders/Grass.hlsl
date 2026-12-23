@@ -40,9 +40,23 @@ Texture2D<float>  ShadowMap            : register(t0);
 Texture2D<float4> SkyIrradiance        : register(t1); // SkyIrradianceCompute.hlsl
 SamplerState      ShadowSampler        : register(s0);
 SamplerState      SkyIrradianceSampler : register(s1);
+#ifdef IS_MOBILE
 StructuredBuffer<TerrainGrassChunkInfo> Chunks : register(t2);
 StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t3);
 StructuredBuffer<LightGPU> sLights : register(t4);
+#else
+// local light shadows, so lamps behind walls don't light the blades
+#define VERTEX_LOCAL_SHADOWS
+Texture2DArray<float> PointShadowTexture : register(t2);
+Texture2DArray<float> SpotShadowTexture  : register(t3);
+SamplerState          PointShadowSampler : register(s2);
+SamplerState          SpotShadowSampler  : register(s3);
+StructuredBuffer<TerrainGrassChunkInfo> Chunks : register(t4);
+StructuredBuffer<ShadowCascadeBuffer> sShadowCascades : register(t5);
+StructuredBuffer<LightGPU> sLights : register(t6);
+StructuredBuffer<PointShadowMatrix> PointShadowMatrices : register(t7);
+StructuredBuffer<PointShadowMatrix> SpotShadowMatrices  : register(t8);
+#endif
 
 #include "VertexLighting.hlsl"
 

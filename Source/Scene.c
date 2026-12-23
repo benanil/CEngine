@@ -27,6 +27,14 @@
 
 SceneManager g_SceneManager;
 
+static u16 sHandleGen;
+
+u16 Handle_NextGen(void)
+{
+    if (++sHandleGen == 0u) sHandleGen = 1u;
+    return sHandleGen;
+}
+
 SceneManager* GetSceneManager()
 {
     return &g_SceneManager;
@@ -55,7 +63,8 @@ static void SceneSaveTerrainSidecar(const char* scenePath)
 }
 
 // reserves the lowest free bundle slot so indices stay stable across removals. the ref array is a
-// fixed MAX_SCENE_BUNDLES allocation. out: bundle slot index, INVALID_BUNDLE when full
+// fixed MAX_SCENE_BUNDLES allocation. out: bundle slot index, INVALID_BUNDLE when full.
+// the caller's memset of the ref on free clears the generation, so old handles stop resolving
 static u32 Scene_AllocBundleSlot(Scene* scene)
 {
     s32 slot = BitsetFindFirstEmpty(scene->usedBundleBits, (s32)MAX_SCENE_BUNDLES);
@@ -64,6 +73,7 @@ static u32 Scene_AllocBundleSlot(Scene* scene)
         return INVALID_BUNDLE;
     }
     BitsetSet(scene->usedBundleBits, slot);
+    scene->bundleRefs[slot].gen = Handle_NextGen();
     if ((u32)slot + 1u > scene->numBundles) scene->numBundles = (u32)slot + 1u;
     return (u32)slot;
 }
@@ -251,12 +261,12 @@ bool Entity_IsTransparent(const Entity* entity)
     return !!(EntityGetFlags(entity) & EntityFlags_Transparent);
 }
 
-// out: scene bundle index of the path, INVALID_BUNDLE when not present
+// out: handle of the bundle with this cache key, INVALID_BUNDLE when not present
 static u32 Scene_FindBundle(const Scene* scene, u64 cacheKey)
 {
     IterateSetBits(scene->usedBundleBits, MAX_SCENE_BUNDLES,
         if (scene->bundleRefs[bitId].cacheKey == cacheKey)
-            return bitId;
+            return Scene_BundleHandle(scene, bitId);
     );
     return INVALID_BUNDLE;
 }
@@ -316,11 +326,19 @@ static void Scene_ConsumeStage(SceneBundleStage* stage)
     stage->loaded = false;
 }
 
-u32 Scene_BundleRenderIdx(const Scene* scene, u32 bundleSlot)
+u32 Scene_BundleRenderIdx(const Scene* scene, u32 bundle)
 {
-    if (bundleSlot == INVALID_BUNDLE || bundleSlot >= scene->numBundles || !BitsetGet(scene->usedBundleBits, (s32)bundleSlot))
-        return INVALID_BUNDLE;
-    return scene->bundleRefs[bundleSlot].renderIdx;
+    const SceneBundleRef* ref = Scene_Bundle(scene, bundle);
+    return ref ? ref->renderIdx : INVALID_BUNDLE;
+}
+
+BundleHandle Scene_BundleFromRenderIdx(const Scene* scene, RenderKind kind, u32 renderIdx)
+{
+    IterateSetBits(scene->usedBundleBits, MAX_SCENE_BUNDLES,
+        if (scene->bundleRefs[bitId].kind == kind && scene->bundleRefs[bitId].renderIdx == renderIdx)
+            return Scene_BundleHandle(scene, bitId);
+    );
+    return INVALID_BUNDLE;
 }
 
 u32 Scene_PublishBundle(Scene* scene, SceneBundleStage* stage)
@@ -336,7 +354,7 @@ u32 Scene_PublishBundle(Scene* scene, SceneBundleStage* stage)
         u32 existing = Scene_FindBundle(scene, stage->cacheKey);
         if (existing != INVALID_BUNDLE)
         {
-            if (!stage->transient) scene->bundleRefs[existing].isTransient = 0;
+            if (!stage->transient) Scene_Bundle(scene, existing)->isTransient = 0;
             SceneBundleStage_Release(stage);
             return existing;
         }
@@ -427,7 +445,7 @@ u32 Scene_PublishBundle(Scene* scene, SceneBundleStage* stage)
         scene->numMaterials = materialOffset + numMaterials;
     scene->renderDataDirty = 1;
     Scene_ConsumeStage(stage);
-    return bundleIdx;
+    return Scene_BundleHandle(scene, bundleIdx);
 
 fail:
     if (renderIdx != INVALID_BUNDLE) RenderSet_RemoveSceneBundle(set, renderIdx);
@@ -465,7 +483,7 @@ u32 Scene_BundleIdx(const Scene* scene, const SceneBundle* bundle)
 {
     IterateSetBits(scene->usedBundleBits, MAX_SCENE_BUNDLES,
         if (scene->bundleRefs[bitId].bundle == bundle)
-            return bitId;
+            return Scene_BundleHandle(scene, bitId);
     );
     return ~0u;
 }
@@ -475,7 +493,7 @@ u32 Scene_BundleFindFromPath(const Scene* scene, const char* path)
     IterateSetBits(scene->usedBundleBits, MAX_SCENE_BUNDLES,
         const char* bundlePath = scene->bundleRefs[bitId].path;
         if (StringEqual(bundlePath, path, StringLength(path)))
-            return bitId;
+            return Scene_BundleHandle(scene, bitId);
     );
     return ~0u;
 }
@@ -494,9 +512,9 @@ static s32 FindIdleClip(const SceneBundle* bundle)
 
 u32 Scene_DefaultAnimation(const Scene* scene, u32 bundleIdx)
 {
-    if (!scene || bundleIdx >= scene->numBundles) return 0u;
-    const SceneBundleRef* ref = &scene->bundleRefs[bundleIdx];
-    u32 numAnims = ref->bundle ? (u32)ref->bundle->numAnimations : 0u;
+    const SceneBundleRef* ref = scene ? Scene_Bundle(scene, bundleIdx) : NULL;
+    if (!ref) return 0u;
+    u32 numAnims = (u32)ref->bundle->numAnimations;
     if (numAnims == 0u) return 0u;
     // an idle clip when the bundle has one, else the second clip (the first is usually a rest or t pose)
     s32 idle = FindIdleClip(ref->bundle);
@@ -510,16 +528,16 @@ u32 Scene_FindBundleForRenderGroup(const Scene* scene, RenderKind kind, u32 grou
     const RenderSet* set = kind == RenderKind_Skinned ? &scene->skinnedSet : &scene->surfaceSet;
     if (groupIdx >= set->numGroups) return INVALID_BUNDLE;
 
-    // each group stores its owning scene bundle index directly. it is a stable handle and rides
-    // along through group compaction, so this is a plain O(1) field read.
-    return set->primitiveGroups[groupIdx].bundleIdx;
+    // each group stores its owning scene bundle slot directly. slots are stable and the field rides
+    // along through group compaction, so this is a plain O(1) read.
+    return Scene_BundleHandle(scene, set->primitiveGroups[groupIdx].bundleIdx);
 }
 
 u32 Scene_RemoveBundle(Scene* scene, u32 bundleIdx)
 {
-    if (bundleIdx >= scene->numBundles || !scene->bundleRefs[bundleIdx].bundle) return 0;
+    SceneBundleRef* ref = Scene_Bundle(scene, bundleIdx);
+    if (!ref) return 0;
 
-    SceneBundleRef* ref = &scene->bundleRefs[bundleIdx];
     bool skinned = ref->kind == RenderKind_Skinned;
     RenderSet* set = skinned ? &scene->skinnedSet : &scene->surfaceSet;
     u32 removedRenderIdx = ref->renderIdx;
@@ -533,7 +551,7 @@ u32 Scene_RemoveBundle(Scene* scene, u32 bundleIdx)
 
     // both the render set and the scene keep stable slot handles now, so removing this bundle
     // leaves every other bundle's index (and its renderIdx) untouched. just free the slot.
-    Scene_FreeBundleSlot(scene, bundleIdx);
+    Scene_FreeBundleSlot(scene, Handle_Slot(bundleIdx));
     scene->renderDataDirty = 1;
     return removedEntities;
 }
@@ -571,12 +589,12 @@ s32 Scene_RepackTextures(Scene* scene)
 
 SpawnResult Scene_Spawn(Scene* scene, u32 bundleIdx, v128f position, v128f rotation, v128f scale, EntityFlags flags)
 {
-    if (bundleIdx >= scene->numBundles || !scene->bundleRefs[bundleIdx].bundle) return (SpawnResult){ NULL, 0 };
+    const SceneBundleRef* bundle = Scene_Bundle(scene, bundleIdx);
+    if (!bundle) return (SpawnResult){ NULL, 0 };
 
-    const SceneBundleRef* bundle = &scene->bundleRefs[bundleIdx];
     bool skinned = bundle->kind == RenderKind_Skinned;
     RenderSet* set = skinned ? &scene->skinnedSet : &scene->surfaceSet;
-    Range range = set->bundlePrimRange[scene->bundleRefs[bundleIdx].renderIdx];
+    Range range = set->bundlePrimRange[bundle->renderIdx];
     u32* oldCounts = NULL;
     if (skinned && range.count > 0u)
     {
@@ -585,7 +603,7 @@ SpawnResult Scene_Spawn(Scene* scene, u32 bundleIdx, v128f position, v128f rotat
             oldCounts[i] = set->primitiveGroups[range.start + i].numEntities;
     }
     u32 numEntities = set->numEntities;
-    SparseData* added = RenderSet_AddScene(set, scene->bundleRefs[bundleIdx].renderIdx, position, rotation, scale, skinned, flags);
+    SparseData* added = RenderSet_AddScene(set, bundle->renderIdx, position, rotation, scale, skinned, flags);
 
     if (skinned && added != NULL && oldCounts)
     {
@@ -595,6 +613,7 @@ SpawnResult Scene_Spawn(Scene* scene, u32 bundleIdx, v128f position, v128f rotat
         instance.weightsUnorm8x4   = 255;
         instance.neckSpineSnorm8x4 = 0;
         instance.armSnorm8x4 = 0;
+        instance.footIkSnorm8x4 = 0;
         MemSet(&instance.activeBoneBitset, 0xFF, sizeof(u32) * 9);
 
         for (u32 i = 0; i < range.count; i++)
@@ -647,6 +666,48 @@ void Scene_ClearEntities(Scene* scene)
     RenderSet_ClearEntities(&scene->skinnedSet);
     RenderSet_ClearEntities(&scene->surfaceSet);
     scene->renderDataDirty = 1;
+}
+
+LightHandle Scene_AddLight(Scene* scene, const LightGPU* light)
+{
+    if (scene->numLights >= MAX_SCENE_LIGHTS)
+    {
+        AX_WARN("maximum scene lights reached: %d", MAX_SCENE_LIGHTS);
+        return 0u;
+    }
+    scene->lights[scene->numLights] = *light;
+    return HandleList_Push(&scene->lightHandles, scene->numLights++);
+}
+
+void Scene_RemoveLight(Scene* scene, LightHandle handle)
+{
+    s32 index = HandleList_Index(&scene->lightHandles, handle);
+    if (index < 0) return;
+    HandleList_Remove(&scene->lightHandles, scene->numLights, (u32)index);
+    for (u32 i = (u32)index + 1u; i < scene->numLights; i++)
+        scene->lights[i - 1u] = scene->lights[i];
+    scene->numLights--;
+}
+
+ProbeHandle Scene_AddProbe(Scene* scene, const ReflectionProbeGPU* probe)
+{
+    if (scene->numProbes >= MAX_REFLECTION_PROBES)
+    {
+        AX_WARN("maximum reflection probes reached: %u", MAX_REFLECTION_PROBES);
+        return 0u;
+    }
+    scene->probes[scene->numProbes] = *probe;
+    return HandleList_Push(&scene->probeHandles, scene->numProbes++);
+}
+
+void Scene_RemoveProbe(Scene* scene, ProbeHandle handle)
+{
+    s32 index = HandleList_Index(&scene->probeHandles, handle);
+    if (index < 0) return;
+    HandleList_Remove(&scene->probeHandles, scene->numProbes, (u32)index);
+    for (u32 i = (u32)index + 1u; i < scene->numProbes; i++)
+        scene->probes[i - 1u] = scene->probes[i];
+    scene->numProbes--;
 }
 
 static LightGPU sDynamicLights[SCENE_MAX_DYNAMIC_LIGHTS];

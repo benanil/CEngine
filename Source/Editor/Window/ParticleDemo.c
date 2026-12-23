@@ -29,7 +29,7 @@ typedef struct DemoEmitter_
 
 typedef struct DemoLight_
 {
-    u32    index;       // into scene->lights
+    LightHandle light;
     f32    baseIntensity;
     f32    flicker;     // 0 steady, 1 strong
     u32    station;
@@ -129,8 +129,9 @@ static DemoEmitter* AddEmitter(DemoStation station, f32 rate, const ParticleEmit
 
 static void AddLight(Scene* scene, DemoStation station, float3 position, f32 radius, f32 intensity, f32 flicker, f32 r, f32 g, f32 b)
 {
-    if (scene->numLights >= MAX_SCENE_LIGHTS || gDemo.numLights >= DEMO_MAX_LIGHTS) return;
-    LightGPU* light = &scene->lights[scene->numLights];
+    if (gDemo.numLights >= DEMO_MAX_LIGHTS) return;
+    LightGPU newLight;
+    LightGPU* light = &newLight;
     MemsetZero(light, sizeof(*light));
     light->positionRadius[0] = position.x;
     light->positionRadius[1] = position.y;
@@ -143,7 +144,8 @@ static void AddLight(Scene* scene, DemoStation station, float3 position, f32 rad
     LightGPU_SetIntensity(light, intensity);
     light->type = LightType_Point;
     light->shadowIndex = LIGHT_SHADOW_INDEX_INVALID;
-    gDemo.lights[gDemo.numLights++] = (DemoLight){ scene->numLights++, intensity, flicker, station };
+    LightHandle handle = Scene_AddLight(scene, light);
+    if (handle) gDemo.lights[gDemo.numLights++] = (DemoLight){ handle, intensity, flicker, station };
 }
 
 //------------------------------------------------------------------------
@@ -785,7 +787,8 @@ static void UpdateDemo(f32 dt)
     for (u32 i = 0; i < gDemo.numLights; i++)
     {
         DemoLight* l = &gDemo.lights[i];
-        LightGPU* light = &gDemo.scene->lights[l->index];
+        LightGPU* light = Scene_GetLight(gDemo.scene, l->light);
+        if (!light) continue; // deleted in the editor
         f32 intensity = 0.0f;
         if (l->station == Station_Explosion) {
             intensity = 220.0f * gDemo.explosionFlash * gDemo.explosionFlash;

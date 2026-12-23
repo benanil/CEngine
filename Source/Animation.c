@@ -350,6 +350,8 @@ s32 AnimationSystem_AppendBundle(AnimationSystem* anims, const SceneBundle* bund
     s32 spineNode = FindANodeFromName(bundle, "Spine"); if (spineNode == -1) AX_WARN("spine node null");
     s32 leftShoulderNode  = FindANodeFromName(bundle, "LeftShoulder");  if (leftShoulderNode == -1)  AX_WARN("left shoulder node null");
     s32 rightShoulderNode = FindANodeFromName(bundle, "RightShoulder"); if (rightShoulderNode == -1) AX_WARN("right shoulder node null");
+    s32 leftFootNode  = FindANodeFromName(bundle, "LeftFoot");  if (leftFootNode == -1)  AX_WARN("left foot node null");
+    s32 rightFootNode = FindANodeFromName(bundle, "RightFoot"); if (rightFootNode == -1) AX_WARN("right foot node null");
     u32 frameCursor = frameOffset;
     for (u32 animIdx = 0; animIdx < bundle->numAnimations; animIdx++)
     {
@@ -362,6 +364,8 @@ s32 AnimationSystem_AppendBundle(AnimationSystem* anims, const SceneBundle* bund
         clip->spineNode     = (u16)spineNode;
         clip->leftShoulderNode  = (u16)leftShoulderNode; // -1 wraps past numNodes, shader skips it
         clip->rightShoulderNode = (u16)rightShoulderNode;
+        clip->leftFootNode      = (u16)leftFootNode;
+        clip->rightFootNode     = (u16)rightFootNode;
 
         if (numFrames == 0)
         {

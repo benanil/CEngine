@@ -2,7 +2,8 @@
 #define VERTEX_LIGHTING_HLSL
 
 // Low quality per vertex lighting for grass and particles: one filtered sun / moon shadow tap and
-// the local lights nearest to the camera, no specular and no local light shadows.
+// the local lights nearest to the camera, no specular. Local light shadows only when the includer
+// defines VERTEX_LOCAL_SHADOWS and declares the textures, samplers and matrices of LocalLights.hlsl.
 //
 // The including shader MUST declare these globals before including this file:
 //
@@ -14,6 +15,11 @@
 //   SamplerState                          SkyIrradianceSampler;
 
 #include "SkyEnvironment.hlsl"
+#ifdef VERTEX_LOCAL_SHADOWS
+    #define LOCAL_SHADOW_TAPS 1 // per vertex
+    #define LOCAL_LIGHTS_NO_TILE_GRID
+    #include "LocalLights.hlsl"
+#endif
 
 #define VERTEX_SHADOW_BIAS 0.0001f
 #define VERTEX_LIGHT_SCALE 0.25f // about the 1/PI diffuse term of the PBR surfaces
@@ -85,6 +91,17 @@ float3 VertexLocalLights(float3 worldPos)
             float spot = saturate((spotCos - coneCos) / max(1.0 - coneCos, 0.0001));
             attenuation *= spot * spot;
         }
+#ifdef VERTEX_LOCAL_SHADOWS
+        if (attenuation > 0.0)
+        {
+            float3 lightDir = toLight / dist;
+            // no surface normal for a blade, facing the light keeps the bias small
+            if (LightGPU_Type(light) == LIGHT_TYPE_POINT)
+                attenuation *= LocalLights_SamplePointShadow(light, worldPos, lightDir, lightDir);
+            else if (LightGPU_Type(light) == LIGHT_TYPE_SPOT)
+                attenuation *= LocalLights_SampleSpotShadow(light, worldPos, lightDir, lightDir);
+        }
+#endif
         sum += LightGPU_Color(light) * (LightGPU_Intensity(light) * attenuation);
     }
     return sum * VERTEX_LIGHT_SCALE;

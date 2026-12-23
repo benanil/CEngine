@@ -345,8 +345,8 @@ void BundleCacheReleaseKey(u64 key)
 
 bool BundleCache_GetBVH(const Scene* scene, u32 bundleIdx, BundleBVH* out)
 {
-    if (bundleIdx >= scene->numBundles || !scene->bundleRefs[bundleIdx].bundle) return false;
-    const SceneBundleRef* ref = &scene->bundleRefs[bundleIdx];
+    const SceneBundleRef* ref = Scene_Bundle(scene, bundleIdx);
+    if (!ref) return false;
 
     // Copy out under the lock, addressed by key: the map relocates entries on grow and on
     // swap-with-last erase. The copied arrays are stable heap allocations.

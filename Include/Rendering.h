@@ -5,7 +5,11 @@
 
 #define MAX_OUTLINE_TARGETS 2048u
 #define MAX_GIZMO_VERTICES (8192u*2)
+#if defined(IS_MOBILE) || defined(IS_WEB)
 #define MAX_TERRAIN_CHUNK_DRAWS 8192u
+#else
+#define MAX_TERRAIN_CHUNK_DRAWS 16384u
+#endif
 
 // VSync_On is 0, so settings that are not filled in yet stay synced
 enum { VSync_On, VSync_Half, VSync_Off, VSync_Count };
@@ -121,6 +125,7 @@ typedef struct RenderSettings_
     f32 windStrength;       // leaf sway in meters, 0 is still
     f32 terrainLodDistance; // terrain chunk lod 1 distance scale, higher switches sooner (less detail)
     bool terrainWireframe;  // terrain color pass draws triangle edges, debug view of the chunk lods
+    f32 terrainDrawDistance; // meters, TERRAIN_DRAW_DISTANCE_MIN..MAX
 } RenderSettings;
 
 // one outlined render set entity of the active scene

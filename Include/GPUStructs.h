@@ -142,8 +142,10 @@ typedef struct GPUAnimationInstance_
     // snorm8x4: shoulder pitch, shoulder yaw, unused, unused. rotates both shoulders in their
     // shared parent (Spine2) space, so arms move while neck and head stay put
     u32 armSnorm8x4;
+    // snorm8x4: left foot, right foot ground height, unused, unused. +-1 maps to +-FOOT_IK_MAX_OFFSET, 0: no leg IK
+    u32 footIkSnorm8x4;
 } GPUAnimationInstance;
-GPU_STRIDE(GPUAnimationInstance, 60)
+GPU_STRIDE(GPUAnimationInstance, 64)
 
 typedef struct GPUAnimationData_
 {
@@ -158,8 +160,9 @@ typedef struct GPUAnimationData_
     u32 hierarchyOffset;
     GPU_PACKED(u16 neckNode; u16 spineNode, u32 neckSpineNodes);
     GPU_PACKED(u16 leftShoulderNode; u16 rightShoulderNode, u32 shoulderNodes);
+    GPU_PACKED(u16 leftFootNode; u16 rightFootNode, u32 footNodes);
 } GPUAnimClip;
-GPU_STRIDE(GPUAnimClip, 44)
+GPU_STRIDE(GPUAnimClip, 48)
 
 // one per terrain chunk slot: world origin of the chunk in meters (w unused)
 typedef struct TerrainGrassChunkInfo_

@@ -9,8 +9,14 @@
 #include <box3d/box3d.h>
 #include <SDL3/SDL_stdinc.h>
 
-#define NO_SIM           0xFFu
-#define SIMULATE_SECONDS 5.0f
+#define NO_SIM           0xFFFFu
+#define SETTLE_SECONDS   5.0f  // far from the player a body that is still moving is switched off after this
+#define BODY_NEAR        40.0f // world units, inside the terrain's collider radius
+#define BODY_FAR         45.0f
+#define KICK_MIN_SPEED   0.5f  // slower is standing on it
+#define KICK_SHARE       0.7f  // of the player's speed the hit part gets
+#define KICK_MAX_SPEED   7.0f
+#define KICK_LIFT        0.35f // upwards share of the kick
 #define JOINT_FRICTION   0.15f // share of the limb's own weight torque that the joints hold against
 
 // only the ones with bodies need the skeleton
@@ -29,7 +35,8 @@ typedef struct RagdollSim_
 typedef struct Ragdoll_
 {
     bool used;
-    u8   sim; // NO_SIM: frozen
+    bool enabled; // the bodies simulate, false far from the player
+    u16  sim;     // NO_SIM: frozen
     u16  generation;
     AnimationSystem*   anims;
     const SceneBundle* bundle;
@@ -175,6 +182,13 @@ static void Pull(Ragdoll* r, const RagdollSim* sim)
         global[n] = t;
     }
     WriteBones(r, global);
+}
+
+static bool IsAwake(const RagdollSim* sim)
+{
+    for (u32 i = 0; i < sim->numBones; i++)
+        if (b3Body_IsAwake(sim->body[i])) return true;
+    return false;
 }
 
 static void Freeze(Ragdoll* r)
@@ -376,7 +390,8 @@ u32 Ragdoll_Start(const RagdollDesc* desc)
     sim->used = true;
     sim->numNodes = (u32)bundle->numNodes;
     r->used        = true;
-    r->sim         = (u8)s;
+    r->sim         = (u16)s;
+    r->enabled     = true;
     r->generation  = generation;
     r->anims       = desc->anims;
     r->bundle      = bundle;
@@ -418,13 +433,68 @@ bool Ragdoll_Update(u32 handle, f32 dt, RagdollState* out)
     {
         const RagdollSim* sim = &gSims[r->sim];
         r->age += dt;
-        Pull(r, sim);
-        bool awake = false;
-        for (u32 i = 0; i < sim->numBones && !awake; i++) awake = b3Body_IsAwake(sim->body[i]);
-        if (r->age > SIMULATE_SECONDS || (!awake && r->age > 0.5f)) Freeze(r);
+        if (r->enabled && IsAwake(sim)) Pull(r, sim);
     }
     *out = r->state;
     return true;
+}
+
+// every bone the player's cylinder touches is brought up to a share of the player's speed, away from them
+static void Kick(const RagdollSim* sim, float3 feet, f32 height, f32 radius, float3 velocity, f32 speed)
+{
+    const f32 wanted = Minf32(speed * KICK_SHARE, KICK_MAX_SPEED);
+    for (u32 i = 0; i < sim->numBones; i++)
+    {
+        b3ShapeId shape;
+        if (b3Body_GetShapes(sim->body[i], &shape, 1) < 1) continue;
+        b3AABB box = b3Shape_GetAABB(shape);
+        if (box.upperBound.y < feet.y - height * 0.5f || box.lowerBound.y > feet.y + height) continue;
+        b3Vec3 point = { Clampf32(feet.x, box.lowerBound.x, box.upperBound.x),
+                         (box.lowerBound.y + box.upperBound.y) * 0.5f,
+                         Clampf32(feet.z, box.lowerBound.z, box.upperBound.z) };
+        f32 dx = point.x - feet.x, dz = point.z - feet.z;
+        f32 distance = Sqrtf(dx * dx + dz * dz);
+        if (distance > radius) continue;
+
+        // half where the player goes, half out of the way
+        b3Vec3 direction = { velocity.x / speed, 0.0f, velocity.z / speed };
+        if (distance > 0.01f) direction = b3Add(direction, (b3Vec3){ dx / distance, 0.0f, dz / distance });
+        direction.y = KICK_LIFT;
+        direction = b3Normalize(direction);
+
+        f32 missing = wanted - b3Dot(b3Body_GetLinearVelocity(sim->body[i]), direction);
+        if (missing <= 0.0f) continue;
+        b3Body_ApplyLinearImpulse(sim->body[i], b3MulSV(missing * b3Body_GetMass(sim->body[i]), direction),
+                                  b3ToPos(point), true);
+    }
+}
+
+void Ragdoll_Interact(float3 feet, f32 height, f32 radius, float3 velocity)
+{
+    const f32 speed = Sqrtf(velocity.x * velocity.x + velocity.z * velocity.z);
+    for (u32 index = 0; index < RAGDOLL_MAX; index++)
+    {
+        Ragdoll* r = &gRagdolls[index];
+        if (!r->used || r->sim == NO_SIM) continue;
+        const RagdollSim* sim = &gSims[r->sim];
+        f32 dx = r->state.ground.x - feet.x, dz = r->state.ground.z - feet.z;
+        f32 distanceSq = dx * dx + dz * dz;
+
+        bool enable = r->enabled;
+        if (distanceSq < BODY_NEAR * BODY_NEAR) enable = true;
+        else if (distanceSq > BODY_FAR * BODY_FAR && (r->age > SETTLE_SECONDS || !IsAwake(sim))) enable = false;
+        if (enable != r->enabled)
+        {
+            r->enabled = enable;
+            for (u32 i = 0; i < sim->numBones; i++)
+            {
+                if (enable) b3Body_Enable(sim->body[i]);
+                else        b3Body_Disable(sim->body[i]);
+            }
+        }
+        // a body is a few units long, farther than this no bone is in reach
+        if (r->enabled && speed > KICK_MIN_SPEED && distanceSq < 64.0f) Kick(sim, feet, height, radius, velocity, speed);
+    }
 }
 
 void Ragdoll_Stop(u32 handle)
