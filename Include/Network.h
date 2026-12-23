@@ -1,0 +1,118 @@
+#ifndef NETWORK_H
+#define NETWORK_H
+
+#include "Include/Common.h"
+
+// thin connection layer over datagrams: handshake, unreliable and reliable ordered messages, one large blob at a
+// time, rate limits and stats. Source/Network/Net.c knows no sockets (NetTransport), no clock (the caller passes
+// milliseconds) and no game. NetSocket.c is the UDP transport of the desktop and android, web has none.
+// every received byte is untrusted: sizes are checked before they are read, unknown peers are ignored
+
+#define NET_PROTOCOL_VERSION 1u
+#define NET_DEFAULT_PORT     27960u
+#define NET_MAX_PEERS        4u
+#define NET_MAX_PACKET       1200u
+#define NET_MAX_MESSAGE      1024u
+#define NET_MAX_BLOB         (64u * 1024u * 1024u)
+#define NET_NAME_LENGTH      24u
+#define NET_TIMEOUT_MS       10000u
+
+typedef struct NetAddr_
+{
+    u32 ip;   // host order, 127.0.0.1 is 0x7F000001
+    u16 port;
+    u16 pad;
+} NetAddr;
+
+// where datagrams go. the functions live in the engine, a gameplay reload does not move them
+typedef struct NetTransport_
+{
+    bool (*send)(u64 handle, NetAddr to, const void* data, u32 size);
+    s32  (*recv)(u64 handle, NetAddr* from, void* data, u32 capacity); // bytes, 0: nothing waits
+    void (*close)(u64 handle);
+    u64  handle;
+} NetTransport;
+
+typedef enum NetChannel_
+{
+    NetChannel_Unreliable,
+    NetChannel_Reliable
+} NetChannel;
+
+typedef enum NetReason_
+{
+    NetReason_Quit,
+    NetReason_Timeout,
+    NetReason_Full,
+    NetReason_Version,
+    NetReason_Error, // broken or hostile data
+    NetReason_Count
+} NetReason;
+
+typedef enum NetEventType_
+{
+    NetEvent_Connected,    // peer, name
+    NetEvent_Disconnected, // peer, reason. also a connect that failed
+    NetEvent_Message,      // peer, data, size
+    NetEvent_Blob          // peer, data (the blob buffer), size
+} NetEventType;
+
+typedef struct NetEvent_
+{
+    u32         type, peer, reason, size;
+    const u8*   data; // valid inside the callback only
+    const char* name;
+} NetEvent;
+
+typedef void (*NetEventFn)(void* user, const NetEvent* event);
+
+typedef struct NetStats_
+{
+    f32 pingMs;
+    f32 loss;                  // 0..1 of the packets sent lately
+    u32 bytesInPerSecond;
+    u32 bytesOutPerSecond;
+} NetStats;
+
+typedef struct Net_ Net;
+
+// the caller owns the memory (16 byte aligned, Net_MemorySize bytes). a server takes over the transport and waits,
+// a client calls Net_Connect, the server is its peer 0
+u64  Net_MemorySize(void);
+Net* Net_Create(void* memory, NetTransport transport, bool server, u32 maxPeers);
+// disconnects everyone and closes the transport
+void Net_Destroy(Net* net, u64 nowMs);
+
+// where a received blob is put together, without one a blob disconnects the sender
+void Net_SetBlobBuffer(Net* net, void* buffer, u32 capacity);
+
+bool Net_Connect(Net* net, NetAddr server, const char* name, u64 nowMs);
+// receives, times out, delivers events
+void Net_Update(Net* net, u64 nowMs, NetEventFn onEvent, void* user);
+// sends what is queued, call once a frame after the messages of the frame
+void Net_Flush(Net* net, u64 nowMs);
+
+// false when the peer is gone or its queue is full. a full reliable queue disconnects the peer
+bool Net_Send(Net* net, u32 peer, NetChannel channel, const void* data, u32 size);
+// data has to stay as it is until Net_BlobPending is false. ordered with the reliable messages around it
+bool Net_SendBlob(Net* net, u32 peer, const void* data, u32 size);
+bool Net_BlobPending(const Net* net, u32 peer);
+// how much of the blob that is arriving has arrived, false when none is
+bool Net_BlobProgress(const Net* net, u32* received, u32* total);
+
+void Net_Disconnect(Net* net, u32 peer, NetReason reason, u64 nowMs);
+bool Net_Connected(const Net* net, u32 peer);
+bool Net_Connecting(const Net* net);
+const char* Net_PeerName(const Net* net, u32 peer);
+NetStats Net_GetStats(const Net* net, u32 peer);
+const char* Net_ReasonText(u32 reason);
+
+//------------------------------------------------------------------------
+// NetSocket.c
+
+// non blocking UDP socket, port 0 picks one. false on web
+bool NetSocket_Open(NetTransport* out, u16 port);
+// "a.b.c.d", "a.b.c.d:port" or "localhost"
+bool NetAddr_Parse(const char* text, u16 defaultPort, NetAddr* out);
+
+#endif // NETWORK_H

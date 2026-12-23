@@ -73,8 +73,16 @@ if(CENGINE_TESTS)
         target_link_libraries(RenderSetBench PRIVATE Dbghelp dwmapi)
     endif()
 
+    add_executable(NetTests Tests/NetTests.c Source/Network/Net.c Source/Network/NetSocket.c)
+    target_include_directories(NetTests PRIVATE ${CMAKE_SOURCE_DIR})
+    target_link_libraries(NetTests PRIVATE SDL3::SDL3)
+    if(WIN32)
+        target_link_libraries(NetTests PRIVATE ws2_32)
+    endif()
+
     enable_testing()
     add_test(NAME RenderSet COMMAND RenderSetTests)
+    add_test(NAME Net COMMAND NetTests)
     return()
 endif()
 
@@ -214,6 +222,8 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/DDSTexture.c
     Source/Physics.c
     Source/Ragdoll.c
+    Source/Network/Net.c
+    Source/Network/NetSocket.c
 
     Source/Audio/Audio.c
     Source/Audio/AudioMixer.c
@@ -484,6 +494,10 @@ endif()
 
 if(ANDROID)
     target_link_libraries(${EXECUTABLE_NAME} PUBLIC log android vulkan)
+endif()
+
+if(WIN32)
+    target_link_libraries(${EXECUTABLE_NAME} PUBLIC ws2_32) # Source/Network
 endif()
 
 target_link_libraries(${EXECUTABLE_NAME} PUBLIC SDL3::SDL3) # If using satelite libraries, SDL must be the last item in the list.
