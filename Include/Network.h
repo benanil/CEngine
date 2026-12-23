@@ -8,7 +8,7 @@
 // milliseconds) and no game. NetSocket.c is the UDP transport of the desktop and android, web has none.
 // every received byte is untrusted: sizes are checked before they are read, unknown peers are ignored
 
-#define NET_PROTOCOL_VERSION 4u
+#define NET_PROTOCOL_VERSION 5u
 #define NET_DEFAULT_PORT     27960u
 #define NET_MAX_PEERS        4u
 #define NET_MAX_PACKET       1200u
@@ -107,8 +107,28 @@ const char* Net_PeerName(const Net* net, u32 peer);
 NetStats Net_GetStats(const Net* net, u32 peer);
 const char* Net_ReasonText(u32 reason);
 
+// the name a server answers a search with
+void Net_SetName(Net* net, const char* name);
+
+//------------------------------------------------------------------------
+// finding servers on the local network: broadcast to the port, servers answer. no connection is made
+
+typedef struct NetFound_
+{
+    NetAddr addr;
+    char    name[NET_NAME_LENGTH];
+    u8      players, maxPlayers;
+} NetFound;
+
+void Net_Discover(const NetTransport* transport, NetAddr to);
+// one answer per call, false when nothing waits
+bool Net_PollDiscovery(const NetTransport* transport, NetFound* out);
+
 //------------------------------------------------------------------------
 // NetSocket.c
+
+// the address of this machine a datagram to target would leave from, nothing is sent
+bool NetSocket_LocalAddress(NetAddr target, NetAddr* out);
 
 // non blocking UDP socket, port 0 picks one. false on web
 bool NetSocket_Open(NetTransport* out, u16 port);

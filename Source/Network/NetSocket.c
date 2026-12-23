@@ -74,6 +74,8 @@ bool NetSocket_Open(NetTransport* out, u16 port)
         return false;
     }
 
+    int broadcast = 1; // the search for servers on the local network
+    setsockopt(s, SOL_SOCKET, SO_BROADCAST, (const char*)&broadcast, sizeof(broadcast));
     int bytes = 1024 * 1024;
     setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char*)&bytes, sizeof(bytes));
     setsockopt(s, SOL_SOCKET, SO_SNDBUF, (const char*)&bytes, sizeof(bytes));
@@ -99,11 +101,43 @@ bool NetSocket_Open(NetTransport* out, u16 port)
     *out = (NetTransport){ SocketSend, SocketRecv, SocketClose, (u64)s };
     return true;
 }
+
+bool NetSocket_LocalAddress(NetAddr target, NetAddr* out)
+{
+#if defined(_WIN32)
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) { AX_WARN("winsock did not start"); return false; }
+#endif
+    bool ok = false;
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (s != INVALID_SOCKET)
+    {
+        // connecting a datagram socket only picks the route
+        struct sockaddr_in to = ToSockAddr(target), local;
+        SockLen length = sizeof(local);
+        if (connect(s, (const struct sockaddr*)&to, sizeof(to)) == 0 && getsockname(s, (struct sockaddr*)&local, &length) == 0)
+        {
+            *out = (NetAddr){ ntohl(local.sin_addr.s_addr), 0, 0 };
+            ok = out->ip != 0u;
+        }
+        closesocket(s);
+    }
+#if defined(_WIN32)
+    WSACleanup();
+#endif
+    return ok;
+}
 #else
 bool NetSocket_Open(NetTransport* out, u16 port)
 {
     (void)out; (void)port;
     AX_WARN("no udp on the web");
+    return false;
+}
+
+bool NetSocket_LocalAddress(NetAddr target, NetAddr* out)
+{
+    (void)target; (void)out;
     return false;
 }
 #endif

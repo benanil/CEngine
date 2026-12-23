@@ -317,6 +317,26 @@ static void TestSockets(void)
         SDL_Delay(4);
     }
     CHECK(sides[1].blobs == 1u && !sides[1].broken);
+
+    // a search finds the server
+    NetTransport search;
+    NetFound found = { 0 };
+    CHECK(NetSocket_Open(&search, 0u));
+    Net_SetName(sides[0].net, "host name");
+    NetAddr local = { 0x7F000001u, port, 0 };
+    Net_Discover(&search, local);
+    bool answered = false;
+    for (u32 i = 0; i < 200u && !answered; i++)
+    {
+        Net_Update(sides[0].net, SDL_GetTicks(), OnEvent, &sides[0]);
+        answered = Net_PollDiscovery(&search, &found);
+        SDL_Delay(4);
+    }
+    CHECK(answered && SDL_strcmp(found.name, "host name") == 0 && found.players == 2u && found.addr.port == port);
+    search.close(search.handle);
+    NetAddr mine;
+    CHECK(NetSocket_LocalAddress(local, &mine) && mine.ip == 0x7F000001u);
+
     SDL_Log("sockets: %u KB in %llu ms", BLOB_BYTES / 1024u, (unsigned long long)(SDL_GetTicks() - start));
     FreeSides(sides, 2);
 }

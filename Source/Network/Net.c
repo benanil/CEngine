@@ -23,6 +23,7 @@
 #define CONNECT_RESEND_MS   250u
 #define CONNECT_TIMEOUT_MS  8000u
 #define CONNECT_BYTES       64u         // padded, a reply is never larger than the request
+#define INFO_BYTES          (HEADER_BYTES + NET_NAME_LENGTH + 2u)
 #define BLOB_MARKER         0xFFFFu
 
 #define MSG_RELIABLE   1u
@@ -32,6 +33,7 @@
 typedef enum PacketType_
 {
     Packet_Connect, Packet_Challenge, Packet_Response, Packet_Accept, Packet_Deny, Packet_Data, Packet_Disconnect,
+    Packet_Discover, Packet_Info,
     Packet_Count
 } PacketType;
 
@@ -114,6 +116,7 @@ struct Net_
     NetTransport transport;
     bool    server;
     u32     maxPeers;
+    char    name[NET_NAME_LENGTH];
     u8*     blobBuffer;
     u32     blobCapacity;
     u64     connectWindow;
@@ -539,6 +542,59 @@ static bool AllowConnect(Net* net, u64 now)
     return net->connectCount++ < CONNECTS_PER_SECOND;
 }
 
+void Net_SetName(Net* net, const char* name)
+{
+    SDL_strlcpy(net->name, name, sizeof(net->name));
+}
+
+void Net_Discover(const NetTransport* transport, NetAddr to)
+{
+    Writer w;
+    Begin(&w, Packet_Discover);
+    while (w.size < CONNECT_BYTES) Write8(&w, 0u); // larger than the answer
+    transport->send(transport->handle, to, w.data, w.size);
+}
+
+bool Net_PollDiscovery(const NetTransport* transport, NetFound* out)
+{
+    u8 packet[NET_MAX_PACKET + 1u];
+    NetAddr from;
+    for (u32 i = 0; i < 64u; i++)
+    {
+        s32 size = transport->recv(transport->handle, &from, packet, sizeof(packet));
+        if (size <= 0) return false;
+        Reader r = { .data = packet, .size = (u32)size };
+        u32 magic = Read32(&r);
+        u8 type = Read8(&r);
+        const char* name = (const char*)Take(&r, NET_NAME_LENGTH);
+        u8 players = Read8(&r), maxPlayers = Read8(&r);
+        if (r.failed || magic != NET_MAGIC || type != Packet_Info) continue;
+        SDL_memset(out, 0, sizeof(*out));
+        out->addr = from;
+        out->players = players;
+        out->maxPlayers = maxPlayers;
+        u32 length = 0u;
+        for (u32 c = 0; c < NET_NAME_LENGTH - 1u && name[c]; c++)
+            if (name[c] >= 32 && name[c] < 127 && name[c] != '%') out->name[length++] = name[c];
+        return true;
+    }
+    return false;
+}
+
+// server: a search on the local network, one player is the server's own
+static void OnDiscover(Net* net, NetAddr from, u32 size, u64 now)
+{
+    if (size < CONNECT_BYTES || !AllowConnect(net, now)) return;
+    u32 players = 1u;
+    for (u32 i = 0; i < net->maxPeers; i++) players += net->peers[i].state == Peer_Connected ? 1u : 0u;
+    Writer w;
+    Begin(&w, Packet_Info);
+    Write(&w, net->name, NET_NAME_LENGTH);
+    Write8(&w, (u8)players);
+    Write8(&w, (u8)(net->maxPeers + 1u));
+    Transmit(net, from, &w);
+}
+
 static void OnConnect(Net* net, NetAddr from, Reader* r, u32 size, u64 now)
 {
     u64 clientSalt = Read64(r);
@@ -726,6 +782,7 @@ static void OnPacket(Net* net, NetAddr from, const u8* data, u32 size, u64 now, 
     }
     if (net->server && type == Packet_Connect) { OnConnect(net, from, &r, size, now); return; }
     if (net->server && type == Packet_Response) { OnResponse(net, from, &r, now, onEvent, user); return; }
+    if (net->server && type == Packet_Discover) { OnDiscover(net, from, size, now); return; }
 
     s32 index = FindPeer(net, from);
     if (index < 0) return;
