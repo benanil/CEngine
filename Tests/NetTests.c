@@ -5,6 +5,7 @@
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_process.h>
 
 static int gChecks, gFailures;
 #define CHECK(cond) do { gChecks++; if (!(cond)) { gFailures++; SDL_Log("FAIL %s:%d  %s", __FILE__, __LINE__, #cond); } } while (0)
@@ -341,9 +342,59 @@ static void TestSockets(void)
     FreeSides(sides, 2);
 }
 
+// a host and a player that only know the relay and a code. only with the argument "relay": it starts
+// Server/relay.py on this machine for the length of the test
+static void TestRelay(void)
+{
+    const char* args[] = { "python", "Server/relay.py", "--port", "47124", NULL };
+    SDL_Process* process = SDL_CreateProcess(args, false);
+    CHECK(process != NULL);
+    if (!process) return;
+    SDL_Delay(1000);
+
+    NetAddr relay = { 0x7F000001u, 47124u, 0 };
+    NetTransport udp[3];
+    void* memory[3];
+    for (u32 i = 0; i < 3u; i++)
+    {
+        CHECK(NetSocket_Open(&udp[i], 0u));
+        memory[i] = SDL_aligned_alloc(16, NetRelay_MemorySize());
+    }
+    Side sides[3] = { 0 };
+    sides[0].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[0], udp[0], relay, NULL), true, 3);
+    const NetRelay* host = (const NetRelay*)memory[0];
+    for (u64 start = SDL_GetTicks(); SDL_GetTicks() - start < 4000u && NetRelay_State(host) != NetRelay_Ready; SDL_Delay(4))
+        Net_Update(sides[0].net, SDL_GetTicks(), OnEvent, &sides[0]);
+    char code[NET_CODE_LENGTH + 1u];
+    CHECK(NetRelay_State(host) == NetRelay_Ready && NetRelay_ParseCode(NetRelay_Code(host), code));
+    CHECK(!NetRelay_ParseCode("192.168.1.2", code) && !NetRelay_ParseCode("ABC", code));
+    CHECK(NetRelay_ParseCode(NetRelay_Code(host), code));
+
+    sides[1].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[1], udp[1], relay, code), false, 1);
+    sides[2].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[2], udp[2], relay, "222222"), false, 1);
+    Net_SetBlobBuffer(sides[1].net, gBlobTarget, BLOB_BYTES);
+    Net_Connect(sides[1].net, NetRelay_HostAddress(), "relayed", SDL_GetTicks());
+    Net_Connect(sides[2].net, NetRelay_HostAddress(), "lost", SDL_GetTicks());
+    bool blobSent = false;
+    u64 start = SDL_GetTicks();
+    while (SDL_GetTicks() - start < 15000u && sides[1].blobs == 0u)
+    {
+        for (u32 i = 0; i < 3; i++) Net_Update(sides[i].net, SDL_GetTicks(), OnEvent, &sides[i]);
+        if (!blobSent && sides[0].connects) blobSent = Net_SendBlob(sides[0].net, 0, gBlobSource, BLOB_BYTES);
+        for (u32 i = 0; i < 3; i++) Net_Flush(sides[i].net, SDL_GetTicks());
+        SDL_Delay(4);
+    }
+    CHECK(sides[0].connects == 1u && sides[1].blobs == 1u && !sides[1].broken);
+    CHECK(NetRelay_State((const NetRelay*)memory[2]) == NetRelay_NoGame);
+    SDL_Log("relay: %u KB in %llu ms", BLOB_BYTES / 1024u, (unsigned long long)(SDL_GetTicks() - start));
+    FreeSides(sides, 3);
+    for (u32 i = 0; i < 3u; i++) SDL_aligned_free(memory[i]);
+    SDL_KillProcess(process, true);
+    SDL_DestroyProcess(process);
+}
+
 int main(int argc, char** argv)
 {
-    (void)argc; (void)argv;
     for (u32 i = 0; i < BLOB_BYTES; i++) gBlobSource[i] = (u8)(i * 31u + (i >> 11));
     TestTraffic(0.0f, 0u);
     TestTraffic(0.05f, 60u);
@@ -351,6 +402,7 @@ int main(int argc, char** argv)
     TestRefused();
     TestGarbage();
     TestSockets();
+    if (argc > 1 && SDL_strcmp(argv[1], "relay") == 0) TestRelay();
     SDL_Log("%d checks, %d failures", gChecks, gFailures);
     return gFailures ? 1 : 0;
 }

@@ -125,6 +125,34 @@ void Net_Discover(const NetTransport* transport, NetAddr to);
 bool Net_PollDiscovery(const NetTransport* transport, NetFound* out);
 
 //------------------------------------------------------------------------
+// join codes through a relay server (Server/relay.py): no address to type, no router setup. the relay transport
+// wraps a socket. direct packets still pass, so a host on a relay is also found on the local network
+
+#define NET_RELAY_PORT  27961u
+#define NET_CODE_LENGTH 6u
+
+typedef struct NetRelay_ NetRelay;
+
+typedef enum NetRelayState_
+{
+    NetRelay_Connecting, // no answer yet
+    NetRelay_Ready,      // hosting: the code is there. joining: in the game
+    NetRelay_NoGame,     // no game has this code
+    NetRelay_Full,
+    NetRelay_Busy        // the relay takes no more games
+} NetRelayState;
+
+u64  NetRelay_MemorySize(void);
+// takes over the socket. code NULL: hosting, the relay makes one. memory has to live until the transport is closed
+NetTransport NetRelay_Wrap(void* memory, NetTransport udp, NetAddr relay, const char* code);
+u32  NetRelay_State(const NetRelay* relay);
+const char* NetRelay_Code(const NetRelay* relay); // "" until there is one
+// what a joining player connects to, the relay forwards it to the host
+NetAddr NetRelay_HostAddress(void);
+// "k7f2qx" to "K7F2QX", false when the text is not a code
+bool NetRelay_ParseCode(const char* text, char out[NET_CODE_LENGTH + 1u]);
+
+//------------------------------------------------------------------------
 // NetSocket.c
 
 // the address of this machine a datagram to target would leave from, nothing is sent

@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Join codes and packet relay for the co-op of the game. One UDP port, no dependencies.
+
+A host asks for a code, players join with it, the datagrams between them pass through here. The relay never reads
+them. Protocol: see Source/Network/NetSocket.c (relay part).
+
+    python3 relay.py                 # port 27961
+    python3 relay.py --port 40000
+"""
+import argparse
+import hashlib
+import secrets
+import socket
+import time
+
+MAGIC = b"CRL1"
+HELLO, COOKIE, HOST, HOSTED, JOIN, JOINED, ERROR, DATA, TO, FROM, LEAVE = range(11)
+NO_GAME, FULL, BUSY = 1, 2, 3
+
+ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L
+CODE_LENGTH = 6
+MAX_PACKET = 1300
+MAX_ROOMS = 500
+ROOMS_PER_IP = 4
+PLAYERS_PER_ROOM = 3              # without the host
+SILENT_SECONDS = 20.0
+CONTROL_PER_SECOND = 30           # per address, data is not counted
+ROOM_BYTES_PER_SECOND = 4 << 20   # a join sends the whole world
+
+
+class Room:
+    def __init__(self, code, host, secret, now):
+        self.code, self.host, self.secret = code, host, secret
+        self.seen = now
+        self.clients = {}          # id -> [address, seen]
+        self.second, self.bytes = 0, 0
+
+
+class Relay:
+    def __init__(self):
+        self.key = secrets.token_bytes(16)
+        self.rooms = {}            # code -> Room
+        self.where = {}            # address -> (code, id), id 0 is the host
+        self.control = {}          # ip -> [second, count]
+        self.relayed = 0
+
+    def cookie(self, address):
+        # proves the sender really receives at this address, a forged one cannot be made to get traffic
+        return hashlib.blake2b(f"{address[0]}:{address[1]}".encode(), key=self.key, digest_size=8).digest()
+
+    def allowed(self, ip, now):
+        entry = self.control.setdefault(ip, [int(now), 0])
+        if entry[0] != int(now):
+            entry[0], entry[1] = int(now), 0
+        entry[1] += 1
+        return entry[1] <= CONTROL_PER_SECOND
+
+    def leave(self, address):
+        code, index = self.where.pop(address, (None, None))
+        room = self.rooms.get(code)
+        if not room:
+            return
+        if index:
+            room.clients.pop(index, None)
+            return
+        for client in room.clients.values():
+            self.where.pop(client[0], None)
+        del self.rooms[code]
+
+    def host(self, address, secret, now):
+        for room in self.rooms.values():
+            if room.secret == secret:          # the same host again, maybe from a new port
+                if room.host != address:
+                    self.where.pop(room.host, None)
+                    self.where[address] = (room.code, 0)
+                    room.host = address
+                room.seen = now
+                return room.code
+        if len(self.rooms) >= MAX_ROOMS or sum(r.host[0] == address[0] for r in self.rooms.values()) >= ROOMS_PER_IP:
+            return None
+        self.leave(address)
+        code = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH))
+        while code in self.rooms:
+            code = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH))
+        self.rooms[code] = Room(code, address, secret, now)
+        self.where[address] = (code, 0)
+        return code
+
+    def join(self, address, code, now):
+        room = self.rooms.get(code)
+        if not room:
+            return 0, NO_GAME
+        for index, client in room.clients.items():
+            if client[0] == address:
+                client[1] = now
+                return index, 0
+        for index in range(1, PLAYERS_PER_ROOM + 1):
+            if index not in room.clients:
+                self.leave(address)
+                room.clients[index] = [address, now]
+                self.where[address] = (code, index)
+                return index, 0
+        return 0, FULL
+
+    def forward(self, send, packet, address, now):
+        code, index = self.where.get(address, (None, None))
+        room = self.rooms.get(code)
+        if not room:
+            return
+        if room.second != int(now):
+            room.second, room.bytes = int(now), 0
+        room.bytes += len(packet)
+        if room.bytes > ROOM_BYTES_PER_SECOND:
+            return
+        kind = packet[4]
+        if index == 0 and kind == TO and len(packet) > 6:
+            client = room.clients.get(packet[5])
+            if client:
+                room.seen = now
+                send(MAGIC + bytes([DATA]) + packet[6:], client[0])
+        elif index and kind == DATA and len(packet) > 5:
+            room.clients[index][1] = now
+            send(MAGIC + bytes([FROM, index]) + packet[5:], room.host)
+        else:
+            return
+        self.relayed += len(packet)
+
+    def handle(self, send, packet, address, now):
+        if len(packet) < 5 or len(packet) > MAX_PACKET or packet[:4] != MAGIC:
+            return
+        kind = packet[4]
+        if kind in (DATA, TO):
+            self.forward(send, packet, address, now)
+            return
+        if not self.allowed(address[0], now) or len(packet) < 32:  # requests are padded, never smaller than replies
+            return
+        cookie = self.cookie(address)
+        if kind == HELLO or packet[5:13] != cookie:
+            send(MAGIC + bytes([COOKIE]) + cookie, address)
+        elif kind == HOST:
+            code = self.host(address, packet[13:21], now)
+            if code:
+                send(MAGIC + bytes([HOSTED]) + code.encode(), address)
+            else:
+                send(MAGIC + bytes([ERROR, BUSY]), address)
+        elif kind == JOIN:
+            code = packet[13:13 + CODE_LENGTH].decode("ascii", "replace")
+            index, problem = self.join(address, code, now)
+            send(MAGIC + bytes([ERROR, problem] if problem else [JOINED, index]), address)
+        elif kind == LEAVE:
+            self.leave(address)
+
+    def expire(self, now):
+        for room in list(self.rooms.values()):
+            if now - room.seen > SILENT_SECONDS:
+                self.leave(room.host)
+                continue
+            for client in list(room.clients.values()):
+                if now - client[1] > SILENT_SECONDS:
+                    self.leave(client[0])
+        for ip in [ip for ip, entry in self.control.items() if now - entry[0] > 60]:
+            del self.control[ip]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=27961)
+    port = parser.parse_args().port
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4 << 20)
+    sock.bind(("0.0.0.0", port))
+    sock.settimeout(1.0)
+    print(f"relay listening on udp {port}", flush=True)
+
+    def send(data, address):
+        try:
+            sock.sendto(data, address)
+        except OSError:
+            pass                  # an address that went away
+
+    relay = Relay()
+    check = report = time.monotonic()
+    while True:
+        try:
+            packet, address = sock.recvfrom(2048)
+        except socket.timeout:
+            packet = None
+        except OSError:
+            packet = None         # windows reports unreachable peers here
+        now = time.monotonic()
+        if packet is not None:
+            relay.handle(send, packet, address, now)
+        if now - check >= 1.0:
+            check = now
+            relay.expire(now)
+        if now - report >= 60.0:
+            report = now
+            if relay.rooms or relay.relayed:
+                players = sum(len(r.clients) + 1 for r in relay.rooms.values())
+                print(f"games {len(relay.rooms)}  players {players}  relayed {relay.relayed >> 20} MB last minute", flush=True)
+            relay.relayed = 0
+
+
+if __name__ == "__main__":
+    main()
