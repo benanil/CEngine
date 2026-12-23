@@ -1615,6 +1615,8 @@ void Foliage_RemoveInstance(const FoliageInstance* instance)
     InvalidateGrassAround(position, position); // grass grows back
 }
 
+bool Foliage_IsBroken(u32 key) { return key && gFoliage.broken[BrokenSlot(key)] == key; }
+
 bool Foliage_FindKey(u32 key, FoliageInstance* out)
 {
     if (!key) return false;
