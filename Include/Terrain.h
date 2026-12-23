@@ -237,6 +237,8 @@ bool Foliage_SetInstanceTransform(const FoliageInstance* instance, v128f positio
 void Foliage_RemoveInstance(const FoliageInstance* instance);
 // removes the object with this key (another player harvested it). true when it was loaded, position: where it stood
 bool Foliage_BreakKey(u32 key, float3* position);
+// the loaded object with this key, false when its chunk is not loaded or it is gone
+bool Foliage_FindKey(u32 key, FoliageInstance* out);
 // keys of the removed objects, for save games. keys depend on the seed. Foliage_SetBroken replaces the list and
 // the objects come back when a chunk builds its foliage again (Terrain_ApplyGenParams does for every chunk)
 u32  Foliage_GetBroken(u32* out, u32 capacity);
