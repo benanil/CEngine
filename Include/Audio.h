@@ -56,7 +56,7 @@ typedef struct AudioSettings_
     f32  reflectionInterval;        // seconds between reflection simulations
     u32  reflectionRays;            // rays per reflection simulation, cost scales linearly (max 4096)
     u32  reflectionBounces;         // max bounces per ray, cost scales linearly (max 16)
-    f32  reflectionDuration;        // reverb impulse response seconds (max 1), the main cost with embree
+    f32  reflectionDuration;        // reverb impulse response seconds (max 1), the main cost
     u32  reflectionSources;         // most audible voices that get reverb per simulation (max 16)
 } AudioSettings;
 
@@ -71,15 +71,12 @@ typedef struct AudioStats_
     u32  geometryMeshes;
     u32  geometryInstances;
     u32  geometryTriangles;
-    u32  geometryProxies;           // meshes generated from hull/sphere/capsule shapes
-    u32  geometryRebuilds;          // full acoustic scene rebuilds (embree, after many removals)
     u32  geometryPending;           // body changes not yet in the acoustic scene
     f32  geometryLatencyMs;         // last batch: from taking the changes to their commit (acoustic thread)
     u32  directSkipped;             // frames occlusion kept old values while the scene was being edited
-    u32  geometryCommits;           // acoustic scene commits, each walks every object
+    u32  geometryCommits;           // batches applied to the acoustic scene
     u32  geometryMovesSkipped;      // moves too small to matter (< 5 cm, ~2 degrees)
-    f32  geometryCommitMs;          // last commit
-    bool embree;                    // steam audio ray tracer: embree (top level bvh) or the built-in one
+    f32  geometryCommitMs;          // last batch slice
     f32  directMs;                  // last occlusion simulation, game thread
     f32  reflectionMs;              // last reflection simulation, worker thread
     u32  reflectionRuns;

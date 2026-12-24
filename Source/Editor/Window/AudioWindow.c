@@ -281,16 +281,13 @@ static void StatsUI(void)
     UIReadonlyRow(CLAY_ID("AudioReflectMs"), "Reflection sim ms", UIFmtF(s.reflectionMs, 2));
     UICheckbox("Details", &gAudioUI.statDetails);
     if (!gAudioUI.statDetails) return;
-    UIReadonlyRow(CLAY_ID("AudioRayTracer"), "Ray tracer", s.embree ? "Embree" : "Steam (slow with many objects)");
     UITextU32("Unique meshes", s.geometryMeshes);
-    UITextU32("Primitive proxies", s.geometryProxies);
     UITextU32("Pending geometry changes", s.geometryPending);
     UIReadonlyRow(CLAY_ID("AudioGeoLatency"), "Last geometry batch ms", UIFmtF(s.geometryLatencyMs, 1));
     UITextU32("Occlusion frames skipped", s.directSkipped);
-    UITextU32("Scene commits", s.geometryCommits);
-    UIReadonlyRow(CLAY_ID("AudioCommitMs"), "Last commit ms", UIFmtF(s.geometryCommitMs, 2));
+    UITextU32("Scene updates", s.geometryCommits);
+    UIReadonlyRow(CLAY_ID("AudioCommitMs"), "Last update ms", UIFmtF(s.geometryCommitMs, 2));
     UITextU32("Small moves skipped", s.geometryMovesSkipped);
-    UITextU32("Scene rebuilds", s.geometryRebuilds);
     UITextU32("Reflection runs", s.reflectionRuns);
 }
 

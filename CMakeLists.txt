@@ -530,7 +530,8 @@ target_link_libraries(${EXECUTABLE_NAME} PRIVATE box3d::box3d)
 # Audio
 # wav/ogg/mp3 -> qoa conversion (stb_vorbis, dr_mp3) unless CENGINE_BAKE_ASSETS: then only .qoa files load
 # CENGINE_STEAM_AUDIO: HRTF, physics driven occlusion and real time reflections. the sdk is downloaded
-#   once into Extern/steamaudio (gitignored). off: built-in panning/ITD/head shadow spatializer, no deps
+#   once into Extern/steamaudio (gitignored). Windows: python Build/BuildPhonon.py swaps the 53 MB prebuilt
+#   phonon.dll for a 7 MB source build. off: built-in panning/ITD/head shadow spatializer, no deps
 if(EMSCRIPTEN OR ANDROID OR IOS)
     set(CENGINE_STEAM_AUDIO_DEFAULT OFF)
 else()

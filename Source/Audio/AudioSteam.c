@@ -1,22 +1,17 @@
 // Steam Audio simulation: acoustic scene mirrored from the static physics geometry, occlusion/transmission
 // and real time reflections.
 //
-// every b3MeshData becomes a steam sub scene with its own bvh, every static body becomes an instanced mesh of a
-// sub scene inside the top level scene. primitives become proxy sub scenes: spheres and capsules share one unit
-// icosphere (capsule = stretched ellipsoid), boxes share one unit cube, other hulls are triangulated once per
-// hull hash.
+// steam audio traces through our callbacks (IPL_SCENETYPE_CUSTOM) instead of embree: a box3d dynamic tree over
+// one instance per physics body and box3d's ray tests for the shapes (front faces only). the tree and the shape
+// copies belong to audio, the physics world is never queried, so rays never wait for the physics step.
 //
 // threads, nobody waits on the slow steam work:
 //   physics (any thread)  OnPhysicsGeometry copies new geometry and queues body ops under geoLock. no steam calls,
 //                         microseconds per event
-//   acoustic thread       owns the steam scene. builds sub scenes for new geometry (no lock held), applies the
-//                         body ops in time sliced batches under editLock, commits, rebuilds, runs reflections
+//   acoustic thread       owns the tree: applies the body ops in time sliced batches under editLock, runs
+//                         reflections (steam's workers only read the tree)
 //   game thread           occlusion (iplSimulatorRunDirect) under a try lock of editLock: while the acoustic
-//                         thread edits the scene the previous occlusion values are kept for that frame
-//
-// the top level scene uses embree when phonon ships it: steam's own scene type has no top level bvh and tests
-// every ray against every instance, which explodes with thousands of rocks/props. embree instances cost ~0.35 ms
-// each to create (steam recommits the sub scene), the reason all of this runs on the acoustic thread.
+//                         thread edits the tree the previous occlusion values are kept for that frame
 #include "AudioInternal.h"
 
 #include <SDL3/SDL_mutex.h>
@@ -30,76 +25,76 @@
 #include "Include/DataStructures/HashMap.h"
 #include "Include/Scene.h"
 
-#ifndef AX_STEAM_EMBREE
-    #define AX_STEAM_EMBREE 1 // 0 forces steam's built-in ray tracer (comparison, platforms without embree)
-#endif
-
-#define GEO_MAX_MESHES     4096
+#define GEO_MAX_MESHES     4096             // unique meshes and hulls
 #define GEO_MAX_INSTANCES  32768
 #define GEO_MAX_OPS        (GEO_MAX_INSTANCES + 4096) // ops coalesce per body, see PushOp
-#define GEO_COMMIT_DELAY_MS 100u            // min time between taking two op batches with adds/removes/new meshes
+#define GEO_COMMIT_DELAY_MS 100u            // min time between taking two op batches with adds/removes
 #define GEO_MOVE_DELAY_MS  250u             // same for batches that only move bodies, stale by 250 ms is inaudible
-#define GEO_MOVE_EPSILON   0.15f            // meters, smaller moves keep the transform already in the scene
-#define GEO_AXIS_EPSILON   0.07f            // relative axis change, ~4 degrees of rotation or 7% of scale
+#define GEO_MOVE_EPSILON   0.15f            // meters, smaller moves keep the shape already in the tree
+#define GEO_SIZE_EPSILON   0.07f            // relative scale or size change
+#define GEO_ROTATION_DOT   0.99939f         // quaternion dot, ~4 degrees
 #define GEO_SLICE_MS       6.0f             // editLock hold per batch slice, the game thread skips occlusion meanwhile
 #define GEO_POLL_MS        10               // acoustic thread wakeup without a reflection request
-#define GEO_GRAVEYARD_MAX  (GEO_MAX_INSTANCES * 2)
-#define GEO_REBUILD_COUNT  4096             // removed embree instances before the scene is rebuilt
-#define GEO_REBUILD_TRIS   (1u << 20)       // or triangles they keep alive
-#define GEO_SLOW_TRACER_INSTANCES 512       // warn above this many objects without embree
+#define GEO_RAY_MAX        10000.0f         // meters
+#define GEO_RAY_BATCH      64
 #define STEAM_OCCLUSION_SAMPLES 16
 #define STEAM_OCCLUSION_RADIUS  0.6f
-#define GEO_ICOSPHERE_VERTICES  42
-#define GEO_ICOSPHERE_TRIANGLES 80
-#define GEO_HULL_MAX_TRIANGLES  512         // hulls have at most 255 vertices
 
 enum GeoOpType_ { GeoOp_Add, GeoOp_Remove, GeoOp_Clear };
-enum GeoProxy_  { GeoProxy_Sphere = 1, GeoProxy_Cube, GeoProxy_Hull };
+enum GeoShapeType_ { GeoShape_Mesh, GeoShape_Hull, GeoShape_Box, GeoShape_Sphere, GeoShape_Capsule };
 
+// our copy of a b3MeshData or b3HullData, both are single relocatable blocks
 typedef struct GeoMesh_
 {
-    u64           key;          // meshMap key while live
-    IPLScene      subScene;     // acoustic thread, NULL until built (or the build failed)
-    IPLStaticMesh staticMesh;
-    IPLVector3*   vertices;     // geometry waiting for its build, freed after it when owned
-    IPLTriangle*  triangles;
-    float3        boundsMin, boundsMax;
-    u32           numVertices;
-    u32           refs;         // body ops and instances using it
-    u32           triangleCount;
-    u32           category;
-    bool          used;
-    bool          live;         // in meshMap: physics mesh not freed yet, or a proxy
-    bool          proxy;        // generated from a primitive, released with its last instance
-    bool          ownsData;     // vertices/triangles are our copy
-    bool          built;        // the acoustic thread tried to build it
+    u64   key;                  // meshMap key while live
+    void* data;
+    u32   refs;                 // body ops and instances using it
+    u32   triangleCount;
+    bool  used;
+    bool  live;                 // in meshMap: physics mesh not freed yet, or a hull
+    bool  transient;            // hull, released with its last instance
 } GeoMesh;
+
+typedef struct GeoShape_
+{
+    b3Vec3 position;            // body
+    b3Quat rotation;
+    b3Vec3 a, b;                // body local. mesh: a scale. box: a center, b half extents. sphere: a center. capsule: a, b ends
+    f32    radius;
+    u32    type;
+    u32    mesh;                // UINT32_MAX for box, sphere and capsule
+    u32    category;
+} GeoShape;
 
 typedef struct GeoInstance_
 {
-    u64              body;
-    IPLInstancedMesh instance;
-    IPLMatrix4x4     transform;           // kept for scene rebuilds
-    float3           worldMin, worldMax;
-    u32              mesh;
-    bool             used;
+    u64      body;
+    GeoShape shape;
+    float3   worldMin, worldMax;
+    s32      proxy;             // tree leaf
 } GeoInstance;
 
 typedef struct GeoOp_
 {
-    u32          type;
-    u32          mesh;
-    u64          body;
-    IPLMatrix4x4 transform;
-    float3       worldMin, worldMax;
+    u32      type;
+    u64      body;
+    GeoShape shape;
+    float3   worldMin, worldMax;
 } GeoOp;
+
+typedef struct GeoRay_
+{
+    f32    fraction;            // closest hit so far, of the ray translation
+    b3Vec3 normal;              // world, faces the ray origin
+    u32    category;
+    bool   hit;
+    bool   any;                 // stop at the first hit
+} GeoRay;
 
 static struct
 {
     IPLContext      context;
-    IPLEmbreeDevice embree;               // NULL: steam's built-in ray tracer
-    IPLSceneType    sceneType;
-    IPLScene        scene;
+    IPLScene        scene;                // custom: only holds the ray callbacks
     IPLSimulator    simulator;
     IPLSource       sources[AUDIO_MAX_MIX_VOICES];          // direct (occlusion), one per mixer slot
     IPLSource       reflSources[AUDIO_REFLECTION_SLOTS];    // reverb, assigned to the loudest slots
@@ -108,23 +103,21 @@ static struct
     // shared with the physics threads, guarded by geoLock. maps are reserved to the max counts, never grow
     SDL_Mutex*   geoLock;
     GeoMesh      meshes[GEO_MAX_MESHES];
-    HashMap      meshMap;                 // b3MeshData address or proxy key -> u32 mesh index, live meshes only
+    HashMap      meshMap;                 // b3MeshData address or hull hash -> u32 mesh index, live meshes only
     HashMap      pendingMap;              // physics body id -> u32 index of its queued op
     u32          freeMeshes[GEO_MAX_MESHES];
     u32          numFreeMeshes;
-    u32          buildQueue[GEO_MAX_MESHES]; // meshes waiting for their sub scene
-    u32          numBuildQueue;
     GeoOp        ops[GEO_MAX_OPS];
     u32          numOps;
     u32          droppedOps;
     u32          numMeshes;
     u32          numTriangles;
-    u32          numProxies;
     bool         orphans;                 // a mesh may have lost its last reference outside ReleaseMesh
     bool         structural;              // queued ops add/remove bodies (not only moves), short batch delay
 
-    // acoustic thread. instances/bodyMap change only under editLock, the game thread reads them with a try lock
+    // acoustic thread. tree/instances/bodyMap change only under editLock, the game thread reads them with a try lock
     SDL_Mutex*   editLock;
+    b3DynamicTree tree;                   // leaf userData = instance index
     GeoInstance  instances[GEO_MAX_INSTANCES];
     HashMap      bodyMap;                 // physics body id -> u32 instance index
     u32          freeInstances[GEO_MAX_INSTANCES];
@@ -133,31 +126,20 @@ static struct
     GeoOp        work[GEO_MAX_OPS];       // batch taken from ops, applied in slices
     u32          numWork;
     u32          workCursor;
-    u32          building[GEO_MAX_MESHES];
-    u32          numBuilding;
-    IPLInstancedMesh graveyard[GEO_GRAVEYARD_MAX]; // removed embree instances, see BuryInstance
-    u32          numGraveyard;
-    u32          buriedTriangles;
-    u32          rebuilds;
     u64          lastTake;                // ticks of the last batch taken
     bool         dirty;
-    SDL_AtomicInt sceneInstances;         // committed instance count, read by the game thread
-    SDL_AtomicInt queueUs;                // last batch: time from taking the ops to their commit
-    SDL_AtomicInt inFlight;               // taken ops/meshes not yet committed, read by the game thread
-    f32          commitMs;                // last scene commit
+    SDL_AtomicInt sceneInstances;         // applied instance count, read by the game thread
+    SDL_AtomicInt queueUs;                // last batch: time from taking the ops to applying them
+    SDL_AtomicInt inFlight;               // taken ops not yet applied, read by the game thread
+    f32          commitMs;                // last slice
     u32          commits;
-    u32          movesSkipped;            // moves below GEO_MOVE_EPSILON / GEO_AXIS_EPSILON
-    bool         warnedSlowTracer;
-
-    IPLVector3   sphereVertices[GEO_ICOSPHERE_VERTICES];   // unit icosphere, built at init
-    IPLTriangle  sphereTriangles[GEO_ICOSPHERE_TRIANGLES];
-    u32          numSphereVertices;
+    u32          movesSkipped;            // moves below GEO_MOVE_EPSILON / GEO_SIZE_EPSILON
 
     // occlusion results per slot, game thread
     f32 occlusion[AUDIO_MAX_MIX_VOICES];
     f32 transmission[AUDIO_MAX_MIX_VOICES][AUDIO_NUM_BANDS];
     f32 directMs;
-    u32 skippedDirect;                    // frames the scene was being edited
+    u32 skippedDirect;                    // frames the tree was being edited
 
     // acoustic thread control
     SDL_Thread*    thread;
@@ -210,65 +192,6 @@ static f32 ElapsedMs(u64 begin)
     return (f32)((f64)(SDL_GetPerformanceCounter() - begin) * 1000.0 / (f64)SDL_GetPerformanceFrequency());
 }
 
-// row major, translation in the last column. columns of the 3x3 part are the scaled local axes
-static IPLMatrix4x4 MakeMatrix(float3 axisX, float3 axisY, float3 axisZ, float3 t)
-{
-    IPLMatrix4x4 m = { {
-        { axisX.x, axisY.x, axisZ.x, t.x },
-        { axisX.y, axisY.y, axisZ.y, t.y },
-        { axisX.z, axisY.z, axisZ.z, t.z },
-        { 0.0f,    0.0f,    0.0f,    1.0f }
-    } };
-    return m;
-}
-
-static IPLMatrix4x4 MulMatrix(const IPLMatrix4x4* a, const IPLMatrix4x4* b)
-{
-    IPLMatrix4x4 m;
-    for (u32 row = 0; row < 4; row++)
-        for (u32 col = 0; col < 4; col++)
-            m.elements[row][col] = a->elements[row][0] * b->elements[0][col] + a->elements[row][1] * b->elements[1][col] +
-                                   a->elements[row][2] * b->elements[2][col] + a->elements[row][3] * b->elements[3][col];
-    return m;
-}
-
-// T * R * S of the body, S is the mesh scale (1 for primitives)
-static IPLMatrix4x4 MakeTransform(const PhysicsGeometry* g)
-{
-    f32 x = g->rotation[0], y = g->rotation[1], z = g->rotation[2], w = g->rotation[3];
-    f32 r[3][3] = {
-        { 1.0f - 2.0f * (y * y + z * z), 2.0f * (x * y - w * z),        2.0f * (x * z + w * y)        },
-        { 2.0f * (x * y + w * z),        1.0f - 2.0f * (x * x + z * z), 2.0f * (y * z - w * x)        },
-        { 2.0f * (x * z - w * y),        2.0f * (y * z + w * x),        1.0f - 2.0f * (x * x + y * y) }
-    };
-    f32 s[3] = { g->scale.x, g->scale.y, g->scale.z };
-    f32 t[3] = { g->position.x, g->position.y, g->position.z };
-    IPLMatrix4x4 m;
-    for (u32 row = 0; row < 3; row++)
-    {
-        for (u32 col = 0; col < 3; col++) m.elements[row][col] = r[row][col] * s[col];
-        m.elements[row][3] = t[row];
-    }
-    m.elements[3][0] = m.elements[3][1] = m.elements[3][2] = 0.0f;
-    m.elements[3][3] = 1.0f;
-    return m;
-}
-
-static void TransformBounds(const IPLMatrix4x4* m, float3 lmin, float3 lmax, float3* outMin, float3* outMax)
-{
-    float3 mn = { FLT_MAX, FLT_MAX, FLT_MAX }, mx = { -FLT_MAX, -FLT_MAX, -FLT_MAX };
-    for (u32 c = 0; c < 8; c++)
-    {
-        f32 p[3] = { (c & 1) ? lmax.x : lmin.x, (c & 2) ? lmax.y : lmin.y, (c & 4) ? lmax.z : lmin.z };
-        f32 w[3];
-        for (u32 row = 0; row < 3; row++)
-            w[row] = m->elements[row][0] * p[0] + m->elements[row][1] * p[1] + m->elements[row][2] * p[2] + m->elements[row][3];
-        mn = F3Min(mn, (float3){ w[0], w[1], w[2] });
-        mx = F3Max(mx, (float3){ w[0], w[1], w[2] });
-    }
-    *outMin = mn;
-    *outMax = mx;
-}
 
 static u32 MapFind(const HashMap* map, u64 key) // out: index, UINT32_MAX if missing
 {
@@ -285,14 +208,14 @@ static const IPLMaterial* CategoryMaterial(u32 category)
 }
 
 //------------------------------------------------------------------------
-// Meshes, physics side (geoLock held): lookup or copy, the sub scene is built later on the acoustic thread
+// Meshes, physics side (geoLock held): lookup or copy
 
 static u64 MeshKey(const void* mesh) { return (u64)(uintptr_t)mesh; } // aligned, low bit 0
 
-// odd so it never equals a b3MeshData address, the material depends on the category
-static u64 ProxyKey(u32 kind, u64 hash, u32 category)
+// odd so it never equals a b3MeshData address
+static u64 HullKey(u64 hash)
 {
-    u64 k = hash ^ ((u64)kind * 0x9E3779B97F4A7C15ull) ^ ((u64)category * 0xC2B2AE3D27D4EB4Full);
+    u64 k = hash * 0x9E3779B97F4A7C15ull;
     k ^= k >> 29; k *= 0xBF58476D1CE4E5B9ull; k ^= k >> 32;
     return k | 1ull;
 }
@@ -307,94 +230,28 @@ static void ForgetMeshKey(const void* key)
     gSteam.orphans = true;
 }
 
-// takes a reference on an existing mesh, UINT32_MAX if there is none
-static u32 RefMesh(u64 key)
+// out: mesh index with one reference taken, UINT32_MAX on failure. data is only valid during the physics callback
+static u32 AcquireData(u64 key, const void* data, s32 byteCount, u32 triangleCount, bool transient)
 {
     u32 index = MapFind(&gSteam.meshMap, key);
-    if (index != UINT32_MAX) gSteam.meshes[index].refs++;
-    return index;
-}
-
-// out: mesh index with one reference taken, UINT32_MAX on failure. copy: the data is only valid during the
-// physics callback, static proxy data is referenced as is
-static u32 CreateMesh(u64 key, const IPLVector3* vertices, u32 numVertices, const IPLTriangle* triangles, u32 numTriangles,
-                      u32 category, bool proxy, bool copy)
-{
+    if (index != UINT32_MAX) { gSteam.meshes[index].refs++; return index; }
     if (gSteam.numFreeMeshes == 0) { AX_WARN("audio geometry mesh limit reached"); return UINT32_MAX; }
-    if (!vertices || !triangles || numTriangles == 0 || numVertices == 0) { AX_WARN("audio geometry mesh has no triangles"); return UINT32_MAX; }
+    if (byteCount <= 0 || triangleCount == 0) { AX_WARN("audio geometry mesh has no triangles"); return UINT32_MAX; }
 
-    u32 index = gSteam.freeMeshes[--gSteam.numFreeMeshes];
+    index = gSteam.freeMeshes[--gSteam.numFreeMeshes];
     GeoMesh* m = &gSteam.meshes[index];
-    MemsetZero(m, sizeof(GeoMesh));
-    m->vertices  = (IPLVector3*)vertices;
-    m->triangles = (IPLTriangle*)triangles;
-    if (copy)
-    {
-        m->vertices  = AllocTLSFArray(IPLVector3, numVertices);
-        m->triangles = AllocTLSFArray(IPLTriangle, numTriangles);
-        MemCopy(m->vertices, vertices, numVertices * sizeof(IPLVector3));
-        MemCopy(m->triangles, triangles, numTriangles * sizeof(IPLTriangle));
-    }
-    v128f mn = VecSet1(1.0e30f), mx = VecSet1(-1.0e30f);
-    for (u32 i = 0; i < numVertices; i++)
-    {
-        v128f p = Vec3Load(&vertices[i].x);
-        mn = VecMin(mn, p);
-        mx = VecMax(mx, p);
-    }
+    m->data = AllocTLSFArray(u8, byteCount);
+    MemCopy(m->data, data, (u32)byteCount);
     m->key           = key;
     m->refs          = 1u;
+    m->triangleCount = triangleCount;
     m->used          = true;
     m->live          = true;
-    m->proxy         = proxy;
-    m->ownsData      = copy;
-    m->category      = category;
-    m->numVertices   = numVertices;
-    m->triangleCount = numTriangles;
-    m->boundsMin     = Vec3Get(mn);
-    m->boundsMax     = Vec3Get(mx);
+    m->transient     = transient;
     gSteam.numMeshes++;
-    gSteam.numProxies   += proxy;
-    gSteam.numTriangles += numTriangles;
-    gSteam.buildQueue[gSteam.numBuildQueue++] = index;
+    gSteam.numTriangles += triangleCount;
     HMInsert(&gSteam.meshMap, key, &index);
     return index;
-}
-
-static u32 AcquireMesh(const b3MeshData* data, u32 category)
-{
-    u32 index = RefMesh(MeshKey(data));
-    if (index != UINT32_MAX) return index;
-    STATIC_ASSERT(sizeof(b3Vec3) == sizeof(IPLVector3), "vertex layout");
-    STATIC_ASSERT(sizeof(b3MeshTriangle) == sizeof(IPLTriangle), "triangle layout");
-    return CreateMesh(MeshKey(data), (const IPLVector3*)b3GetMeshVertices(data), (u32)Maxs32(data->vertexCount, 0),
-                      (const IPLTriangle*)b3GetMeshTriangles(data), (u32)Maxs32(data->triangleCount, 0), category, false, true);
-}
-
-// unit icosphere, radius 1. spheres scale it uniformly, capsules stretch it along their axis
-static u32 AcquireSphere(u32 category)
-{
-    u64 key = ProxyKey(GeoProxy_Sphere, 0u, category);
-    u32 index = RefMesh(key);
-    if (index != UINT32_MAX) return index;
-    return CreateMesh(key, gSteam.sphereVertices, gSteam.numSphereVertices, gSteam.sphereTriangles, GEO_ICOSPHERE_TRIANGLES, category, true, false);
-}
-
-// cube [-1, 1], boxes scale it by their half extents
-static u32 AcquireCube(u32 category)
-{
-    static const IPLVector3 vertices[8] = {
-        { -1, -1, -1 }, { 1, -1, -1 }, { -1, 1, -1 }, { 1, 1, -1 }, { -1, -1, 1 }, { 1, -1, 1 }, { -1, 1, 1 }, { 1, 1, 1 }
-    };
-    static const IPLTriangle triangles[12] = {
-        { { 0, 2, 1 } }, { { 1, 2, 3 } }, { { 4, 5, 6 } }, { { 5, 7, 6 } }, // -z +z
-        { { 0, 1, 4 } }, { { 1, 5, 4 } }, { { 2, 6, 3 } }, { { 3, 6, 7 } }, // -y +y
-        { { 0, 4, 2 } }, { { 2, 4, 6 } }, { { 1, 3, 5 } }, { { 3, 7, 5 } }  // -x +x
-    };
-    u64 key = ProxyKey(GeoProxy_Cube, 0u, category);
-    u32 index = RefMesh(key);
-    if (index != UINT32_MAX) return index;
-    return CreateMesh(key, vertices, 8u, triangles, 12u, category, true, false);
 }
 
 // an axis aligned box hull (b3MakeOffsetBoxHull), every point sits on an aabb corner
@@ -413,110 +270,95 @@ static bool IsAxisAlignedBox(const b3HullData* hull)
     return true;
 }
 
-// general hulls: faces are convex polygons on a half edge structure, fan triangulated. deduplicated by
-// box3d's content hash so identical rock hulls share one sub scene
-static u32 AcquireHull(const b3HullData* hull, u32 category)
+// out: body local shape and bounds, a reference on its data for meshes and hulls
+static bool AcquireShape(const PhysicsGeometry* g, GeoShape* s, b3AABB* local)
 {
-    u64 key = ProxyKey(GeoProxy_Hull, hull->hash, category);
-    u32 index = RefMesh(key);
-    if (index != UINT32_MAX) return index;
-
-    const b3Vec3* points = b3GetHullPoints(hull);
-    const b3HullHalfEdge* edges = b3GetHullEdges(hull);
-    const b3HullFace* faces = b3GetHullFaces(hull);
-    if (!points || !edges || !faces) { AX_WARN("audio geometry hull without topology"); return UINT32_MAX; }
-
-    IPLTriangle triangles[GEO_HULL_MAX_TRIANGLES];
-    u32 numTriangles = 0;
-    for (s32 f = 0; f < hull->faceCount; f++)
-    {
-        u32 first = faces[f].edge;
-        u32 v0 = edges[first].origin;
-        u32 e  = edges[first].next;
-        u32 v1 = edges[e].origin;
-        for (e = edges[e].next; e != first && numTriangles < GEO_HULL_MAX_TRIANGLES; e = edges[e].next)
-        {
-            u32 v2 = edges[e].origin;
-            triangles[numTriangles++] = (IPLTriangle){ { (IPLint32)v0, (IPLint32)v1, (IPLint32)v2 } };
-            v1 = v2;
-        }
-    }
-    return CreateMesh(key, (const IPLVector3*)points, (u32)hull->vertexCount, triangles, numTriangles, category, true, true);
-}
-
-// out: mesh index (reference taken) and the shape's local transform inside the body
-static u32 AcquireShape(const PhysicsGeometry* g, IPLMatrix4x4* outLocal)
-{
-    float3 x = { 1, 0, 0 }, y = { 0, 1, 0 }, z = { 0, 0, 1 };
-    *outLocal = MakeMatrix(x, y, z, (float3){ 0, 0, 0 });
+    MemsetZero(s, sizeof(GeoShape));
+    s->position = (b3Vec3){ g->position.x, g->position.y, g->position.z };
+    s->rotation = (b3Quat){ { g->rotation[0], g->rotation[1], g->rotation[2] }, g->rotation[3] };
+    s->category = g->category;
+    s->mesh     = UINT32_MAX;
     switch (g->shapeType)
     {
         case b3_meshShape:
-            if (!g->mesh) { AX_WARN("audio geometry mesh shape without data"); return UINT32_MAX; }
-            return AcquireMesh(g->mesh, g->category);
+        {
+            if (!g->mesh || !g->mesh->nodeOffset) { AX_WARN("audio geometry mesh shape without data"); return false; }
+            s->type = GeoShape_Mesh;
+            s->a    = (b3Vec3){ g->scale.x, g->scale.y, g->scale.z };
+            b3Vec3 p = b3Mul(s->a, g->mesh->bounds.lowerBound), q = b3Mul(s->a, g->mesh->bounds.upperBound);
+            *local = (b3AABB){ b3Min(p, q), b3Max(p, q) };
+            s->mesh = AcquireData(MeshKey(g->mesh), g->mesh, g->mesh->byteCount, (u32)Maxs32(g->mesh->triangleCount, 0), false);
+            return s->mesh != UINT32_MAX;
+        }
         case b3_hullShape:
         {
-            if (!g->hull) { AX_WARN("audio geometry hull shape without data"); return UINT32_MAX; }
-            if (!IsAxisAlignedBox(g->hull)) return AcquireHull(g->hull, g->category);
-            b3Vec3 lo = g->hull->aabb.lowerBound, hi = g->hull->aabb.upperBound;
-            float3 half   = { (hi.x - lo.x) * 0.5f, (hi.y - lo.y) * 0.5f, (hi.z - lo.z) * 0.5f };
-            float3 center = { (hi.x + lo.x) * 0.5f, (hi.y + lo.y) * 0.5f, (hi.z + lo.z) * 0.5f };
-            *outLocal = MakeMatrix(F3MulF(x, half.x), F3MulF(y, half.y), F3MulF(z, half.z), center);
-            return AcquireCube(g->category);
+            if (!g->hull) { AX_WARN("audio geometry hull shape without data"); return false; }
+            *local = g->hull->aabb;
+            if (IsAxisAlignedBox(g->hull))
+            {
+                s->type = GeoShape_Box;
+                s->a    = b3MulSV(0.5f, b3Add(local->lowerBound, local->upperBound));
+                s->b    = b3MulSV(0.5f, b3Sub(local->upperBound, local->lowerBound));
+                return true;
+            }
+            s->type = GeoShape_Hull;
+            s->mesh = AcquireData(HullKey(g->hull->hash), g->hull, g->hull->byteCount, (u32)Maxs32(g->hull->edgeCount - g->hull->faceCount * 2, 0), true);
+            return s->mesh != UINT32_MAX;
         }
         case b3_sphereShape:
         {
-            f32 r = g->sphere.radius;
-            float3 center = { g->sphere.center.x, g->sphere.center.y, g->sphere.center.z };
-            *outLocal = MakeMatrix(F3MulF(x, r), F3MulF(y, r), F3MulF(z, r), center);
-            return AcquireSphere(g->category);
+            s->type   = GeoShape_Sphere;
+            s->a      = g->sphere.center;
+            s->radius = g->sphere.radius;
+            b3Vec3 r  = { s->radius, s->radius, s->radius };
+            *local = (b3AABB){ b3Sub(s->a, r), b3Add(s->a, r) };
+            return true;
         }
         case b3_capsuleShape:
         {
-            // ellipsoid through the capsule tips: radius r around the axis, half length + r along it
-            float3 a = { g->capsule.center1.x, g->capsule.center1.y, g->capsule.center1.z };
-            float3 b = { g->capsule.center2.x, g->capsule.center2.y, g->capsule.center2.z };
-            f32 r = g->capsule.radius;
-            float3 axis = F3Sub(b, a);
-            f32 halfLength = F3Len(axis) * 0.5f;
-            float3 up = halfLength > 1e-5f ? F3MulF(axis, 0.5f / halfLength) : y;
-            float3 side = Absf32(up.y) < 0.9f ? F3NormSafe(F3Cross(up, y)) : F3NormSafe(F3Cross(up, x));
-            float3 front = F3Cross(side, up);
-            *outLocal = MakeMatrix(F3MulF(side, r), F3MulF(up, halfLength + r), F3MulF(front, r), F3MulF(F3Add(a, b), 0.5f));
-            return AcquireSphere(g->category);
+            s->type   = GeoShape_Capsule;
+            s->a      = g->capsule.center1;
+            s->b      = g->capsule.center2;
+            s->radius = g->capsule.radius;
+            b3Vec3 r  = { s->radius, s->radius, s->radius };
+            *local = (b3AABB){ b3Sub(b3Min(s->a, s->b), r), b3Add(b3Max(s->a, s->b), r) };
+            return true;
         }
         default:
             AX_WARN("audio geometry unsupported shape %u", g->shapeType);
-            return UINT32_MAX;
+            return false;
     }
+}
+
+static void WorldBounds(const GeoShape* s, b3AABB local, float3* outMin, float3* outMax)
+{
+    float3 mn = { FLT_MAX, FLT_MAX, FLT_MAX }, mx = { -FLT_MAX, -FLT_MAX, -FLT_MAX };
+    b3Vec3 lo = local.lowerBound, hi = local.upperBound;
+    for (u32 c = 0; c < 8; c++)
+    {
+        b3Vec3 p = { (c & 1) ? hi.x : lo.x, (c & 2) ? hi.y : lo.y, (c & 4) ? hi.z : lo.z };
+        b3Vec3 w = b3Add(b3RotateVector(s->rotation, p), s->position);
+        mn = F3Min(mn, (float3){ w.x, w.y, w.z });
+        mx = F3Max(mx, (float3){ w.x, w.y, w.z });
+    }
+    *outMin = mn;
+    *outMax = mx;
 }
 
 // physics meshes stay cached while physics keeps them (bodies are often recreated with the same mesh),
-// proxies and freed meshes go away with their last reference
+// hulls and freed meshes go away with their last reference
 static bool MeshUnused(const GeoMesh* m)
 {
-    return m->used && m->refs == 0 && (m->proxy || !m->live);
+    return m->used && m->refs == 0 && (m->transient || !m->live);
 }
 
-// geoLock held. a mesh still in the build queue is not freed, the acoustic thread frees it after its build
+// geoLock held
 static void FreeMesh(u32 index)
 {
     GeoMesh* m = &gSteam.meshes[index];
-    if (!m->built) return;
     if (m->live) HMErase(&gSteam.meshMap, m->key);
-    if (m->staticMesh)
-    {
-        iplStaticMeshRemove(m->staticMesh, m->subScene);
-        iplStaticMeshRelease(&m->staticMesh);
-    }
-    if (m->subScene) iplSceneRelease(&m->subScene);
-    if (m->ownsData && m->vertices)
-    {
-        DeAllocTLSF(m->vertices);
-        DeAllocTLSF(m->triangles);
-    }
+    DeAllocTLSF(m->data);
     gSteam.numTriangles -= m->triangleCount;
-    gSteam.numProxies   -= m->proxy;
     gSteam.numMeshes--;
     MemsetZero(m, sizeof(GeoMesh));
     gSteam.freeMeshes[gSteam.numFreeMeshes++] = index;
@@ -525,8 +367,8 @@ static void FreeMesh(u32 index)
 // physics thread, the queued op that held the reference was replaced or dropped
 static void DropMeshRef(const GeoOp* op)
 {
-    if (op->type != GeoOp_Add) return;
-    GeoMesh* m = &gSteam.meshes[op->mesh];
+    if (op->type != GeoOp_Add || op->shape.mesh == UINT32_MAX) return;
+    GeoMesh* m = &gSteam.meshes[op->shape.mesh];
     m->refs--;
     gSteam.orphans |= MeshUnused(m);
 }
@@ -571,16 +413,14 @@ static void OnPhysicsGeometry(PhysicsGeometryEvent event, const PhysicsGeometry*
         case PhysicsGeometry_Add:
         case PhysicsGeometry_Move:
         {
-            IPLMatrix4x4 local;
-            u32 mesh = AcquireShape(g, &local);
-            if (mesh == UINT32_MAX)
+            GeoOp op = { .type = GeoOp_Add, .body = g->body };
+            b3AABB local;
+            if (!AcquireShape(g, &op.shape, &local))
             {
                 PushOp(&(GeoOp){ .type = GeoOp_Remove, .body = g->body }); // drop a stale entry of the body
                 break;
             }
-            IPLMatrix4x4 body = MakeTransform(g);
-            GeoOp op = { .type = GeoOp_Add, .mesh = mesh, .body = g->body, .transform = MulMatrix(&body, &local) };
-            TransformBounds(&op.transform, gSteam.meshes[mesh].boundsMin, gSteam.meshes[mesh].boundsMax, &op.worldMin, &op.worldMax);
+            WorldBounds(&op.shape, local, &op.worldMin, &op.worldMax);
             PushOp(&op);
             break;
         }
@@ -597,60 +437,9 @@ static void OnPhysicsGeometry(PhysicsGeometryEvent event, const PhysicsGeometry*
     SDL_UnlockMutex(gSteam.geoLock);
 }
 
-//------------------------------------------------------------------------
-// Acoustic thread: sub scenes
-
-// no lock held while steam/embree build the bvh (~0.2-1 ms per mesh with embree). the slot's geometry fields
-// are immutable until built is set, the physics threads only touch refs/live meanwhile
-static void BuildMesh(u32 index)
-{
-    GeoMesh* m = &gSteam.meshes[index];
-    IPLScene subScene = NULL;
-    IPLStaticMesh staticMesh = NULL;
-    IPLSceneSettings sceneSettings = { .type = gSteam.sceneType, .embreeDevice = gSteam.embree };
-    if (iplSceneCreate(gSteam.context, &sceneSettings, &subScene) == IPL_STATUS_SUCCESS)
-    {
-        s32* materialIndices = CAllocTLSFArray(s32, m->triangleCount); // zeroed, every triangle uses material 0
-        IPLMaterial material = *CategoryMaterial(m->category);
-        IPLStaticMeshSettings meshSettings;
-        meshSettings.numVertices     = (IPLint32)m->numVertices;
-        meshSettings.numTriangles    = (IPLint32)m->triangleCount;
-        meshSettings.numMaterials    = 1;
-        meshSettings.vertices        = m->vertices;
-        meshSettings.triangles       = m->triangles;
-        meshSettings.materialIndices = materialIndices;
-        meshSettings.materials       = &material;
-        if (iplStaticMeshCreate(subScene, &meshSettings, &staticMesh) == IPL_STATUS_SUCCESS)
-        {
-            iplStaticMeshAdd(staticMesh, subScene);
-            iplSceneCommit(subScene);
-        }
-        else
-        {
-            iplSceneRelease(&subScene);
-            AX_WARN("audio geometry static mesh creation failed");
-        }
-        DeAllocTLSF(materialIndices);
-    }
-    else AX_WARN("audio geometry sub scene creation failed");
-
-    SDL_LockMutex(gSteam.geoLock);
-    m->subScene   = subScene;
-    m->staticMesh = staticMesh;
-    m->built      = true;
-    if (m->ownsData) // steam copied it
-    {
-        DeAllocTLSF(m->vertices);
-        DeAllocTLSF(m->triangles);
-    }
-    m->vertices  = NULL;
-    m->triangles = NULL;
-    if (MeshUnused(m)) FreeMesh(index); // every user went away while it was building
-    SDL_UnlockMutex(gSteam.geoLock);
-}
-
 static void ReleaseMesh(u32 index)
 {
+    if (index == UINT32_MAX) return;
     SDL_LockMutex(gSteam.geoLock);
     GeoMesh* m = &gSteam.meshes[index];
     if (m->refs) m->refs--;
@@ -659,139 +448,138 @@ static void ReleaseMesh(u32 index)
 }
 
 //------------------------------------------------------------------------
+// Ray tracing, any thread, read only
+
+// box3d's ray tests are front face only, a ray starting inside a solid misses it
+static b3CastOutput CastShape(const GeoShape* s, const b3RayCastInput* input)
+{
+    switch (s->type)
+    {
+        case GeoShape_Mesh:    return b3RayCastMesh(&(b3Mesh){ (const b3MeshData*)gSteam.meshes[s->mesh].data, s->a }, input);
+        case GeoShape_Hull:    return b3RayCastHull((const b3HullData*)gSteam.meshes[s->mesh].data, input);
+        case GeoShape_Sphere:  return b3RayCastSphere(&(b3Sphere){ s->a, s->radius }, input);
+        case GeoShape_Capsule: return b3RayCastCapsule(&(b3Capsule){ s->a, s->b, s->radius }, input);
+        default: break;
+    }
+    b3BoxHull box = b3MakeOffsetBoxHull(s->b.x, s->b.y, s->b.z, s->a);
+    return b3RayCastHull(&box.base, input);
+}
+
+static f32 RayInstance(const b3RayCastInput* input, int proxyId, uint64_t userData, void* context)
+{
+    (void)proxyId;
+    GeoRay* ray = (GeoRay*)context;
+    const GeoShape* s = &gSteam.instances[userData].shape;
+    b3RayCastInput local = { b3InvRotateVector(s->rotation, b3Sub(input->origin, s->position)),
+                             b3InvRotateVector(s->rotation, input->translation), ray->fraction };
+    b3CastOutput out = CastShape(s, &local);
+    if (!out.hit || out.fraction <= 0.0f || out.fraction >= ray->fraction) return input->maxFraction;
+
+    ray->normal   = b3RotateVector(s->rotation, out.normal);
+    ray->fraction = out.fraction;
+    ray->category = s->category;
+    ray->hit      = true;
+    return ray->any ? 0.0f : out.fraction;
+}
+
+// out: distance of the hit. maxDistance > minDistance
+static f32 TraceRay(const IPLRay* ray, f32 minDistance, f32 maxDistance, GeoRay* out)
+{
+    f32 length = Minf32(maxDistance, GEO_RAY_MAX) - minDistance;
+    if (length <= 0.0f) return 0.0f;
+    b3Vec3 dir = { ray->direction.x, ray->direction.y, ray->direction.z };
+    b3RayCastInput input;
+    input.origin      = b3Add((b3Vec3){ ray->origin.x, ray->origin.y, ray->origin.z }, b3MulSV(minDistance, dir));
+    input.translation = b3MulSV(length, dir);
+    input.maxFraction = 1.0f;
+    out->fraction = 1.0f;
+    b3DynamicTree_RayCast(&gSteam.tree, &input, ~0ull, false, RayInstance, out);
+    return minDistance + out->fraction * length;
+}
+
+static void IPLCALL ClosestHit(const IPLRay* ray, IPLfloat32 minDistance, IPLfloat32 maxDistance, IPLHit* hit, void* user)
+{
+    (void)user;
+    static const union { u32 bits; f32 value; } kInfinity = { 0x7F800000u };
+    GeoRay result;
+    MemsetZero(&result, sizeof(result));
+    f32 distance = maxDistance > minDistance ? TraceRay(ray, minDistance, maxDistance, &result) : 0.0f;
+    hit->distance      = result.hit ? distance : kInfinity.value;
+    hit->triangleIndex = -1;
+    hit->objectIndex   = -1;
+    hit->materialIndex = -1;
+    hit->normal        = (IPLVector3){ result.normal.x, result.normal.y, result.normal.z };
+    hit->material      = result.hit ? (IPLMaterial*)CategoryMaterial(result.category) : NULL; // steam only reads it
+}
+
+static void IPLCALL AnyHit(const IPLRay* ray, IPLfloat32 minDistance, IPLfloat32 maxDistance, IPLuint8* occluded, void* user)
+{
+    (void)user;
+    GeoRay result;
+    MemsetZero(&result, sizeof(result));
+    result.any = true;
+    if (maxDistance > minDistance) TraceRay(ray, minDistance, maxDistance, &result);
+    else result.hit = true; // steam's convention for an empty range
+    *occluded = result.hit;
+}
+
+//------------------------------------------------------------------------
 // Acoustic thread: instances, editLock held
-
-// steam audio 4.8.1 bug (ValveSoftware/steam-audio#598): embree instances return their geometry id to the scene's
-// free list when destroyed but never detach the geometry, so the next instance reuses an occupied id, fails to
-// attach and is invisible to rays. removed instances are kept alive here (ids never recycle) until the scene is
-// rebuilt from scratch.
-static void BuryInstance(IPLInstancedMesh* instance, u32 triangles)
-{
-    if (!gSteam.embree) { iplInstancedMeshRelease(instance); return; }
-    if (gSteam.numGraveyard >= GEO_GRAVEYARD_MAX)
-    {
-        AX_WARN("audio geometry graveyard full, a later instance may be invisible until the next rebuild");
-        iplInstancedMeshRelease(instance);
-        return;
-    }
-    gSteam.graveyard[gSteam.numGraveyard++] = *instance;
-    gSteam.buriedTriangles += triangles;
-    *instance = NULL;
-}
-
-static void EmptyGraveyard(void)
-{
-    for (u32 i = 0; i < gSteam.numGraveyard; i++) iplInstancedMeshRelease(&gSteam.graveyard[i]);
-    gSteam.numGraveyard    = 0;
-    gSteam.buriedTriangles = 0;
-}
-
-// new top level scene with fresh instances of the live geometry, then the old scene and graveyard go away
-static void RebuildScene(void)
-{
-    u64 begin = SDL_GetPerformanceCounter();
-    IPLSceneSettings sceneSettings = { .type = gSteam.sceneType, .embreeDevice = gSteam.embree };
-    IPLScene scene = NULL;
-    if (iplSceneCreate(gSteam.context, &sceneSettings, &scene) != IPL_STATUS_SUCCESS)
-    {
-        AX_WARN("audio geometry scene rebuild failed, graveyard kept");
-        return;
-    }
-    const u32* live = (const u32*)gSteam.bodyMap.values;
-    for (u32 i = 0; i < HMSize(&gSteam.bodyMap); i++)
-    {
-        GeoInstance* inst = &gSteam.instances[live[i]];
-        IPLInstancedMeshSettings settings = { gSteam.meshes[inst->mesh].subScene, inst->transform };
-        IPLInstancedMesh instance = NULL;
-        if (iplInstancedMeshCreate(scene, &settings, &instance) != IPL_STATUS_SUCCESS)
-        {
-            AX_WARN("audio geometry instance recreation failed");
-            continue; // keeps the old handle, it is released with the old scene below
-        }
-        iplInstancedMeshAdd(instance, scene);
-        iplInstancedMeshRelease(&inst->instance);
-        inst->instance = instance;
-    }
-    iplSceneCommit(scene);
-    iplSimulatorSetScene(gSteam.simulator, scene);
-    iplSimulatorCommit(gSteam.simulator);
-    EmptyGraveyard();
-    iplSceneRelease(&gSteam.scene);
-    gSteam.scene = scene;
-    gSteam.rebuilds++;
-    AX_LOG("audio geometry scene rebuilt, %u instances in %.2f ms", HMSize(&gSteam.bodyMap), ElapsedMs(begin));
-}
 
 static void RemoveInstance(u32 index)
 {
     GeoInstance* inst = &gSteam.instances[index];
-    iplInstancedMeshRemove(inst->instance, gSteam.scene);
-    BuryInstance(&inst->instance, gSteam.meshes[inst->mesh].triangleCount);
+    b3DynamicTree_DestroyProxy(&gSteam.tree, inst->proxy);
     HMErase(&gSteam.bodyMap, inst->body);
-    ReleaseMesh(inst->mesh);
-    inst->used = false;
+    ReleaseMesh(inst->shape.mesh);
     gSteam.freeInstances[gSteam.numFreeInstances++] = index;
     gSteam.numInstances--;
     gSteam.dirty = true;
 }
 
-// acoustically identical: translation within GEO_MOVE_EPSILON, every scaled axis (column) within GEO_AXIS_EPSILON
-// of its length. compared with the transform in the scene, so slow drift is applied once it adds up
-static bool TransformNearlyEqual(const IPLMatrix4x4* a, const IPLMatrix4x4* b)
+static bool NearlyEqual(b3Vec3 a, b3Vec3 b)
 {
-    f32 dx = a->elements[0][3] - b->elements[0][3];
-    f32 dy = a->elements[1][3] - b->elements[1][3];
-    f32 dz = a->elements[2][3] - b->elements[2][3];
-    if (dx * dx + dy * dy + dz * dz > GEO_MOVE_EPSILON * GEO_MOVE_EPSILON) return false;
-    for (u32 col = 0; col < 3; col++)
-    {
-        f32 ex = a->elements[0][col] - b->elements[0][col];
-        f32 ey = a->elements[1][col] - b->elements[1][col];
-        f32 ez = a->elements[2][col] - b->elements[2][col];
-        f32 lengthSq = a->elements[0][col] * a->elements[0][col] + a->elements[1][col] * a->elements[1][col] +
-                       a->elements[2][col] * a->elements[2][col];
-        if (ex * ex + ey * ey + ez * ez > GEO_AXIS_EPSILON * GEO_AXIS_EPSILON * lengthSq) return false;
-    }
-    return true;
+    return Absf32(a.x - b.x) <= GEO_SIZE_EPSILON * Maxf32(Absf32(a.x), 0.1f) &&
+           Absf32(a.y - b.y) <= GEO_SIZE_EPSILON * Maxf32(Absf32(a.y), 0.1f) &&
+           Absf32(a.z - b.z) <= GEO_SIZE_EPSILON * Maxf32(Absf32(a.z), 0.1f);
+}
+
+// acoustically identical. compared with the shape in the tree, so slow drift is applied once it adds up
+static bool ShapeNearlyEqual(const GeoShape* x, const GeoShape* y)
+{
+    if (x->type != y->type || x->mesh != y->mesh || x->category != y->category) return false;
+    b3Vec3 d = b3Sub(x->position, y->position);
+    if (b3Dot(d, d) > GEO_MOVE_EPSILON * GEO_MOVE_EPSILON) return false;
+    if (Absf32(b3Dot(x->rotation.v, y->rotation.v) + x->rotation.s * y->rotation.s) < GEO_ROTATION_DOT) return false;
+    return NearlyEqual(x->a, y->a) && NearlyEqual(x->b, y->b) && NearlyEqual((b3Vec3){ x->radius, 0, 0 }, (b3Vec3){ y->radius, 0, 0 });
 }
 
 static void ApplyAdd(const GeoOp* op)
 {
+    b3AABB aabb = { { op->worldMin.x, op->worldMin.y, op->worldMin.z }, { op->worldMax.x, op->worldMax.y, op->worldMax.z } };
     u32 index = MapFind(&gSteam.bodyMap, op->body);
-    if (index != UINT32_MAX && gSteam.instances[index].mesh == op->mesh)
+    if (index != UINT32_MAX)
     {
         GeoInstance* inst = &gSteam.instances[index];
-        if (TransformNearlyEqual(&inst->transform, &op->transform))
+        if (ShapeNearlyEqual(&inst->shape, &op->shape))
         {
-            ReleaseMesh(op->mesh); // the instance keeps its reference, nothing to commit
+            ReleaseMesh(op->shape.mesh); // the instance keeps its reference
             gSteam.movesSkipped++;
             return;
         }
-        iplInstancedMeshUpdateTransform(inst->instance, gSteam.scene, op->transform);
-        inst->transform = op->transform;
-        inst->worldMin  = op->worldMin;
-        inst->worldMax  = op->worldMax;
-        ReleaseMesh(op->mesh); // the instance already holds a reference
+        b3DynamicTree_MoveProxy(&gSteam.tree, inst->proxy, aabb);
+        ReleaseMesh(inst->shape.mesh);
+        inst->shape    = op->shape; // takes over the op's reference
+        inst->worldMin = op->worldMin;
+        inst->worldMax = op->worldMax;
         gSteam.dirty = true;
         return;
     }
-    if (index != UINT32_MAX) RemoveInstance(index);
-    IPLScene subScene = gSteam.meshes[op->mesh].subScene;
-    if (!subScene) { ReleaseMesh(op->mesh); return; } // build failed, already warned
-    if (gSteam.numFreeInstances == 0) { AX_WARN("audio geometry instance limit reached"); ReleaseMesh(op->mesh); return; }
-
-    IPLInstancedMeshSettings settings = { subScene, op->transform };
-    IPLInstancedMesh instance = NULL;
-    if (iplInstancedMeshCreate(gSteam.scene, &settings, &instance) != IPL_STATUS_SUCCESS)
-    {
-        AX_WARN("audio geometry instance creation failed");
-        ReleaseMesh(op->mesh);
-        return;
-    }
-    iplInstancedMeshAdd(instance, gSteam.scene);
+    if (gSteam.numFreeInstances == 0) { AX_WARN("audio geometry instance limit reached"); ReleaseMesh(op->shape.mesh); return; }
 
     index = gSteam.freeInstances[--gSteam.numFreeInstances];
-    gSteam.instances[index] = (GeoInstance){ op->body, instance, op->transform, op->worldMin, op->worldMax, op->mesh, true };
+    s32 proxy = b3DynamicTree_CreateProxy(&gSteam.tree, aabb, 1ull, index);
+    gSteam.instances[index] = (GeoInstance){ op->body, op->shape, op->worldMin, op->worldMax, proxy };
     HMInsert(&gSteam.bodyMap, op->body, &index);
     gSteam.numInstances++;
     gSteam.dirty = true;
@@ -829,19 +617,21 @@ static void ApplyOp(const GeoOp* op)
 //------------------------------------------------------------------------
 // Acoustic thread: geometry step
 
-// takes the queued ops and new meshes as one batch (meshes first, so every op finds its sub scene built), then
-// applies the ops in slices of GEO_SLICE_MS with a commit after each slice. force: shutdown, no pacing
+//------------------------------------------------------------------------
+// Acoustic thread: geometry step
+
+// takes the queued ops as one batch and applies it to the tree in slices of GEO_SLICE_MS, the game thread
+// traces occlusion between slices. force: shutdown, no pacing
 static void GeometryStep(bool force)
 {
     if (gSteam.workCursor >= gSteam.numWork)
     {
-        // continuous moves are taken (and committed) at most every GEO_MOVE_DELAY_MS, steam's commit walks every
-        // instance whatever moved. an isolated change after a quiet period is taken right away
+        // continuous moves are taken at most every GEO_MOVE_DELAY_MS. an isolated change after a quiet period
+        // is taken right away
         u64 now = SDL_GetTicks();
         if (!force && now - gSteam.lastTake < GEO_COMMIT_DELAY_MS) return;
-        bool orphans = false;
         SDL_LockMutex(gSteam.geoLock);
-        bool structural = gSteam.structural || gSteam.numBuildQueue > 0 || gSteam.orphans;
+        bool structural = gSteam.structural || gSteam.orphans;
         bool tooSoon = !force && !structural && now - gSteam.lastTake < GEO_MOVE_DELAY_MS;
         if ((gSteam.numOps == 0 && !structural) || tooSoon)
         {
@@ -850,72 +640,39 @@ static void GeometryStep(bool force)
         }
         gSteam.structural = false;
         MemCopy(gSteam.work, gSteam.ops, gSteam.numOps * sizeof(GeoOp));
-        MemCopy(gSteam.building, gSteam.buildQueue, gSteam.numBuildQueue * sizeof(u32));
-        gSteam.numWork       = gSteam.numOps;
-        gSteam.numBuilding   = gSteam.numBuildQueue;
-        SDL_SetAtomicInt(&gSteam.inFlight, (int)(gSteam.numOps + gSteam.numBuildQueue)); // pending never reads 0 meanwhile
-        gSteam.workCursor    = 0;
-        gSteam.numOps        = 0;
-        gSteam.numBuildQueue = 0;
+        gSteam.numWork    = gSteam.numOps;
+        SDL_SetAtomicInt(&gSteam.inFlight, (int)gSteam.numOps); // pending never reads 0 meanwhile
+        gSteam.workCursor = 0;
+        gSteam.numOps     = 0;
         HMClear(&gSteam.pendingMap);
         if (gSteam.droppedOps) AX_WARN("audio geometry op queue full, %u changes dropped", gSteam.droppedOps);
         gSteam.droppedOps = 0;
-        orphans = gSteam.orphans;
-        gSteam.orphans = false;
-        SDL_UnlockMutex(gSteam.geoLock);
-        gSteam.lastTake = now;
-
-        for (u32 i = 0; i < gSteam.numBuilding; i++) BuildMesh(gSteam.building[i]);
-        gSteam.numBuilding = 0;
-        if (orphans) // meshes whose last reference went away outside ReleaseMesh (freed by physics, dropped ops)
+        if (gSteam.orphans) // meshes whose last reference went away outside ReleaseMesh (freed by physics, dropped ops)
         {
-            SDL_LockMutex(gSteam.geoLock);
             for (u32 k = 0; k < GEO_MAX_MESHES; k++)
                 if (MeshUnused(&gSteam.meshes[k])) FreeMesh(k);
-            SDL_UnlockMutex(gSteam.geoLock);
+            gSteam.orphans = false;
         }
+        SDL_UnlockMutex(gSteam.geoLock);
+        gSteam.lastTake = now;
     }
+    if (gSteam.workCursor >= gSteam.numWork) return;
 
-    bool rebuild = gSteam.numGraveyard >= GEO_REBUILD_COUNT || gSteam.buriedTriangles >= GEO_REBUILD_TRIS;
-    if (gSteam.workCursor >= gSteam.numWork && !rebuild)
-    {
-        SDL_SetAtomicInt(&gSteam.inFlight, 0); // only meshes were built
-        return;
-    }
-
-    // steam's commit walks every instance, so it gets slower as the scene grows. the slice is kept at least
-    // twice the last commit so a bulk load (world streaming) spends most of the lock time adding instances
-    f32 slice = Maxf32(GEO_SLICE_MS, gSteam.commitMs * 2.0f);
     SDL_LockMutex(gSteam.editLock);
     u64 begin = SDL_GetPerformanceCounter();
-    while (gSteam.workCursor < gSteam.numWork && (force || ElapsedMs(begin) < slice))
+    while (gSteam.workCursor < gSteam.numWork && (force || ElapsedMs(begin) < GEO_SLICE_MS))
     {
         ApplyOp(&gSteam.work[gSteam.workCursor]);
         gSteam.workCursor++;
     }
-    if (rebuild)
-    {
-        RebuildScene(); // commits the new scene
-        gSteam.dirty = false;
-    }
     if (gSteam.dirty)
     {
-        u64 commitBegin = SDL_GetPerformanceCounter();
-        iplSceneCommit(gSteam.scene);
-        iplSimulatorCommit(gSteam.simulator);
-        gSteam.commitMs = ElapsedMs(commitBegin);
+        gSteam.commitMs = ElapsedMs(begin);
         gSteam.commits++;
         gSteam.dirty = false;
     }
     SDL_SetAtomicInt(&gSteam.sceneInstances, (int)gSteam.numInstances);
     SDL_SetAtomicInt(&gSteam.inFlight, (int)(gSteam.numWork - gSteam.workCursor));
-    if (!gSteam.embree && gSteam.numInstances >= GEO_SLOW_TRACER_INSTANCES && !gSteam.warnedSlowTracer)
-    {
-        // measured: 8000 instances cost ~3 s per reflection run and ~340 ms per occlusion update
-        AX_WARN("steam audio without embree: %u acoustic objects, every ray tests every object. expect slow occlusion and reverb",
-                gSteam.numInstances);
-        gSteam.warnedSlowTracer = true;
-    }
     SDL_UnlockMutex(gSteam.editLock);
     if (gSteam.workCursor >= gSteam.numWork)
         SDL_SetAtomicInt(&gSteam.queueUs, (int)((SDL_GetTicks() - gSteam.lastTake) * 1000u));
@@ -1016,51 +773,6 @@ static int SDLCALL AcousticThread(void* data)
 //------------------------------------------------------------------------
 // Public
 
-// unit icosphere: icosahedron subdivided once, 42 vertices 80 triangles
-static void BuildIcosphere(void)
-{
-    const f32 t = 1.618034f;
-    float3 base[12] = {
-        { -1, t, 0 }, { 1, t, 0 }, { -1, -t, 0 }, { 1, -t, 0 }, { 0, -1, t }, { 0, 1, t },
-        { 0, -1, -t }, { 0, 1, -t }, { t, 0, -1 }, { t, 0, 1 }, { -t, 0, -1 }, { -t, 0, 1 }
-    };
-    static const u8 faces[20][3] = {
-        { 0, 11, 5 }, { 0, 5, 1 }, { 0, 1, 7 }, { 0, 7, 10 }, { 0, 10, 11 }, { 1, 5, 9 }, { 5, 11, 4 },
-        { 11, 10, 2 }, { 10, 7, 6 }, { 7, 1, 8 }, { 3, 9, 4 }, { 3, 4, 2 }, { 3, 2, 6 }, { 3, 6, 8 },
-        { 3, 8, 9 }, { 4, 9, 5 }, { 2, 4, 11 }, { 6, 2, 10 }, { 8, 6, 7 }, { 9, 8, 1 }
-    };
-    u32 count = 0;
-    for (u32 i = 0; i < 12; i++)
-    {
-        float3 p = F3NormSafe(base[i]);
-        gSteam.sphereVertices[count++] = (IPLVector3){ p.x, p.y, p.z };
-    }
-    u32 numTriangles = 0;
-    for (u32 f = 0; f < 20; f++)
-    {
-        u32 corner[3] = { faces[f][0], faces[f][1], faces[f][2] };
-        u32 mid[3];
-        for (u32 e = 0; e < 3; e++)
-        {
-            IPLVector3 a = gSteam.sphereVertices[corner[e]], b = gSteam.sphereVertices[corner[(e + 1) % 3]];
-            float3 p = F3NormSafe((float3){ a.x + b.x, a.y + b.y, a.z + b.z }); // commutative, shared edges match exactly
-            u32 found = count;
-            for (u32 v = 12; v < count; v++)
-            {
-                IPLVector3 q = gSteam.sphereVertices[v];
-                if (q.x == p.x && q.y == p.y && q.z == p.z) { found = v; break; }
-            }
-            if (found == count) gSteam.sphereVertices[count++] = (IPLVector3){ p.x, p.y, p.z };
-            mid[e] = found;
-        }
-        gSteam.sphereTriangles[numTriangles++] = (IPLTriangle){ { (IPLint32)corner[0], (IPLint32)mid[0], (IPLint32)mid[2] } };
-        gSteam.sphereTriangles[numTriangles++] = (IPLTriangle){ { (IPLint32)corner[1], (IPLint32)mid[1], (IPLint32)mid[0] } };
-        gSteam.sphereTriangles[numTriangles++] = (IPLTriangle){ { (IPLint32)corner[2], (IPLint32)mid[2], (IPLint32)mid[1] } };
-        gSteam.sphereTriangles[numTriangles++] = (IPLTriangle){ { (IPLint32)mid[0], (IPLint32)mid[1], (IPLint32)mid[2] } };
-    }
-    gSteam.numSphereVertices = count;
-}
-
 bool AudioSteam_Init(IPLContext context)
 {
     MemsetZero(&gSteam, sizeof(gSteam));
@@ -1073,16 +785,9 @@ bool AudioSteam_Init(IPLContext context)
     gSteam.meshMap    = HMCreate(GEO_MAX_MESHES, sizeof(u32));
     gSteam.pendingMap = HMCreate(GEO_MAX_OPS, sizeof(u32));
     for (u32 i = 0; i < AUDIO_MAX_MIX_VOICES; i++) gSteam.occlusion[i] = 1.0f;
-    BuildIcosphere();
+    gSteam.tree = b3DynamicTree_Create(GEO_MAX_INSTANCES);
 
-    // embree ships inside phonon on x64 desktop builds, everything else falls back to steam's ray tracer
-    gSteam.sceneType = IPL_SCENETYPE_DEFAULT;
-#if AX_STEAM_EMBREE
-    if (iplEmbreeDeviceCreate(context, NULL, &gSteam.embree) == IPL_STATUS_SUCCESS) gSteam.sceneType = IPL_SCENETYPE_EMBREE;
-    else { gSteam.embree = NULL; AX_WARN("steam audio: embree unavailable, reflections cost grows with instance count"); }
-#endif
-
-    IPLSceneSettings sceneSettings = { .type = gSteam.sceneType, .embreeDevice = gSteam.embree };
+    IPLSceneSettings sceneSettings = { .type = IPL_SCENETYPE_CUSTOM, .closestHitCallback = ClosestHit, .anyHitCallback = AnyHit };
     if (iplSceneCreate(context, &sceneSettings, &gSteam.scene) != IPL_STATUS_SUCCESS) {
         AX_WARN("steam audio scene creation failed");
         return false;
@@ -1092,7 +797,8 @@ bool AudioSteam_Init(IPLContext context)
     IPLSimulationSettings sim;
     MemsetZero(&sim, sizeof(sim));
     sim.flags                  = IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS;
-    sim.sceneType              = gSteam.sceneType;
+    sim.sceneType              = IPL_SCENETYPE_CUSTOM;
+    sim.rayBatchSize           = GEO_RAY_BATCH;
     sim.reflectionType         = IPL_REFLECTIONEFFECTTYPE_CONVOLUTION;
     sim.maxNumOcclusionSamples = STEAM_OCCLUSION_SAMPLES;
     sim.maxNumRays             = (IPLint32)AUDIO_REFLECTION_MAX_RAYS;
@@ -1173,9 +879,8 @@ void AudioSteam_Destroy(void)
         iplSourceRelease(&gSteam.reflSources[r]);
     }
     if (gSteam.simulator) iplSimulatorRelease(&gSteam.simulator);
-    EmptyGraveyard();
     if (gSteam.scene)     iplSceneRelease(&gSteam.scene);
-    if (gSteam.embree)    iplEmbreeDeviceRelease(&gSteam.embree);
+    if (gSteam.tree.nodes) b3DynamicTree_Destroy(&gSteam.tree);
     if (gSteam.wake)      SDL_DestroySemaphore(gSteam.wake);
     if (gSteam.geoLock)   SDL_DestroyMutex(gSteam.geoLock);
     if (gSteam.editLock)  SDL_DestroyMutex(gSteam.editLock);
@@ -1277,15 +982,12 @@ void AudioSteam_Stats(AudioStats* stats)
     stats->geometryMeshes    = gSteam.numMeshes;
     stats->geometryInstances = (u32)SDL_GetAtomicInt(&gSteam.sceneInstances);
     stats->geometryTriangles = gSteam.numTriangles;
-    stats->geometryProxies   = gSteam.numProxies;
-    stats->geometryRebuilds  = gSteam.rebuilds;
     stats->geometryPending   = gSteam.numOps + (u32)SDL_GetAtomicInt(&gSteam.inFlight);
     stats->geometryLatencyMs = (f32)SDL_GetAtomicInt(&gSteam.queueUs) * 0.001f;
     stats->directSkipped     = gSteam.skippedDirect;
     stats->geometryCommits   = gSteam.commits;
     stats->geometryMovesSkipped = gSteam.movesSkipped;
     stats->geometryCommitMs  = gSteam.commitMs;
-    stats->embree            = gSteam.embree != NULL;
     stats->directMs          = gSteam.directMs;
     stats->reflectionMs      = (f32)SDL_GetAtomicInt(&gSteam.reflectionUs) * 0.001f;
     stats->reflectionRuns    = (u32)SDL_GetAtomicInt(&gSteam.runs);
