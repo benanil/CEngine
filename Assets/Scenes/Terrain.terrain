@@ -1,8 +1,8 @@
 terrain 1
 island 0
 seed 1
-sea_level -45
-base_height -30
+sea_level -31
+base_height -32
 land_freq 1.2
 cave_amplitude 0.3
 cave_frequency 0.045

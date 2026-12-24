@@ -378,7 +378,34 @@ static bool upload_rgba_array_layer(Texture texture, u32 layer, const unsigned c
     return true;
 }
 
+// height map of a layer into its alpha, stretched to the full range so maps of any contrast blend alike
+static void pack_alpha_from_file(const char* path, int size, unsigned char* rgba) {
+    const size_t num_pixels = (size_t)size * size;
+    unsigned char* height = NULL;
+    if (path && path[0]) {
+        height = (unsigned char*)SDL_malloc(num_pixels * 4u);
+        if (height && !load_texture_array_layer_rgba(path, size, false, height)) {
+            SDL_free(height);
+            height = NULL;
+        }
+    }
+    if (!height) {
+        for (size_t i = 0; i < num_pixels; i++) rgba[i * 4 + 3] = 128;
+        return;
+    }
+    int lo = 255, hi = 0;
+    for (size_t i = 0; i < num_pixels; i++) {
+        lo = SDL_min(lo, (int)height[i * 4]);
+        hi = SDL_max(hi, (int)height[i * 4]);
+    }
+    const int range = hi - lo;
+    for (size_t i = 0; i < num_pixels; i++)
+        rgba[i * 4 + 3] = range > 0 ? (unsigned char)(((int)height[i * 4] - lo) * 255 / range) : 128;
+    SDL_free(height);
+}
+
 static Texture create_rgba_texture_array_from_files(const char* const* paths,
+                                                    const char* const* alpha_paths,
                                                     unsigned int count,
                                                     int size,
                                                     bool srgb,
@@ -428,6 +455,7 @@ static Texture create_rgba_texture_array_from_files(const char* const* paths,
     bool ok = true;
     for (u32 layer = 0; layer < count; layer++) {
         bool loaded = load_texture_array_layer_rgba(paths[layer], size, srgb, pixels);
+        if (loaded && alpha_paths) pack_alpha_from_file(alpha_paths[layer], size, pixels);
         if (loaded && (flags & BASIS_FLAG_RED_ALPHA))
             pack_red_alpha(pixels, (size_t)size * size);
         if (!loaded || !upload_rgba_array_layer(texture, layer, pixels)) {
@@ -760,6 +788,7 @@ int basis_compress_array_memory(const unsigned char* const* layer_mips,
 }
 
 int basis_compress_texture_array_files(const char* const* paths,
+                                       const char* const* alpha_paths,
                                        unsigned int count,
                                        int size,
                                        bool srgb,
@@ -803,6 +832,8 @@ int basis_compress_texture_array_files(const char* const* paths,
             result = -1;
             goto cleanup;
         }
+
+        if (alpha_paths) pack_alpha_from_file(alpha_paths[layer], size, layer_mips[(size_t)layer * num_mips]);
 
         generate_texture_array_mips(layer_mips, (int)layer, num_mips, size, srgb);
 
@@ -851,9 +882,9 @@ int basis_compress_array_memory(const unsigned char* const* layer_mips, int num_
     return basis_encoder_missing(output_filename);
 }
 
-int basis_compress_texture_array_files(const char* const* paths, unsigned int count, int size, bool srgb,
+int basis_compress_texture_array_files(const char* const* paths, const char* const* alpha_paths, unsigned int count, int size, bool srgb,
                                        unsigned int flags, int quality_level, int effort_level, const char* output_filename) {
-    (void)paths; (void)count; (void)size; (void)srgb; (void)flags; (void)quality_level; (void)effort_level;
+    (void)paths; (void)alpha_paths; (void)count; (void)size; (void)srgb; (void)flags; (void)quality_level; (void)effort_level;
     return basis_encoder_missing(output_filename);
 }
 #endif // BAKE_ASSETS
@@ -969,6 +1000,7 @@ Texture basis_load_texture_array(const char* input_filename,
 }
 
 int basis_build_texture_array_file(const char* const* paths,
+                                   const char* const* alpha_paths,
                                    unsigned int count,
                                    int size,
                                    bool srgb,
@@ -977,10 +1009,11 @@ int basis_build_texture_array_file(const char* const* paths,
 {
     if (!paths || count < 1 || size < 1 || !basis_filename) return -1;
     if (FileExist(basis_filename)) return 0;
-    return basis_compress_texture_array_files(paths, count, size, srgb, flags, -1, -1, basis_filename);
+    return basis_compress_texture_array_files(paths, alpha_paths, count, size, srgb, flags, -1, -1, basis_filename);
 }
 
 Texture basis_load_or_build_texture_array(const char* const* paths,
+                                          const char* const* alpha_paths,
                                           unsigned int count,
                                           int size,
                                           bool srgb,
@@ -996,7 +1029,7 @@ Texture basis_load_or_build_texture_array(const char* const* paths,
 
     bool basis_ready = basis_filename && FileExist(basis_filename);
     if (!basis_ready && basis_filename) {
-        int compress = basis_compress_texture_array_files(paths, count, size, srgb, flags, -1, -1, basis_filename);
+        int compress = basis_compress_texture_array_files(paths, alpha_paths, count, size, srgb, flags, -1, -1, basis_filename);
         if (compress != 0) {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "basis array build failed: %s result=%d", basis_filename, compress);
         }
@@ -1008,7 +1041,7 @@ Texture basis_load_or_build_texture_array(const char* const* paths,
     }
 
     if (!texture.handle && basis_ready) {
-        int compress = basis_compress_texture_array_files(paths, count, size, srgb, flags, -1, -1, basis_filename);
+        int compress = basis_compress_texture_array_files(paths, alpha_paths, count, size, srgb, flags, -1, -1, basis_filename);
         if (compress != 0) {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "basis array rebuild failed: %s result=%d", basis_filename, compress);
         } else {
@@ -1017,7 +1050,7 @@ Texture basis_load_or_build_texture_array(const char* const* paths,
     }
 
     if (!texture.handle) {
-        texture = create_rgba_texture_array_from_files(paths, count, size, srgb, flags, label);
+        texture = create_rgba_texture_array_from_files(paths, alpha_paths, count, size, srgb, flags, label);
     }
 
     return texture;

@@ -176,6 +176,9 @@ void MaterialEditorUpdate(void);
 void MaterialWindowOpen(const char* path); // of a .mat file
 // compresses the images in the background, then gives the foliage type the material
 void MaterialAssignFoliage(u32 type, u32 local, const char* path);
+// image boxes of the material ui, for other windows. the strings (192 bytes at least) must outlive the file picker
+void MaterialPathBoxes(Clay_String idName, char* albedo, char* normal, char* arm);
+void MaterialFoliageBox(u32 type, u32 local);
 
 void SceneEventDeleteBundle(void* unused);
 void SceneEventDuplicateBundle(void* unused);

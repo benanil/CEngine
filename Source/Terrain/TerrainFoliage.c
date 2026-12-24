@@ -929,6 +929,11 @@ void Foliage_SetMaterial(u32 type, u32 local, const char* path)
     }
 }
 
+u32 Foliage_MaterialSlot(u32 type, u32 local)
+{
+    return local < Foliage_NumMaterials(type) ? TypeBundle(type)->materialOffset + local : UINT32_MAX;
+}
+
 bool Foliage_FindMaterialSlot(u32 slot, u32* type, u32* local)
 {
     for (u32 t = 0; t < gFoliage.numTypes; t++)
@@ -1778,29 +1783,6 @@ typedef struct FoliageSnap_ { tChunk* chunk; u32 slot; float3 at; f32 ground; } 
 static FoliageSnap sSnaps[T_SNAP_MAX];
 static u32 sNumSnaps;
 
-// height of the surface the mesher makes at x, z: bilinear over its 1m lattice, searched down from just above y
-static bool LatticeGround(f32 x, f32 z, f32 y, f32* outY)
-{
-    f32 x0 = Floorf32(x), z0 = Floorf32(z), fx = x - x0, fz = z - z0;
-    s32 top = (s32)Floorf32(y) + 3;
-    f32 above = 0.0f;
-    for (s32 level = top; level > top - 10; level--)
-    {
-        f32 ly = (f32)level;
-        f32 d00 = Clampf32(TD_At(x0, ly, z0), -4.0f, 4.0f),        d01 = Clampf32(TD_At(x0, ly, z0 + 1.0f), -4.0f, 4.0f);
-        f32 d10 = Clampf32(TD_At(x0 + 1.0f, ly, z0), -4.0f, 4.0f), d11 = Clampf32(TD_At(x0 + 1.0f, ly, z0 + 1.0f), -4.0f, 4.0f);
-        f32 below = Lerpf32(Lerpf32(d00, d01, fz), Lerpf32(d10, d11, fz), fx);
-        if (below < 0.0f)
-        {
-            if (level == top) return false; // buried
-            *outY = ly + below / (below - above);
-            return true;
-        }
-        above = below;
-    }
-    return false;
-}
-
 // call before an edit: remembers the ground under every object the brush can reach
 void Foliage_SnapBegin(float3 center, f32 radius)
 {
@@ -1828,7 +1810,7 @@ void Foliage_SnapBegin(float3 center, f32 radius)
             if (dx * dx + dz * dz > reach * reach) continue;
             position.y += gFoliage.types[foliage->typeIndex].localBaseY * EntityGetScale(entity).x;
             f32 ground;
-            if (!LatticeGround(position.x, position.z, position.y, &ground)) continue;
+            if (!TD_GroundHeight(position.x, position.z, position.y + 2.0f, 10.0f, &ground)) continue;
             if (sNumSnaps == T_SNAP_MAX) { AX_WARN("too many objects under one brush"); return; }
             sSnaps[sNumSnaps++] = (FoliageSnap){ chunk, j, position, ground };
         }
@@ -1843,7 +1825,7 @@ void Foliage_SnapEnd(void)
     {
         const FoliageSnap* snap = &sSnaps[i];
         f32 ground;
-        if (!LatticeGround(snap->at.x, snap->at.z, snap->at.y, &ground)) continue;
+        if (!TD_GroundHeight(snap->at.x, snap->at.z, snap->at.y + 2.0f, 10.0f, &ground)) continue;
         f32 moved = ground - snap->ground;
         if (Absf32(moved) < 0.001f) continue;
 

@@ -44,14 +44,17 @@ def Run(args, cwd=ROOT, env=None) -> None:
         Fail("command failed")
 
 
-def ManifestFiles():
-    """every file of Web/assets.txt, folders expanded, "stream" entries included (a game on disk has no download size)"""
+def ManifestFiles(desktop=False):
+    """every file of Web/assets.txt, folders expanded, "stream" entries included (a game on disk has no download size).
+    desktop: a listed name.m.basis (android and web) stands for name.basis, the file a desktop game loads"""
     for line in MANIFEST.read_text(encoding="utf-8").splitlines():
         entry = line.strip()
         if not entry or entry.startswith("#"):
             continue
         if entry.startswith("stream "):
             entry = entry[len("stream "):].strip()
+        if desktop and entry.endswith(".m.basis"):
+            entry = entry[:-len(".m.basis")] + ".basis"
         path = ROOT / entry
         if path.is_dir():
             yield from (p for p in sorted(path.rglob("*")) if p.is_file())
@@ -61,11 +64,11 @@ def ManifestFiles():
             print("[Publish] warning: manifest entry is missing, not packed: " + entry)
 
 
-def StageManifest(dest: Path) -> None:
+def StageManifest(dest: Path, desktop=False) -> None:
     """copies the manifest assets to dest at the same relative paths. a png/jpg next to a .basis and a wav/ogg next
     to a .qoa stay behind, the game loads the baked file"""
     count, total = 0, 0
-    for src in ManifestFiles():
+    for src in ManifestFiles(desktop):
         ext = src.suffix.lower()
         if ext in IMAGE_EXTENSIONS and src.with_suffix(".basis").exists():
             continue
@@ -118,7 +121,7 @@ def GameWindows(out: Path) -> Path:
     CopyRuntime(exeDir, dest)
     (dest / "Shaders").mkdir()
     shutil.copy2(ROOT / "Shaders" / "shaders.spv.pack", dest / "Shaders" / "shaders.spv.pack")
-    StageManifest(dest)
+    StageManifest(dest, desktop=True)
     return dest
 
 

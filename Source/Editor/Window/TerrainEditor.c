@@ -239,12 +239,6 @@ static void TerrainTextLabel(const char* label)
     }));
 }
 
-static void TerrainLabeledText(Clay_ElementId id, const char* label, char* buffer, u32 capacity)
-{
-    TerrainTextLabel(label);
-    TerrainTextEdit(id, buffer, capacity, 26.0f);
-}
-
 static void TerrainToolbar(void)
 {
     CLAY(CLAY_ID("TerrainToolbar"), {
@@ -342,6 +336,27 @@ static void TerrainEditModeUI(void)
     }));
 }
 
+// drop an image to replace the height map, right click for the layer's default
+static void TerrainLayerHeightBox(TerrainLayerDesc* layer)
+{
+    static const char* const images = ".png;.jpg;.jpeg;.tga;.bmp";
+    Clay_ElementId id = CLAY_ID("TerrainLayerHeight");
+    bool hover = DragDrop_Hovering(id, images);
+    char* text = UIFrameStringAlloc(300u);
+    if (!text) { AX_WARN("out of ui string memory"); return; }
+    SDL_snprintf(text, 300u, "Height map: %s", layer->height[0] ? GetFileName(layer->height) : "default");
+    CLAY(id, {
+        .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(28.0f) }, .padding = { 6, 6, 0, 0 },
+                    .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+        .border = { .color = UIGetClayColor(hover ? UIColor_SelectedBorder : UIColor_Border), .width = CLAY_BORDER_OUTSIDE(1) }
+    }) {
+        CLAY_TEXT(UIStr(text), CLAY_TEXT_CONFIG({ .fontSize = 12, .textColor = UIGetClayColor(UIColor_Text), .wrapMode = CLAY_TEXT_WRAP_NONE }));
+        if (Clay_Hovered() && GetMousePressed(MouseButton_Right)) layer->height[0] = '\0';
+    }
+    const char* dropped = DragDrop_Accept(id, images);
+    if (dropped) StringCopy(dropped, layer->height, sizeof(layer->height));
+}
+
 static void TerrainLayersUI(void)
 {
     UISectionHeader("Paint Layers");
@@ -349,9 +364,8 @@ static void TerrainLayersUI(void)
     UIDropdown("Selected layer", layerOptions, TERRAIN_MAX_LAYERS, &terrainUI.selectedLayer);
     TerrainLayerDesc* layer = &Terrain_GetAuthoring()->layers[terrainUI.selectedLayer];
     UICheckbox("Layer enabled", &layer->enabled);
-    TerrainLabeledText(CLAY_ID("TerrainLayerAlbedo"), "Albedo texture path", layer->albedo, sizeof(layer->albedo));
-    TerrainLabeledText(CLAY_ID("TerrainLayerNormal"), "Normal texture path", layer->normal, sizeof(layer->normal));
-    TerrainLabeledText(CLAY_ID("TerrainLayerArm"), "AO / rough / metal path", layer->metallicRoughness, sizeof(layer->metallicRoughness));
+    MaterialPathBoxes(CLAY_STRING("TerrainLayerTexture"), layer->albedo, layer->normal, layer->metallicRoughness);
+    TerrainLayerHeightBox(layer);
 
     // a material's three images become the layer's, its factors don't apply to terrain
     Clay_ElementId id = CLAY_ID("TerrainLayerDrop");
@@ -378,29 +392,14 @@ static void TerrainLayersUI(void)
 
 static bool foliageTypeOpen[64];
 
-// one drop box per material of the type's mesh
+// a sphere per material of the type's mesh
 static void TerrainFoliageMaterials(u32 type)
 {
     u32 count = Foliage_NumMaterials(type);
-    for (u32 m = 0u; m < count; m++)
-    {
-        const char* path = Foliage_MaterialPath(type, m);
-        Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("FoliageMaterial"), type * FOLIAGE_MATERIALS + m);
-        bool hover = DragDrop_Hovering(id, ".mat");
-        char* text = UIFrameStringAlloc(256u);
-        if (!text) return;
-        SDL_snprintf(text, 256u, "Material %u: %s", m, path[0] ? path : "drop a .mat here");
-        CLAY(id, {
-            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(24.0f) }, .padding = { 6, 6, 0, 0 },
-                        .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
-            .border = { .color = UIGetClayColor(hover ? UIColor_SelectedBorder : UIColor_Border), .width = CLAY_BORDER_OUTSIDE(1) }
-        }) {
-            CLAY_TEXT(UIStr(text), CLAY_TEXT_CONFIG({ .fontSize = 12, .textColor = UIGetClayColor(UIColor_Text), .wrapMode = CLAY_TEXT_WRAP_NONE }));
-            // right click: back to the mesh's own
-            if (Clay_Hovered() && GetMousePressed(MouseButton_Right) && path[0]) Foliage_SetMaterial(type, m, NULL);
-        }
-        const char* dropped = DragDrop_Accept(id, ".mat");
-        if (dropped) MaterialAssignFoliage(type, m, dropped);
+    CLAY(Clay_GetElementIdWithIndex(CLAY_STRING("FoliageMaterials"), type), {
+        .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10 }
+    }) {
+        for (u32 m = 0u; m < count; m++) MaterialFoliageBox(type, m);
     }
 }
 

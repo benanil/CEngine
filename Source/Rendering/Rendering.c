@@ -170,6 +170,7 @@ RenderSettings RenderSettingsDefaults()
         .hbaoDirections              = 8.0f,
         .lodDistanceModifier         = 1.0f,
         .terrainLodDistance          = 1.8f,
+        .terrainParallaxDepth        = 0.12f,
         .windStrength                = 0.2f,
         .renderScale                 = 1.0f,
         .enableTimeOfDay             = true,

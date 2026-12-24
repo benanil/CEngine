@@ -3,6 +3,10 @@
 
 // shared by C and HLSL, CompileShaders.py rebuilds every shader that includes this file when it changes
 
+// 1: terrain height maps also drive parallax occlusion mapping (desktop only), needs a C build and a shader compile.
+// off: up to 20 height lookups per pixel for little visible gain. the height blend between layers works either way
+#define TERRAIN_PARALLAX 0
+
 // scene textures (the images packed into the texture pages) lose their top mips on android and web: width and
 // height are divided by 2^this, android 2 = quarter resolution, web 1 = half. TEXTURE_PAGE_SIZE (Graphics.h)
 // and the shader's page texel size follow it

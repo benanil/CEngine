@@ -244,7 +244,18 @@ static f32 TerrainGrassSampleNoise(const f32* noise, s32 stride, f32 x, f32 z)
     return Lerpf32(a, b, x - (f32)ix);
 }
 
-// keeps the candidates standing on grass material, in order
+// 0..1 share of dry blades from the mud under them: none up to a quarter mud, all from three quarters
+static f32 GrassMudAmount(u32 material)
+{
+    u32 primary = material & 0xFFu, secondary = (material >> 8) & 0xFFu;
+    f32 weight = (f32)((material >> 16) & 0xFFu) / 255.0f;
+    f32 mud = 0.0f;
+    if (primary == T_DIRT_LAYER) mud = weight;
+    else if (secondary == T_DIRT_LAYER) mud = 1.0f - weight;
+    return Clampf32((mud - 0.25f) * 2.0f, 0.0f, 1.0f);
+}
+
+// keeps the candidates standing on grass or mud material, in order
 static void TerrainGrassFlushBatch(GrassBatch* batch, GrassOutput* out)
 {
     if (batch->num == 0u) return;
@@ -269,7 +280,7 @@ static void TerrainGrassFlushBatch(GrassBatch* batch, GrassOutput* out)
     {
         u32 primaryLayer = VeciGetN(materials, i) & 0xFFu;
         bool alpine = mountain[i] >= 0.5f;
-        bool grassy = alpine ? batch->ny[i] >= T_MOUNTAIN_FLAT : primaryLayer == T_GRASS_LAYER;
+        bool grassy = alpine ? batch->ny[i] >= T_MOUNTAIN_FLAT : primaryLayer == T_GRASS_LAYER || primaryLayer == T_DIRT_LAYER;
         if (!grassy || island[i] > GRASS_ISLAND_MAX) continue;
 
         float3 root = { batch->x[i], batch->y[i], batch->z[i] };
@@ -280,8 +291,9 @@ static void TerrainGrassFlushBatch(GrassBatch* batch, GrassOutput* out)
         GrassInstance* instance = &out->instances[out->count++];
         instance->positionXY = MakeHalf2(FloatToHalf(root.x - out->origin.x), FloatToHalf(root.y - out->origin.y));
         instance->positionZChunkIndex = (u32)FloatToHalf(root.z - out->origin.z);
-        // mountain blades are drawn dry, in a blend band the share of dry ones follows the mountain amount
-        if (NextFloat01(WangHash(bladeHash)) < mountain[i]) instance->positionZChunkIndex |= T_GRASS_DRY_BIT;
+        // blades on mud and on mountains are drawn dry, in a blend band the share of dry ones follows the amount
+        f32 dry = Maxf32(mountain[i], GrassMudAmount(VeciGetN(materials, i)));
+        if (NextFloat01(WangHash(bladeHash)) < dry) instance->positionZChunkIndex |= T_GRASS_DRY_BIT;
         out->aabbMin = F3Min(out->aabbMin, root);
         out->aabbMax = F3Max(out->aabbMax, root);
     }
@@ -503,12 +515,12 @@ bool TerrainGrass_Init(TerrainGrassState* tg)
     CHECK_CREATE(tgCardSampler, "Terrain Grass Sampler");
     // grass art is grayscale, only red and alpha are stored
 #if BASIS_MOBILE_CONTENT
-    tg->grassLayers = basis_load_or_build_texture_array(grassPaths, 2u, TERRAIN_GRASS_SIZE, true,
+    tg->grassLayers = basis_load_or_build_texture_array(grassPaths, NULL, 2u, TERRAIN_GRASS_SIZE, true,
                                                         "Assets/Textures/Grass.m.basis", BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_RED_ALPHA, "TerrainGrass");
 #else
-    basis_build_texture_array_file(grassPaths, 2u, TERRAIN_GRASS_SIZE, true, // the mobile variant android and web ship
+    basis_build_texture_array_file(grassPaths, NULL, 2u, TERRAIN_GRASS_SIZE, true, // the mobile variant android and web ship
                                    "Assets/Textures/Grass.m.basis", BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_RED_ALPHA);
-    tg->grassLayers = basis_load_or_build_texture_array(grassPaths, 2u, TERRAIN_GRASS_SIZE, true,
+    tg->grassLayers = basis_load_or_build_texture_array(grassPaths, NULL, 2u, TERRAIN_GRASS_SIZE, true,
                                                         "Assets/Textures/Grass.basis", BASIS_FLAG_RED_ALPHA, "TerrainGrass");
 #endif
     tg->initialized = true;

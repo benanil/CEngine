@@ -28,6 +28,7 @@ typedef struct MaterialTarget_
     bool isSlot, isFoliage;
     u32  slot;                     // of the active scene, the type of a foliage target
     u32  local;                    // material of a foliage type
+    char* strings[3];              // plain image paths someone else owns, all NULL for a material
     char path[MATERIAL_PATH_SIZE]; // the .mat file when not a slot
 } MaterialTarget;
 
@@ -261,14 +262,14 @@ static void UseImage(const char* file, char out[MATERIAL_PATH_SIZE])
 }
 
 // the three images: click to pick, drop a file, right click to clear. out: true when a path changed
-static bool DrawTextures(Clay_String idName, MaterialAsset* asset, const MaterialTarget* target)
+static bool DrawTextures(Clay_String idName, char* const paths[3], const char* thirdLabel, const MaterialTarget* target)
 {
-    static const char* const labels[3] = { "Albedo", "Normal", "Metal / rough" };
+    const char* const labels[3] = { "Albedo", "Normal", thirdLabel };
     bool changed = false;
     CLAY(Clay_GetElementIdWithIndex(idName, 10u), { .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10 } }) {
         for (u32 i = 0u; i < 3u; i++)
         {
-            char* path = TexturePath(asset, i);
+            char* path = paths[i];
             Clay_ElementId id = Clay_GetElementIdWithIndex(idName, i);
             UIImageData* image = path[0] ? MaterialPreview_Image(path) : NULL;
             bool hover = DragDrop_Hovering(id, MATERIAL_IMAGES);
@@ -312,6 +313,46 @@ static bool DrawFactors(MaterialAsset* asset, u32 idBase, const char* colorLabel
     else if (asset->alphaMode != MaterialAlpha_Opaque)
         changed |= UISliderFloatValueId("Alpha cutoff", idBase + 2u, &asset->alphaCutoff, 0.0f, 1.0f, 2);
     return changed;
+}
+
+//------------------------------------------------------------------------
+// boxes for other windows
+
+void MaterialPathBoxes(Clay_String idName, char* albedo, char* normal, char* arm)
+{
+    MaterialTarget target = { .strings = { albedo, normal, arm } };
+    DrawTextures(idName, target.strings, "AO / rough / metal", &target);
+}
+
+// the material of a foliage type as a sphere: click to pick, drop a .mat, right click for the mesh's own
+void MaterialFoliageBox(u32 type, u32 local)
+{
+    const char* path = Foliage_MaterialPath(type, local);
+    Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("FoliageMaterial"), type * FOLIAGE_MATERIALS + local);
+    MaterialAsset own;
+    UIImageData* image = NULL;
+    if (path[0]) image = MaterialPreview_File(path);
+    else if (Scene_GetMaterial(Foliage_GetScene(), Foliage_MaterialSlot(type, local), &own)) image = MaterialPreview_Get(&own, false);
+
+    MaterialTarget target = { .isFoliage = true, .slot = type, .local = local };
+    bool hover = DragDrop_Hovering(id, ".mat");
+    CLAY(Clay_GetElementIdWithIndex(CLAY_STRING("FoliageMaterialColumn"), type * FOLIAGE_MATERIALS + local), {
+        .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 4, .childAlignment = { .x = CLAY_ALIGN_X_CENTER } }
+    }) {
+        CLAY(id, {
+            .layout = { .sizing = { CLAY_SIZING_FIXED(72.0f), CLAY_SIZING_FIXED(72.0f) } },
+            .image = { .imageData = image },
+            .border = { .color = UIGetClayColor(hover || Clay_Hovered() ? UIColor_SelectedBorder : UIColor_Border),
+                        .width = CLAY_BORDER_OUTSIDE(hover ? 2 : 1) }
+        }) {
+            if (UIClicked()) PickFile(MaterialPick_Load, &target);
+            if (Clay_Hovered() && GetMousePressed(MouseButton_Right) && path[0]) Foliage_SetMaterial(type, local, NULL);
+        }
+        CLAY_TEXT(path[0] ? UIStr(GetFileName(path)) : CLAY_STRING("own"),
+                  CLAY_TEXT_CONFIG({ .fontSize = 11, .textColor = UIGetClayColor(UIColor_SubText) }));
+    }
+    const char* dropped = DragDrop_Accept(id, ".mat");
+    if (dropped) MaterialAssignFoliage(type, local, dropped);
 }
 
 //------------------------------------------------------------------------
@@ -378,7 +419,8 @@ void SceneMaterialUI(Scene* scene)
     }
     if (dropped) AssignFile(target.slot, dropped);
 
-    if (DrawTextures(CLAY_STRING("SectionTexture"), &asset, &target)) QueueTextures(&asset, &target, NULL);
+    char* slotPaths[3] = { asset.albedo, asset.normal, asset.metallicRoughness };
+    if (DrawTextures(CLAY_STRING("SectionTexture"), slotPaths, "Metal / rough", &target)) QueueTextures(&asset, &target, NULL);
     else if (DrawFactors(&asset, 901u, "Base color", "Alpha")) Scene_SetMaterial(scene, target.slot, &asset, NULL, false);
 
     CLAY(CLAY_ID("MaterialFileButtons"), { .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(28.0f) }, .childGap = 8 } }) {
@@ -419,7 +461,8 @@ static void DrawMaterialWindow(Scene* scene)
         if (gMaterialUI.job.thread) UIText("Compressing textures...");
 
         DrawSphere(CLAY_ID("WindowSphere"), &gMaterialUI.windowSphere, asset, &dropped);
-        bool textures = DrawTextures(CLAY_STRING("WindowTexture"), asset, &target);
+        char* windowPaths[3] = { asset->albedo, asset->normal, asset->metallicRoughness };
+        bool textures = DrawTextures(CLAY_STRING("WindowTexture"), windowPaths, "Metal / rough", &target);
         bool factors = DrawFactors(asset, 911u, "Tint", "Alpha mode");
 
         if (target.isSlot && UIButton("Save as .mat", (Clay_Dimensions){ 130.0f, 26.0f }, false))
@@ -441,6 +484,12 @@ static void ApplyPickedFile(Scene* scene, const char* path)
     const MaterialTarget* target = &gMaterialUI.pickTarget;
     u32 pick = gMaterialUI.pick;
     MaterialAsset asset;
+    if (target->strings[0])
+    {
+        SDL_strlcpy(target->strings[pick - MaterialPick_Albedo], path, MATERIAL_PATH_SIZE);
+        return;
+    }
+    if (target->isFoliage) { MaterialAssignFoliage(target->slot, target->local, path); return; }
     if (target->isSlot) { if (!scene || !Scene_GetMaterial(scene, target->slot, &asset)) return; }
     else asset = gMaterialUI.windowAsset;
 

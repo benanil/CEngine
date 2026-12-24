@@ -108,6 +108,7 @@
 
 #define T_LAYER_COUNT 8u
 #define T_GRASS_LAYER 0u
+#define T_DIRT_LAYER  1u      // brown mud and leaves, grows dry blades
 #define T_DESERT_SAND_LAYER 4u
 #define T_DESERT_ROCK_LAYER 5u
 #define T_MOUNTAIN_ROCK_LAYER 6u
@@ -394,6 +395,7 @@ typedef struct tDensityGenerator_
 extern const char* const tAlbedoPaths[T_LAYER_COUNT];
 extern const char* const tNormalPaths[T_LAYER_COUNT];
 extern const char* const tMetallicRoughnessPaths[T_LAYER_COUNT];
+extern const char* const tHeightPaths[T_LAYER_COUNT]; // "" for a layer without one
 
 // tChunkPositionKey packs the position into bits 3..63
 void TerrainMap_Destroy(void); // TerrainMap.c
@@ -427,6 +429,8 @@ void TD_GetYRange(f32* outMin, f32* outMax);
 
 // analytic column surface height (heightfield term, before the 3D carve)
 v128f TD_HeightV(v128f x, v128f z);
+// meters the temperate rock line is moved at x, z. pure and thread safe
+v128f TD_RockLineV(v128f x, v128f z);
 // biome weights at x, z. pure and thread safe
 TDBiome TD_BiomeV(v128f x, v128f z);
 // island falloff mask 0..1: 0 on the island proper, ramping to 1 out on the open sea
@@ -436,6 +440,9 @@ f32   TD_SampleDensity(const s8* density, float3 localPos);
 bool  TD_ColumnSurface(const s8* density, f32 x, f32 z, f32* outY, float3* outNormal);
 // signed field at a world point, sculpt edits included: > 0 air, < 0 solid, 0 = surface.
 f32  TD_At(f32 x, f32 y, f32 z);
+// highest ground at or below startY in the column at x, z, where the mesh of the field has it: bilinear over the 1m
+// lattice, sculpt edits included, chunks need not be built. looks depth meters down, false when startY is buried
+bool TD_GroundHeight(f32 x, f32 z, f32 startY, f32 depth, f32* outY);
 
 struct TerrainGenParams_;
 void TD_SetParams(const struct TerrainGenParams_* params);

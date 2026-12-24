@@ -18,7 +18,7 @@ stream Assets/Foliage
 Cache/RuntimeImages/Basis
 Assets/Textures/Terrain/TerrainAlbedo.m.basis
 Assets/Textures/Terrain/TerrainNormal.m.basis
-Assets/Textures/Terrain/TerrainARM.m.basis
+Assets/Textures/Terrain/TerrainARMH.m.basis
 Assets/Textures/Grass.m.basis
 Assets/Textures/Grass0.png
 Assets/Textures/Grass1.png

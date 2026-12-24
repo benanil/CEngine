@@ -146,6 +146,7 @@ typedef struct TerrainLayerDesc_
     char albedo[256];
     char normal[256];
     char metallicRoughness[256];
+    char height[256]; // displacement map, packed into the alpha of the AO / rough / metal array
 } TerrainLayerDesc;
 
 // authoring metadata persisted in the .terrain file alongside the gen params. the
@@ -269,6 +270,7 @@ void Foliage_UpdateTreeCuts(void);
 u32  Foliage_NumMaterials(u32 type);
 const char* Foliage_MaterialPath(u32 type, u32 local); // "": the mesh's own
 void Foliage_SetMaterial(u32 type, u32 local, const char* path); // NULL: back to the mesh's own
+u32  Foliage_MaterialSlot(u32 type, u32 local); // in the foliage scene, UINT32_MAX when there is none
 // the type and material index behind a material slot of the foliage scene
 bool Foliage_FindMaterialSlot(u32 slot, u32* type, u32* local);
 void Foliage_RefreshMaterial(const char* path); // the .mat file changed, NULL: all of them

@@ -262,6 +262,8 @@ static void UIRenderLayoutCustom(const Clay_RenderCommand* command)
     UITextAreaCustomData* custom = (UITextAreaCustomData*)data->customData;
     if (custom && custom->type == UICustomType_TextArea)
     {
+        if (custom->fontSize > 0.0f) UIPushFloat(UIFloat_TextScale, custom->fontSize / 32.0f);
+        g_UI.textAllowed = custom->allowed;
         if (UITextAreaFlags(NULL,
                             (float2){ command->boundingBox.x, command->boundingBox.y },
                             custom->buffer,
@@ -270,6 +272,8 @@ static void UIRenderLayoutCustom(const Clay_RenderCommand* command)
                             custom->flags,
                             &custom->dragDeltaX))
             custom->edited = 1u;
+        g_UI.textAllowed = NULL;
+        if (custom->fontSize > 0.0f) UIPopFloat(UIFloat_TextScale);
         return;
     }
 

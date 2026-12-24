@@ -5,6 +5,7 @@
 #include "Include/Rendering.h"
 #include "Include/SceneSerializer.h"
 #include "Include/Terrain.h"
+#include "Include/RenderLimits.h"
 #include "Include/Algorithm.h"
 #include "Include/RenderDoc.h"
 #include "../EditorInternal.h"
@@ -78,6 +79,9 @@ void DrawGraphicsWindow(bool* open)
                 UISliderFloatValue("Terrain view distance", &settings->terrainDrawDistance, TERRAIN_DRAW_DISTANCE_MIN, TERRAIN_DRAW_DISTANCE_MAX, 0);
                 UISliderFloatValue("Terrain LOD distance", &settings->terrainLodDistance, 0.05f, 16.0f, 2);
                 UICheckbox("Terrain wireframe (hides grass)", &settings->terrainWireframe);
+#if TERRAIN_PARALLAX
+                UISliderFloatValue("Terrain parallax depth", &settings->terrainParallaxDepth, 0.0f, 0.4f, 2);
+#endif
                 // scene resolution multiplier, the ui stays at native resolution
                 UIEditFloat("Render scale", &settings->renderScale, 0.25f, 2.0f, 0.25, 3);
             }

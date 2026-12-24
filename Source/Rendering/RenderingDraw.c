@@ -3,6 +3,7 @@
 #include "RenderingInternal.h"
 #include "Include/TextureSystem.h"
 #include "Include/Terrain.h"
+#include "Include/RenderLimits.h"
 #include "Math/Bitpack.h"
 
 bool SkyLightingActive(void)
@@ -572,7 +573,13 @@ void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 vi
         f32 sunColor[4];
         f32 skyLight[4]; // x sky diffuse scale, y sky specular scale
         f32 ambientFill[4]; // rgb flat fill, w 1 = sky lighting
+#if TERRAIN_PARALLAX
+        f32 parallax[4];    // x height map depth in meters
+#endif
     } fragmentParams = {0};
+#if TERRAIN_PARALLAX
+    fragmentParams.parallax[0] = g_RenderSettings.terrainParallaxDepth;
+#endif
     GetRenderSunLight(fragmentParams.sunColor);
     fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * TERRAIN_SKY_DIFFUSE_BOOST;
     fragmentParams.skyLight[1] = g_RenderSettings.skySpecularIntensity;
