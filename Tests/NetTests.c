@@ -342,6 +342,163 @@ static void TestSockets(void)
     FreeSides(sides, 2);
 }
 
+//------------------------------------------------------------------------
+// hole punching: the real relay transport of a host and a player over a fake network with a fake relay that answers
+// like Server/relay.py. no sockets, but the real clock
+
+#define P_RELAY 0u
+#define P_QUEUE 1024u
+
+typedef struct PunchPacket_ { u32 to, from, size; bool used; u64 order; u8 data[NET_MAX_PACKET + 16u]; } PunchPacket;
+
+static PunchPacket gPunch[P_QUEUE];
+static u64  gPunchOrder;
+static bool gDirectBlocked;          // the routers let nothing through between the two
+static u32  gRelayed;                // payload datagrams that went through the relay
+static const u8 gToken[8] = { 't', 'o', 'k', 'e', 'n', '1', '2', '3' };
+
+static NetAddr PunchAddr(u32 node) { return (NetAddr){ 0x0A000100u + node, (u16)(2000u + node), 0 }; }
+
+static void PunchPut(u32 from, u32 to, const void* data, u32 size)
+{
+    for (u32 i = 0; i < P_QUEUE; i++)
+    {
+        PunchPacket* p = &gPunch[i];
+        if (p->used) continue;
+        *p = (PunchPacket){ to, from, size, true, ++gPunchOrder, { 0 } };
+        SDL_memcpy(p->data, data, size);
+        return;
+    }
+}
+
+static void RelayReply(u32 to, u8 type, const void* body, u32 size)
+{
+    u8 packet[NET_MAX_PACKET + 16u] = { 'C', 'R', 'L', '1', type };
+    SDL_memcpy(packet + 5, body, size);
+    PunchPut(P_RELAY, to, packet, size + 5u);
+}
+
+static void RelayIntroduce(u32 to, u8 id, u32 other)
+{
+    NetAddr a = PunchAddr(other);
+    u8 body[15] = { id, (u8)(a.ip >> 24), (u8)(a.ip >> 16), (u8)(a.ip >> 8), (u8)a.ip, (u8)(a.port >> 8), (u8)a.port };
+    SDL_memcpy(body + 7, gToken, 8u);
+    RelayReply(to, 11u, body, sizeof(body));
+}
+
+// node 1 hosts, node 2 is its player 1
+static void FakeRelay(u32 from, const u8* data, u32 size)
+{
+    u8 type = data[4];
+    if (type == 0u) RelayReply(from, 1u, "cookie12", 8u);
+    else if (type == 2u) RelayReply(from, 3u, "222222", NET_CODE_LENGTH);
+    else if (type == 4u)
+    {
+        u8 id = 1u;
+        RelayReply(from, 5u, &id, 1u);
+        RelayIntroduce(from, 0u, 1u);
+        RelayIntroduce(1u, 1u, from);
+    }
+    else if (type == 7u) { u8 body[NET_MAX_PACKET + 16u] = { 1u }; SDL_memcpy(body + 1, data + 5, size - 5u); RelayReply(1u, 9u, body, size - 4u); gRelayed++; }
+    else if (type == 8u) { RelayReply(2u, 7u, data + 6, size - 6u); gRelayed++; }
+}
+
+static bool PunchSend(u64 handle, NetAddr to, const void* data, u32 size)
+{
+    u32 from = (u32)handle;
+    if (to.ip == PunchAddr(P_RELAY).ip) FakeRelay(from, (const u8*)data, size);
+    else if (!gDirectBlocked)
+        for (u32 node = 1; node <= 2u; node++)
+            if (to.ip == PunchAddr(node).ip && to.port == PunchAddr(node).port) PunchPut(from, node, data, size);
+    return true;
+}
+
+static s32 PunchRecv(u64 handle, NetAddr* from, void* data, u32 capacity)
+{
+    PunchPacket* best = NULL;
+    for (u32 i = 0; i < P_QUEUE; i++)
+        if (gPunch[i].used && gPunch[i].to == (u32)handle && (!best || gPunch[i].order < best->order)) best = &gPunch[i];
+    if (!best) return 0;
+    best->used = false;
+    *from = PunchAddr(best->from);
+    SDL_memcpy(data, best->data, Minu32(best->size, capacity));
+    return (s32)best->size;
+}
+
+static void PunchRun(Side* sides, u32 ms)
+{
+    u64 start = SDL_GetTicks();
+    while (SDL_GetTicks() - start < ms)
+    {
+        for (u32 i = 0; i < 2u; i++) Net_Update(sides[i].net, SDL_GetTicks(), OnEvent, &sides[i]);
+        for (u32 i = 0; i < 2u; i++) Net_Flush(sides[i].net, SDL_GetTicks());
+        SDL_Delay(8);
+    }
+}
+
+// a reliable message in each direction arrives
+static void PunchTalk(Side* sides, u32* number)
+{
+    u8 message[NET_MAX_MESSAGE];
+    u32 size = MakeMessage(message, 1u, *number);
+    CHECK(Net_Send(sides[0].net, 0, NetChannel_Reliable, message, size));
+    CHECK(Net_Send(sides[1].net, 0, NetChannel_Reliable, message, size));
+    (*number)++;
+    PunchRun(sides, 600u);
+    CHECK(sides[0].nextReliable[0] == *number && sides[1].nextReliable[0] == *number);
+}
+
+static void TestPunch(bool blockedFirst)
+{
+    SDL_memset(gPunch, 0, sizeof(gPunch));
+    gDirectBlocked = blockedFirst;
+    void* memory[2];
+    Side sides[2] = { 0 };
+    for (u32 i = 0; i < 2u; i++)
+    {
+        memory[i] = SDL_aligned_alloc(16, NetRelay_MemorySize());
+        NetTransport udp = { PunchSend, PunchRecv, NULL, i + 1u };
+        NetTransport relay = NetRelay_Wrap(memory[i], udp, PunchAddr(P_RELAY), i ? "222222" : NULL);
+        sides[i].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), relay, i == 0u, i ? 1u : 3u);
+    }
+    const NetRelay* host = (const NetRelay*)memory[0];
+    const NetRelay* player = (const NetRelay*)memory[1];
+    CHECK(Net_Connect(sides[1].net, NetRelay_HostAddress(), "punch", SDL_GetTicks()));
+    PunchRun(sides, 1500u);
+    CHECK(sides[0].connects == 1u && sides[1].connects == 1u);
+    u32 number = 0u;
+
+    if (blockedFirst)
+    {
+        CHECK(NetRelay_DirectPeers(host) == 0u && NetRelay_DirectPeers(player) == 0u);
+        PunchTalk(sides, &number);
+        CHECK(gRelayed > 0u);
+        gDirectBlocked = false;
+        PunchRun(sides, 5500u); // the slow retries
+    }
+    CHECK(NetRelay_DirectPeers(host) == 1u && NetRelay_DirectPeers(player) == 1u);
+    u32 relayed = gRelayed;
+    PunchTalk(sides, &number);
+    CHECK(gRelayed == relayed);
+
+    // a punch with a wrong token changes nothing
+    u8 forged[13] = { 'C', 'R', 'L', '1', 12u, 'w', 'r', 'o', 'n', 'g' };
+    PunchPut(2u, 1u, forged, sizeof(forged));
+    PunchTalk(sides, &number);
+    CHECK(gRelayed == relayed && NetRelay_DirectPeers(host) == 1u);
+
+    // the hole closes: back through the relay, the connection stays
+    gDirectBlocked = true;
+    PunchRun(sides, 4500u);
+    CHECK(NetRelay_DirectPeers(host) == 0u && NetRelay_DirectPeers(player) == 0u);
+    PunchTalk(sides, &number);
+    CHECK(gRelayed > relayed);
+    CHECK(sides[0].disconnects == 0u && sides[1].disconnects == 0u && !sides[0].broken && !sides[1].broken);
+
+    FreeSides(sides, 2);
+    for (u32 i = 0; i < 2u; i++) SDL_aligned_free(memory[i]);
+}
+
 // a host and a player that only know the relay and a code. only with the argument "relay": it starts
 // Server/relay.py on this machine for the length of the test
 static void TestRelay(void)
@@ -402,6 +559,8 @@ int main(int argc, char** argv)
     TestRefused();
     TestGarbage();
     TestSockets();
+    TestPunch(false);
+    TestPunch(true);
     if (argc > 1 && SDL_strcmp(argv[1], "relay") == 0) TestRelay();
     SDL_Log("%d checks, %d failures", gChecks, gFailures);
     return gFailures ? 1 : 0;

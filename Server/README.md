@@ -1,7 +1,8 @@
 # Relay server for co-op join codes
 
-`relay.py` gives a hosted game a 6 character code and passes the packets between the host and the players who typed it.
-No address to type, no router setup. It never reads the game's data, and it keeps nothing on disk.
+`relay.py` gives a hosted game a 6 character code and introduces the players who typed it to the host. They then try to
+talk directly (UDP hole punching); where the routers do not allow that, the relay passes their packets. No address to
+type, no router setup. It never reads the game's data, and it keeps nothing on disk.
 
 One UDP port: **27961**. Python 3 only, no packages.
 
@@ -76,9 +77,12 @@ Update after `relay.py` changed: repeat step 4.
 
 ## Limits
 
-500 games at once, 4 per address, 3 players besides the host, 4 MB/s per game. All game traffic of a relayed player
-goes through the server, so its distance adds to the ping. Players on the host's own network can still join directly.
-The packets are not encrypted.
+500 games at once, 4 per address, 3 players besides the host, 4 MB/s per game. A player with a direct connection costs
+the server only the keepalives. A relayed one sends everything through it, so its distance adds to the ping; strict
+routers (common on mobile networks) end up there. The game log says `direct path open` or `back through the relay`.
+
+With a direct connection the host and each player see each other's public IP address: give the code to people you
+trust. Players on the host's own network can also pick the game from the list. The packets are not encrypted.
 
 ## Without Oracle
 

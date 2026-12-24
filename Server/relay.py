@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Join codes and packet relay for the co-op of the game. One UDP port, no dependencies.
 
-A host asks for a code, players join with it, the datagrams between them pass through here. The relay never reads
-them. Protocol: see Source/Network/NetSocket.c (relay part).
+A host asks for a code, players join with it. The relay tells host and player each other's address so they can talk
+directly; until that works, or when it never does, their datagrams pass through here. The relay never reads them.
+Protocol: see Source/Network/NetSocket.c (relay part).
 
     python3 relay.py                 # port 27961
     python3 relay.py --port 40000
@@ -14,7 +15,7 @@ import socket
 import time
 
 MAGIC = b"CRL1"
-HELLO, COOKIE, HOST, HOSTED, JOIN, JOINED, ERROR, DATA, TO, FROM, LEAVE = range(11)
+HELLO, COOKIE, HOST, HOSTED, JOIN, JOINED, ERROR, DATA, TO, FROM, LEAVE, PEER = range(12)  # 12.. are between players
 NO_GAME, FULL, BUSY = 1, 2, 3
 
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L
@@ -102,6 +103,18 @@ class Relay:
                 return index, 0
         return 0, FULL
 
+    def introduce(self, send, code, index, address):
+        # tells a player and the host where the other one is, so they can try to talk directly (hole punching).
+        # sent on every join packet, so a lost one and a changed port are both taken care of
+        host = self.rooms[code].host
+        token = hashlib.blake2b(f"{code}:{index}:{host}:{address}".encode(), key=self.key, digest_size=8).digest()
+
+        def peer(number, other):
+            return MAGIC + bytes([PEER, number]) + socket.inet_aton(other[0]) + other[1].to_bytes(2, "big") + token
+
+        send(peer(0, host), address)
+        send(peer(index, address), host)
+
     def forward(self, send, packet, address, now):
         code, index = self.where.get(address, (None, None))
         room = self.rooms.get(code)
@@ -147,6 +160,8 @@ class Relay:
             code = packet[13:13 + CODE_LENGTH].decode("ascii", "replace")
             index, problem = self.join(address, code, now)
             send(MAGIC + bytes([ERROR, problem] if problem else [JOINED, index]), address)
+            if not problem:
+                self.introduce(send, code, index, address)
         elif kind == LEAVE:
             self.leave(address)
 

@@ -126,7 +126,8 @@ bool Net_PollDiscovery(const NetTransport* transport, NetFound* out);
 
 //------------------------------------------------------------------------
 // join codes through a relay server (Server/relay.py): no address to type, no router setup. the relay transport
-// wraps a socket. direct packets still pass, so a host on a relay is also found on the local network
+// wraps a socket. host and player then try to reach each other directly (UDP hole punching) and use the relay only
+// while that does not work. direct packets still pass, so a host on a relay is also found on the local network
 
 #define NET_RELAY_PORT  27961u
 #define NET_CODE_LENGTH 6u
@@ -149,6 +150,8 @@ u32  NetRelay_State(const NetRelay* relay);
 const char* NetRelay_Code(const NetRelay* relay); // "" until there is one
 // what a joining player connects to, the relay forwards it to the host
 NetAddr NetRelay_HostAddress(void);
+// how many connections go past the relay right now
+u32  NetRelay_DirectPeers(const NetRelay* relay);
 // "k7f2qx" to "K7F2QX", false when the text is not a code
 bool NetRelay_ParseCode(const char* text, char out[NET_CODE_LENGTH + 1u]);
 

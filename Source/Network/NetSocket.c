@@ -149,15 +149,35 @@ bool NetSocket_LocalAddress(NetAddr target, NetAddr* out)
 //   HOST{cookie, secret 8} -> HOSTED{code 6}
 //   JOIN{cookie, code 6}   -> JOINED{id} or ERROR{reason}
 //   DATA{payload}          a player to the relay and back, TO{id, payload} and FROM{id, payload} the host's side
-// Net sees the players as 0.0.0.id and the host as 0.0.0.255, no real address looks like that
+//   PEER{id, ip 4, port 2, token 8}  to a player (id 0: the host) and to the host, where the other one is
+//   PUNCH{token} -> PUNCHED{token}   player and host to each other, past the relay (hole punching)
+//   DIRECT{payload}                  DATA once a PUNCHED came back, without the relay
+// Net sees the players as 0.0.0.id and the host as 0.0.0.255, no real address looks like that. which way a datagram
+// went does not show up there, so a connection moves to the direct path and back without noticing
 
 #define RELAY_MAGIC     0x314C5243u // 'CRL1'
 #define RELAY_PADDED    32u
 #define RELAY_HOST_IP   255u
 #define RELAY_RETRY_MS  500u
 #define RELAY_KEEP_MS   3000u
+#define PUNCH_FAST_MS   250u   // while the hole may still open
+#define PUNCH_FAST_FOR  5000u
+#define PUNCH_SLOW_MS   2000u  // later, in case it opens after all
+#define PUNCH_KEEP_MS   1000u  // keeps the routers' ports open
+#define PUNCH_DEAD_MS   3500u  // no answer for this long: through the relay again. under NET_TIMEOUT_MS
+#define PEER_FORGET_MS  10000u
 
-enum { Relay_Hello, Relay_Cookie, Relay_Host, Relay_Hosted, Relay_Join, Relay_Joined, Relay_Error, Relay_Data, Relay_To, Relay_From, Relay_Leave };
+enum { Relay_Hello, Relay_Cookie, Relay_Host, Relay_Hosted, Relay_Join, Relay_Joined, Relay_Error, Relay_Data, Relay_To, Relay_From, Relay_Leave,
+       Relay_Peer, Relay_Punch, Relay_Punched, Relay_Direct };
+
+// the other end of a relayed connection. slot 0 is the host, the players of a host are 1..
+typedef struct RelayPeer_
+{
+    NetAddr direct;
+    u8   token[8];
+    u64  since, lastInfo, lastPunch, lastHeard;
+    bool known, open; // open: a punch went there and back lately
+} RelayPeer;
 
 struct NetRelay_
 {
@@ -169,6 +189,7 @@ struct NetRelay_
     u32  state;
     bool hosting, hasCookie;
     char code[NET_CODE_LENGTH + 1u];
+    RelayPeer peers[NET_MAX_PEERS];
 };
 
 u64 NetRelay_MemorySize(void) { return sizeof(NetRelay); }
@@ -211,8 +232,97 @@ static void RelayControl(NetRelay* r, u8 type)
     r->lastControl = SDL_GetTicks();
 }
 
+u32 NetRelay_DirectPeers(const NetRelay* relay)
+{
+    u32 count = 0u;
+    for (u32 i = 0; i < NET_MAX_PEERS; i++) count += relay->peers[i].open;
+    return count;
+}
+
+static void SendPunch(NetRelay* r, u8 type, NetAddr to, const u8* token)
+{
+    u8 packet[13];
+    u32 at = RelayBegin(packet, type);
+    SDL_memcpy(packet + at, token, 8u);
+    r->udp.send(r->udp.handle, to, packet, sizeof(packet));
+}
+
+// runs without the relay too: a direct connection outlives it
+static void PunchPump(NetRelay* r)
+{
+    u64 now = SDL_GetTicks();
+    for (u32 i = 0; i < NET_MAX_PEERS; i++)
+    {
+        RelayPeer* p = &r->peers[i];
+        if (!p->known) continue;
+        if (p->open && now - p->lastHeard > PUNCH_DEAD_MS)
+        {
+            p->open = false;
+            p->since = now;
+            AX_LOG("peer %u: direct path lost, back through the relay", i);
+        }
+        if (!p->open && now - p->lastInfo > PEER_FORGET_MS) { p->known = false; continue; }
+        u64 wait = now - p->since < PUNCH_FAST_FOR ? PUNCH_FAST_MS : PUNCH_SLOW_MS;
+        if (p->open) wait = PUNCH_KEEP_MS;
+        if (p->lastPunch && now - p->lastPunch < wait) continue;
+        p->lastPunch = now;
+        SendPunch(r, Relay_Punch, p->direct, p->token);
+    }
+}
+
+// the relay says where the other end is
+static void PeerInfo(NetRelay* r, const u8* info)
+{
+    u32 id = info[0];
+    if (r->hosting ? (id == 0u || id >= NET_MAX_PEERS) : id != 0u) { AX_WARN("relay named peer %u", id); return; }
+    RelayPeer* p = &r->peers[id];
+    NetAddr addr = { (u32)info[1] << 24 | (u32)info[2] << 16 | (u32)info[3] << 8 | info[4], (u16)(info[5] << 8 | info[6]), 0 };
+    if (addr.ip <= RELAY_HOST_IP || addr.port == 0u) { AX_WARN("relay named no address for peer %u", id); return; }
+    if (!p->known || SDL_memcmp(p->token, info + 7, sizeof(p->token)) != 0)
+    {
+        SDL_memset(p, 0, sizeof(*p));
+        SDL_memcpy(p->token, info + 7, sizeof(p->token));
+        p->direct = addr;
+        p->since = SDL_GetTicks();
+        p->known = true;
+    }
+    p->lastInfo = SDL_GetTicks();
+}
+
+// a datagram straight from another player. returns the payload's offset, 0 when there is nothing for Net
+static u32 DirectPacket(NetRelay* r, NetAddr* from, const u8* packet, s32 size)
+{
+    u8 type = packet[4];
+    for (u32 i = 0; i < NET_MAX_PEERS; i++)
+    {
+        RelayPeer* p = &r->peers[i];
+        if (!p->known) continue;
+        bool sameAddr = p->direct.ip == from->ip && p->direct.port == from->port;
+        if (type == Relay_Direct)
+        {
+            if (!sameAddr || size <= 5) continue;
+            *from = r->hosting ? (NetAddr){ i, 1u, 0 } : NetRelay_HostAddress();
+            return 5u;
+        }
+        if (size != 13 || SDL_memcmp(p->token, packet + 5, sizeof(p->token)) != 0) continue;
+        // the port the other router really uses can differ from the one the relay saw
+        if (!p->open) p->direct = *from;
+        if (type == Relay_Punch) SendPunch(r, Relay_Punched, *from, p->token);
+        else
+        {
+            if (!p->open) AX_LOG("peer %u: direct path open", i);
+            p->direct = *from;
+            p->lastHeard = SDL_GetTicks();
+            p->open = true;
+        }
+        return 0u;
+    }
+    return 0u;
+}
+
 static void RelayPump(NetRelay* r)
 {
+    PunchPump(r);
     if (r->state > NetRelay_Ready) return;
     u64 wait = r->state == NetRelay_Ready ? RELAY_KEEP_MS : RELAY_RETRY_MS;
     if (r->lastControl && SDL_GetTicks() - r->lastControl < wait) return;
@@ -226,10 +336,14 @@ static bool RelaySend(u64 handle, NetAddr to, const void* data, u32 size)
     if (to.ip > RELAY_HOST_IP) return r->udp.send(r->udp.handle, to, data, size); // direct
     u8 packet[NET_MAX_PACKET + 8u];
     if (size > NET_MAX_PACKET) { AX_WARN("relay packet of %u bytes", size); return false; }
-    u32 at = RelayBegin(packet, r->hosting ? Relay_To : Relay_Data);
-    if (r->hosting) packet[at++] = (u8)to.ip;
+    u32 slot = r->hosting ? to.ip : 0u;
+    bool direct = slot < NET_MAX_PEERS && r->peers[slot].open;
+    u8 type = r->hosting ? Relay_To : Relay_Data;
+    if (direct) type = Relay_Direct;
+    u32 at = RelayBegin(packet, type);
+    if (type == Relay_To) packet[at++] = (u8)to.ip;
     SDL_memcpy(packet + at, data, size);
-    return r->udp.send(r->udp.handle, r->server, packet, at + size);
+    return r->udp.send(r->udp.handle, direct ? r->peers[slot].direct : r->server, packet, at + size);
 }
 
 static s32 RelayRecv(u64 handle, NetAddr* from, void* data, u32 capacity)
@@ -247,6 +361,14 @@ static s32 RelayRecv(u64 handle, NetAddr* from, void* data, u32 capacity)
         if (from->ip != r->server.ip || from->port != r->server.port || magic != RELAY_MAGIC)
         {
             if (from->ip <= RELAY_HOST_IP) continue; // nobody may pose as a relayed player
+            if (magic == RELAY_MAGIC && size >= 5 && packet[4] >= Relay_Punch)
+            {
+                u32 at = DirectPacket(r, from, packet, size);
+                if (!at) continue;
+                u32 length = Minu32((u32)size - at, capacity);
+                SDL_memcpy(data, packet + at, length);
+                return (s32)length;
+            }
             u32 copy = Minu32((u32)size, capacity);
             SDL_memcpy(data, packet, copy);
             return (s32)copy;
@@ -266,6 +388,7 @@ static s32 RelayRecv(u64 handle, NetAddr* from, void* data, u32 capacity)
             r->state = NetRelay_Ready;
         }
         else if (type == Relay_Joined && !r->hosting) r->state = NetRelay_Ready;
+        else if (type == Relay_Peer && size == 5 + 15) PeerInfo(r, packet + 5);
         else if (type == Relay_Error && size >= 6)
             r->state = packet[5] == 1u ? NetRelay_NoGame : packet[5] == 2u ? NetRelay_Full : NetRelay_Busy;
         else if (type == Relay_Data && !r->hosting && size > 5) { skip = 5u; *from = NetRelay_HostAddress(); }
