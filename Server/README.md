@@ -56,9 +56,9 @@ It ends with `done: udp port 27961`. The relay now starts by itself after every 
 
 ### 5. Tell the game
 
-* For yourself: in the game, **Host** screen, field **Relay server**, type the public IP.
-* For everyone: put the IP in `RELAY_SERVER` at the top of `Source/Game/NetGame.c` and build. Friends then only type
-  the code.
+* For yourself: in the game, **Host** or **Join** screen, field **Relay server**, type the public IP.
+* As the default for everyone: put the IP in `RELAY_SERVER` at the top of `Source/Game/NetGame.c` and build. Friends
+  then only type the code. Other places to run it: [OWN_SERVER.md](OWN_SERVER.md).
 
 Host a game, open the menu (Esc): **Join code** is shown. The friend chooses **Join**, types the code, **Join**.
 
