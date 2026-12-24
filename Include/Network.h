@@ -125,35 +125,37 @@ void Net_Discover(const NetTransport* transport, NetAddr to);
 bool Net_PollDiscovery(const NetTransport* transport, NetFound* out);
 
 //------------------------------------------------------------------------
-// join codes through a relay server (Server/relay.py): no address to type, no router setup. the relay transport
+// rooms on a relay server (Server/relay.py): players type a room name, no address, no router setup. the relay transport
 // wraps a socket. host and player then try to reach each other directly (UDP hole punching) and use the relay only
 // while that does not work. direct packets still pass, so a host on a relay is also found on the local network
 
 #define NET_RELAY_PORT  27961u
-#define NET_CODE_LENGTH 6u
+#define NET_ROOM_LENGTH 24u // bytes of a room name, with the terminating zero
 
 typedef struct NetRelay_ NetRelay;
 
 typedef enum NetRelayState_
 {
     NetRelay_Connecting, // no answer yet
-    NetRelay_Ready,      // hosting: the code is there. joining: in the game
-    NetRelay_NoGame,     // no game has this code
+    NetRelay_Ready,      // hosting: the room is open. joining: in the game
+    NetRelay_NoGame,     // no room has this name
     NetRelay_Full,
-    NetRelay_Busy        // the relay takes no more games
+    NetRelay_Busy,       // the relay takes no more games
+    NetRelay_Taken       // hosting: another game has this name
 } NetRelayState;
 
 u64  NetRelay_MemorySize(void);
-// takes over the socket. code NULL: hosting, the relay makes one. memory has to live until the transport is closed
-NetTransport NetRelay_Wrap(void* memory, NetTransport udp, NetAddr relay, const char* code);
+// takes over the socket. room: the name to open or join, a host with NULL or "" gets a random one from the relay.
+// memory has to live until the transport is closed
+NetTransport NetRelay_Wrap(void* memory, NetTransport udp, NetAddr relay, bool host, const char* room);
 u32  NetRelay_State(const NetRelay* relay);
-const char* NetRelay_Code(const NetRelay* relay); // "" until there is one
+const char* NetRelay_Room(const NetRelay* relay); // hosting: "" until the relay opened it
 // what a joining player connects to, the relay forwards it to the host
 NetAddr NetRelay_HostAddress(void);
 // how many connections go past the relay right now
 u32  NetRelay_DirectPeers(const NetRelay* relay);
-// "k7f2qx" to "K7F2QX", false when the text is not a code
-bool NetRelay_ParseCode(const char* text, char out[NET_CODE_LENGTH + 1u]);
+// "  my  island" to "MY ISLAND", false when it is shorter than 3 or does not fit
+bool NetRelay_ParseRoom(const char* text, char out[NET_ROOM_LENGTH]);
 
 //------------------------------------------------------------------------
 // NetSocket.c

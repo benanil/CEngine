@@ -146,8 +146,8 @@ bool NetSocket_LocalAddress(NetAddr target, NetAddr* out)
 //------------------------------------------------------------------------
 // the relay transport. datagrams to and from the relay start with 'CRL1' and a type:
 //   HELLO -> COOKIE{8}          proves the address, requests are padded to 32 bytes
-//   HOST{cookie, secret 8} -> HOSTED{code 6}
-//   JOIN{cookie, code 6}   -> JOINED{id} or ERROR{reason}
+//   HOST{cookie, secret 8, name 24} -> HOSTED{name} or ERROR{reason}. an empty name: the relay makes a code
+//   JOIN{cookie, name 24}           -> JOINED{id} or ERROR{reason}
 //   DATA{payload}          a player to the relay and back, TO{id, payload} and FROM{id, payload} the host's side
 //   PEER{id, ip 4, port 2, token 8}  to a player (id 0: the host) and to the host, where the other one is
 //   PUNCH{token} -> PUNCHED{token}   player and host to each other, past the relay (hole punching)
@@ -156,7 +156,7 @@ bool NetSocket_LocalAddress(NetAddr target, NetAddr* out)
 // went does not show up there, so a connection moves to the direct path and back without noticing
 
 #define RELAY_MAGIC     0x314C5243u // 'CRL1'
-#define RELAY_PADDED    32u
+#define RELAY_PADDED    48u
 #define RELAY_HOST_IP   255u
 #define RELAY_RETRY_MS  500u
 #define RELAY_KEEP_MS   3000u
@@ -188,28 +188,30 @@ struct NetRelay_
     u64  lastControl;
     u32  state;
     bool hosting, hasCookie;
-    char code[NET_CODE_LENGTH + 1u];
+    char room[NET_ROOM_LENGTH];
     RelayPeer peers[NET_MAX_PEERS];
 };
 
 u64 NetRelay_MemorySize(void) { return sizeof(NetRelay); }
 u32 NetRelay_State(const NetRelay* relay) { return relay->state; }
-const char* NetRelay_Code(const NetRelay* relay) { return relay->hosting && relay->state != NetRelay_Ready ? "" : relay->code; }
+const char* NetRelay_Room(const NetRelay* relay) { return relay->hosting && relay->state != NetRelay_Ready ? "" : relay->room; }
 NetAddr NetRelay_HostAddress(void) { return (NetAddr){ RELAY_HOST_IP, 1u, 0 }; }
 
-bool NetRelay_ParseCode(const char* text, char out[NET_CODE_LENGTH + 1u])
+bool NetRelay_ParseRoom(const char* text, char out[NET_ROOM_LENGTH])
 {
-    static const char alphabet[] = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
     u32 length = 0u;
-    for (; *text && length < NET_CODE_LENGTH; text++)
+    bool space = false;
+    SDL_memset(out, 0, NET_ROOM_LENGTH);
+    for (; *text; text++)
     {
-        char c = (char)SDL_toupper((u8)*text);
-        if (c == ' ') continue;
-        if (!SDL_strchr(alphabet, c)) return false;
-        out[length++] = c;
+        u8 c = (u8)*text;
+        if (c == ' ') { space = length > 0u; continue; }
+        if (c < 32u || c == 127u || length + (u32)space + 1u >= NET_ROOM_LENGTH) return false;
+        if (space) out[length++] = ' ';
+        space = false;
+        out[length++] = (char)SDL_toupper(c);
     }
-    out[length] = '\0';
-    return length == NET_CODE_LENGTH && !*text;
+    return length >= 3u;
 }
 
 static u32 RelayBegin(u8* packet, u8 type)
@@ -227,7 +229,8 @@ static void RelayControl(NetRelay* r, u8 type)
     RelayBegin(packet, type);
     SDL_memcpy(packet + 5, r->cookie, sizeof(r->cookie));
     if (type == Relay_Host) SDL_memcpy(packet + 13, r->secret, sizeof(r->secret));
-    if (type == Relay_Join) SDL_memcpy(packet + 13, r->code, NET_CODE_LENGTH);
+    if (type == Relay_Host) SDL_memcpy(packet + 21, r->room, NET_ROOM_LENGTH);
+    if (type == Relay_Join) SDL_memcpy(packet + 13, r->room, NET_ROOM_LENGTH);
     r->udp.send(r->udp.handle, r->server, packet, sizeof(packet));
     r->lastControl = SDL_GetTicks();
 }
@@ -382,15 +385,19 @@ static s32 RelayRecv(u64 handle, NetAddr* from, void* data, u32 capacity)
             r->lastControl = 0u;
             RelayPump(r);
         }
-        else if (type == Relay_Hosted && r->hosting && size >= 5 + (s32)NET_CODE_LENGTH)
+        else if (type == Relay_Hosted && r->hosting && size >= 5 + 3 && size < 5 + (s32)NET_ROOM_LENGTH)
         {
-            SDL_memcpy(r->code, packet + 5, NET_CODE_LENGTH);
+            SDL_memset(r->room, 0, sizeof(r->room));
+            SDL_memcpy(r->room, packet + 5, (u32)size - 5u);
             r->state = NetRelay_Ready;
         }
         else if (type == Relay_Joined && !r->hosting) r->state = NetRelay_Ready;
         else if (type == Relay_Peer && size == 5 + 15) PeerInfo(r, packet + 5);
         else if (type == Relay_Error && size >= 6)
-            r->state = packet[5] == 1u ? NetRelay_NoGame : packet[5] == 2u ? NetRelay_Full : NetRelay_Busy;
+        {
+            static const u32 states[5] = { NetRelay_Busy, NetRelay_NoGame, NetRelay_Full, NetRelay_Busy, NetRelay_Taken };
+            r->state = states[packet[5] < 5u ? packet[5] : 0u];
+        }
         else if (type == Relay_Data && !r->hosting && size > 5) { skip = 5u; *from = NetRelay_HostAddress(); }
         else if (type == Relay_From && r->hosting && size > 6 && packet[5] && packet[5] < RELAY_HOST_IP)
         {
@@ -414,14 +421,14 @@ static void RelayClose(u64 handle)
     if (r->udp.close) r->udp.close(r->udp.handle);
 }
 
-NetTransport NetRelay_Wrap(void* memory, NetTransport udp, NetAddr relay, const char* code)
+NetTransport NetRelay_Wrap(void* memory, NetTransport udp, NetAddr relay, bool host, const char* room)
 {
     NetRelay* r = (NetRelay*)memory;
     SDL_memset(r, 0, sizeof(*r));
     r->udp = udp;
     r->server = relay;
-    r->hosting = code == NULL;
-    if (code) SDL_strlcpy(r->code, code, sizeof(r->code));
+    r->hosting = host;
+    if (room) SDL_strlcpy(r->room, room, sizeof(r->room));
     for (u32 i = 0; i < sizeof(r->secret); i++) r->secret[i] = (u8)SDL_rand_bits();
     return (NetTransport){ RelaySend, RelayRecv, RelayClose, (u64)(uintptr_t)r };
 }
