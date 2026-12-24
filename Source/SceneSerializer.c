@@ -3,6 +3,7 @@
 // format (.ctex) so loading skips transcoding and packing entirely. basis baking of
 // the pages moves to the game build step
 #include "Include/SceneSerializer.h"
+#include "Include/Material.h"
 #include "Include/AssetManager.h"
 #include "Include/SceneBundleAuthoring.h"
 #include "Include/FileSystem.h"
@@ -15,6 +16,7 @@
 #include "Include/Bitset.h"
 #include "Include/ParallelFor.h"
 #include "Math/Bitpack.h"
+#include <SDL3/SDL_filesystem.h>
 
 #define SCENE_FILE_VERSION 1
 
@@ -22,6 +24,127 @@
 enum { SceneSer_DefaultDescriptors = 4 };
 
 static const char* const kAtlasSuffix[TextureClass_Count] = { "_albedo.ctex", "_normal.ctex", "_mr.ctex" };
+
+/*//////////////////////////////////////////////////////////////////////////*/
+/*                             Scene settings                               */
+/*//////////////////////////////////////////////////////////////////////////*/
+
+// count 0: a bool, else that many floats
+typedef struct SceneSetting_ { const char* name; u32 offset; u32 count; } SceneSetting;
+#define SCENE_BOOL(field)     { #field, (u32)offsetof(RenderSettings, field), 0u }
+#define SCENE_FLOATS(field, n) { #field, (u32)offsetof(RenderSettings, field), n }
+
+static const SceneSetting kSceneSettings[] = {
+    SCENE_FLOATS(sunYaw, 1u), SCENE_FLOATS(sunPitch, 1u),
+    SCENE_BOOL(enableTimeOfDay), SCENE_FLOATS(timeOfDay, 1u), SCENE_FLOATS(dayLengthSeconds, 1u),
+    SCENE_BOOL(enableNightAmbient), SCENE_FLOATS(nightAmbientIntensity, 1u),
+    SCENE_FLOATS(skyDiffuseIntensity, 1u), SCENE_FLOATS(skySpecularIntensity, 1u),
+    SCENE_BOOL(enableWeather), SCENE_FLOATS(weatherSeconds, 1u), SCENE_FLOATS(cloudCoverage, 1u), SCENE_FLOATS(fogginess, 1u),
+    SCENE_FLOATS(fogColor, 3u), SCENE_FLOATS(fogDensity, 1u), SCENE_FLOATS(fogHeight, 1u), SCENE_FLOATS(fogFalloff, 1u),
+    SCENE_FLOATS(fogSunScatter, 1u), SCENE_FLOATS(volumetricAnisotropy, 1u), SCENE_FLOATS(volumetricSunScale, 1u),
+    SCENE_FLOATS(volumetricLightScale, 1u), SCENE_FLOATS(volumetricNoiseAmount, 1u), SCENE_FLOATS(volumetricNoiseSize, 1u),
+    SCENE_FLOATS(volumetricNoiseSpeed, 1u),
+    SCENE_FLOATS(exposure, 1u), SCENE_FLOATS(godRayIntensity, 1u), SCENE_FLOATS(windStrength, 1u),
+};
+
+static bool sSceneSettingsFrozen;
+
+void SceneSettings_Freeze(void) { sSceneSettingsFrozen = true; }
+
+void SceneSettings_Copy(RenderSettings* dst, const RenderSettings* src)
+{
+    for (u32 i = 0; i < ARRAY_SIZE(kSceneSettings); i++)
+    {
+        const SceneSetting* s = &kSceneSettings[i];
+        u32 size = s->count ? s->count * (u32)sizeof(f32) : (u32)sizeof(bool);
+        MemCopy((u8*)dst + s->offset, (const u8*)src + s->offset, size);
+    }
+}
+
+void SceneSettings_Reset(Scene* scene)
+{
+    RenderSettings defaults = RenderSettingsDefaults();
+    if (!sSceneSettingsFrozen) SceneSettings_Copy(&g_RenderSettings, &defaults);
+    scene->ambientBoost = 4.0f;
+}
+
+static void WriteSceneSettings(CTexWriter* w, const Scene* scene)
+{
+    CTexPushKey(w, "settings");
+    CTexPushInt(w, (s64)ARRAY_SIZE(kSceneSettings) + 1);
+    CTexPushKey(w, "setting");
+    CTexPushStr(w, "ambientBoost");
+    CTexPushF32(w, scene->ambientBoost);
+    for (u32 i = 0; i < ARRAY_SIZE(kSceneSettings); i++)
+    {
+        const SceneSetting* s = &kSceneSettings[i];
+        const u8* field = (const u8*)&g_RenderSettings + s->offset;
+        CTexPushKey(w, "setting");
+        CTexPushStr(w, s->name);
+        if (s->count) CTexPushF32s(w, (const f32*)field, s->count);
+        else CTexPushF32(w, *(const bool*)field ? 1.0f : 0.0f);
+    }
+}
+
+// the "settings" line was just read
+static void ReadSceneSettings(CTexReader* r, SceneFileData* data)
+{
+    u32 count = Minu32(CTexReadU32(r), 256u);
+    for (u32 n = 0; n < count && CTexReadLine(r, "setting"); n++)
+    {
+        char name[64];
+        CTexReadStr(r, name, sizeof(name));
+        if (SDL_strcmp(name, "ambientBoost") == 0) { data->ambientBoost = CTexReadF32(r); continue; }
+        for (u32 i = 0; i < ARRAY_SIZE(kSceneSettings); i++)
+        {
+            const SceneSetting* s = &kSceneSettings[i];
+            if (SDL_strcmp(name, s->name) != 0) continue;
+            u8* field = (u8*)&data->settings + s->offset;
+            if (s->count) CTexReadF32s(r, (f32*)field, s->count);
+            else *(bool*)field = CTexReadF32(r) != 0.0f;
+            break;
+        }
+    }
+}
+
+static void WriteMaterialOverrides(CTexWriter* w, const Scene* scene)
+{
+    u32 count = 0u;
+    for (u32 i = 0; i < scene->numMaterialOverrides; i++) count += scene->materialOverrides[i].path[0] != '\0';
+    CTexPushKey(w, "material_overrides");
+    CTexPushInt(w, (s64)count);
+    for (u32 i = 0; i < scene->numMaterialOverrides; i++)
+    {
+        const MaterialOverride* material = &scene->materialOverrides[i];
+        if (!material->path[0]) { AX_WARN("material without a file is not saved, slot %u", material->slot); continue; }
+        CTexPushKey(w, "override");
+        CTexPushInt(w, (s64)material->slot);
+        CTexPushStr(w, material->path);
+    }
+}
+
+// the files were written when the scene was: only a .mat edited since then has to be packed again
+static void LoadMaterialOverrides(Scene* scene, const SceneFileData* data, const char* scenePath, bool baked)
+{
+    SDL_PathInfo sceneInfo, materialInfo;
+    bool hasTime = SDL_GetPathInfo(scenePath, &sceneInfo);
+    for (u32 i = 0; i < data->numOverrides; i++)
+    {
+        u32 slot = data->overrideSlot[i];
+        const char* path = data->overridePath[i];
+        bool current = baked && hasTime && SDL_GetPathInfo(path, &materialInfo) && materialInfo.modify_time <= sceneInfo.modify_time;
+        if (!current) { Scene_AssignMaterial(scene, slot, path); continue; }
+
+        MaterialAsset asset;
+        if (scene->numMaterialOverrides >= SCENE_MAX_MATERIAL_OVERRIDES || !Material_Load(&asset, path)) continue;
+        if (!scene->materialOverrides)
+            scene->materialOverrides = (MaterialOverride*)AllocZeroTLSF(SCENE_MAX_MATERIAL_OVERRIDES, sizeof(MaterialOverride));
+        if (!scene->materialOverrides) { AX_WARN("no memory for material overrides"); return; }
+        MaterialOverride* material = &scene->materialOverrides[scene->numMaterialOverrides++];
+        *material = (MaterialOverride){ .slot = slot, .asset = asset };
+        StringCopy(path, material->path, MATERIAL_PATH_SIZE);
+    }
+}
 
 /*//////////////////////////////////////////////////////////////////////////*/
 /*                                  Save                                    */
@@ -109,6 +232,7 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
 {
     double startTime = TimeSinceStartup();
     TextureSystem* ts = &scene->textureSystem;
+    Scene_SaveMaterials(scene); // the edited .mat files
 
     // dump the page atlases raw in the gpu format, the text file references them by
     // name. empty scenes (only default descriptors) skip the dumps entirely
@@ -302,6 +426,9 @@ s32 SceneSerializer_Save(Scene* scene, const char* path)
         CTexPushF32s(&w, scene->probes[i].halfExtentsIntensity, 4u);
     }
 
+    WriteSceneSettings(&w, scene); // after the probes, older files end before it
+    WriteMaterialOverrides(&w, scene);
+
     if (!CTexWriterEnd(&w)) return 0;
     AX_LOG("scene saved: %s bundles=%d entities=%d lights=%d %.2fs",
            path, liveBundles, scene->surfaceSet.numEntities + scene->skinnedSet.numEntities,
@@ -370,10 +497,12 @@ static s32 ParseSceneFile(const char* path, SceneFileData* data)
     GetBaseDir(path, baseDir);
     s32 baseLen = StringLength(baseDir);
 
+    data->settings = RenderSettingsDefaults();
+    data->ambientBoost = 4.0f;
     if (CTexReadLine(&r, "sun"))
     {
-        data->sunYaw   = CTexReadF32(&r);
-        data->sunPitch = CTexReadF32(&r);
+        data->settings.sunYaw   = CTexReadF32(&r);
+        data->settings.sunPitch = CTexReadF32(&r);
     }
 
     for (u32 c = 0; c < TextureClass_Count && CTexReadLine(&r, "atlas"); c++)
@@ -536,6 +665,21 @@ static s32 ParseSceneFile(const char* path, SceneFileData* data)
             CTexReadF32s(&r, data->probes[i].positionBlend, 4u);
             CTexReadF32s(&r, data->probes[i].halfExtentsIntensity, 4u);
             data->numProbes = i + 1u;
+        }
+    }
+
+    if (!r.failed && CTexNextLine(&r) && CTexKeyIs(&r, "settings"))
+    {
+        ReadSceneSettings(&r, data);
+        if (!r.failed && CTexNextLine(&r) && CTexKeyIs(&r, "material_overrides"))
+        {
+            u32 count = Minu32(CTexReadU32(&r), SCENE_MAX_MATERIAL_OVERRIDES);
+            for (u32 i = 0; i < count && CTexReadLine(&r, "override"); i++)
+            {
+                data->overrideSlot[i] = CTexReadU32(&r);
+                CTexReadStr(&r, data->overridePath[i], MATERIAL_PATH_SIZE);
+                data->numOverrides = i + 1u;
+            }
         }
     }
 
@@ -753,8 +897,13 @@ s32 SceneSerializer_Load(Scene* scene, const char* path, SceneFileData* data)
     HandleList_Reset(&scene->probeHandles, scene->numProbes);
     RendererInvalidateReflectionProbes(); // same positions in another scene still need new captures
 
-    g_RenderSettings.sunYaw   = data->sunYaw;
-    g_RenderSettings.sunPitch = data->sunPitch;
+    if (!sSceneSettingsFrozen) SceneSettings_Copy(&g_RenderSettings, &data->settings);
+    else
+    {
+        g_RenderSettings.sunYaw   = data->settings.sunYaw;
+        g_RenderSettings.sunPitch = data->settings.sunPitch;
+    }
+    scene->ambientBoost = data->ambientBoost;
     scene->renderDataDirty = 1;
 
     if (scene->physics.pending) DeAllocTLSF(scene->physics.pending);
@@ -773,6 +922,8 @@ s32 SceneSerializer_Load(Scene* scene, const char* path, SceneFileData* data)
     scene->physics.ready = false;
     // every mesh instance is static for now: give each a static rigid body with a triangle collider
     Physics_BuildStaticCollidersAsync(scene, BuildColliderEndCallback);
+
+    LoadMaterialOverrides(scene, data, path, scene->texturesBaked != 0);
 
     AX_LOG("scene loaded: %s bundles=%d entities=%d lights=%d baked=%d %.2fs",
            path, scene->numBundles, scene->surfaceSet.numEntities + scene->skinnedSet.numEntities,

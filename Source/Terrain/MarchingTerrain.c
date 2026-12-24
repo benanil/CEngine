@@ -1289,6 +1289,8 @@ void tUpdate(void)
         return;
     }
 
+    Terrain_UpdateDigs();
+
     s64 tBegin = TimeNow();
     u32 chunkCountBefore = gMarchingTerrain.chunkCount;
 

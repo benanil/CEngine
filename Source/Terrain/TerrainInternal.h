@@ -341,6 +341,9 @@ void Foliage_DestroyChunkFoliage(tChunk* chunk);
 // per-frame: integrates the finished batch of worker jobs and schedules the next one for stale
 // resident chunks. never waits, foliage shows up a few frames after its chunk. called once from tUpdate
 void Foliage_Update(void);
+// around a terrain edit: standing objects and their colliders move with the ground
+void Foliage_SnapBegin(float3 center, f32 radius);
+void Foliage_SnapEnd(void);
 // false while the types are still streaming in, grass does not wait for foliage then
 bool Foliage_IsReady(void);
 // footprints of the foliage standing on or reaching into a chunk, for its grass job. main thread only
@@ -393,6 +396,8 @@ extern const char* const tNormalPaths[T_LAYER_COUNT];
 extern const char* const tMetallicRoughnessPaths[T_LAYER_COUNT];
 
 // tChunkPositionKey packs the position into bits 3..63
+void TerrainMap_Destroy(void); // TerrainMap.c
+
 purefn u64 tChunkKey(int3 position)
 {
 	return ((u64)((u32)(position.x + 0x100000) & 0x1FFFFFu) << 40)
@@ -494,6 +499,9 @@ bool TerrainEdit_Deserialize(const void* data, u64 size);
 u32  Terrain_BuildChunkGrass(int3 chunkMin, const s8* density, const GrassClear* foliage, u32 numFoliage,
                              GrassInstance* out, float3* outMin, float3* outMax);
 bool TerrainGrass_Init(TerrainGrassState* tf);
+// the grass draw with the caller's blade, chunk origin and indirect buffers (world map tiles)
+void TerrainGrass_DrawBuffers(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUBuffer* blades,
+                              SDL_GPUBuffer* chunks, SDL_GPUBuffer* draws, u32 drawCount);
 void TerrainGrass_BeginFrame(TerrainGrassState* tf, const FrustumPlanes* frustum);
 bool TerrainGrass_UploadChunk(TerrainGrassState* tf, TerrainGrassChunk* chunk, const GrassInstance* src);
 void TerrainGrass_FreeChunk(TerrainGrassState* tf, TerrainGrassChunk* chunk);

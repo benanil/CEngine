@@ -332,8 +332,15 @@ void SceneInspectorUI(Scene* scene)
         scene->renderDataDirty = 1;
     }
 
-    if (UIEditFloatN("Scale", sceneInspectorCache.scaleUi, 3u, 0.001f, 10.0f, 3))
+    // the field accepts more than the limit so a too large value can be reported instead of silently clamped
+    if (UIEditFloatN("Scale", sceneInspectorCache.scaleUi, 3u, 0.001f, 1000.0f, 3))
     {
+        for (u32 i = 0u; i < 3u; i++)
+        {
+            if (sceneInspectorCache.scaleUi[i] <= ENTITY_MAX_SCALE) continue;
+            sceneInspectorCache.scaleUi[i] = ENTITY_MAX_SCALE;
+            EditorWarnMaxScale();
+        }
         v128f oldScale = EntityGetScaleV(entity);
         v128f newScale = VecMax(Vec3Load(sceneInspectorCache.scaleUi), VecSet1(0.001f));
         EntitySetScaleV(entity, newScale);

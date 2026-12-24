@@ -91,6 +91,7 @@ typedef struct tFoliagePlacement_
     u64 rotation;    // packed final terrain-aligned rotation
     f32 scale;       // final uniform scale (size * variance), pre-multiplied on the worker
     u32 typeIndex;
+    u32 key;         // identifies the object across rebuilds, never depends on the ground height
 } tFoliagePlacement;
 
 typedef struct tFoliageJob_
@@ -1099,7 +1100,7 @@ static void RunFoliageJob(void* userData)
         Foliage_GetExistance(job->chunkMin.x, job->chunkMin.z, noiseAxis, noiseFrequency, typeNoiseSeed, existance);
         GetDensityPerlin(job->chunkMin.x, job->chunkMin.z, VecSet1(density), noiseAxis, typeNoiseSeed, densityX, densityY);
         Foliage_GetRarityGate(job->chunkMin.x, job->chunkMin.z, noiseAxis, rarityGate, rarity, typeNoiseSeed);
-        s32 rId = 0, ix = 0, iz = 0;
+        s32 ix = 0, iz = 0;
         for (f32 x = density * 0.5f; x < T_CHUNK_CELLS && ix < noiseAxis; x += densityX[ix], ix++)
         {
             iz = 0;
@@ -1108,12 +1109,14 @@ static void RunFoliageJob(void* userData)
                 u32 noiseIdx = ix * noiseAxis + iz;
                 if (job->count >= T_FOLIAGE_MAX_PER_CHUNK) return;
                 if (existance[noiseIdx] < rarity[noiseIdx]) continue;
-                u32 foliageIndex = (u32)Clampf32((rnd[rId++] + 1.0f) * numFoliages * 0.5f, 0.0f, numFoliages-1.0f);
+                // per cell, not a running stream: a dig that rejects one candidate must not move the others
+                const f32* cell = rnd + noiseIdx * 6u;
+                u32 foliageIndex = (u32)Clampf32((cell[0] + 1.0f) * numFoliages * 0.5f, 0.0f, numFoliages-1.0f);
                 foliageIndex = foliages[foliageIndex];
                 const FoliageType* type = &gFoliage.types[foliageIndex];
                 
-                f32 localX = Clampf32(rnd[rId++] * density * 0.2f + x, 0.0f, T_CHUNK_CELLS);
-                f32 localZ = Clampf32(rnd[rId++] * density * 0.2f + z, 0.0f, T_CHUNK_CELLS);
+                f32 localX = Clampf32(cell[1] * density * 0.2f + x, 0.0f, T_CHUNK_CELLS);
+                f32 localZ = Clampf32(cell[2] * density * 0.2f + z, 0.0f, T_CHUNK_CELLS);
                 f32 u = localX * (1.0f / T_CHUNK_CELLS), v = localZ * (1.0f / T_CHUNK_CELLS);
                 v128f bilinear = VecMul(VecSetR(1.0f - u, u, 1.0f - u, u), VecSetR(1.0f - v, 1.0f - v, v, v));
                 f32 desert   = VecDotf(corners.desert, bilinear);
@@ -1139,9 +1142,13 @@ static void RunFoliageJob(void* userData)
                 float3 localPos = F3Sub((float3){ localX, localY, localZ }, F3MulF(normal, T_FOLIAGE_GROUND_SNAP_OFFSET));
                 tFoliagePlacement* placement = &job->placements[job->count++];
                 placement->localPos = Pack16x4Fixed(Vec3Load(&localPos.x), (f32)T_CHUNK_CELLS);
-                placement->rotation = PackQuaternionS16NormRet(CreateFoliageRotation(normal, rnd[rId++] * MATH_PI, type->normalAlign));
-                placement->scale = 1.0f + (type->params.sizeVariance * rnd[rId++] * 0.3f);
+                placement->rotation = PackQuaternionS16NormRet(CreateFoliageRotation(normal, cell[3] * MATH_PI, type->normalAlign));
+                placement->scale = 1.0f + (type->params.sizeVariance * cell[4] * 0.3f);
                 placement->typeIndex = foliageIndex;
+                // chunk column, group and cell: no height in it, so sculpting keeps harvested objects gone
+                u32 key = WangHash((u32)job->chunkMin.x * 73856093u ^ (u32)job->chunkMin.z * 83492791u);
+                key = WangHash(key ^ (((u32)group << 16u) | noiseIdx));
+                placement->key = key ? key : 1u;
             }
         }
     }
@@ -1333,14 +1340,6 @@ static void SetFolliageCollider(const FoliageType* type, u32 numEntityAdded, Ren
     if (meshHull) b3DestroyHull(meshHull); // the shape keeps its own copy
 }
 
-static u32 PlacementKey(int3 chunkMin, const tFoliagePlacement* placement)
-{
-    u32 hash = WangHash((u32)chunkMin.x * 73856093u ^ (u32)chunkMin.y * 19349663u ^ (u32)chunkMin.z * 83492791u);
-    hash = WangHash(hash ^ (u32)placement->localPos);
-    hash = WangHash(hash ^ (u32)(placement->localPos >> 32));
-    return hash ? hash : 1u;
-}
-
 // out: slot holding the key, or the empty slot where it belongs
 static u32 BrokenSlot(u32 key)
 {
@@ -1350,12 +1349,11 @@ static u32 BrokenSlot(u32 key)
     return slot;
 }
 
-static bool PlacementIsBroken(int3 chunkMin, const tFoliagePlacement* placement)
+static bool PlacementIsBroken(const tFoliagePlacement* placement)
 {
     if (gFoliage.numBroken == 0u || gFoliage.types[placement->typeIndex].harvestTarget == HarvestTarget_None)
         return false;
-    u32 key = PlacementKey(chunkMin, placement);
-    return gFoliage.broken[BrokenSlot(key)] == key;
+    return gFoliage.broken[BrokenSlot(placement->key)] == placement->key;
 }
 
 // out: chunk slot of the object rooted at sparseIdx, NULL when it isn't a live foliage object
@@ -1675,6 +1673,103 @@ void Foliage_SetBroken(const u32* keys, u32 count)
     }
 }
 
+//------------------------------------------------------------------------
+// objects follow the ground while it is sculpted
+
+#define T_SNAP_MAX 64u
+
+typedef struct FoliageSnap_ { tChunk* chunk; u32 slot; float3 at; f32 ground; } FoliageSnap;
+static FoliageSnap sSnaps[T_SNAP_MAX];
+static u32 sNumSnaps;
+
+// height of the surface the mesher makes at x, z: bilinear over its 1m lattice, searched down from just above y
+static bool LatticeGround(f32 x, f32 z, f32 y, f32* outY)
+{
+    f32 x0 = Floorf32(x), z0 = Floorf32(z), fx = x - x0, fz = z - z0;
+    s32 top = (s32)Floorf32(y) + 3;
+    f32 above = 0.0f;
+    for (s32 level = top; level > top - 10; level--)
+    {
+        f32 ly = (f32)level;
+        f32 d00 = Clampf32(TD_At(x0, ly, z0), -4.0f, 4.0f),        d01 = Clampf32(TD_At(x0, ly, z0 + 1.0f), -4.0f, 4.0f);
+        f32 d10 = Clampf32(TD_At(x0 + 1.0f, ly, z0), -4.0f, 4.0f), d11 = Clampf32(TD_At(x0 + 1.0f, ly, z0 + 1.0f), -4.0f, 4.0f);
+        f32 below = Lerpf32(Lerpf32(d00, d01, fz), Lerpf32(d10, d11, fz), fx);
+        if (below < 0.0f)
+        {
+            if (level == top) return false; // buried
+            *outY = ly + below / (below - above);
+            return true;
+        }
+        above = below;
+    }
+    return false;
+}
+
+// call before an edit: remembers the ground under every object the brush can reach
+void Foliage_SnapBegin(float3 center, f32 radius)
+{
+    sNumSnaps = 0u;
+    if (!sFoliageTypesLoaded) return;
+    const RenderSet* set = &gFoliage.scene.surfaceSet;
+    const f32 reach = radius + 1.0f, size = (f32)T_CHUNK_CELLS;
+    const u64* occupied = tGetOccupiedChunksBitset();
+    for (u32 word = 0; word < T_CHUNK_BITSET_WORDS; word++)
+    for (u64 bits = occupied[word]; bits; bits &= bits - 1u)
+    {
+        tChunk* chunk = tGetChunkByIndex(word * 64u + (u32)TrailingZeroCount64(bits));
+        if (!chunk || !chunk->foliageCount) continue;
+        // an object that snapped before may stand below or above its chunk
+        if ((f32)chunk->min.x > center.x + reach || (f32)chunk->min.x + size < center.x - reach ||
+            (f32)chunk->min.z > center.z + reach || (f32)chunk->min.z + size < center.z - reach ||
+            (f32)chunk->min.y > center.y + size  || (f32)chunk->min.y + size < center.y - size) continue;
+
+        for (u32 j = 0; j < chunk->foliageCount; j++)
+        {
+            const FoliageEntity* foliage = &chunk->foliageEntities[j];
+            const Entity* entity = &set->entities[set->sparseData[foliage->range.start].id];
+            float3 position = EntityGetPos(entity);
+            f32 dx = position.x - center.x, dz = position.z - center.z;
+            if (dx * dx + dz * dz > reach * reach) continue;
+            position.y += gFoliage.types[foliage->typeIndex].localBaseY * EntityGetScale(entity).x;
+            f32 ground;
+            if (!LatticeGround(position.x, position.z, position.y, &ground)) continue;
+            if (sNumSnaps == T_SNAP_MAX) { AX_WARN("too many objects under one brush"); return; }
+            sSnaps[sNumSnaps++] = (FoliageSnap){ chunk, j, position, ground };
+        }
+    }
+}
+
+// call after the edit: moves them and their colliders by as much as the ground moved
+void Foliage_SnapEnd(void)
+{
+    RenderSet* set = &gFoliage.scene.surfaceSet;
+    for (u32 i = 0; i < sNumSnaps; i++)
+    {
+        const FoliageSnap* snap = &sSnaps[i];
+        f32 ground;
+        if (!LatticeGround(snap->at.x, snap->at.z, snap->at.y, &ground)) continue;
+        f32 moved = ground - snap->ground;
+        if (Absf32(moved) < 0.001f) continue;
+
+        Range range = snap->chunk->foliageEntities[snap->slot].range;
+        for (u32 e = 0; e < range.count; e++)
+        {
+            Entity* entity = &set->entities[set->sparseData[range.start + e].id];
+            float3 position = EntityGetPos(entity);
+            EntitySetPositionV(entity, VecSetR(position.x, position.y + moved, position.z, 0.0f));
+        }
+        b3BodyId body = gFoliage.scene.physics.bodies[range.start];
+        if (B3_IS_NON_NULL(body))
+        {
+            b3Vec3 position = b3Body_GetPosition(body);
+            position.y += moved;
+            b3Body_SetTransform(body, position, b3Body_GetRotation(body));
+        }
+        gFoliage.scene.renderDataDirty = 1;
+    }
+    sNumSnaps = 0u;
+}
+
 // Runs once per batch, after all of its jobs are done.
 // Bulk-adds dirty placements via RenderSet_AddEntities per (type, render group).
 static void IntegrateFinishedFoliage(u32 scheduledCount)
@@ -1714,7 +1809,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
 
         for (u32 p = 0; p < job->count; p++)
         {
-            if (PlacementIsBroken(job->chunkMin, &job->placements[p])) continue;
+            if (PlacementIsBroken(&job->placements[p])) continue;
             FoliageType* type = &gFoliage.types[job->placements[p].typeIndex];
             totalEntityAdded += CountNumEntities(set, type->renderIdx, 1, primitiveCounts, false);
         }
@@ -1749,7 +1844,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
         for (u32 p = 0; p < job->count; p++)
         {
             const tFoliagePlacement* placement = &job->placements[p];
-            if (PlacementIsBroken(job->chunkMin, placement)) continue;
+            if (PlacementIsBroken(placement)) continue;
             FoliageType* type = &gFoliage.types[placement->typeIndex];
 
             float3 worldPos = F3Add(ToFloat3(job->chunkMin), Vec3Get(Unpack16x4Fixed(placement->localPos, (f32)T_CHUNK_CELLS)));
@@ -1769,7 +1864,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
             chunk->foliageEntities[chunk->foliageCount++] = (FoliageEntity){
                 (Range){ sparseCursor, numEntityAdded},
                 placement->typeIndex,
-                PlacementKey(job->chunkMin, placement)
+                placement->key
             };
 
             ProfilerBegin(CpuZone_FoliageCollider);

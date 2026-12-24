@@ -90,6 +90,7 @@ static void BenchInit(int argc, char* argv[])
         g_RenderSettings.renderScale     = 1.0f;
         g_RenderSettings.enableTimeOfDay = false;
         g_RenderSettings.enableWeather   = false;
+        SceneSettings_Freeze();
     }
 }
 

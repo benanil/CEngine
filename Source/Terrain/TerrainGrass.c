@@ -652,7 +652,8 @@ static void TerrainGrassDraw(TerrainGrassState* tg, SDL_GPUCommandBuffer* cmd, S
     SDL_BindGPUVertexBuffers(pass, 0, &instanceBinding, 1);
     // same order as the registers in Grass.hlsl, mobile has no local light shadows
     SDL_GPUTextureSamplerBinding vertexTextures[] = {
-        { .texture = g_WindowState.tex_shadow_color, .sampler = g_RenderState.shadowSampler },
+        // a map tile has no sun shadows, white reads as lit
+        { .texture = g_MapCapture ? g_RenderState.neutralWhite : g_WindowState.tex_shadow_color, .sampler = g_RenderState.shadowSampler },
         { .texture = g_RenderState.skyIrradiance,    .sampler = g_RenderState.skyEnvSampler },
 #ifndef IS_MOBILE
         { .texture = g_WindowState.tex_point_shadow_color, .sampler = g_RenderState.shadowSampler },
@@ -680,7 +681,7 @@ static void TerrainGrassDraw(TerrainGrassState* tg, SDL_GPUCommandBuffer* cmd, S
     vs.grassParams[0] = Clampf32(g_RenderSettings.grassDistance, 0.0f, TERRAIN_GRASS_MAX_DISTANCE);
     vs.grassParams[1] = GRASS_SCALE_MIN;
     vs.grassParams[2] = GRASS_SCALE_MAX;
-    vs.grassParams[3] = (f32)tgNumPushers;
+    vs.grassParams[3] = g_MapCapture ? 0.0f : (f32)tgNumPushers;
     MemCopy(vs.pushers, tgPushers, sizeof(tgPushers));
     SDL_PushGPUVertexUniformData(cmd, 0, &vs, sizeof(vs));
 
@@ -708,6 +709,27 @@ void tRenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
         TerrainGrassCreatePipeline(tg);
     }
     TerrainGrassDraw(tg, cmd, pass, tg->pipeline);
+}
+
+void TerrainGrass_DrawBuffers(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUBuffer* blades,
+                              SDL_GPUBuffer* chunks, SDL_GPUBuffer* draws, u32 drawCount)
+{
+    TerrainGrassState* tg = tgActive;
+    if (!tg || !tg->initialized || !drawCount || !tg->pipeline || !tg->grassLayers.handle) return;
+    if (tg->sampleCount != g_RenderState.sceneSampleCount)
+    {
+        SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, tg->pipeline);
+        SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, tg->depthPipeline);
+        TerrainGrassCreatePipeline(tg);
+    }
+    // the same draw with other buffers, the camera's blades stay as they are
+    SDL_GPUBuffer* savedBlades = tg->grassBuffer;
+    SDL_GPUBuffer* savedChunks = tg->chunkBuffer;
+    SDL_GPUBuffer* savedDraws  = tg->indirectBuffer;
+    u32 savedCount = tg->drawCount;
+    tg->grassBuffer = blades; tg->chunkBuffer = chunks; tg->indirectBuffer = draws; tg->drawCount = drawCount;
+    TerrainGrassDraw(tg, cmd, pass, tg->pipeline);
+    tg->grassBuffer = savedBlades; tg->chunkBuffer = savedChunks; tg->indirectBuffer = savedDraws; tg->drawCount = savedCount;
 }
 
 void tRenderGrassDepth(SDL_GPUCommandBuffer* cmd, const SDL_GPUColorTargetInfo* color, const SDL_GPUDepthStencilTargetInfo* depth)

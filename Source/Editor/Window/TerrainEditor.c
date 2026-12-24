@@ -435,30 +435,17 @@ static void TerrainStatsUI(void)
 static void TerrainDeletePopup(void)
 {
     if (!terrainUI.deleteConfirmOpen) return;
-    float2 center = { UIScreenW() * 0.5f - 220.0f, UIScreenH() * 0.5f - 85.0f };
-    if (!UIBeginWindow("Delete Terrain?", center, (float2){ 440.0f, 170.0f }, &terrainUI.deleteConfirmOpen, UIWindowFlags_NoResize)) return;
+    if (!UIBeginPopup("Delete Terrain?", (float2){ 440.0f, 170.0f }, &terrainUI.deleteConfirmOpen)) return;
 
-    CLAY_TEXT(CLAY_STRING("Delete the active terrain from the scene?"), CLAY_TEXT_CONFIG({
-        .fontSize = 15,
-        .textColor = UIGetClayColor(UIColor_Text)
-    }));
-    CLAY_TEXT(CLAY_STRING("Saved .terrain files are not removed."), CLAY_TEXT_CONFIG({
-        .fontSize = 13,
-        .textColor = UIGetClayColor(UIColor_SubText)
-    }));
-    CLAY(CLAY_ID("TerrainDeleteButtons"), {
-        .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(34.0f) }, .childGap = 10, .layoutDirection = CLAY_LEFT_TO_RIGHT }
-    }) {
-        if (UIButton("Delete", (Clay_Dimensions){ 96.0f, 30.0f }, false) || GetKeyPressed('\r'))
-        {
-            terrainUI.created = false;
-            terrainUI.editMode = false;
-            Terrain_DeleteWorld();
-            terrainUI.deleteConfirmOpen = false;
-        }
-        if (UIButton("Cancel", (Clay_Dimensions){ 96.0f, 30.0f }, false))
-            terrainUI.deleteConfirmOpen = false;
+    UIPopupText("Delete the active terrain from the scene?", "Saved .terrain files are not removed.");
+    UIPopupResult result = UIPopupButtons("Delete", NULL, "Cancel");
+    if (result == UIPopupResult_Confirm)
+    {
+        terrainUI.created = false;
+        terrainUI.editMode = false;
+        Terrain_DeleteWorld();
     }
+    if (result != UIPopupResult_None) terrainUI.deleteConfirmOpen = false;
     UIEndWindow();
 }
 

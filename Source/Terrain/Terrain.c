@@ -99,6 +99,14 @@ void TerrainInitMaterialTextures(void) {
                                                      "TerrainARM");
 }
 
+// digs still sinking. a dig is applied in DIG_STEPS parts so the ground and what stands on it go down smoothly
+#define DIG_MAX      8u
+#define DIG_STEPS    5u
+#define DIG_STEP_MS  45u
+
+typedef struct PendingDig_ { float3 center; f32 radius, step, softness; u32 left; u64 next; } PendingDig;
+static PendingDig sDigs[DIG_MAX];
+
 static void TerrainAuthoringDefaults(TerrainAuthoring* authoring) {
     MemSet(authoring, 0, sizeof(*authoring));
     for (u32 i = 0; i < T_LAYER_COUNT; i++)
@@ -128,6 +136,7 @@ void tInit(void)
 }
 
 void tDestroy(void) {
+    TerrainMap_Destroy();
     tMarchingDestroy(); // first, its build jobs still read the sculpt edits
     if (!tp.initialized) return;
     ReleaseTexture(&tp.albedoLayers);
@@ -172,6 +181,7 @@ void Terrain_CreateWorld(const TerrainGenParams* params) {
 
 void Terrain_DeleteWorld(void) {
     tp.enabled = false;
+    MemSet(sDigs, 0, sizeof(sDigs));
     TerrainEdit_Clear();
     Terrain_RestoreAllGrass();
     tInvalidateAll();
@@ -185,14 +195,54 @@ void Terrain_SetBrushCursor(float3 position, f32 radius, bool active) {
 void Terrain_SculptSphere(float3 center, f32 radius, f32 strength, f32 softness) {
     if (!tGetEnabled()) return;
     float3 mn, mx;
+    Foliage_SnapBegin(center, radius);
     TerrainEdit_SculptSphere(center, radius, strength, softness, &mn, &mx);
+    Foliage_SnapEnd();
     tInvalidateRegion(mn, mx);
+}
+
+static void ApplyDigStep(PendingDig* dig)
+{
+    dig->left--;
+    Terrain_SculptSphere(dig->center, dig->radius, -dig->step, dig->softness);
+}
+
+// everything that is still sinking, for a save
+static void FlushDigs(void)
+{
+    for (u32 i = 0; i < DIG_MAX; i++)
+        while (sDigs[i].left) ApplyDigStep(&sDigs[i]);
+}
+
+void Terrain_Dig(float3 center, f32 radius, f32 depth, f32 softness)
+{
+    if (!tGetEnabled()) return;
+    PendingDig* dig = &sDigs[0];
+    for (u32 i = 1; i < DIG_MAX; i++)
+        if (sDigs[i].left < dig->left) dig = &sDigs[i];
+    while (dig->left) ApplyDigStep(dig); // all slots busy
+    *dig = (PendingDig){ center, radius, depth / (f32)DIG_STEPS, softness, DIG_STEPS, 0u };
+    ApplyDigStep(dig);
+    dig->next = SDL_GetTicks() + DIG_STEP_MS;
+}
+
+void Terrain_UpdateDigs(void)
+{
+    u64 now = SDL_GetTicks();
+    for (u32 i = 0; i < DIG_MAX; i++)
+    {
+        if (!sDigs[i].left || now < sDigs[i].next) continue;
+        ApplyDigStep(&sDigs[i]);
+        sDigs[i].next = now + DIG_STEP_MS;
+    }
 }
 
 void Terrain_Flatten(float3 center, f32 radius, f32 height, f32 strength, f32 softness) {
     if (!tGetEnabled()) return;
     float3 mn, mx;
+    Foliage_SnapBegin(center, radius);
     TerrainEdit_Flatten(center, radius, height, strength, softness, &mn, &mx);
+    Foliage_SnapEnd();
     tInvalidateRegion(mn, mx);
 }
 
@@ -267,6 +317,7 @@ u32 Terrain_NumEditedRegions(void) {
 }
 
 bool Terrain_SaveEditChunks(const char* path) {
+    FlushDigs();
     return tp.initialized && TerrainEdit_SaveChunks(path);
 }
 
@@ -275,15 +326,18 @@ u64 Terrain_EditsBound(void) {
 }
 
 u64 Terrain_SerializeEdits(void* dst, u64 capacity) {
+    FlushDigs();
     return TerrainEdit_Serialize(dst, capacity);
 }
 
 bool Terrain_DeserializeEdits(const void* data, u64 size) {
     if (!tp.initialized) tInit();
+    MemSet(sDigs, 0, sizeof(sDigs));
     return TerrainEdit_Deserialize(data, size);
 }
 
 void Terrain_ClearEdits(void) {
+    MemSet(sDigs, 0, sizeof(sDigs));
     TerrainEdit_Clear();
 }
 

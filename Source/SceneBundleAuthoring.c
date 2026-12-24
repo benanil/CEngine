@@ -52,7 +52,7 @@ static void WritePNGChunk(void* context, void* data, int size)
     AFileWrite(data, (u64)size, *(AFile*)context, 1);
 }
 
-static bool SavePNG(const char* path, const void* rgba8Pixels, u32 width, u32 height)
+bool SavePNG(const char* path, const void* rgba8Pixels, u32 width, u32 height)
 {
     AFile file = AFileOpen(path, AOpenFlag_WriteBinary);
     if (!AFileExist(file)) return false;
@@ -241,9 +241,9 @@ void SceneBundle_SetMaterial(SceneBundle* bundle, u32 material)
             bundle->meshes[m].primitives[p].material = (u16)material;
 }
 
-s32 RuntimeBundleImages_Load(SceneBundle* bundle, Texture* staging)
+void RuntimeBundleImages_Bake(SceneBundle* bundle)
 {
-    if (bundle->numImages <= 0) return 1;
+    if (bundle->numImages <= 0) return;
 
     // per image cache shared by every runtime bundle, one bake at a time so two bundles
     // never compress the same source concurrently. entries land via rename, loads need no lock
@@ -251,5 +251,11 @@ s32 RuntimeBundleImages_Load(SceneBundle* bundle, Texture* staging)
     SDL_LockMutex(mutex);
     BakeSharedBasisImages(bundle, RUNTIME_BASIS_DIR);
     SDL_UnlockMutex(mutex);
+}
+
+s32 RuntimeBundleImages_Load(SceneBundle* bundle, Texture* staging)
+{
+    if (bundle->numImages <= 0) return 1;
+    RuntimeBundleImages_Bake(bundle);
     return LoadSharedBasisImages(bundle, RUNTIME_BASIS_DIR, staging) == 1;
 }

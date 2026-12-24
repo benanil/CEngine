@@ -1276,6 +1276,7 @@ void Render(void)
             RenderReflectionProbeCaptures(&passCmd, shadowCascades);
         }
 #endif
+        TerrainMap_Render(); // same place as the probes, the main cull rewrites the draw buffers after it
         // Only enable the Hi-Z occlusion test when the Hi-Z pair is valid: hiZViewProj is the
         // matrix the depth pyramid was rendered with (last frame). With occlusion off, hiZViewProj
         // falls back to the *current* viewProj, which would not match last frame's depth texture and

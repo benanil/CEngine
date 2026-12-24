@@ -17,7 +17,8 @@ enum UIWindowFlags_
     UIWindowFlags_FixedElementStart = 1u << 2,
     UIWindowFlags_NoTabBar          = 1u << 3,
     UIWindowFlags_RightClickable    = 1u << 4,
-    UIWindowFlags_NoClose           = 1u << 5
+    UIWindowFlags_NoClose           = 1u << 5,
+    UIWindowFlags_OpenByCaller      = 1u << 6  // made on demand: the saved layout restores its rect, not whether it is open
 };
 typedef u32 UIWindowFlags;
 
@@ -47,6 +48,7 @@ typedef struct UIWindow_
     bool isCollapsed;
     bool isFocused;
     bool tabActive; // the group member currently shown
+    bool openLast;  // false after being closed, the next build raises the window
     char tabTitle[24];
 } UIWindow;
 
@@ -57,6 +59,16 @@ void UIWindowEndFrame(void);
 // dragging and the resize remap all keep windows inside the remaining work area.
 // persists across frames, call once or whenever the reserved height changes
 void UIWindowSetTopInset(f32 inset);
+
+// call after turning several closed windows back on: they return at their old depth instead of
+// each being raised like a newly opened one
+void UIWindowKeepDepthOnReopen(void);
+
+// status panel at the bottom right: running tasks and short messages. report every frame
+// while a task runs, progress01 < 0 when the amount of work is unknown
+void UIStatusTask(const char* label, f32 progress01);
+void UIStatusMessage(const char* text, f32 seconds);
+void UIStatusDraw(void); // once per frame, after the windows
 
 // window layout persistence. the file is line separated text, one "window <hash>" line
 // per window followed by tab indented properties (rect, depth, collapsed, open, tabgroup,
@@ -71,6 +83,24 @@ bool UIWindowConsumeLayoutChanged(void);
 bool UIBeginWindowId(Clay_ElementId id, const char* title, float2 position, float2 scale, bool* open, u32 flags);
 bool UIBeginWindow(const char* title, float2 position, float2 scale, bool* open, u32 flags);
 void UIEndWindow(void);
+
+// popups: centered, fixed size windows closed by escape. when UIBeginPopup returns true,
+// draw the content, end with UIPopupButtons and then UIEndWindow
+typedef enum UIPopupResult_
+{
+    UIPopupResult_None,
+    UIPopupResult_Confirm, // confirm button or enter
+    UIPopupResult_Alt,     // optional middle button
+    UIPopupResult_Cancel   // cancel button or escape
+} UIPopupResult;
+
+bool UIBeginPopup(const char* title, float2 size, bool* open);
+// detail may be NULL. strings must stay alive until UIEndLayout
+void UIPopupText(const char* message, const char* detail);
+// single line "Name:" input, one per popup
+void UIPopupNameInput(char* buffer, u32 capacity);
+// altLabel may be NULL. enter and escape only work while the popup is the active window
+UIPopupResult UIPopupButtons(const char* confirmLabel, const char* altLabel, const char* cancelLabel);
 bool UIAnyWindowHovered(void);
 bool UIPointOverUI(float2 windowPoint); // touch hit test in window coordinates
 // ui that is not a window (gameplay hud and screens) reports its rect every frame, in ui units, so
@@ -81,6 +111,9 @@ UIWindow* UIGetWindow(Clay_ElementId id);
 
 // true when point hits this window and no other window covers it there
 bool UIWindowPointVisible(Clay_ElementId id, float2 point);
+
+// inside a window: the pointer is over it and no other window covers it there
+bool UICurrentWindowPointerVisible(void);
 
 // pixel height left for elementId inside the window content, measured from last
 // frame's layout. reserveBelow keeps space for elements drawn after it.

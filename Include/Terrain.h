@@ -182,6 +182,10 @@ void Terrain_DeleteWorld(void);
 // into the terrain's sibling .chunks file
 void Terrain_SetBrushCursor(float3 position, f32 radius, bool active);
 void Terrain_SculptSphere(float3 center, f32 radius, f32 strength, f32 softness);
+// a sculpt downwards by depth meters that sinks over a fraction of a second (the first part applies at once).
+// foliage and grass follow the ground
+void Terrain_Dig(float3 center, f32 radius, f32 depth, f32 softness);
+void Terrain_UpdateDigs(void); // tUpdate calls it
 // levels the ground inside radius toward the world height, strength 0..1 of the gap per call
 void Terrain_Flatten(float3 center, f32 radius, f32 height, f32 strength, f32 softness);
 // paint accumulates pressure into the voxels' two-slot blend weight, strength is
@@ -325,6 +329,47 @@ typedef struct TerrainGrassPatch_ { float3 center; f32 radius, soft; } TerrainGr
 #define TERRAIN_GRASS_MAX_PATCHES 128u
 u32  Terrain_GetGrassPatches(TerrainGrassPatch* out, u32 capacity);
 void Terrain_SetGrassPatches(const TerrainGrassPatch* patches, u32 count);
+
+// world map tiles (TerrainMap.c): TERRAIN_MAP_CHUNKS^2 chunk columns seen from above, RGBA8, +x right, +z down,
+// alpha 0 where there is no ground. tile x, z covers [x, x + 1] * TERRAIN_MAP_METERS
+#define TERRAIN_MAP_CHUNKS 4
+#define TERRAIN_MAP_METERS 64.0f
+#define TERRAIN_MAP_PIXELS 128u
+typedef enum TerrainMapResult_
+{
+    TerrainMapResult_None, TerrainMapResult_Pending, TerrainMapResult_Ready
+} TerrainMapResult;
+
+// 0 while the tile's chunks are not all built (or are too far), else a value that changes when a mesh changes
+u32  Terrain_MapSignature(s32 tileX, s32 tileZ);
+// asks the renderer for a tile (the real scene through an orthographic camera, drawn in the next Render), one at a
+// time. false when busy or not ready
+bool Terrain_MapCapture(s32 tileX, s32 tileZ);
+// Ready once: rgba receives TERRAIN_MAP_PIXELS^2 pixels, alpha is the height of the highest thing under the pixel:
+// TERRAIN_MAP_HEIGHT_MIN + (alpha - 1) * TERRAIN_MAP_HEIGHT_STEP, 0 where there is nothing
+TerrainMapResult Terrain_MapCaptureResult(u32* rgba);
+
+#define TERRAIN_MAP_HEIGHT_MIN  (-16.0f)
+#define TERRAIN_MAP_HEIGHT_STEP 0.75f
+#define TERRAIN_MAP_LOOKUP      128u // tiles per side of the lookup texture of a view
+
+// the map as shown (Shaders/TerrainMap.hlsl): hillshade and shadows from the heights, fog clouds where no tile is.
+// atlas: tiles of TERRAIN_MAP_PIXELS, atlasTiles a side, alpha is the height. lookup: one RGBA8 texel a tile from
+// lookupX, lookupZ, r + g * 256 the slot in the atlas, a 255 where the tile exists
+typedef struct TerrainMapView_
+{
+    SDL_GPUTexture* atlas;
+    SDL_GPUTexture* lookup;
+    u32 atlasTiles, tilePixels; // tiles a side, pixels a side of one
+    s32 lookupX, lookupZ;
+    f32 centerX, centerZ; // world position in the middle of the target
+    f32 metersPerPixel;
+    f32 time;             // seconds, the clouds drift
+    u32 width, height;    // of the target
+} TerrainMapView;
+
+// draws the view into an RGBA8 color target, in its own command buffer
+void Terrain_MapCompose(const TerrainMapView* view, SDL_GPUTexture* target);
 
 #define TERRAIN_GRASS_MAX_DISTANCE 200.0f // more needs more grass slots
 

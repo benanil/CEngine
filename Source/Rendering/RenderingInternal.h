@@ -128,6 +128,7 @@ typedef enum GraphicsPipeline_
     Pipeline_TerrainTriangleWire, // NULL when line fill is unsupported
     Pipeline_TerrainTriangleDepth,
     Pipeline_TerrainTriangleShadow,
+    Pipeline_TerrainMap, // world map tiles, TerrainMap.c
     Pipeline_Count
 } GraphicsPipeline;
 
@@ -208,6 +209,14 @@ typedef struct ReflectionProbeUniform_
     ReflectionProbeGPU probes[MAX_REFLECTION_PROBES];
 } ReflectionProbeUniform;
 void GetReflectionProbeUniform(ReflectionProbeUniform* out);
+// TerrainMap.c. true while a world map tile renders (g_ReflectionProbeCapture is set too): no shadow maps or skinned
+// objects, a fixed noon sun and flat ambient so tiles look the same at any time of day, everything in lod 0
+extern bool g_MapCapture;
+// draws the requested tile, after the shadow maps and before the main camera's cull
+void TerrainMap_Render(void);
+void TerrainMap_RenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass); // inside its forward pass
+extern TerrainChunkDraw g_TerrainChunkDraws[];
+extern u32              g_NumTerrainChunkDraws;
 // renders one cube face of the next out of date probe, after the shadow maps and the sky environment
 // and before the main camera's cull (it reuses the draw buffers)
 void RenderReflectionProbeCaptures(SDL_GPUCommandBuffer** cmdInOut, ShadowCascadeData shadowCascades);

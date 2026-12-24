@@ -32,6 +32,8 @@ extern char sceneSaveName[128];
 extern char sceneDeletePath[512];
 
 struct Scene_* EditorNewScene(void);
+// tells the user an object hit ENTITY_MAX_SCALE, safe to call every frame of a drag
+void EditorWarnMaxScale(void);
 struct Camera_;
 // implemented in SceneEditor.c
 void DrawSceneWindow(bool* open);
@@ -80,6 +82,7 @@ typedef struct EditorSettings_
     bool ShowLightIcons; // scene view icons of the local lights, also what picks them
     bool ShowProbeIcons; // scene view icons of the reflection probes
     bool PlayAnimations; // skinned entities play their clip in the editor, off holds the pose they have
+    u32 DpiPercent;      // editor ui size on top of the display scale
     char LastScene[512];
 } EditorSettings;
 
@@ -167,6 +170,10 @@ void SceneInspectorUI(struct Scene_* scene);
 
 void SceneLightsUI(struct Scene_* scene);
 void SceneProbesUI(struct Scene_* scene); // Lights.c
+void SceneMaterialUI(struct Scene_* scene); // MaterialInspector.c
+// the material window, the texture picker and materials dropped on objects. every frame, after the windows
+void MaterialEditorUpdate(void);
+void MaterialWindowOpen(const char* path); // of a .mat file
 
 void SceneEventDeleteBundle(void* unused);
 void SceneEventDuplicateBundle(void* unused);

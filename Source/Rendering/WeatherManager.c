@@ -39,6 +39,7 @@ float3 GetSkySunDirection(void)
 
 float3 GetRenderSunDirection(void)
 {
+    if (g_MapCapture) return (float3){ -0.45f, 0.78f, -0.43f }; // high in the north west
     float3 direction = GetSkySunDirection();
     // the moon sits opposite the sun, it takes over lighting and shadows once the sun is down
     if (g_RenderSettings.enableTimeOfDay && direction.y < 0.0f)
@@ -79,6 +80,11 @@ static f32 GetWeatherTransmittance(void)
 
 void GetRenderSunLight(f32 outColor[4])
 {
+    if (g_MapCapture)
+    {
+        outColor[0] = outColor[1] = outColor[2] = outColor[3] = 1.0f;
+        return;
+    }
     f32 elevation = GetSkySunDirection().y;
     bool moon = g_RenderSettings.enableTimeOfDay && elevation < 0.0f;
     // fades to zero at the horizon, so the sun / moon direction swap is invisible

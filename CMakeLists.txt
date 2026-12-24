@@ -218,6 +218,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/SceneBundleAuthoring.c
     Source/SelfTest.c
     Source/SceneSerializer.c
+    Source/Material.c
     Source/DemoScene.c
     Source/DDSTexture.c
     Source/Physics.c
@@ -230,6 +231,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Audio/AudioClip.c
 
     Source/Terrain/Terrain.c
+    Source/Terrain/TerrainMap.c
     Source/Terrain/TerrainMaterial.c
     Source/Terrain/TerrainFoliage.c
     Source/Terrain/TerrainGrass.c
@@ -258,6 +260,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/UI/UIRenderer.c
     Source/UI/UIText.c
     Source/UI/UIWindow.c
+    Source/UI/DragDrop.c
     Source/UI/TouchControls.c
     Source/UI/IconAtlas.c
 
@@ -297,6 +300,8 @@ else()
         Source/Editor/EditorGizmo.c
         Source/Editor/Lights.c
         Source/Editor/Inspector.c
+        Source/Editor/MaterialInspector.c
+        Source/Editor/MaterialPreview.c
         Source/Editor/SceneTree.c
         Source/Editor/ImportDetail.c
         Source/Editor/Window/TexturesWindow.c

@@ -10,6 +10,7 @@
 #include "Include/FileSystem.h"
 #include "Include/Rendering.h"
 #include "Include/SceneSerializer.h"
+#include "Include/Material.h"
 #include "Include/Terrain.h"
 #include "Include/Random.h"
 #include "Include/Algorithm.h"
@@ -150,6 +151,7 @@ void Scene_Destroy(Scene* scene)
     if (scene->lights)        DeAllocTLSF(scene->lights);
     if (scene->materialSlots) DeAllocTLSF(scene->materialSlots);
     if (scene->usedBundleBits)   DeAllocTLSF(scene->usedBundleBits);
+    if (scene->materialOverrides) DeAllocTLSF(scene->materialOverrides);
 
     if (scene == &g_SceneManager.OwnedActiveScene)
     {
@@ -168,6 +170,7 @@ Scene* Scene_NewActive(void)
         Scene_Destroy(&g_SceneManager.OwnedActiveScene);
     }
     Scene_Init(&g_SceneManager.OwnedActiveScene);
+    SceneSettings_Reset(&g_SceneManager.OwnedActiveScene);
     g_SceneManager.OwnedActiveSceneInit = true;
     g_SceneManager.ActiveScenePath[0] = '\0';
     Scene_MakeActive(&g_SceneManager.OwnedActiveScene);
@@ -543,6 +546,7 @@ u32 Scene_RemoveBundle(Scene* scene, u32 bundleIdx)
     u32 removedRenderIdx = ref->renderIdx;
 
     u32 removedEntities = RenderSet_RemoveSceneBundle(set, removedRenderIdx);
+    Scene_DropMaterials(scene, ref->materialOffset, (u32)ref->bundle->numMaterials);
     TextureSystem_RemoveBundle(&scene->textureSystem, ref->bundle, ref->materialOffset);
     BitsetSetRange(scene->materialSlots, ref->materialOffset, (u32)ref->bundle->numMaterials, false);
     Scene_UpdateMaterialWatermark(scene);
@@ -584,6 +588,7 @@ s32 Scene_RepackTextures(Scene* scene)
         if (!appended)
             return 0;
     }
+    Scene_ReapplyMaterials(scene);
     return 1;
 }
 
