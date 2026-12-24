@@ -15,6 +15,7 @@ void EditorConsoleInit(void)                 {}
 void EditorSceneStartup(void)                {}
 void EditorSceneHotkeys(void)                {}
 void EditorGizmoSubmitLines(void)            {}
+bool EditorPlayAnimations(void)              { return true; } // asked when no gameplay is running
 
 // gameplay debug drawing compiles to nothing
 void GizmoSetLineWidth(f32 width)                                      { (void)width; }

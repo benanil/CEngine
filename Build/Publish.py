@@ -110,26 +110,12 @@ def CopyRuntime(exeDir: Path, dest: Path, skip=()) -> None:
         shutil.copy2(item, dest / item.name)
 
 
-def BundleVcRuntime(dest: Path) -> None:
-    """the exe links the dynamic MSVC runtime. app-local copies (allowed by the redistributable license) so a
-    player without the Visual C++ Redistributable (https://aka.ms/vs/17/release/vc_redist.x64.exe) can still start it"""
-    if platform.system() != "Windows":
-        return
-    system = Path("C:/Windows/System32")
-    for name in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"):
-        if (system / name).exists():
-            shutil.copy2(system / name, dest / name)
-        else:
-            print("[Publish] warning: {} not found, players need https://aka.ms/vs/17/release/vc_redist.x64.exe".format(name))
-
-
 def GameWindows(out: Path) -> Path:
     dest = out / "Game-Windows"
     Run([sys.executable, "Shaders/CompileShaders.py"])
     exeDir = WindowsBuild(ROOT / "Build" / "Game", ["-DCENGINE_GAME=ON", "-DCENGINE_BAKE_ASSETS=ON", "-DCENGINE_HOT_RELOAD=OFF"])
     FreshFolder(dest)
     CopyRuntime(exeDir, dest)
-    BundleVcRuntime(dest)
     (dest / "Shaders").mkdir()
     shutil.copy2(ROOT / "Shaders" / "shaders.spv.pack", dest / "Shaders" / "shaders.spv.pack")
     StageManifest(dest)

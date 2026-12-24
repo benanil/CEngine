@@ -13,6 +13,13 @@ set(CMAKE_MSVC_PARALLEL_COMPILE OFF)
 # Declare the project
 project(CEngine)
 
+option(CENGINE_GAME "Game build without the editor" OFF)
+# the shipped game runs on a PC without the Visual C++ Redistributable: the runtime is linked into the exe and into
+# every library built here (set before add_subdirectory). not for the editor, it shares its heap with Gameplay.dll
+if(CENGINE_GAME)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 option(CENGINE_TESTS "Build unit tests only" OFF)
 
 if(CENGINE_TESTS)
@@ -111,7 +118,7 @@ else()
     add_executable(${EXECUTABLE_NAME})
 endif()
 
-if(NOT EMSCRIPTEN AND NOT ANDROID)
+if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT CENGINE_GAME)
     find_package(OpenMP)
 endif()
 if (OPENMP_FOUND)
@@ -285,7 +292,6 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
 # CENGINE_GAME (defines GAME_BUILD): the shipped game. no editor windows, gizmos, importers or tab bar, Source/GameShell.c
 # stands in for them and opens CENGINE_GAME_SCENE. what the game loads is the Web/assets.txt manifest, baked by the
 # desktop engine. Build/Publish.py (or the editor Publish window) builds it for every platform
-option(CENGINE_GAME "Game build without the editor" OFF)
 set(CENGINE_GAME_SCENE "Assets/Scenes/Terrain.scene" CACHE STRING "scene the game build opens")
 if(CENGINE_GAME)
     target_sources(${EXECUTABLE_NAME} PRIVATE Source/GameShell.c)
