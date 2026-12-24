@@ -6,8 +6,7 @@
 // copies belong to audio, the physics world is never queried, so rays never wait for the physics step.
 //
 // threads, nobody waits on the slow steam work:
-//   physics (any thread)  OnPhysicsGeometry copies new geometry and queues body ops under geoLock. no steam calls,
-//                         microseconds per event
+//   physics (any thread)  OnPhysicsGeometry queues body ops under geoLock. no steam calls, microseconds per event
 //   acoustic thread       owns the tree: applies the body ops in time sliced batches under editLock, runs
 //                         reflections (steam's workers only read the tree)
 //   game thread           occlusion (iplSimulatorRunDirect) under a try lock of editLock: while the acoustic
@@ -43,7 +42,7 @@
 enum GeoOpType_ { GeoOp_Add, GeoOp_Remove, GeoOp_Clear };
 enum GeoShapeType_ { GeoShape_Mesh, GeoShape_Hull, GeoShape_Box, GeoShape_Sphere, GeoShape_Capsule };
 
-// our copy of a b3MeshData or b3HullData, both are single relocatable blocks
+// physics' b3MeshData shared as is (immutable, ours to destroy once released), or our copy of a b3HullData
 typedef struct GeoMesh_
 {
     u64   key;                  // meshMap key while live
@@ -51,7 +50,8 @@ typedef struct GeoMesh_
     u32   refs;                 // body ops and instances using it
     u32   triangleCount;
     bool  used;
-    bool  live;                 // in meshMap: physics mesh not freed yet, or a hull
+    bool  live;                 // in meshMap: physics mesh not released yet, or a hull
+    bool  released;             // physics handed the mesh over, destroyed with its last instance
     bool  transient;            // hull, released with its last instance
 } GeoMesh;
 
@@ -220,17 +220,8 @@ static u64 HullKey(u64 hash)
     return k | 1ull;
 }
 
-// physics freed the mesh: forget the address now, a new mesh may reuse it. our copy lives on with its instances
-static void ForgetMeshKey(const void* key)
-{
-    u32 index = MapFind(&gSteam.meshMap, MeshKey(key));
-    if (index == UINT32_MAX) return;
-    HMErase(&gSteam.meshMap, MeshKey(key));
-    gSteam.meshes[index].live = false;
-    gSteam.orphans = true;
-}
-
-// out: mesh index with one reference taken, UINT32_MAX on failure. data is only valid during the physics callback
+// out: mesh index with one reference taken, UINT32_MAX on failure. hull data is only valid during the physics
+// callback and gets copied, a mesh is read in place
 static u32 AcquireData(u64 key, const void* data, s32 byteCount, u32 triangleCount, bool transient)
 {
     u32 index = MapFind(&gSteam.meshMap, key);
@@ -240,8 +231,12 @@ static u32 AcquireData(u64 key, const void* data, s32 byteCount, u32 triangleCou
 
     index = gSteam.freeMeshes[--gSteam.numFreeMeshes];
     GeoMesh* m = &gSteam.meshes[index];
-    m->data = AllocTLSFArray(u8, byteCount);
-    MemCopy(m->data, data, (u32)byteCount);
+    m->data = (void*)data;
+    if (transient)
+    {
+        m->data = AllocTLSFArray(u8, byteCount);
+        MemCopy(m->data, data, (u32)byteCount);
+    }
     m->key           = key;
     m->refs          = 1u;
     m->triangleCount = triangleCount;
@@ -346,7 +341,7 @@ static void WorldBounds(const GeoShape* s, b3AABB local, float3* outMin, float3*
 }
 
 // physics meshes stay cached while physics keeps them (bodies are often recreated with the same mesh),
-// hulls and freed meshes go away with their last reference
+// hulls and released meshes go away with their last reference
 static bool MeshUnused(const GeoMesh* m)
 {
     return m->used && m->refs == 0 && (m->transient || !m->live);
@@ -357,11 +352,23 @@ static void FreeMesh(u32 index)
 {
     GeoMesh* m = &gSteam.meshes[index];
     if (m->live) HMErase(&gSteam.meshMap, m->key);
-    DeAllocTLSF(m->data);
+    if (m->transient)     DeAllocTLSF(m->data);
+    else if (m->released) b3DestroyMesh((b3MeshData*)m->data);
     gSteam.numTriangles -= m->triangleCount;
     gSteam.numMeshes--;
     MemsetZero(m, sizeof(GeoMesh));
     gSteam.freeMeshes[gSteam.numFreeMeshes++] = index;
+}
+
+// geoLock held. physics is done with the mesh: forget the address and destroy it now, or with its last instance
+static void TakeMesh(const b3MeshData* mesh)
+{
+    u32 index = MapFind(&gSteam.meshMap, MeshKey(mesh));
+    if (index == UINT32_MAX) { b3DestroyMesh((b3MeshData*)mesh); return; } // never mirrored
+    HMErase(&gSteam.meshMap, MeshKey(mesh));
+    gSteam.meshes[index].live = false;
+    gSteam.meshes[index].released = true;
+    if (MeshUnused(&gSteam.meshes[index])) FreeMesh(index);
 }
 
 // physics thread, the queued op that held the reference was replaced or dropped
@@ -407,7 +414,7 @@ static void OnPhysicsGeometry(PhysicsGeometryEvent event, const PhysicsGeometry*
 {
     (void)user;
     SDL_LockMutex(gSteam.geoLock);
-    gSteam.structural |= event != PhysicsGeometry_Move && event != PhysicsGeometry_MeshFreed;
+    gSteam.structural |= event != PhysicsGeometry_Move && event != PhysicsGeometry_MeshReleased;
     switch (event)
     {
         case PhysicsGeometry_Add:
@@ -427,8 +434,8 @@ static void OnPhysicsGeometry(PhysicsGeometryEvent event, const PhysicsGeometry*
         case PhysicsGeometry_Remove:
             PushOp(&(GeoOp){ .type = GeoOp_Remove, .body = g->body });
             break;
-        case PhysicsGeometry_MeshFreed:
-            ForgetMeshKey(g->mesh); // our copy is released with its last instance
+        case PhysicsGeometry_MeshReleased:
+            TakeMesh(g->mesh);
             break;
         case PhysicsGeometry_Clear:
             PushOp(&(GeoOp){ .type = GeoOp_Clear });
@@ -600,15 +607,6 @@ static void ApplyOp(const GeoOp* op)
         {
             // dense arrays of the map: walk the live instances without scanning every slot
             while (HMSize(&gSteam.bodyMap)) RemoveInstance(((const u32*)gSteam.bodyMap.values)[0]);
-            // every mesh is forgotten, ops queued after the clear keep theirs alive by reference
-            SDL_LockMutex(gSteam.geoLock);
-            HMClear(&gSteam.meshMap);
-            for (u32 k = 0; k < GEO_MAX_MESHES; k++)
-            {
-                gSteam.meshes[k].live = false;
-                if (MeshUnused(&gSteam.meshes[k])) FreeMesh(k);
-            }
-            SDL_UnlockMutex(gSteam.geoLock);
             break;
         }
     }
@@ -647,7 +645,7 @@ static void GeometryStep(bool force)
         HMClear(&gSteam.pendingMap);
         if (gSteam.droppedOps) AX_WARN("audio geometry op queue full, %u changes dropped", gSteam.droppedOps);
         gSteam.droppedOps = 0;
-        if (gSteam.orphans) // meshes whose last reference went away outside ReleaseMesh (freed by physics, dropped ops)
+        if (gSteam.orphans) // meshes whose last reference went away outside ReleaseMesh (dropped ops)
         {
             for (u32 k = 0; k < GEO_MAX_MESHES; k++)
                 if (MeshUnused(&gSteam.meshes[k])) FreeMesh(k);

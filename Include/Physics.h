@@ -147,7 +147,8 @@ enum PhysicsGeometryEvent_
     PhysicsGeometry_Add,       // new body or its shape changed, replaces an existing entry of the body
     PhysicsGeometry_Remove,    // body destroyed, disabled, or no longer mirrored (see above)
     PhysicsGeometry_Move,      // transform or scale changed
-    PhysicsGeometry_MeshFreed, // mesh data is about to be destroyed, every body using it was removed before
+    PhysicsGeometry_MeshReleased, // physics is done with the mesh, every body using it was removed or replaced before.
+                               // the listener owns it now and calls b3DestroyMesh once nothing reads it
     PhysicsGeometry_Clear      // world destroyed
 };
 typedef u32 PhysicsGeometryEvent;
@@ -156,7 +157,7 @@ typedef struct PhysicsGeometry_
 {
     u64    body;                   // b3StoreBodyId
     u32    shapeType;              // b3_meshShape, b3_hullShape, b3_sphereShape, b3_capsuleShape
-    const struct b3MeshData* mesh; // mesh shapes (Add/Move), MeshFreed
+    const struct b3MeshData* mesh; // mesh shapes (Add/Move, immutable, valid until released), MeshReleased
     const struct b3HullData* hull; // hull shapes, only valid during the callback
     b3Sphere  sphere;              // body local
     b3Capsule capsule;             // body local
