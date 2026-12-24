@@ -66,37 +66,151 @@ const char* const tMetallicRoughnessPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/ground047_arm_1k.png"
 };
 
+// the images of the layers and the baked files made from them: the shipped ones for the default set,
+// else files named after the set
+typedef struct LayerSet_
+{
+    char paths[3][T_LAYER_COUNT][256];
+    const char* albedo[T_LAYER_COUNT];
+    const char* normal[T_LAYER_COUNT];
+    const char* arm[T_LAYER_COUNT];
+    char files[3][2][128]; // albedo, normal, arm: desktop, mobile
+    u64 key;               // 0 for the default set
+} LayerSet;
+
+static u64 sLoadedLayers; // key of the set in the textures
+
+static void GatherLayers(LayerSet* set)
+{
+    const char* const* defaults[3] = { tAlbedoPaths, tNormalPaths, tMetallicRoughnessPaths };
+    u64 hash = 14695981039346656037ull;
+    bool custom = false;
+    for (u32 kind = 0; kind < 3u; kind++)
+    {
+        for (u32 i = 0; i < T_LAYER_COUNT; i++)
+        {
+            const TerrainLayerDesc* layer = &tp.authoring.layers[i];
+            const char* path = kind == 0u ? layer->albedo : kind == 1u ? layer->normal : layer->metallicRoughness;
+            if (!path[0] || !FileExist(path)) path = defaults[kind][i];
+            custom |= SDL_strcmp(path, defaults[kind][i]) != 0;
+            StringCopy(path, set->paths[kind][i], sizeof(set->paths[kind][i]));
+            for (const char* c = path; *c; c++) hash = (hash ^ (u64)(unsigned char)*c) * 1099511628211ull;
+            hash *= 1099511628211ull;
+        }
+    }
+    for (u32 i = 0; i < T_LAYER_COUNT; i++)
+    {
+        set->albedo[i] = set->paths[0][i];
+        set->normal[i] = set->paths[1][i];
+        set->arm[i]    = set->paths[2][i];
+    }
+    set->key = custom ? hash | 1u : 0u;
+
+    static const char* const names[3] = { "albedo", "normal", "arm" };
+    static const char* const shipped[3][2] = {
+        { T_ALBEDO_BASIS, T_ALBEDO_BASIS_MOBILE }, { T_NORMAL_BASIS, T_NORMAL_BASIS_MOBILE }, { T_ARM_BASIS, T_ARM_BASIS_MOBILE }
+    };
+    for (u32 kind = 0; kind < 3u; kind++)
+    for (u32 mobile = 0; mobile < 2u; mobile++)
+    {
+        if (!custom) StringCopy(shipped[kind][mobile], set->files[kind][mobile], sizeof(set->files[kind][mobile]));
+        else SDL_snprintf(set->files[kind][mobile], sizeof(set->files[kind][mobile]), "Assets/Textures/Terrain/Layers_%016llx_%s%s",
+                          (unsigned long long)set->key, names[kind], mobile ? ".m.basis" : ".basis");
+    }
+}
+
+static void LoadLayerTextures(const LayerSet* set) {
+#if BASIS_MOBILE_CONTENT
+    tp.albedoLayers = basis_load_or_build_texture_array(set->albedo, T_LAYER_COUNT, T_ALBEDO_SIZE_MOBILE, true,
+                                                        set->files[0][1], BASIS_FORMAT_XUASTC_8X8, "TerrainAlbedo");
+    tp.normalLayers = basis_load_or_build_texture_array(set->normal, T_LAYER_COUNT, T_DETAIL_SIZE, false,
+                                                        set->files[1][1], BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_LINEAR, "TerrainNormal");
+    tp.armLayers = basis_load_or_build_texture_array(set->arm, T_LAYER_COUNT, T_DETAIL_SIZE, false,
+                                                     set->files[2][1], BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_LINEAR, "TerrainARM");
+#else
+    tp.albedoLayers = basis_load_or_build_texture_array(set->albedo, T_LAYER_COUNT, T_ALBEDO_SIZE, true,
+                                                        set->files[0][0], BASIS_FORMAT_UASTC, "TerrainAlbedo");
+    tp.normalLayers = basis_load_or_build_texture_array(set->normal, T_LAYER_COUNT, T_DETAIL_SIZE, false,
+                                                        set->files[1][0], BASIS_FORMAT_UASTC | BASIS_FLAG_LINEAR, "TerrainNormal");
+    tp.armLayers = basis_load_or_build_texture_array(set->arm, T_LAYER_COUNT, T_DETAIL_SIZE, false,
+                                                     set->files[2][0], BASIS_FORMAT_UASTC | BASIS_FLAG_LINEAR, "TerrainARM");
+#endif
+    sLoadedLayers = set->key;
+}
+
+// bakes the files of a set that has none yet, only the desktop engine encodes. thread safe for its own set
+static void BakeLayerFiles(const LayerSet* set)
+{
+#if !BASIS_MOBILE_CONTENT
+    static const u32 sizes[3][2] = { { T_ALBEDO_SIZE, T_ALBEDO_SIZE_MOBILE }, { T_DETAIL_SIZE, T_DETAIL_SIZE }, { T_DETAIL_SIZE, T_DETAIL_SIZE } };
+    const char* const* paths[3] = { set->albedo, set->normal, set->arm };
+    for (u32 kind = 0; kind < 3u; kind++)
+    {
+        u32 linear = kind == 0u ? 0u : BASIS_FLAG_LINEAR;
+        if (!FileExist(set->files[kind][0]))
+            basis_build_texture_array_file(paths[kind], T_LAYER_COUNT, sizes[kind][0], kind == 0u, set->files[kind][0], BASIS_FORMAT_UASTC | linear);
+        if (!FileExist(set->files[kind][1]))
+            basis_build_texture_array_file(paths[kind], T_LAYER_COUNT, sizes[kind][1], kind == 0u, set->files[kind][1], BASIS_FORMAT_XUASTC_8X8 | linear);
+    }
+#else
+    (void)set;
+#endif
+}
+
 void TerrainInitMaterialTextures(void) {
     if (tp.albedoLayers.handle && tp.normalLayers.handle && tp.armLayers.handle) return;
-#if BASIS_MOBILE_CONTENT
-    tp.albedoLayers = basis_load_or_build_texture_array(tAlbedoPaths, T_LAYER_COUNT, T_ALBEDO_SIZE_MOBILE, true,
-                                                        T_ALBEDO_BASIS_MOBILE, BASIS_FORMAT_XUASTC_8X8,
-                                                        "TerrainAlbedo");
-    tp.normalLayers = basis_load_or_build_texture_array(tNormalPaths, T_LAYER_COUNT, T_DETAIL_SIZE, false,
-                                                        T_NORMAL_BASIS_MOBILE, BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_LINEAR,
-                                                        "TerrainNormal");
-    tp.armLayers = basis_load_or_build_texture_array(tMetallicRoughnessPaths, T_LAYER_COUNT, T_DETAIL_SIZE, false,
-                                                     T_ARM_BASIS_MOBILE, BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_LINEAR,
-                                                     "TerrainARM");
-    return;
-#else
-    // the mobile files, built when missing so the android and web builds can ship them
-    basis_build_texture_array_file(tAlbedoPaths, T_LAYER_COUNT, T_ALBEDO_SIZE_MOBILE, true,
-                                   T_ALBEDO_BASIS_MOBILE, BASIS_FORMAT_XUASTC_8X8);
-    basis_build_texture_array_file(tNormalPaths, T_LAYER_COUNT, T_DETAIL_SIZE, false,
-                                   T_NORMAL_BASIS_MOBILE, BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_LINEAR);
-    basis_build_texture_array_file(tMetallicRoughnessPaths, T_LAYER_COUNT, T_DETAIL_SIZE, false,
-                                   T_ARM_BASIS_MOBILE, BASIS_FORMAT_XUASTC_8X8 | BASIS_FLAG_LINEAR);
-#endif
-    tp.albedoLayers = basis_load_or_build_texture_array(tAlbedoPaths, T_LAYER_COUNT, T_ALBEDO_SIZE, true,
-                                                        T_ALBEDO_BASIS, BASIS_FORMAT_UASTC,
-                                                        "TerrainAlbedo");
-    tp.normalLayers = basis_load_or_build_texture_array(tNormalPaths, T_LAYER_COUNT, T_DETAIL_SIZE, false,
-                                                        T_NORMAL_BASIS, BASIS_FORMAT_UASTC | BASIS_FLAG_LINEAR,
-                                                        "TerrainNormal");
-    tp.armLayers = basis_load_or_build_texture_array(tMetallicRoughnessPaths, T_LAYER_COUNT, T_DETAIL_SIZE, false,
-                                                     T_ARM_BASIS, BASIS_FORMAT_UASTC | BASIS_FLAG_LINEAR,
-                                                     "TerrainARM");
+    static LayerSet set;
+    GatherLayers(&set);
+    BakeLayerFiles(&set); // the mobile files too, so the android and web builds can ship them
+    LoadLayerTextures(&set);
+}
+
+// loads the layers again when their paths differ from what the textures hold
+static void ReloadLayerTextures(void)
+{
+    static LayerSet set;
+    GatherLayers(&set);
+    if (set.key == sLoadedLayers) return;
+    BakeLayerFiles(&set);
+    ReleaseTexture(&tp.albedoLayers);
+    ReleaseTexture(&tp.normalLayers);
+    ReleaseTexture(&tp.armLayers);
+    tp.albedoLayers = tp.normalLayers = tp.armLayers = (Texture){0};
+    LoadLayerTextures(&set);
+}
+
+// compressing eight layers takes minutes: a thread bakes the files, tUpdate loads them
+static LayerSet sBakeSet;
+static SDL_Thread* sBakeThread;
+static SDL_AtomicInt sBakeDone;
+
+static int BakeThread(void* userData)
+{
+    BakeLayerFiles((const LayerSet*)userData);
+    SDL_SetAtomicInt(&sBakeDone, 1);
+    return 0;
+}
+
+bool Terrain_ApplyLayers(void)
+{
+    if (!tp.initialized) tInit();
+    if (sBakeThread) return false;
+    GatherLayers(&sBakeSet);
+    if (sBakeSet.key == sLoadedLayers) return false;
+    SDL_SetAtomicInt(&sBakeDone, 0);
+    sBakeThread = SDL_CreateThread(BakeThread, "TerrainLayers", &sBakeSet);
+    if (!sBakeThread) ReloadLayerTextures();
+    return true;
+}
+
+bool Terrain_LayersBaking(void) { return sBakeThread != NULL; }
+
+void Terrain_UpdateLayers(void)
+{
+    if (!sBakeThread || !SDL_GetAtomicInt(&sBakeDone)) return;
+    SDL_WaitThread(sBakeThread, NULL);
+    sBakeThread = NULL;
+    ReloadLayerTextures();
 }
 
 // digs still sinking. a dig is applied in DIG_STEPS parts so the ground and what stands on it go down smoothly
@@ -136,6 +250,8 @@ void tInit(void)
 }
 
 void tDestroy(void) {
+    if (sBakeThread) SDL_WaitThread(sBakeThread, NULL);
+    sBakeThread = NULL;
     TerrainMap_Destroy();
     tMarchingDestroy(); // first, its build jobs still read the sculpt edits
     if (!tp.initialized) return;
@@ -361,6 +477,20 @@ bool Terrain_SaveWorld(const char* path) {
     CTexPushKey(&w, "cave_frequency"); CTexPushF32(&w, params->carveFreq);
     CTexPushKey(&w, "island_radius");  CTexPushF32(&w, params->islandRadius);
     CTexPushKey(&w, "island_falloff"); CTexPushF32(&w, params->islandFalloff);
+    for (u32 i = 0; i < T_LAYER_COUNT; i++)
+    {
+        const TerrainLayerDesc* layer = &tp.authoring.layers[i];
+        const char* paths[3] = { layer->albedo, layer->normal, layer->metallicRoughness };
+        const char* defaults[3] = { tAlbedoPaths[i], tNormalPaths[i], tMetallicRoughnessPaths[i] };
+        static const char* const keys[3] = { "layer_albedo", "layer_normal", "layer_arm" };
+        for (u32 kind = 0; kind < 3u; kind++)
+        {
+            if (SDL_strcmp(paths[kind], defaults[kind]) == 0) continue;
+            CTexPushKey(&w, keys[kind]);
+            CTexPushInt(&w, (s64)i);
+            CTexPushStr(&w, paths[kind]);
+        }
+    }
     if (!CTexWriterEnd(&w)) return false;
 
     char chunksPath[512];
@@ -393,10 +523,22 @@ void Terrain_LoadWorld(const char* path) {
         else if (CTexKeyIs(&r, "cave_frequency")) params.carveFreq      = CTexReadF32(&r);
         else if (CTexKeyIs(&r, "island_radius"))  params.islandRadius   = CTexReadF32(&r);
         else if (CTexKeyIs(&r, "island_falloff")) params.islandFalloff  = CTexReadF32(&r);
+        else if (CTexKeyIs(&r, "layer_albedo") || CTexKeyIs(&r, "layer_normal") || CTexKeyIs(&r, "layer_arm"))
+        {
+            u32 kind = CTexKeyIs(&r, "layer_albedo") ? 0u : CTexKeyIs(&r, "layer_normal") ? 1u : 2u;
+            u32 i = CTexReadU32(&r);
+            char file[256];
+            CTexReadStr(&r, file, sizeof(file));
+            if (i >= T_LAYER_COUNT) continue;
+            TerrainLayerDesc* layer = &tp.authoring.layers[i];
+            char* targets[3] = { layer->albedo, layer->normal, layer->metallicRoughness };
+            StringCopy(file, targets[kind], 256);
+        }
         else AX_WARN("terrain file unknown key '%s': %s", r.key, path);
     }
     if (r.failed) AX_WARN("terrain file partially loaded: %s", path);
     CTexReaderClose(&r);
+    ReloadLayerTextures();
 
     char chunksPath[512];
     StringCopy(path, chunksPath, sizeof(chunksPath));

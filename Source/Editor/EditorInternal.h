@@ -174,6 +174,8 @@ void SceneMaterialUI(struct Scene_* scene); // MaterialInspector.c
 // the material window, the texture picker and materials dropped on objects. every frame, after the windows
 void MaterialEditorUpdate(void);
 void MaterialWindowOpen(const char* path); // of a .mat file
+// compresses the images in the background, then gives the foliage type the material
+void MaterialAssignFoliage(u32 type, u32 local, const char* path);
 
 void SceneEventDeleteBundle(void* unused);
 void SceneEventDuplicateBundle(void* unused);

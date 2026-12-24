@@ -8,6 +8,7 @@
 #include "Include/DragDrop.h"
 #include "Include/Scene.h"
 #include "Include/Material.h"
+#include "Include/Terrain.h"
 #include "Include/Camera.h"
 #include "Include/BVH.h"
 #include "Include/FileSystem.h"
@@ -24,8 +25,9 @@
 // what is being edited
 typedef struct MaterialTarget_
 {
-    bool isSlot;
-    u32  slot;                     // of the active scene
+    bool isSlot, isFoliage;
+    u32  slot;                     // of the active scene, the type of a foliage target
+    u32  local;                    // material of a foliage type
     char path[MATERIAL_PATH_SIZE]; // the .mat file when not a slot
 } MaterialTarget;
 
@@ -134,7 +136,8 @@ static void FinishJob(Scene* scene)
     SDL_WaitThread(job->thread, NULL);
     job->thread = NULL;
     bool sameScene = SDL_strcmp(job->scene, Scene_GetActivePath()) == 0;
-    if (scene && (sameScene || !job->target.isSlot))
+    if (job->target.isFoliage) Foliage_SetMaterial(job->target.slot, job->target.local, job->assign);
+    else if (scene && (sameScene || !job->target.isSlot))
     {
         if (job->assign[0]) Scene_AssignMaterial(scene, job->target.slot, job->assign);
         else ApplyToScene(scene, &job->target, &job->asset, true);
@@ -147,6 +150,14 @@ static void AssignFile(u32 slot, const char* path)
     MaterialAsset loaded;
     if (!Material_Load(&loaded, path)) return;
     MaterialTarget target = { .isSlot = true, .slot = slot };
+    QueueTextures(&loaded, &target, path);
+}
+
+void MaterialAssignFoliage(u32 type, u32 local, const char* path)
+{
+    MaterialAsset loaded;
+    if (!Material_Load(&loaded, path)) return;
+    MaterialTarget target = { .isFoliage = true, .slot = type, .local = local };
     QueueTextures(&loaded, &target, path);
 }
 
@@ -177,6 +188,7 @@ static void SaveWindowFile(Scene* scene)
     if (!gMaterialUI.windowDirty || gMaterialUI.window.isSlot || GetMouseDown(MouseButton_Left)) return;
     gMaterialUI.windowDirty = false;
     if (!Material_Save(&gMaterialUI.windowAsset, gMaterialUI.window.path)) { AX_WARN("material not saved: %s", gMaterialUI.window.path); return; }
+    Foliage_RefreshMaterial(gMaterialUI.window.path);
     if (!scene) return;
     for (u32 i = 0u; i < scene->numMaterialOverrides; i++)
         if (SDL_strcmp(scene->materialOverrides[i].path, gMaterialUI.window.path) == 0) scene->materialOverrides[i].dirty = false;
@@ -293,9 +305,11 @@ static bool DrawFactors(MaterialAsset* asset, u32 idBase, const char* colorLabel
     bool changed = UIColorEdit3(colorLabel, asset->baseColor);
     changed |= UISliderFloatValueId("Metallic", idBase, &asset->metallic, 0.0f, 1.0f, 2);
     changed |= UISliderFloatValueId("Roughness", idBase + 1u, &asset->roughness, 0.0f, 1.0f, 2);
-    static const char* alphaModes[MaterialAlpha_Count] = { "Opaque", "Alpha mask", "Alpha mask, all LODs" };
+    static const char* alphaModes[MaterialAlpha_Count] = { "Opaque", "Alpha mask", "Alpha mask, all LODs", "Blend" };
     changed |= UIDropdown(alphaLabel, alphaModes, MaterialAlpha_Count, &asset->alphaMode);
-    if (asset->alphaMode != MaterialAlpha_Opaque)
+    if (asset->alphaMode == MaterialAlpha_Blend)
+        changed |= UISliderFloatValueId("Opacity", idBase + 3u, &asset->baseColor[3], 0.0f, 1.0f, 2);
+    else if (asset->alphaMode != MaterialAlpha_Opaque)
         changed |= UISliderFloatValueId("Alpha cutoff", idBase + 2u, &asset->alphaCutoff, 0.0f, 1.0f, 2);
     return changed;
 }
@@ -459,7 +473,16 @@ static void DropOnScene(Scene* scene)
 
     RayV ray = ScreenPointToRay(&g_Camera, EditorSceneMouse());
     BVHHit hit;
-    if (!BVH_RaycastScene(scene, ray.origin, ray.dir, &hit) || hit.scene != scene) return;
+    if (!BVH_RaycastScene(scene, ray.origin, ray.dir, &hit)) return;
+    if (hit.scene && hit.scene == Foliage_GetScene())
+    {
+        Entity* plant = Scene_GetEntity(hit.scene, hit.entityID);
+        u32 type, local;
+        if (plant && Foliage_FindMaterialSlot(Scene_GetEntityRenderSet(hit.scene, hit.entityID)->primitiveGroups[EntityGetPrimitiveID(plant)].materialIndex, &type, &local))
+            MaterialAssignFoliage(type, local, path);
+        return;
+    }
+    if (hit.scene != scene) return;
     Entity* entity = Scene_GetEntity(scene, hit.entityID);
     if (!entity) return;
     RenderSet* set = Scene_GetEntityRenderSet(scene, hit.entityID);

@@ -718,6 +718,7 @@ SceneFileData* SceneSerializer_LoadStage(const char* path)
         return NULL;
     }
 
+    TextureSystem_WaitDumps(); // a save may still be writing them
     bool restore = !data->staleMaterials && TextureSystem_DeviceCompressed() && data->numDescriptors >= SceneSer_DefaultDescriptors;
     for (u32 c = 0; c < TextureClass_Count && restore; c++)
         if (data->atlasLayers[c] > 0u && (data->atlasPath[c][0] == '\0' || !FileExist(data->atlasPath[c])))

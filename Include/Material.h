@@ -15,7 +15,8 @@ struct Scene_;
 #define MATERIAL_PATH_SIZE           192u
 #define SCENE_MAX_MATERIAL_OVERRIDES 128u
 
-enum { MaterialAlpha_Opaque, MaterialAlpha_Mask, MaterialAlpha_MaskAllLods, MaterialAlpha_Count };
+// Blend: see through by base color alpha, surface meshes only
+enum { MaterialAlpha_Opaque, MaterialAlpha_Mask, MaterialAlpha_MaskAllLods, MaterialAlpha_Blend, MaterialAlpha_Count };
 
 typedef struct MaterialAsset_
 {
@@ -58,6 +59,8 @@ void Scene_ResetMaterial(struct Scene_* scene, u32 slot);
 void Scene_SaveMaterials(struct Scene_* scene);
 // packs every override again, after the texture pages were rebuilt
 void Scene_ReapplyMaterials(struct Scene_* scene);
+// entities spawned after a material was set start with the model's transparency, this gives them the override's
+void Scene_ApplyMaterialBlend(struct Scene_* scene);
 // overrides of slots [first, first + count) are dropped, their bundle is going away
 void Scene_DropMaterials(struct Scene_* scene, u32 first, u32 count);
 

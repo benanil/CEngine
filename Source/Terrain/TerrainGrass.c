@@ -69,6 +69,7 @@ typedef struct GrassOutput_
 } GrassOutput;
 
 static TerrainGrassState* tgActive;
+static SDL_GPUSampler* tgCardSampler; // clamped: repeat bleeds the opaque blade bases onto the card's top edge
 static v128f tgPushers[TERRAIN_GRASS_MAX_PUSHERS];
 static u32 tgNumPushers;
 static f32 tgWindTime; // sampled once a frame, both grass passes must place the blades identically
@@ -490,6 +491,16 @@ bool TerrainGrass_Init(TerrainGrassState* tg)
         .size  = (u32)(GRASS_STAGE_BYTES + GRASS_DRAW_BYTES)
     });
     CHECK_CREATE(tg->transfer, "Terrain Grass Transfer");
+    tgCardSampler = SDL_CreateGPUSampler(g_GPUDevice, &(SDL_GPUSamplerCreateInfo){
+        .min_filter     = SDL_GPU_FILTER_LINEAR,
+        .mag_filter     = SDL_GPU_FILTER_LINEAR,
+        .mipmap_mode    = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
+        .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .max_lod        = 12.0f
+    });
+    CHECK_CREATE(tgCardSampler, "Terrain Grass Sampler");
     // grass art is grayscale, only red and alpha are stored
 #if BASIS_MOBILE_CONTENT
     tg->grassLayers = basis_load_or_build_texture_array(grassPaths, 2u, TERRAIN_GRASS_SIZE, true,
@@ -522,6 +533,8 @@ void TerrainGrass_Destroy(TerrainGrassState* tg)
     if (tg->indirectBuffer) SDL_ReleaseGPUBuffer(g_GPUDevice, tg->indirectBuffer);
     if (tg->transfer)       SDL_ReleaseGPUTransferBuffer(g_GPUDevice, tg->transfer);
     ReleaseTexture(&tg->grassLayers);
+    if (tgCardSampler)      SDL_ReleaseGPUSampler(g_GPUDevice, tgCardSampler);
+    tgCardSampler = NULL;
     if (tgActive == tg) tgActive = NULL;
     MemSet(tg, 0, sizeof(*tg));
 }
@@ -668,7 +681,7 @@ static void TerrainGrassDraw(TerrainGrassState* tg, SDL_GPUCommandBuffer* cmd, S
 #endif
     };
     SDL_BindGPUVertexStorageBuffers(pass, 0, storage, SDL_arraysize(storage));
-    SDL_GPUTextureSamplerBinding grassTex = { .texture = tg->grassLayers.handle, .sampler = g_RenderState.sampler };
+    SDL_GPUTextureSamplerBinding grassTex = { .texture = tg->grassLayers.handle, .sampler = tgCardSampler };
     SDL_BindGPUFragmentSamplers(pass, 0, &grassTex, 1);
 
     GrassVSParams vs = {0};

@@ -157,6 +157,12 @@ typedef struct TerrainAuthoring_
     TerrainLayerDesc layers[TERRAIN_MAX_LAYERS];
 } TerrainAuthoring;
 
+// after the layer paths of Terrain_GetAuthoring changed: compresses them in the background and loads them when
+// done. false when there is nothing to do or a bake is running
+bool Terrain_ApplyLayers(void);
+bool Terrain_LayersBaking(void);
+void Terrain_UpdateLayers(void); // tUpdate calls it
+
 // mutable authoring settings owned by the terrain; the editor UI binds directly to
 // this and Terrain_SaveWorld/LoadWorld are the single owners of its serialization
 TerrainAuthoring* Terrain_GetAuthoring(void);
@@ -258,6 +264,15 @@ bool Foliage_GetTreeCut(const FoliageInstance* instance, FoliageTreeCut* out);
 // puts finished tree cut meshes into the foliage scene, once per frame on the main thread
 void Foliage_UpdateTreeCuts(void);
      
+// .mat materials of a type's mesh, saved with Foliage_Save
+#define FOLIAGE_MATERIALS 4u
+u32  Foliage_NumMaterials(u32 type);
+const char* Foliage_MaterialPath(u32 type, u32 local); // "": the mesh's own
+void Foliage_SetMaterial(u32 type, u32 local, const char* path); // NULL: back to the mesh's own
+// the type and material index behind a material slot of the foliage scene
+bool Foliage_FindMaterialSlot(u32 slot, u32* type, u32* local);
+void Foliage_RefreshMaterial(const char* path); // the .mat file changed, NULL: all of them
+
 void Foliage_Save(const char* path);
 void Foliage_Load(const char* path);
 

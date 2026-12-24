@@ -1,6 +1,7 @@
 // .mat assets and the material slots of a scene that use them (Include/Material.h)
 #include "Include/Material.h"
 #include "Include/Scene.h"
+#include "Include/RenderSet.h"
 #include "Include/SceneBundleCache.h"
 #include "Include/SceneBundleAuthoring.h"
 #include "Include/TextureSystem.h"
@@ -19,7 +20,8 @@
 static const AMaterialAlphaMode kAlphaModes[MaterialAlpha_Count] = {
     [MaterialAlpha_Opaque]      = AMaterialAlphaMode_Opaque,
     [MaterialAlpha_Mask]        = AMaterialAlphaMode_Mask,
-    [MaterialAlpha_MaskAllLods] = AMaterialAlphaMode_MaskAllLods
+    [MaterialAlpha_MaskAllLods] = AMaterialAlphaMode_MaskAllLods,
+    [MaterialAlpha_Blend]       = AMaterialAlphaMode_Blend
 };
 
 MaterialAsset Material_Default(void)
@@ -134,18 +136,45 @@ static u32 PackColor(const f32 color[4])
     return packed;
 }
 
+// transparency is a flag of each entity, which the draw lists are built from
+static void SetSlotBlend(Scene* scene, u32 slot, bool blend)
+{
+    RenderSet* set = &scene->surfaceSet;
+    for (u32 g = 0; g < set->numGroups; g++)
+    {
+        const PrimitiveGroup* group = &set->primitiveGroups[g];
+        if (group->materialIndex != slot) continue;
+        for (u32 e = 0; e < group->numEntities; e++)
+        {
+            Entity* entity = &set->entities[group->entityOffset + e];
+            u32 flags = EntityGetFlags(entity);
+            u32 wanted = blend ? flags | EntityFlags_Transparent : flags & ~(u32)EntityFlags_Transparent;
+            if (wanted == flags) continue;
+            EntitySetFlags(entity, (EntityFlags)wanted);
+            scene->renderDataDirty = 1;
+        }
+    }
+}
+
+void Scene_ApplyMaterialBlend(Scene* scene)
+{
+    for (u32 i = 0; i < scene->numMaterialOverrides; i++)
+        SetSlotBlend(scene, scene->materialOverrides[i].slot, scene->materialOverrides[i].asset.alphaMode == MaterialAlpha_Blend);
+}
+
 // factors straight into the gpu slot, the textures stay
 static void WriteFactors(Scene* scene, u32 slot, const MaterialAsset* asset)
 {
     TextureSystem* ts = &scene->textureSystem;
     MaterialGPU* dst = &ts->materials[slot];
     u32 flags = ((u32)(Saturatef32(asset->alphaCutoff) * 255.0f + 0.5f) << MATERIAL_ALPHA_CUTOFF_SHIFT) & MATERIAL_ALPHA_CUTOFF_MASK;
-    if (asset->alphaMode != MaterialAlpha_Opaque) flags |= MATERIAL_FLAG_ALPHA_MASK;
+    if (asset->alphaMode == MaterialAlpha_Mask || asset->alphaMode == MaterialAlpha_MaskAllLods) flags |= MATERIAL_FLAG_ALPHA_MASK;
     if (asset->alphaMode == MaterialAlpha_MaskAllLods) flags |= MATERIAL_FLAG_ALPHA_ALL_LODS;
     dst->flags = flags;
     dst->baseColorFactor = PackColor(asset->baseColor);
     dst->metallicRoughnessFactor = ((u32)PackUnorm16(Saturatef32(asset->metallic)) << 16u) | PackUnorm16(Saturatef32(asset->roughness));
     UpdateGPUBuffer(ts->materialBuffer, dst, sizeof(MaterialGPU), slot * sizeof(MaterialGPU));
+    SetSlotBlend(scene, slot, asset->alphaMode == MaterialAlpha_Blend);
 }
 
 // a one material bundle of the asset's images, so they load and pack like any model's

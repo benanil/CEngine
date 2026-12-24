@@ -65,6 +65,92 @@ static PageCopyRequest gCopyRequests[MAX_TEXTURE_DESCRIPTORS];
 static u32 gNumCopyRequests;
 static u32 gDeviceCompressed;
 
+// page dumps wait for the gpu and write their file on a thread of their own
+#define MAX_PAGE_DUMPS     8u
+#define MAX_DUMPED_PATHS   16u
+
+typedef struct PageDump_
+{
+    SDL_Thread* thread;
+    SDL_GPUFence* fence;
+    SDL_GPUTransferBuffer* transfer;
+    u64 payloadBytes;
+    u32 header[6]; // BakedPageHeader
+    char path[1024];
+} PageDump;
+
+static PageDump   gPageDumps[MAX_PAGE_DUMPS];
+static SDL_Mutex* gPageDumpMutex;
+
+// which pixels a dump file holds, a save skips the files that are already right
+static struct DumpedPath_ { u64 path; u64 revision; } gDumped[MAX_DUMPED_PATHS];
+static u32 gNumDumped;
+static u64 gPageRevision;
+static u64 gClassRevision[TextureClass_Count * 4];
+static const TexturePageClass* gRevisionOwner[TextureClass_Count * 4];
+
+// the revision of a page class, changes with its pixels
+static u64* PageRevision(const TexturePageClass* cls)
+{
+    static u64 spare;
+    for (u32 i = 0; i < ARRAY_SIZE(gRevisionOwner); i++)
+    {
+        if (gRevisionOwner[i] == cls) return &gClassRevision[i];
+        if (!gRevisionOwner[i])
+        {
+            gRevisionOwner[i] = cls;
+            gClassRevision[i] = ++gPageRevision;
+            return &gClassRevision[i];
+        }
+    }
+    spare = ++gPageRevision; // unknown: never matches, the dump is written
+    return &spare;
+}
+
+static void PagesChanged(TextureSystem* ts)
+{
+    for (u32 c = 0; c < TextureClass_Count; c++) *PageRevision(&ts->classes[c]) = ++gPageRevision;
+}
+
+static u64 DumpPathKey(const char* path)
+{
+    u64 hash = 14695981039346656037ull;
+    for (; *path; path++) hash = (hash ^ (u64)(unsigned char)(*path == '\\' ? '/' : ToLower(*path))) * 1099511628211ull;
+    return hash;
+}
+
+static void RememberDump(const char* path, u64 revision)
+{
+    u64 key = DumpPathKey(path);
+    u32 slot = 0;
+    while (slot < gNumDumped && gDumped[slot].path != key) slot++;
+    if (slot == gNumDumped)
+    {
+        if (gNumDumped < MAX_DUMPED_PATHS) gNumDumped++;
+        else slot = (u32)(key % MAX_DUMPED_PATHS);
+    }
+    gDumped[slot].path = key;
+    gDumped[slot].revision = revision;
+}
+
+static void JoinPageDumps(void)
+{
+    for (u32 i = 0; i < MAX_PAGE_DUMPS; i++)
+        if (gPageDumps[i].thread)
+        {
+            SDL_WaitThread(gPageDumps[i].thread, NULL);
+            gPageDumps[i].thread = NULL;
+        }
+}
+
+void TextureSystem_WaitDumps(void)
+{
+    if (!gPageDumpMutex) return;
+    SDL_LockMutex(gPageDumpMutex);
+    JoinPageDumps();
+    SDL_UnlockMutex(gPageDumpMutex);
+}
+
 static u32 MipCountForSize(u32 width, u32 height)
 {
     u32 levels = 1;
@@ -211,6 +297,9 @@ u32 TextureSystem_DeviceCompressed(void)
 
 void TextureSystem_DestroyDevice(void)
 {
+    TextureSystem_WaitDumps();
+    if (gPageDumpMutex) SDL_DestroyMutex(gPageDumpMutex);
+    gPageDumpMutex = NULL;
     if (gCopyRGBAPipeline) SDL_ReleaseGPUComputePipeline(g_GPUDevice, gCopyRGBAPipeline);
     if (gCopyRGPipeline)   SDL_ReleaseGPUComputePipeline(g_GPUDevice, gCopyRGPipeline);
     gCopyRGBAPipeline = NULL;
@@ -1073,6 +1162,7 @@ void TextureSystem_ResetPacking(TextureSystem* ts)
 {
     ReleaseClassState(ts);
     CreateInitialPages(ts);
+    PagesChanged(ts);
 }
 
 static void WriteBundleMaterialsWithoutImages(TextureSystem* ts, const SceneBundle* bundle, u32 materialOffset, u32 numMaterials)
@@ -1161,6 +1251,7 @@ s32 TextureSystem_AppendBundle(TextureSystem* ts, const SceneBundle* bundle, con
     }
 
     gNumCopyRequests = 0;
+    PagesChanged(ts);
 
     for (u32 c = 0; c < TextureClass_Count; c++)
     {
@@ -1305,10 +1396,32 @@ static u32 BakedPageLayout(SDL_GPUTextureFormat format, u32 mipOffsets[TEXTURE_P
     return perLayer;
 }
 
-static void BakedPagesWriteDone(void* userData, s32 result)
+// written beside the file and renamed over it, a reader never sees half a dump
+static int PageDumpThread(void* userData)
 {
-    if (!result) AX_ERROR("baked page dump write failed");
-    SDL_free(userData);
+    PageDump* dump = (PageDump*)userData;
+    SDL_WaitForGPUFences(g_GPUDevice, true, &dump->fence, 1);
+    SDL_ReleaseGPUFence(g_GPUDevice, dump->fence);
+
+    char temporary[1040];
+    SDL_snprintf(temporary, sizeof(temporary), "%s.tmp", dump->path);
+    const void* pixels = SDL_MapGPUTransferBuffer(g_GPUDevice, dump->transfer, false);
+    bool written = false;
+    if (pixels)
+    {
+        AFile file = AFileOpen(temporary, AOpenFlag_WriteBinary);
+        if (AFileExist(file))
+        {
+            AFileWrite(dump->header, sizeof(BakedPageHeader), file, 1);
+            AFileWrite(pixels, dump->payloadBytes, file, 1);
+            AFileClose(file);
+            written = RenameFile(temporary, dump->path);
+        }
+        SDL_UnmapGPUTransferBuffer(g_GPUDevice, dump->transfer);
+    }
+    SDL_ReleaseGPUTransferBuffer(g_GPUDevice, dump->transfer);
+    if (!written) AX_ERROR("baked page dump write failed: %s", dump->path);
+    return 0;
 }
 
 s32 TextureSystem_SaveBakedClass(TextureSystem* ts, u32 textureClass, const char* path)
@@ -1320,6 +1433,11 @@ s32 TextureSystem_SaveBakedClass(TextureSystem* ts, u32 textureClass, const char
     }
     TexturePageClass* cls = &ts->classes[textureClass];
     if (!cls->pages.handle || cls->openPages == 0u) return 0;
+
+    u64 revision = *PageRevision(cls);
+    for (u32 i = 0; i < gNumDumped; i++)
+        if (gDumped[i].path == DumpPathKey(path) && gDumped[i].revision == revision && FileExist(path))
+            return 1; // the file holds these pixels already
 
     SDL_GPUTextureFormat format = ClassPageFormat(ts, textureClass);
     u32 layers = cls->openPages;
@@ -1351,37 +1469,42 @@ s32 TextureSystem_SaveBakedClass(TextureSystem* ts, u32 textureClass, const char
     }
     SDL_EndGPUCopyPass(copyPass);
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
-    SDL_ReleaseGPUFence(g_GPUDevice, fence);
-
-    u64 totalBytes = sizeof(BakedPageHeader) + payloadBytes;
-    u8* fileData = (u8*)SDL_malloc(totalBytes);
-    if (!fileData)
+    if (!fence)
     {
         SDL_ReleaseGPUTransferBuffer(g_GPUDevice, tb);
         return 0;
     }
 
-    BakedPageHeader* header = (BakedPageHeader*)fileData;
-    header->magic    = BAKED_PAGE_MAGIC;
-    header->version  = BAKED_PAGE_VERSION;
-    header->format   = (u32)format;
-    header->pageSize = TEXTURE_PAGE_SIZE;
-    header->layers   = layers;
-    header->mips     = TEXTURE_PAGE_MAX_MIPS;
-
-    void* map = SDL_MapGPUTransferBuffer(g_GPUDevice, tb, false);
-    MemCopy(fileData + sizeof(BakedPageHeader), map, payloadBytes);
-    SDL_UnmapGPUTransferBuffer(g_GPUDevice, tb);
-    SDL_ReleaseGPUTransferBuffer(g_GPUDevice, tb);
-
-    // the file write does not block the editor, the buffer frees in the callback
-    if (!WriteAllBytesAsync(path, fileData, totalBytes, BakedPagesWriteDone, fileData))
+    if (!gPageDumpMutex) gPageDumpMutex = SDL_CreateMutex();
+    SDL_LockMutex(gPageDumpMutex);
+    PageDump* dump = NULL;
+    for (u32 i = 0; i < MAX_PAGE_DUMPS && !dump; i++)
+        if (!gPageDumps[i].thread) dump = &gPageDumps[i];
+    // a dump of the same file must not still be writing, and there may be no free slot
+    for (u32 i = 0; i < MAX_PAGE_DUMPS; i++)
+        if (gPageDumps[i].thread && SDL_strcmp(gPageDumps[i].path, path) == 0) dump = NULL;
+    if (!dump)
     {
-        SDL_free(fileData);
-        return 0;
+        JoinPageDumps();
+        dump = &gPageDumps[0];
     }
-    AX_LOG("baked page dump queued: %s layers=%d %.1fmb", path, layers, (double)totalBytes / (1024.0 * 1024.0));
+
+    BakedPageHeader header = {
+        .magic = BAKED_PAGE_MAGIC, .version = BAKED_PAGE_VERSION, .format = (u32)format,
+        .pageSize = TEXTURE_PAGE_SIZE, .layers = layers, .mips = TEXTURE_PAGE_MAX_MIPS
+    };
+    STATIC_ASSERT(sizeof(header) == sizeof(dump->header), "PageDump header size");
+    MemCopy(dump->header, &header, sizeof(header));
+    dump->fence = fence;
+    dump->transfer = tb;
+    dump->payloadBytes = payloadBytes;
+    SDL_strlcpy(dump->path, path, sizeof(dump->path));
+    dump->thread = SDL_CreateThread(PageDumpThread, "PageDump", dump);
+    if (!dump->thread) PageDumpThread(dump); // no thread: the slow way
+    SDL_UnlockMutex(gPageDumpMutex);
+
+    RememberDump(path, revision);
+    AX_LOG("baked page dump queued: %s layers=%d %.1fmb", path, layers, (double)payloadBytes / (1024.0 * 1024.0));
     return 1;
 }
 
@@ -1389,6 +1512,7 @@ s32 TextureSystem_SaveBakedClass(TextureSystem* ts, u32 textureClass, const char
 // also copied into the cpu shadows. out: 0 on failure (missing file, format mismatch)
 static s32 RestoreBakedClass(TextureSystem* ts, u32 textureClass, const char* atlasPath)
 {
+    TextureSystem_WaitDumps();
     // a dump of another platform's format (BC from the desktop on an ASTC phone) is rejected from the header,
     // before the whole file is read into memory
     {
@@ -1525,6 +1649,9 @@ s32 TextureSystem_RestoreBaked(TextureSystem* ts,
         if (!atlasPaths[c]) continue;
         if (!RestoreBakedClass(ts, c, atlasPaths[c]))
             return 0;
+        u64* revision = PageRevision(&ts->classes[c]);
+        *revision = ++gPageRevision;
+        RememberDump(atlasPaths[c], *revision); // saving over the file it came from has nothing to write
     }
 
     MemCopy(ts->descriptors, descriptors, numDescriptors * sizeof(TextureDescriptor));

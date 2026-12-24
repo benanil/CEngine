@@ -22,7 +22,7 @@
 #define PREVIEW_FILES     64u
 #define PREVIEW_CHECK_MS  1000u
 #define PREVIEW_FOLDER    "Cache/MaterialPreviews"
-#define PREVIEW_VERSION   1u
+#define PREVIEW_VERSION   2u
 
 typedef enum PreviewState_
 {
@@ -52,6 +52,7 @@ typedef struct PreviewSource_
     s64  time;
     u64  used;
     u8*  pixels;
+    int  width, height; // of the file, the pixels are square
 } PreviewSource;
 
 typedef struct PreviewJob_
@@ -159,7 +160,7 @@ static void FreeImage(const char* path, u8* pixels)
     else stbi_image_free(pixels);
 }
 
-static const u8* LoadSource(const char* path)
+static const PreviewSource* LoadSourceEntry(const char* path)
 {
     if (!path[0]) return NULL;
     s64 time = FileTime(path);
@@ -172,7 +173,7 @@ static const u8* LoadSource(const char* path)
         if (source->pixels && source->time == time && SDL_strcmp(source->path, path) == 0)
         {
             source->used = SDL_GetTicks();
-            return source->pixels;
+            return source;
         }
         if (source->used < oldest->used) oldest = source;
     }
@@ -187,9 +188,17 @@ static const u8* LoadSource(const char* path)
         SDL_strlcpy(oldest->path, path, sizeof(oldest->path));
         oldest->time = time;
         oldest->used = SDL_GetTicks();
+        oldest->width = width;
+        oldest->height = height;
     }
     FreeImage(path, full);
-    return oldest->pixels;
+    return oldest->pixels ? oldest : NULL;
+}
+
+static const u8* LoadSource(const char* path)
+{
+    const PreviewSource* source = LoadSourceEntry(path);
+    return source ? source->pixels : NULL;
 }
 
 static void Sample(const u8* pixels, f32 u, f32 v, f32 out[4])
@@ -204,13 +213,17 @@ static void Sample(const u8* pixels, f32 u, f32 v, f32 out[4])
 // an image as it is, for the texture boxes
 static bool RenderFlat(const MaterialAsset* asset, u8* pixels)
 {
-    const u8* source = LoadSource(asset->albedo);
+    const PreviewSource* source = LoadSourceEntry(asset->albedo);
     if (!source) return false;
-    for (s32 y = 0; y < PREVIEW_SIZE; y++)
-    for (s32 x = 0; x < PREVIEW_SIZE; x++)
+    s32 longest = Maxs32(Maxs32(source->width, source->height), 1);
+    s32 width = Maxs32(source->width * PREVIEW_SIZE / longest, 1), height = Maxs32(source->height * PREVIEW_SIZE / longest, 1);
+    s32 left = (PREVIEW_SIZE - width) / 2, top = (PREVIEW_SIZE - height) / 2;
+    MemSet(pixels, 0, PREVIEW_SIZE * PREVIEW_SIZE * 4);
+    for (s32 y = 0; y < height; y++)
+    for (s32 x = 0; x < width; x++)
     {
-        const u8* texel = source + ((y * PREVIEW_SOURCE / PREVIEW_SIZE) * PREVIEW_SOURCE + x * PREVIEW_SOURCE / PREVIEW_SIZE) * 4;
-        u8* out = pixels + (y * PREVIEW_SIZE + x) * 4;
+        const u8* texel = source->pixels + ((y * PREVIEW_SOURCE / height) * PREVIEW_SOURCE + x * PREVIEW_SOURCE / width) * 4;
+        u8* out = pixels + ((y + top) * PREVIEW_SIZE + x + left) * 4;
         out[0] = texel[0]; out[1] = texel[1]; out[2] = texel[2];
         out[3] = 255;
     }

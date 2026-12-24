@@ -634,6 +634,7 @@ SpawnResult Scene_Spawn(Scene* scene, u32 bundleIdx, v128f position, v128f rotat
     if (oldCounts) ArenaPopGlobal(range.count * sizeof(u32));
 
     if (added != NULL) scene->renderDataDirty = 1;
+    if (scene->numMaterialOverrides) Scene_ApplyMaterialBlend(scene); // moves no entity
     return (SpawnResult){ .sparse = added, .numEntityAdded = set->numEntities - numEntities };
 }
 

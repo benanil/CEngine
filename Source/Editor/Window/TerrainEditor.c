@@ -7,6 +7,9 @@
 #include "Include/FileSystem.h"
 #include "Include/Scene.h"
 #include "Include/Terrain.h"
+#include "Include/DragDrop.h"
+#include "Include/Material.h"
+#include <SDL3/SDL_stdinc.h>
 #include "Include/Platform.h"
 #include "Include/Rendering.h"
 
@@ -348,9 +351,58 @@ static void TerrainLayersUI(void)
     UICheckbox("Layer enabled", &layer->enabled);
     TerrainLabeledText(CLAY_ID("TerrainLayerAlbedo"), "Albedo texture path", layer->albedo, sizeof(layer->albedo));
     TerrainLabeledText(CLAY_ID("TerrainLayerNormal"), "Normal texture path", layer->normal, sizeof(layer->normal));
+    TerrainLabeledText(CLAY_ID("TerrainLayerArm"), "AO / rough / metal path", layer->metallicRoughness, sizeof(layer->metallicRoughness));
+
+    // a material's three images become the layer's, its factors don't apply to terrain
+    Clay_ElementId id = CLAY_ID("TerrainLayerDrop");
+    bool hover = DragDrop_Hovering(id, ".mat");
+    CLAY(id, {
+        .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(28.0f) },
+                    .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } },
+        .border = { .color = UIGetClayColor(hover ? UIColor_SelectedBorder : UIColor_Border), .width = CLAY_BORDER_OUTSIDE(1) }
+    }) {
+        CLAY_TEXT(CLAY_STRING("Drop a .mat here for this layer"), CLAY_TEXT_CONFIG({ .fontSize = 12, .textColor = UIGetClayColor(UIColor_SubText) }));
+    }
+    const char* dropped = DragDrop_Accept(id, ".mat");
+    MaterialAsset material;
+    if (dropped && Material_Load(&material, dropped))
+    {
+        if (material.albedo[0]) StringCopy(material.albedo, layer->albedo, sizeof(layer->albedo));
+        if (material.normal[0]) StringCopy(material.normal, layer->normal, sizeof(layer->normal));
+        if (material.metallicRoughness[0]) StringCopy(material.metallicRoughness, layer->metallicRoughness, sizeof(layer->metallicRoughness));
+    }
+
+    if (Terrain_LayersBaking()) UIText("Compressing terrain layers, this takes a while...");
+    else if (UIButton("Apply layer textures", (Clay_Dimensions){ 200.0f, 26.0f }, false)) Terrain_ApplyLayers();
 }
 
 static bool foliageTypeOpen[64];
+
+// one drop box per material of the type's mesh
+static void TerrainFoliageMaterials(u32 type)
+{
+    u32 count = Foliage_NumMaterials(type);
+    for (u32 m = 0u; m < count; m++)
+    {
+        const char* path = Foliage_MaterialPath(type, m);
+        Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("FoliageMaterial"), type * FOLIAGE_MATERIALS + m);
+        bool hover = DragDrop_Hovering(id, ".mat");
+        char* text = UIFrameStringAlloc(256u);
+        if (!text) return;
+        SDL_snprintf(text, 256u, "Material %u: %s", m, path[0] ? path : "drop a .mat here");
+        CLAY(id, {
+            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(24.0f) }, .padding = { 6, 6, 0, 0 },
+                        .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+            .border = { .color = UIGetClayColor(hover ? UIColor_SelectedBorder : UIColor_Border), .width = CLAY_BORDER_OUTSIDE(1) }
+        }) {
+            CLAY_TEXT(UIStr(text), CLAY_TEXT_CONFIG({ .fontSize = 12, .textColor = UIGetClayColor(UIColor_Text), .wrapMode = CLAY_TEXT_WRAP_NONE }));
+            // right click: back to the mesh's own
+            if (Clay_Hovered() && GetMousePressed(MouseButton_Right) && path[0]) Foliage_SetMaterial(type, m, NULL);
+        }
+        const char* dropped = DragDrop_Accept(id, ".mat");
+        if (dropped) MaterialAssignFoliage(type, m, dropped);
+    }
+}
 
 static void TerrainFoliageUI(void)
 {
@@ -403,6 +455,8 @@ static void TerrainFoliageUI(void)
             edited |= UIEditFloatID("Frequency", i, &params.frequency, 0.05f, 4.0f, 0.01f, 2);
         }
         
+        TerrainFoliageMaterials(i);
+
         anyEdited |= edited;
         // params changed: bump this type's build generation so resident chunks rebuild
         // just their foliage instances, the terrain mesh itself is left alone

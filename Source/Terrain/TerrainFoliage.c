@@ -12,6 +12,7 @@
 #include "Include/Scene.h"
 #include "Include/SceneBundleCache.h"
 #include "Include/Terrain.h"
+#include "Include/Material.h"
 #include "Include/Random.h"
 #include "Include/Algorithm.h"
 #include "Include/Script.h"
@@ -82,6 +83,7 @@ typedef struct tFoliageType_
     // ground this type keeps free of grass, local units before the instance scale
     f32   clearHalfX, clearHalfZ, clearCenterX, clearCenterZ;
     u8    clearShape;    // as GrassClear.shape, 0 lets grass through
+    char material[FOLIAGE_MATERIALS][MATERIAL_PATH_SIZE]; // .mat files over the mesh's own, "" for none
 } FoliageType;
 
 
@@ -714,6 +716,7 @@ void Foliage_ReloadTrees(void)
         gFoliage.cutState[tree] = T_CUT_NONE;
         BuildTreeType(index, tree);
     }
+    Foliage_RefreshMaterial(NULL); // the new bundles have the meshes' materials
     PregenerateTreeCuts();
     gFoliage.changedGroups = ~0ull;
     gFoliage.scene.renderDataDirty = true;
@@ -888,6 +891,65 @@ void Foliage_SetParams(u32 index, const FoliageParams* params)
     }
 }
 #define FOLIAGE_FILE_VERSION 1
+
+//------------------------------------------------------------------------
+// materials of the types, saved with the foliage params
+
+static const SceneBundleRef* TypeBundle(u32 type)
+{
+    if (type >= gFoliage.numTypes || gFoliage.types[type].bundleSlot == INVALID_BUNDLE) return NULL;
+    const SceneBundleRef* ref = Scene_Bundle(&gFoliage.scene, gFoliage.types[type].bundleSlot);
+    return ref && ref->bundle ? ref : NULL;
+}
+
+u32 Foliage_NumMaterials(u32 type)
+{
+    const SceneBundleRef* ref = TypeBundle(type);
+    return ref ? Minu32((u32)Maxs32(ref->bundle->numMaterials, 0), FOLIAGE_MATERIALS) : 0u;
+}
+
+const char* Foliage_MaterialPath(u32 type, u32 local)
+{
+    return type < gFoliage.numTypes && local < FOLIAGE_MATERIALS ? gFoliage.types[type].material[local] : "";
+}
+
+void Foliage_SetMaterial(u32 type, u32 local, const char* path)
+{
+    if (local >= Foliage_NumMaterials(type)) { AX_WARN("no material %u on foliage type %u", local, type); return; }
+    u32 slot = TypeBundle(type)->materialOffset + local;
+    char* stored = gFoliage.types[type].material[local];
+    if (!path || !path[0])
+    {
+        stored[0] = '\0';
+        Scene_ResetMaterial(&gFoliage.scene, slot);
+    }
+    else if (Scene_AssignMaterial(&gFoliage.scene, slot, path))
+    {
+        if (stored != path) StringCopy(path, stored, MATERIAL_PATH_SIZE);
+    }
+}
+
+bool Foliage_FindMaterialSlot(u32 slot, u32* type, u32* local)
+{
+    for (u32 t = 0; t < gFoliage.numTypes; t++)
+    {
+        const SceneBundleRef* ref = TypeBundle(t);
+        if (!ref || slot < ref->materialOffset || slot >= ref->materialOffset + Foliage_NumMaterials(t)) continue;
+        *type = t;
+        *local = slot - ref->materialOffset;
+        return true;
+    }
+    return false;
+}
+
+void Foliage_RefreshMaterial(const char* path)
+{
+    for (u32 t = 0; t < gFoliage.numTypes; t++)
+        for (u32 m = 0; m < Foliage_NumMaterials(t); m++)
+            if (gFoliage.types[t].material[m][0] && (!path || SDL_strcmp(gFoliage.types[t].material[m], path) == 0))
+                Foliage_SetMaterial(t, m, gFoliage.types[t].material[m]);
+}
+
 void Foliage_Save(const char* path)
 {
     CTexWriter w;
@@ -910,6 +972,23 @@ void Foliage_Save(const char* path)
         CTexPushIntNamed(&w, "sizeVariance"  , params->sizeVariance);
         CTexPushF32Named(&w, "colliderEntity", params->colliderEntity);
         CTexPushF32Named(&w, "colliderRadius", params->colliderRadius);
+    }
+
+    u32 numMaterials = 0;
+    for (u32 i = 0; i < gFoliage.numTypes; i++)
+        for (u32 m = 0; m < FOLIAGE_MATERIALS; m++) numMaterials += gFoliage.types[i].material[m][0] != '\0';
+    CTexPushKey(&w, "materials");
+    CTexPushInt(&w, (s64)numMaterials);
+    for (u32 i = 0; i < gFoliage.numTypes; i++)
+    {
+        for (u32 m = 0; m < FOLIAGE_MATERIALS; m++)
+        {
+            if (!gFoliage.types[i].material[m][0]) continue;
+            CTexPushKey(&w, "material");
+            CTexPushStr(&w, gFoliage.types[i].path);
+            CTexPushInt(&w, (s64)m);
+            CTexPushStr(&w, gFoliage.types[i].material[m]);
+        }
     }
     CTexWriterEnd(&w);
 }
@@ -947,6 +1026,23 @@ void Foliage_Load(const char* filePath)
         if (CTexReadIntNamed(&r, "sizeVariance", &iv)) params->sizeVariance = (s32)iv;
         CTexReadF32Named(&r, "colliderEntity", &params->colliderEntity);
         CTexReadF32Named(&r, "colliderRadius", &params->colliderRadius);
+    }
+    // the file says which materials differ, everything else shows its own again
+    for (u32 t = 0; t < gFoliage.numTypes; t++)
+        for (u32 m = 0; m < Foliage_NumMaterials(t); m++)
+            if (gFoliage.types[t].material[m][0]) Foliage_SetMaterial(t, m, NULL);
+    if (!r.failed && CTexNextLine(&r) && CTexKeyIs(&r, "materials"))
+    {
+        u32 count = Minu32(CTexReadU32(&r), T_MAX_FOLIAGE_SCENE * FOLIAGE_MATERIALS);
+        for (u32 i = 0; i < count && CTexReadLine(&r, "material"); i++)
+        {
+            char path[T_FOLIAGE_MAX_PATH], material[MATERIAL_PATH_SIZE];
+            CTexReadStr(&r, path, sizeof(path));
+            u32 local = CTexReadU32(&r);
+            CTexReadStr(&r, material, sizeof(material));
+            for (u32 t = 0; t < gFoliage.numTypes; t++)
+                if (SDL_strcmp(gFoliage.types[t].path, path) == 0) { Foliage_SetMaterial(t, local, material); break; }
+        }
     }
     if (r.failed) AX_WARN("foliage params partially loaded: %s", filePath);
     CTexReaderClose(&r);
