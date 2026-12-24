@@ -38,6 +38,7 @@ WEB_SCENE = "Assets/Scenes/Terrain.scene" # the scene the web build opens, Edito
 HALVE_TOOL = ROOT / "Build" / "WebTools" / ("HalveBasis.exe" if os.name == "nt" else "HalveBasis")
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
 AUDIO_SOURCE_EXTENSIONS = {".wav", ".ogg", ".mp3"}
+MESH_SOURCE_EXTENSIONS = {".gltf", ".glb", ".bin", ".fbx", ".obj"}
 SKIP_EXTENSIONS = (".psd",)
 FULL_SIZE_FOLDERS = ("Assets/Icons/",)
 BASIS_SOURCES = [
@@ -153,6 +154,8 @@ def StageAssets() -> None:
     for src in ManifestFiles():
         rel = src.relative_to(ROOT).as_posix()
         ext = src.suffix.lower()
+        if ext in MESH_SOURCE_EXTENSIONS and src.with_suffix(".abm").exists():
+            continue # the game loads the baked .abm, it imports nothing
         if ext == ".basis" and not src.name.endswith(".m.basis"):
             continue # the desktop variant (UASTC), the web build loads the XUASTC 8x8 .m.basis written next to it
         if ext in IMAGE_EXTENSIONS and src.with_name(src.stem + ".m.basis").exists():

@@ -29,6 +29,7 @@ MANIFEST = ROOT / "Web" / "assets.txt"
 OUT_ROOT = ROOT / "Build" / "Publish"
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tga", ".bmp"}
 AUDIO_SOURCE_EXTENSIONS = {".wav", ".ogg", ".mp3", ".flac"}
+MESH_SOURCE_EXTENSIONS = {".gltf", ".glb", ".bin", ".fbx", ".obj"}
 GAME_PLATFORMS = ("windows", "web", "web-mobile", "android")
 ENGINE_FOLDERS = ("Assets", "Include", "Math", "Docs", "Source/Gameplay")
 
@@ -70,6 +71,8 @@ def StageManifest(dest: Path, desktop=False) -> None:
     count, total = 0, 0
     for src in ManifestFiles(desktop):
         ext = src.suffix.lower()
+        if ext in MESH_SOURCE_EXTENSIONS and src.with_suffix(".abm").exists():
+            continue # the game loads the baked .abm, it imports nothing
         if ext in IMAGE_EXTENSIONS and src.with_suffix(".basis").exists():
             continue
         if ext in AUDIO_SOURCE_EXTENSIONS and src.with_suffix(".qoa").exists():

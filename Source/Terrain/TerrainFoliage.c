@@ -180,6 +180,23 @@ static void VisitFile(const char* path, void* data)
     int pathLen = StringLength(path);
     u8 isMesh = FileHasExtension(path, pathLen, ".fbx") || FileHasExtension(path, pathLen, ".gltf") ||
                 FileHasExtension(path, pathLen, ".obj") || FileHasExtension(path, pathLen, ".glb");
+
+    // a published game ships the .abm alone. the type keeps the .gltf path, saves refer to it and the loader reads the .abm
+    char source[T_FOLIAGE_MAX_PATH];
+    if (FileHasExtension(path, pathLen, ".abm") && pathLen + 2 < T_FOLIAGE_MAX_PATH)
+    {
+        static const char* const sources[4] = { "glb", "fbx", "obj", "gltf" }; // gltf last, it stays in source
+        for (u32 i = 0u; i < 4u; i++)
+        {
+            MemCopy(source, path, pathLen + 1);
+            pathLen = ChangeExtension(source, pathLen, sources[i]);
+            if (FileExist(source)) return; // the source is visited itself
+            pathLen = StringLength(path);
+        }
+        path = source;
+        pathLen = StringLength(source);
+        isMesh = 1u;
+    }
     if (!isMesh) return;
 
     if (gFoliage.numTypes >= T_MAX_FOLIAGE_SCENE || pathLen <= 0 || pathLen >= T_FOLIAGE_MAX_PATH) {
