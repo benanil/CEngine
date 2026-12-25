@@ -227,6 +227,7 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
     if (instanceIdx >= numInstances) return;
     
     GPUAnimationInstance anim = animInstances[instanceIdx];
+    if (anim.weightsUnorm8x4 == 0u) return; // a hidden part or a free slot
     Pose poses[MAX_BONES];
     GPUAnimClip data = animData[anim.Idx8x4 & 0xFFu];
 
