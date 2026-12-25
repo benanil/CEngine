@@ -28,7 +28,10 @@ typedef enum UITextAreaFlagBits_
     // shift+drag scrubs the value instead of placing a caret / selecting text.
     // consumer (UIEditFloat/UIEditInt) reads back the accumulated pixel delta
     // from UITextAreaCustomData.dragDeltaX next frame
-    UITextAreaFlags_NumericDrag = 1u << 4
+    UITextAreaFlags_NumericDrag = 1u << 4,
+    // focus follows the buffer pointer instead of the order of the widgets in the frame
+    UITextAreaFlags_StableID    = 1u << 5,
+    UITextAreaFlags_NoFrame     = 1u << 6  // no box or border, the caller draws its own
 } UITextAreaFlagBits;
 
 typedef enum UITreeNodeFlags_
@@ -120,6 +123,8 @@ typedef struct UITextAreaCustomData_
     u32 flags;
     u32 edited;
     f32 dragDeltaX; // UITextAreaFlags_NumericDrag: pixel delta accumulated this frame
+    f32 fontSize;        // pixels, 0: the default
+    const char* allowed; // ascii characters that can be entered, NULL: any
 } UITextAreaCustomData;
 
 void UIInit(void);
@@ -163,6 +168,10 @@ bool   UITextArea(const char* label, float2 pos, char* buffer, u32 capacity, flo
 // outDragDelta, when non-null, receives this frame's shift+drag pixel delta while
 // UITextAreaFlags_NumericDrag is set (0 otherwise); callers not scrubbing pass NULL
 bool   UITextAreaFlags(const char* label, float2 pos, char* buffer, u32 capacity, float2 size, u32 flags, f32* outDragDelta);
+// keyboard focus of the text areas. buffer based calls need UITextAreaFlags_StableID
+bool   UITextFocused(const char* buffer);      // NULL: any text area has the focus
+void   UITextFocus(const char* buffer);        // caret at the end, keeps it when the buffer is focused already
+void   UITextBlur(void);
 void   UIRender(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget);
 UIImageData UIImageFromTexture(Texture* texture);
 

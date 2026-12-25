@@ -137,23 +137,24 @@ int main(int argc, char** argv)
     CHECK(s.geometryInstances == expect, "after move/remove %u vs %u", s.geometryInstances, expect);
     CHECK(s.geometryMeshes == MESHES, "meshes after move/remove");
 
-    // free mesh 0 while instances use it, then its address gets reused by a new mesh
-    Emit(PhysicsGeometry_MeshFreed, 0, meshes[0], (float3){ 0 });
+    // release mesh 0 while instances use it: audio keeps it alive until the last one is gone, then destroys it
+    Emit(PhysicsGeometry_MeshReleased, 0, meshes[0], (float3){ 0 });
     for (u64 b = 1; b <= BODIES; b++) if (b % MESHES == 0) Emit(PhysicsGeometry_Remove, b * 7919u, NULL, (float3){ 0 });
     s = Run(10);
-    CHECK(s.geometryMeshes == MESHES - 1, "freed mesh released %u", s.geometryMeshes);
-    Emit(PhysicsGeometry_Add, 99999999u, meshes[0], (float3){ 0 }); // same address, new physics mesh
+    CHECK(s.geometryMeshes == MESHES - 1, "released mesh destroyed %u", s.geometryMeshes);
+    meshes[0] = b3CreateBoxMesh((b3Vec3){ 0, 0, 0 }, (b3Vec3){ 0.5f, 0.5f, 0.5f }, false); // may reuse the address
+    Emit(PhysicsGeometry_Add, 99999999u, meshes[0], (float3){ 0 });
     s = Run(10);
     CHECK(s.geometryMeshes == MESHES, "reused address rebuilt %u", s.geometryMeshes);
 
     Emit(PhysicsGeometry_Clear, 0, NULL, (float3){ 0 });
     s = Run(10);
-    CHECK(s.geometryInstances == 0 && s.geometryMeshes == 0 && s.geometryTriangles == 0, "after clear %u %u", s.geometryInstances, s.geometryMeshes);
+    CHECK(s.geometryInstances == 0 && s.geometryMeshes == MESHES, "after clear %u %u", s.geometryInstances, s.geometryMeshes);
 
     // usable again after a clear
     for (u64 b = 1; b <= 100; b++) Emit(PhysicsGeometry_Add, b, meshes[1 + b % 10], (float3){ (float)b, 0, 0 });
     s = Run(10);
-    CHECK(s.geometryInstances == 100 && s.geometryMeshes == 10, "after re-add %u %u", s.geometryInstances, s.geometryMeshes);
+    CHECK(s.geometryInstances == 100 && s.geometryMeshes == MESHES, "after re-add %u %u", s.geometryInstances, s.geometryMeshes);
 
     //---------------- moving bodies: small moves are skipped, continuous moves commit at most every 250 ms
     {
@@ -192,6 +193,13 @@ int main(int argc, char** argv)
         CHECK(commits >= 4 && commits <= 10, "continuous move commits %u", commits);
         CHECK(lowest > y - 0.51f && lowest < y - 0.49f, "final position not applied %.2f", lowest);
     }
+
+    // everything released after a clear: nothing stays behind
+    Emit(PhysicsGeometry_Clear, 0, NULL, (float3){ 0 });
+    Run(10);
+    for (int i = 0; i < MESHES; i++) Emit(PhysicsGeometry_MeshReleased, 0, meshes[i], (float3){ 0 });
+    s = Run(5);
+    CHECK(s.geometryMeshes == 0 && s.geometryTriangles == 0, "after release %u %u", s.geometryMeshes, s.geometryTriangles);
 
     AudioDestroy();
     SDL_LogWarn(0, gFail ? "FAILED %d" : "ALL PASSED", gFail);

@@ -57,6 +57,10 @@ void       SceneBundle_SetPrimitiveMaterial(SceneBundle* bundle, u32 meshIdx, u3
 void       SceneBundle_SetMaterial(SceneBundle* bundle, u32 material);
 
 s32 RuntimeBundleImages_Load(SceneBundle* bundle, Texture* staging);
+// thread safe, rgba8 pixels
+bool SavePNG(const char* path, const void* rgba8Pixels, u32 width, u32 height);
+// only the compression step of the above, thread safe
+void RuntimeBundleImages_Bake(SceneBundle* bundle);
 
 #if defined(__cplusplus)
 }

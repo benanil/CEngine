@@ -56,6 +56,7 @@ GRAPHICS_SHADERS = [
     ("Shadow/SkinnedPointShadowDepthOnly", "vert", "frag"),
     ("TerrainDepthOnly", "vert", "frag"),
     ("TerrainChunk", "vert", "frag"),
+    ("TerrainMap", "vert", "frag"),
     ("Grass", "vert", "frag"),
     ("ParticleDraw", "vert", "frag"),
 ]

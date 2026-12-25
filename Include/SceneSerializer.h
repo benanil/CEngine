@@ -2,6 +2,8 @@
 #define SCENE_SERIALIZER_H
 
 #include "SceneBundleCache.h"
+#include "Rendering.h"
+#include "Material.h"
 
 #if defined(__cplusplus)
 extern "C" {
@@ -25,7 +27,11 @@ typedef struct SceneEntRecord_
 // lifetime ends after scene load
 struct SceneFileData_
 {
-    f32 sunYaw, sunPitch;
+    RenderSettings settings;     // the scene settings fields, defaults where the file has none
+    f32            ambientBoost;
+    u32  numOverrides;               // material overrides: slot and .mat path
+    u32  overrideSlot[SCENE_MAX_MATERIAL_OVERRIDES];
+    char overridePath[SCENE_MAX_MATERIAL_OVERRIDES][MATERIAL_PATH_SIZE];
     u32 atlasLayers[TextureClass_Count];
     char atlasPath[TextureClass_Count][1024];
     SceneBundleStage* stages;
@@ -56,6 +62,14 @@ struct SceneFileData_
     u32 numPhysics;
     u16* subNodes[2];
 };
+
+// the part of RenderSettings that belongs to a scene (sun, sky, ambient, weather, fog look, exposure, wind) and is
+// saved in the .scene file. everything else is the player's graphics settings
+void SceneSettings_Copy(RenderSettings* dst, const RenderSettings* src);
+// default scene settings into g_RenderSettings and the scene
+void SceneSettings_Reset(Scene* scene);
+// a benchmark fixes the sky: scene loads leave everything but the sun angles alone
+void SceneSettings_Freeze(void);
 
 // writes the scene as a line separated .scene text file describing its .abm bundles,
 // spawns, lights, sun and texture tables, plus the texture pages baked next to it as

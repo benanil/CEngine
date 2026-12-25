@@ -14,6 +14,7 @@
 #include "Include/Scene.h"
 #include "Include/SceneSerializer.h"
 #include "Include/Terrain.h"
+#include "Include/ImageBake.h"
 #include "Math/Color.h"
 #include "EditorInternal.h"
 #include "../UI/WindowButtonIcons.inl"
@@ -151,6 +152,7 @@ static u32 EditorOpenWindowMask(void)
 
 void EditorSaveUILayout(void)
 {
+    if (Gameplay_Playing()) return; // the windows hidden for Play must not be saved as closed
     const char* layoutPath = ConcatWithTempPath(EDITOR_UI_LAYOUT_PATH, sizeof(EDITOR_UI_LAYOUT_PATH));
     if (!layoutPath) { AX_WARN("no temp path for the ui layout"); return; }
     UIWindowSaveLayout(layoutPath);
@@ -288,7 +290,10 @@ static SDL_HitTestResult SDLCALL EditorWindowHitTest(SDL_Window* window, const S
     if (top)    return SDL_HITTEST_RESIZE_TOP;
     if (bottom) return SDL_HITTEST_RESIZE_BOTTOM;
 
-    if ((f32)area->y < gEditor.TabBarHitTestHeight && !EditorPointInCachedTabBarButton((f32)area->x, (f32)area->y))
+    // the tab bar is laid out in ui units, the hit test point is in window coordinates
+    f32 uiX = (f32)area->x * UIScreenW() / (f32)(width  > 0 ? width  : 1);
+    f32 uiY = (f32)area->y * UIScreenH() / (f32)(height > 0 ? height : 1);
+    if (uiY < gEditor.TabBarHitTestHeight && !EditorPointInCachedTabBarButton(uiX, uiY))
         return SDL_HITTEST_DRAGGABLE;
 
     return SDL_HITTEST_NORMAL;
@@ -352,6 +357,8 @@ static bool PlayWriteSnapshot(Scene* scene)
     return true;
 }
 
+static bool gPlayWindowOpen[EDITOR_WINDOW_COUNT]; // windows open before Play, restored on stop
+
 static void PlayStart(void)
 {
     Scene* scene = GetActiveScene();
@@ -363,7 +370,17 @@ static void PlayStart(void)
     gPlay.camera = g_Camera;
     gPlay.stopPending = false;
     EditorGizmoClear(); // no selection while playing, the scene is never touched by the gizmos
-    if (!Gameplay_Start()) PlayDeleteSnapshot();
+    if (!Gameplay_Start())
+    {
+        PlayDeleteSnapshot();
+        return;
+    }
+    // only the tab bar while playing, its menus still open any window
+    for (u32 i = 0u; i < EDITOR_WINDOW_COUNT; i++)
+    {
+        gPlayWindowOpen[i] = gEditor.WindowOpen[i];
+        gEditor.WindowOpen[i] = false;
+    }
 }
 
 // the game's worker threads may still load into the scene, the stop waits one frame at a time for them
@@ -394,6 +411,9 @@ static void PlayStop(void)
     Camera_CalculateLook(&g_Camera);
     g_Camera.lookLocked = false;
     TouchControlsSetPlaying(false);
+    for (u32 i = 0u; i < EDITOR_WINDOW_COUNT; i++) gEditor.WindowOpen[i] = gPlayWindowOpen[i];
+    UIWindowKeepDepthOnReopen();
+    UIWindowMarkLayoutChanged();
     EditorSceneResetState();
     TerrainEditorSceneChanged();
 }
@@ -410,6 +430,30 @@ static void EditorPlayUpdate(void)
         if (toggle || quit || gPlay.stopPending) PlayStop();
     }
     else if (toggle) PlayStart();
+}
+
+// background work shown in the bottom right status panel
+static void EditorReportTasks(void)
+{
+    SceneAsyncRequest* request = GetSceneManager()->asyncRequest;
+    if (request)
+    {
+        const char* text = "Spawning bundle...";
+        if (request->op == SceneAsyncOp_OpenScene) text = "Opening scene...";
+        else if (request->op == SceneAsyncOp_ImportMesh) text = "Importing mesh...";
+        UIStatusTask(text, -1.0f);
+    }
+
+    u32 done, total;
+    if (ImageBake_Progress(false, &done, &total)) UIStatusTask("Compressing textures", (f32)done / (f32)total);
+    if (ImageBake_Progress(true, &done, &total)) UIStatusTask("Mobile textures (background)", (f32)done / (f32)total);
+#if !defined(IS_WEB)
+    if (ShaderPackCompiling()) UIStatusTask("Compiling shaders", -1.0f);
+#endif
+#if defined(AX_HOT_RELOAD)
+    if (Script_Compiling()) UIStatusTask("Compiling scripts", -1.0f);
+#endif
+    if (PublishRunning()) UIStatusTask("Publishing", -1.0f);
 }
 
 void EditorDrawUI(void)
@@ -555,11 +599,15 @@ void EditorDrawUI(void)
     if (gEditor.ShowFps) DrawFpsOverlay();
     if (!EditorSceneViewActive() && !Gameplay_Playing()) DrawSceneLightGizmos(&g_Camera);
     for (u32 i = 0u; i < EDITOR_WINDOW_COUNT; i++) kEditorWindows[i].draw(&gEditor.WindowOpen[i]);
+    MaterialEditorUpdate();
 
     if (EditorOpenWindowMask() != openMaskBefore) UIWindowMarkLayoutChanged();
     if (UIWindowConsumeLayoutChanged() && g_EditorSettings.ContinueLastUI) EditorSaveUILayout();
 
     EditorSceneViewEndFrame();
+
+    EditorReportTasks();
+    UIStatusDraw();
 
     TouchControlsDraw(); // on top of everything, no-op until a finger touched the screen
 }

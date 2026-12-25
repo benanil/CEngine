@@ -28,6 +28,7 @@
 #include "Include/Editor.h"
 #include "Include/JobSystem.h"
 #include "Include/AssetManager.h"
+#include "Include/SceneSerializer.h"
 #include "Include/Audio.h"
 #include "Include/Profiler.h"
 #include "Include/RenderDoc.h"
@@ -90,6 +91,7 @@ static void BenchInit(int argc, char* argv[])
         g_RenderSettings.renderScale     = 1.0f;
         g_RenderSettings.enableTimeOfDay = false;
         g_RenderSettings.enableWeather   = false;
+        SceneSettings_Freeze();
     }
 }
 

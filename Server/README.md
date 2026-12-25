@@ -1,6 +1,6 @@
-# Relay server for co-op join codes
+# Relay server for co-op rooms
 
-`relay.py` gives a hosted game a 6 character code and introduces the players who typed it to the host. They then try to
+`relay.py` opens a named room for a hosted game and introduces the players who type that name to the host. They then try to
 talk directly (UDP hole punching); where the routers do not allow that, the relay passes their packets. No address to
 type, no router setup. It never reads the game's data, and it keeps nothing on disk.
 
@@ -56,11 +56,12 @@ It ends with `done: udp port 27961`. The relay now starts by itself after every 
 
 ### 5. Tell the game
 
-* For yourself: in the game, **Host** screen, field **Relay server**, type the public IP.
-* For everyone: put the IP in `RELAY_SERVER` at the top of `Source/Game/NetGame.c` and build. Friends then only type
-  the code.
+* For yourself: in the game, **Host** or **Join** screen, field **Relay server**, type the public IP.
+* As the default for everyone: put the IP in `RELAY_SERVER` at the top of `Source/Game/NetGame.c` and build. Friends
+  then only type the room name. Other places to run it: [OWN_SERVER.md](OWN_SERVER.md).
 
-Host a game, open the menu (Esc): **Join code** is shown. The friend chooses **Join**, types the code, **Join**.
+On the **Host** screen type a **Room name** (3 to 23 characters) or leave it empty for a random code, then host. The
+friend chooses **Join**, types the same name, **Join**. Capitals and extra spaces do not matter.
 
 ## Looking after it
 
@@ -81,7 +82,7 @@ Update after `relay.py` changed: repeat step 4.
 the server only the keepalives. A relayed one sends everything through it, so its distance adds to the ping; strict
 routers (common on mobile networks) end up there. The game log says `direct path open` or `back through the relay`.
 
-With a direct connection the host and each player see each other's public IP address: give the code to people you
+With a direct connection the host and each player see each other's public IP address: give the room name to people you
 trust. Players on the host's own network can also pick the game from the list. The packets are not encrypted.
 
 ## Without Oracle

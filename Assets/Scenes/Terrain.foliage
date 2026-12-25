@@ -31,3 +31,4 @@ type "SaguaroTall" density=11 rarity=0.8 size=1 groupIndex=27 frequency=0.5 enab
 type "BarrelCactus" density=7 rarity=0.82 size=1 groupIndex=29 frequency=0.5 enabled=1 collider=0 sizeVariance=1 colliderEntity=0 colliderRadius=0.7
 type "DeadTree" density=15 rarity=0.9 size=1 groupIndex=30 frequency=0.5 enabled=1 collider=0 sizeVariance=1 colliderEntity=0 colliderRadius=0.45
 type "DryShrub" density=4 rarity=0.72 size=1 groupIndex=31 frequency=0.5 enabled=1 collider=6 sizeVariance=1 colliderEntity=0 colliderRadius=0
+materials 0

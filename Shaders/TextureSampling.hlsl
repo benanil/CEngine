@@ -4,22 +4,18 @@
 #include "CommonStructs.hlsl"
 
 #ifndef TEXTURE_PAGE_SIZE_F
-#define TEXTURE_PAGE_SIZE_F (4096.0f / (float)(1 << SCENE_TEXTURE_MIP_SKIP)) // Graphics.h TEXTURE_PAGE_SIZE
+    #define TEXTURE_PAGE_SIZE_F (4096.0f / (float)(1 << SCENE_TEXTURE_MIP_SKIP)) // Graphics.h TEXTURE_PAGE_SIZE
 #endif
 
-float2 TexturePageRepeatUV(TextureDescriptor desc, float2 uv)
-{
-    float2 halfTexel = desc.uvScale * (0.5f / TEXTURE_PAGE_SIZE_F);
-    return desc.uvBias + lerp(halfTexel, desc.uvScale - halfTexel, frac(uv));
-}
+#define TEXTURE_MIN_TILE_TEXELS 32.0f
+#define TEXTURE_GRAD_SCALE 0.5f
 
-float2 TexturePageRepeatUV_Aggressive(TextureDescriptor desc, float2 uv)
+struct TexturePageCoords
 {
-    // A strict 1.5 to 2-texel safe inset. Since BC7 artifacts live in 4x4 blocks,
-    // stepping inside by 1.5 texels covers the trilinear blend region perfectly.
-    float2 safePadding = desc.uvScale * (1.5f / TEXTURE_PAGE_SIZE_F);
-    return desc.uvBias + lerp(safePadding, desc.uvScale - safePadding, frac(uv));
-}
+    float2 uv;
+    float2 gradX;
+    float2 gradY;
+};
 
 // Real atlas descriptors are written with flags == 0 (AddDescriptor); the built-in
 // fallback descriptors (no texture bound on the material) carry a non-zero class flag.
@@ -29,29 +25,42 @@ bool DescriptorBound(TextureDescriptor desc)
     return desc.flags == 0u;
 }
 
+float2 ClampGradientLength(float2 g, float maxLength)
+{
+    return g * min(1.0f, maxLength * rsqrt(max(dot(g, g), 1e-12f)));
+}
+
+TexturePageCoords ResolveTexturePageCoords(TextureDescriptor desc, float2 uv)
+{
+    float2 tileTexels = desc.uvScale * TEXTURE_PAGE_SIZE_F;
+    float maxFootprint = max(min(tileTexels.x, tileTexels.y) / TEXTURE_MIN_TILE_TEXELS, 1.0f);
+
+    float2 gradScale = tileTexels * TEXTURE_GRAD_SCALE;
+    float2 dx = ClampGradientLength(ddx(uv) * gradScale, maxFootprint);
+    float2 dy = ClampGradientLength(ddy(uv) * gradScale, maxFootprint);
+
+    float footprint = sqrt(max(dot(dx, dx), dot(dy, dy)));
+    float2 inset = min(max(footprint, 0.5f), tileTexels * 0.5f);
+    float2 tilePos = clamp(frac(uv) * tileTexels, inset, tileTexels - inset);
+
+    TexturePageCoords coords;
+    coords.uv = desc.uvBias + tilePos / TEXTURE_PAGE_SIZE_F;
+    coords.gradX = dx / TEXTURE_PAGE_SIZE_F;
+    coords.gradY = dy / TEXTURE_PAGE_SIZE_F;
+    return coords;
+}
+
 f16_4 SampleTexturePageRGBA(Texture2DArray<float4> pages, SamplerState samplerState, TextureDescriptor desc, float2 uv, f16_4 fallback)
 {
-	if (!DescriptorBound(desc)) return fallback;
-    float2 dx = ddx(uv);
-    float2 dy = ddy(uv);
-    dx = dx - round(dx);
-    dy = dy - round(dy);
-    float2 atlasUV = TexturePageRepeatUV_Aggressive(desc, uv);
-    // HACK: Artificially sharpen the texture at grazing angles by crushing the derivatives.
-    // This tricks the hardware into pulling from a sharper mip level where your
-    // safe padding is still wide enough to prevent background bleeding.
-    float2 atlasDdx = dx * desc.uvScale * 0.3f;
-    float2 atlasDdy = dy * desc.uvScale * 0.3f;
-    return f16_4(pages.SampleGrad(samplerState, float3(atlasUV, desc.pageIndex), atlasDdx, atlasDdy));
+    if (!DescriptorBound(desc)) return fallback;
+    TexturePageCoords c = ResolveTexturePageCoords(desc, uv);
+    return f16_4(pages.SampleGrad(samplerState, float3(c.uv, desc.pageIndex), c.gradX, c.gradY));
 }
 
 f16_2 SampleTexturePageRG(Texture2DArray<float2> pages, SamplerState samplerState, TextureDescriptor desc, float2 uv, f16_2 fallback)
 {
-	if (!DescriptorBound(desc)) return fallback;
-    float2 atlasUV = TexturePageRepeatUV(desc, uv);
-    float2 atlasDdx = ddx(uv) * desc.uvScale;
-    float2 atlasDdy = ddy(uv) * desc.uvScale;
-    return f16_2(pages.SampleGrad(samplerState, float3(atlasUV, desc.pageIndex), atlasDdx, atlasDdy));
+    if (!DescriptorBound(desc)) return fallback;
+    TexturePageCoords c = ResolveTexturePageCoords(desc, uv);
+    return f16_2(pages.SampleGrad(samplerState, float3(c.uv, desc.pageIndex), c.gradX, c.gradY));
 }
-
 #endif

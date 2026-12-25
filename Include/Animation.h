@@ -100,6 +100,13 @@ void AnimationSystem_UpdateInstances(AnimationSystem* anims, const GPUAnimationI
 // assigns one animation instance slot, indexed by the skinned render set's sparse id
 void AnimationSystem_SetInstance(AnimationSystem* anims, u32 sparseIdx, GPUAnimationInstance instance);
 
+// 0xAABBGGRR srgb, multiplies the base color of everything the instance draws. 0: no tint
+static inline void AnimationInstance_SetTint(GPUAnimationInstance* instance, u32 rgba)
+{
+    instance->armSnorm8x4    = (instance->armSnorm8x4 & 0xFFFFu) | (rgba << 16);
+    instance->footIkSnorm8x4 = (instance->footIkSnorm8x4 & 0xFFFFu) | (rgba & 0xFFFF0000u);
+}
+
 // uploads dirty CPU-owned animation instance assignments once before animation compute
 void AnimationSystem_FlushInstances(AnimationSystem* anims);
 

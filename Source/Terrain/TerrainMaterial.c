@@ -3,7 +3,6 @@
 #include "Math/Color.h"
 #include "Math/Noise.h"
 
-#define T_DIRT_LAYER  1u
 #define T_ROCK_LAYER  2u
 #define T_SAND_LAYER  3u
 #define T_SAND_TOP    2.0f
@@ -19,7 +18,7 @@ static void CalculateProceduralMaterial(Vec3W worldPos, Vec3W normal, v128f weig
 {
     v128f slope = normal.y;
     v128f steepRock = Vec1Minus(VecClamp01(VecMulf(VecSubf(slope, 0.55f), 4.0f)));
-    v128f highBlend = VecClamp01(VecMulf(VecSubf(worldPos.y, 34.0f), 0.08f));
+    v128f highBlend = VecClamp01(VecMulf(VecSubf(VecSub(worldPos.y, TD_RockLineV(worldPos.x, worldPos.z)), 34.0f), 0.08f));
     v128f rockBlend = VecMax(steepRock, highBlend);
     v128f grassHeight = VecClamp01(VecMulf(VecSubf(VecSub(worldPos.y, seaLevel), T_GRASS_START), 1.0f / T_GRASS_FADE));
     v128f grassAmount = VecMul(Vec1Minus(rockBlend), grassHeight);
@@ -119,9 +118,9 @@ bool tTerrainIsRock(float3 position, float3 normal, f32 desert, f32 mountain)
 {
     if (desert   >= 0.5f) return normal.y < T_DESERT_ROCK_SLOPE;
     if (mountain >= 0.5f) return normal.y < T_MOUNT_ROCK_SLOPE;
-    if (position.y > T_HIGH_ROCK_Y) return true;
-
     v128f x = VecSet1(position.x), z = VecSet1(position.z);
+    if (position.y - VecGetX(TD_RockLineV(x, z)) > T_HIGH_ROCK_Y) return true;
+
     Vec3W worldPos = { x, VecSet1(position.y), z };
     Vec3W worldNormal = { VecSet1(normal.x), VecSet1(normal.y), VecSet1(normal.z) };
     v128u material = ProceduralLayers(worldPos, worldNormal, tTerrainSeaLevelNoise(x, z));

@@ -125,6 +125,7 @@ typedef struct RenderSettings_
     f32 windStrength;       // leaf sway in meters, 0 is still
     f32 terrainLodDistance; // terrain chunk lod 1 distance scale, higher switches sooner (less detail)
     bool terrainWireframe;  // terrain color pass draws triangle edges, debug view of the chunk lods
+    f32 terrainParallaxDepth; // meters the height maps sink the terrain surface, 0 turns parallax off. needs TERRAIN_PARALLAX
     f32 terrainDrawDistance; // meters, TERRAIN_DRAW_DISTANCE_MIN..MAX
 } RenderSettings;
 

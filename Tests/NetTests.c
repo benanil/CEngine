@@ -391,7 +391,7 @@ static void FakeRelay(u32 from, const u8* data, u32 size)
 {
     u8 type = data[4];
     if (type == 0u) RelayReply(from, 1u, "cookie12", 8u);
-    else if (type == 2u) RelayReply(from, 3u, "222222", NET_CODE_LENGTH);
+    else if (type == 2u) RelayReply(from, 3u, "PUNCH ROOM", 10u);
     else if (type == 4u)
     {
         u8 id = 1u;
@@ -458,7 +458,7 @@ static void TestPunch(bool blockedFirst)
     {
         memory[i] = SDL_aligned_alloc(16, NetRelay_MemorySize());
         NetTransport udp = { PunchSend, PunchRecv, NULL, i + 1u };
-        NetTransport relay = NetRelay_Wrap(memory[i], udp, PunchAddr(P_RELAY), i ? "222222" : NULL);
+        NetTransport relay = NetRelay_Wrap(memory[i], udp, PunchAddr(P_RELAY), i == 0u, "punch room");
         sides[i].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), relay, i == 0u, i ? 1u : 3u);
     }
     const NetRelay* host = (const NetRelay*)memory[0];
@@ -518,17 +518,18 @@ static void TestRelay(void)
         memory[i] = SDL_aligned_alloc(16, NetRelay_MemorySize());
     }
     Side sides[3] = { 0 };
-    sides[0].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[0], udp[0], relay, NULL), true, 3);
+    sides[0].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[0], udp[0], relay, true, "TEST ROOM"), true, 3);
     const NetRelay* host = (const NetRelay*)memory[0];
     for (u64 start = SDL_GetTicks(); SDL_GetTicks() - start < 4000u && NetRelay_State(host) != NetRelay_Ready; SDL_Delay(4))
         Net_Update(sides[0].net, SDL_GetTicks(), OnEvent, &sides[0]);
-    char code[NET_CODE_LENGTH + 1u];
-    CHECK(NetRelay_State(host) == NetRelay_Ready && NetRelay_ParseCode(NetRelay_Code(host), code));
-    CHECK(!NetRelay_ParseCode("192.168.1.2", code) && !NetRelay_ParseCode("ABC", code));
-    CHECK(NetRelay_ParseCode(NetRelay_Code(host), code));
+    char room[NET_ROOM_LENGTH];
+    CHECK(NetRelay_State(host) == NetRelay_Ready && SDL_strcmp(NetRelay_Room(host), "TEST ROOM") == 0);
+    CHECK(NetRelay_ParseRoom("  test   room ", room) && SDL_strcmp(room, "TEST ROOM") == 0);
+    CHECK(!NetRelay_ParseRoom("ab", room) && !NetRelay_ParseRoom("a name that is far too long for it", room));
+    CHECK(NetRelay_ParseRoom("test room", room));
 
-    sides[1].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[1], udp[1], relay, code), false, 1);
-    sides[2].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[2], udp[2], relay, "222222"), false, 1);
+    sides[1].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[1], udp[1], relay, false, room), false, 1);
+    sides[2].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[2], udp[2], relay, false, "NOBODY HERE"), false, 1);
     Net_SetBlobBuffer(sides[1].net, gBlobTarget, BLOB_BYTES);
     Net_Connect(sides[1].net, NetRelay_HostAddress(), "relayed", SDL_GetTicks());
     Net_Connect(sides[2].net, NetRelay_HostAddress(), "lost", SDL_GetTicks());

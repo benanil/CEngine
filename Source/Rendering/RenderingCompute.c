@@ -56,6 +56,9 @@ static void FillCullDrawParams(CullDrawParams* params, RenderSet* renderSet, Fru
     // foliage is dense, it switches to the cheaper lods sooner
     f32 lodScale = (foliageScene && renderSet == &foliageScene->surfaceSet) ? 0.5f : 1.0f;
     params->lodDistanceModifier = Maxf32((g_RenderSettings.lodDistanceModifier + isShadow) * lodScale, 0.001f);
+    // lod is picked by camera distance (LOD_MODE_DISTANCE), 0 keeps lod 0: the tile camera is high up and the far
+    // lod of a tree is an impostor, upright planes that vanish seen from above
+    if (g_MapCapture) params->lodDistanceModifier = 0.0f;
     params->instanceMultiplier = Maxu32(instanceMultiplier, 1u);
     if (cullSphere) MemCopy(params->cullSphere, cullSphere, sizeof(params->cullSphere));
     else MemCopy(params->cullSphere, &g_Camera.position.x, sizeof(float3));

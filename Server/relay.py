@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Join codes and packet relay for the co-op of the game. One UDP port, no dependencies.
+"""Rooms and packet relay for the co-op of the game. One UDP port, no dependencies.
 
-A host asks for a code, players join with it. The relay tells host and player each other's address so they can talk
+A host opens a room (its own name, or a random code), players join by that name. The relay tells host and player each other's address so they can talk
 directly; until that works, or when it never does, their datagrams pass through here. The relay never reads them.
 Protocol: see Source/Network/NetSocket.c (relay part).
 
@@ -16,17 +16,24 @@ import time
 
 MAGIC = b"CRL1"
 HELLO, COOKIE, HOST, HOSTED, JOIN, JOINED, ERROR, DATA, TO, FROM, LEAVE, PEER = range(12)  # 12.. are between players
-NO_GAME, FULL, BUSY = 1, 2, 3
+NO_GAME, FULL, BUSY, TAKEN = 1, 2, 3, 4
 
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L
 CODE_LENGTH = 6
 MAX_PACKET = 1300
+NAME_BYTES = 24                   # with the terminating zero
 MAX_ROOMS = 500
 ROOMS_PER_IP = 4
 PLAYERS_PER_ROOM = 3              # without the host
 SILENT_SECONDS = 20.0
 CONTROL_PER_SECOND = 30           # per address, data is not counted
 ROOM_BYTES_PER_SECOND = 4 << 20   # a join sends the whole world
+
+
+def room_name(raw):
+    # "  my  island" and "MY ISLAND" are the same room. b"" when it is too short to be a name
+    name = b" ".join(raw.split(b"\0")[0].split()).upper()[:NAME_BYTES - 1]
+    return name if len(name) >= 3 else b""
 
 
 class Room:
@@ -68,7 +75,8 @@ class Relay:
             self.where.pop(client[0], None)
         del self.rooms[code]
 
-    def host(self, address, secret, now):
+    def host(self, address, secret, name, now):
+        """(room name, 0) or (None, problem)"""
         for room in self.rooms.values():
             if room.secret == secret:          # the same host again, maybe from a new port
                 if room.host != address:
@@ -76,16 +84,18 @@ class Relay:
                     self.where[address] = (room.code, 0)
                     room.host = address
                 room.seen = now
-                return room.code
+                return room.code, 0
         if len(self.rooms) >= MAX_ROOMS or sum(r.host[0] == address[0] for r in self.rooms.values()) >= ROOMS_PER_IP:
-            return None
+            return None, BUSY
+        if name in self.rooms:
+            return None, TAKEN
         self.leave(address)
-        code = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH))
-        while code in self.rooms:
-            code = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH))
+        code = name
+        while not code or code in self.rooms:
+            code = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH)).encode()
         self.rooms[code] = Room(code, address, secret, now)
         self.where[address] = (code, 0)
-        return code
+        return code, 0
 
     def join(self, address, code, now):
         room = self.rooms.get(code)
@@ -107,7 +117,7 @@ class Relay:
         # tells a player and the host where the other one is, so they can try to talk directly (hole punching).
         # sent on every join packet, so a lost one and a changed port are both taken care of
         host = self.rooms[code].host
-        token = hashlib.blake2b(f"{code}:{index}:{host}:{address}".encode(), key=self.key, digest_size=8).digest()
+        token = hashlib.blake2b(repr((code, index, host, address)).encode(), key=self.key, digest_size=8).digest()
 
         def peer(number, other):
             return MAGIC + bytes([PEER, number]) + socket.inet_aton(other[0]) + other[1].to_bytes(2, "big") + token
@@ -151,13 +161,10 @@ class Relay:
         if kind == HELLO or packet[5:13] != cookie:
             send(MAGIC + bytes([COOKIE]) + cookie, address)
         elif kind == HOST:
-            code = self.host(address, packet[13:21], now)
-            if code:
-                send(MAGIC + bytes([HOSTED]) + code.encode(), address)
-            else:
-                send(MAGIC + bytes([ERROR, BUSY]), address)
+            code, problem = self.host(address, packet[13:21], room_name(packet[21:21 + NAME_BYTES]), now)
+            send(MAGIC + (bytes([ERROR, problem]) if problem else bytes([HOSTED]) + code), address)
         elif kind == JOIN:
-            code = packet[13:13 + CODE_LENGTH].decode("ascii", "replace")
+            code = room_name(packet[13:13 + NAME_BYTES])
             index, problem = self.join(address, code, now)
             send(MAGIC + bytes([ERROR, problem] if problem else [JOINED, index]), address)
             if not problem:

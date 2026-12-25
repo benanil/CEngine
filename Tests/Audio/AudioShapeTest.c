@@ -101,7 +101,6 @@ int main(int argc, char** argv)
     if (!SDL_Init(0) || !AudioInit()) return 1;
     AudioSetBusVolume(AudioBus_Master, 0.02f, 0.0f);
     AudioStats s; AudioGetStats(&s);
-    SDL_LogWarn(0, "ray tracer: %s", s.embree ? "embree" : "steam default");
 
     //---------------- correctness: each primitive blocks a source 10 m ahead
     AudioHandle src = AudioPlay3D(AudioEvent("campfire"), (float3){ 0, 1.5f, -10 });
@@ -126,7 +125,7 @@ int main(int argc, char** argv)
     AddHull(1, &wall.base, (float3){ 0, 0, -5 });
     s = Run(15);
     CHECK(OcclusionOf(src) < 0.05f, "box hull wall occ %.2f", OcclusionOf(src));
-    CHECK(s.geometryProxies == 1 && s.geometryInstances == 1, "box proxy %u %u", s.geometryProxies, s.geometryInstances);
+    CHECK(s.geometryMeshes == 0 && s.geometryInstances == 1, "box %u %u", s.geometryMeshes, s.geometryInstances);
     Remove(1);
 
     AddSphere(2, 2.0f, (float3){ 0, 1.5f, -5 });
@@ -149,7 +148,7 @@ int main(int argc, char** argv)
     Remove(4);
     s = Run(15);
     CHECK(OcclusionOf(src) > 0.95f, "after removals occ %.2f", OcclusionOf(src));
-    CHECK(s.geometryInstances == 0 && s.geometryProxies == 0 && s.geometryMeshes == 0, "proxies released %u %u %u", s.geometryInstances, s.geometryProxies, s.geometryMeshes);
+    CHECK(s.geometryInstances == 0 && s.geometryMeshes == 0, "shapes released %u %u", s.geometryInstances, s.geometryMeshes);
 
     //---------------- dynamic primitive: first seen through a Move event (no Add), rolls into the path, leaves
     {
@@ -167,7 +166,7 @@ int main(int argc, char** argv)
         CHECK(s.geometryInstances == 0 && OcclusionOf(src) > 0.95f, "dynamic sphere removed inst %u occ %.2f", s.geometryInstances, OcclusionOf(src));
     }
 
-    //---------------- dedupe: 300 spheres + capsules share one icosphere, 300 boxes one cube, 300 copies of a rock one hull
+    //---------------- dedupe: 300 copies of a rock share one hull, spheres, capsules and boxes need no data
     for (u64 i = 0; i < 300; i++)
     {
         b3BoxHull box = b3MakeOffsetBoxHull(0.5f + (f32)i * 0.01f, 1, 1, (b3Vec3){ 0, 0, 0 });
@@ -177,13 +176,12 @@ int main(int argc, char** argv)
         AddHull(3000 + i, rock, (float3){ 80, 0, (f32)i });
     }
     s = Run(10);
-    CHECK(s.geometryInstances == 1200 && s.geometryMeshes == 3 && s.geometryProxies == 3, "dedupe inst %u meshes %u proxies %u", s.geometryInstances, s.geometryMeshes, s.geometryProxies);
+    CHECK(s.geometryInstances == 1200 && s.geometryMeshes == 1, "dedupe inst %u meshes %u", s.geometryInstances, s.geometryMeshes);
     for (u64 i = 0; i < 300; i++) { Remove(100 + i); Remove(1000 + i); Remove(2000 + i); Remove(3000 + i); }
     s = Run(10);
     CHECK(s.geometryInstances == 0 && s.geometryMeshes == 0, "dedupe cleanup %u %u", s.geometryInstances, s.geometryMeshes);
 
-    //---------------- churn: 6000 removed instances force a rebuild, the wall toggles must stay correct throughout
-    u32 rebuildsBefore = s.geometryRebuilds;
+    //---------------- churn: 6000 instances added and removed, the wall toggles must stay correct throughout
     for (int round = 0; round < 6; round++)
     {
         for (u64 i = 0; i < 1000; i++) AddSphere(5000 + i, 0.5f, (float3){ 100, 0, (f32)i });
@@ -195,8 +193,6 @@ int main(int argc, char** argv)
         s = Run(12);
         CHECK(OcclusionOf(src) > 0.95f, "churn %d clear occ %.2f", round, OcclusionOf(src));
     }
-    SDL_LogWarn(0, "churn rebuilds %u", s.geometryRebuilds - rebuildsBefore);
-    CHECK(!s.embree || s.geometryRebuilds > rebuildsBefore, "no rebuild after churn");
 
     //---------------- stall: a loader thread builds 300 unique hulls while the game thread keeps updating
     {
@@ -264,7 +260,7 @@ int main(int argc, char** argv)
 
     u32 rays[5] = { 2048, 1024, 64, 1024, 1024 }, bounces[5] = { 8, 4, 1, 4, 4 }, srcs[5] = { 16, 16, 16, 8, 4 };
     f32 dur[5] = { 1.0f, 1.0f, 1.0f, 0.5f, 0.5f };
-    for (int q = 0; q < (s.embree ? 5 : 1); q++)
+    for (int q = 0; q < 5; q++)
     {
         AudioSettings* set = AudioGetSettings();
         set->reflectionRays = rays[q]; set->reflectionBounces = bounces[q]; set->reflectionInterval = 0.05f;
@@ -272,7 +268,7 @@ int main(int argc, char** argv)
         AudioApplySettings();
         Run(10);
         f32 sum = 0, mx = 0; u32 n = 0, lastRuns = 0;
-        for (int f = 0; f < 400 && n < (s.embree ? 20u : 3u); f++)
+        for (int f = 0; f < 400 && n < 20u; f++)
         {
             s = Run(1);
             if (s.reflectionRuns != lastRuns) { lastRuns = s.reflectionRuns; sum += s.reflectionMs; mx = s.reflectionMs > mx ? s.reflectionMs : mx; n++; }

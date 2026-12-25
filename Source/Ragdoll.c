@@ -40,7 +40,8 @@ typedef struct Ragdoll_
     u16  generation;
     AnimationSystem*   anims;
     const SceneBundle* bundle;
-    u32    sparse, numEntities, numJoints;
+    RagdollRange ranges[1u + RAGDOLL_MAX_EXTRA]; // the body, then the clothes
+    u32    numRanges, numJoints;
     f32    scale, age, rootRadius;
     b3Quat rotation;
     float3 startPosition, startRoot;
@@ -395,8 +396,9 @@ u32 Ragdoll_Start(const RagdollDesc* desc)
     r->generation  = generation;
     r->anims       = desc->anims;
     r->bundle      = bundle;
-    r->sparse      = desc->sparse;
-    r->numEntities = desc->numEntities;
+    r->ranges[0]   = (RagdollRange){ desc->sparse, desc->numEntities };
+    r->numRanges   = 1u + Minu32(desc->numExtra, RAGDOLL_MAX_EXTRA);
+    for (u32 i = 1; i < r->numRanges; i++) r->ranges[i] = desc->extra[i - 1u];
     r->numJoints   = Minu32((u32)bundle->skins[0].numJoints, MAX_BONES);
     r->scale       = desc->scale;
     r->rootRadius  = desc->bones[0].radius * desc->worldPerMeter;
@@ -420,8 +422,9 @@ u32 Ragdoll_Start(const RagdollDesc* desc)
     b3Body_ApplyLinearImpulseToCenter(sim->body[chest], b3MulSV(mass, Float3ToB3Vec3(desc->push)), true);
 
     Pull(r, sim);
-    for (u32 i = 0; i < r->numEntities; i++)
-        AnimationSystem_SetBoneOverride(r->anims, r->sparse + i, r->bones, r->numJoints);
+    for (u32 k = 0; k < r->numRanges; k++)
+        for (u32 i = 0; i < r->ranges[k].numEntities; i++)
+            AnimationSystem_SetBoneOverride(r->anims, r->ranges[k].sparse + i, r->bones, r->numJoints);
     return ((u32)generation << 16) | (index + 1u);
 }
 
@@ -497,12 +500,21 @@ void Ragdoll_Interact(float3 feet, f32 height, f32 radius, float3 velocity)
     }
 }
 
+bool Ragdoll_GetJoint(u32 handle, u32 joint, mat4x4* out)
+{
+    Ragdoll* r = FromHandle(handle);
+    if (!r || joint >= r->numJoints) return false;
+    *out = UnpackGPUBone(r->bones + joint * AnimMtxNumF32);
+    return true;
+}
+
 void Ragdoll_Stop(u32 handle)
 {
     Ragdoll* r = FromHandle(handle);
     if (!r) return;
     Freeze(r);
-    for (u32 i = 0; i < r->numEntities; i++)
-        AnimationSystem_ClearBoneOverride(r->anims, r->sparse + i);
+    for (u32 k = 0; k < r->numRanges; k++)
+        for (u32 i = 0; i < r->ranges[k].numEntities; i++)
+            AnimationSystem_ClearBoneOverride(r->anims, r->ranges[k].sparse + i);
     r->used = false;
 }

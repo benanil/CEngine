@@ -6,6 +6,7 @@
 #include "Include/CTex.h"
 #include "Include/Algorithm.h"
 #include "Math/Color.h"
+#include <SDL3/SDL_timer.h>
 
 typedef enum UIWindowState_
 {
@@ -18,6 +19,8 @@ typedef enum UIWindowState_
     UIWindowState_Move_TabBar        = 1 << 8
 } UIWindowState;
 
+enum { UIWindowSide_None, UIWindowSide_Far, UIWindowSide_Near };
+
 static UIWindow g_UIWindows[UI_MAX_WINDOWS];
 static u32 g_UIWindowCount;
 static s32 g_UIWindowCurrent = -1;
@@ -26,12 +29,15 @@ static u32 g_UIWindowState;
 static u32 g_UIWindowSnapMask;
 static s32 g_UIWindowDockTarget = -1;
 static u32 g_UIWindowDockMask;
+static u32 g_UIWindowFreeDock;         // free-space dock point hovered while dragging (UIWindowSnap_* mask)
+static float2 g_UIWindowFreeRectPos;   // biggest free rectangle found last drag frame
+static float2 g_UIWindowFreeRectScale;
 static s32 g_UIWindowTabTarget = -1;   // window whose center zone is hovered while dragging
 static u32 g_UIWindowTabDragHash;      // tab pressed last frame, candidate for detach
 static u32 g_UIWindowTabSwitchHash;    // tab clicked last frame, becomes the visible member
 static float2 g_UIWindowTabDragStart;
-static s32 g_UIWindowResizeHorizontalNeighbor = -1;
-static s32 g_UIWindowResizeVerticalNeighbor = -1;
+static u8 g_UIWindowResizeSidesX[UI_MAX_WINDOWS];   // splitter group of the left/right edge being dragged
+static u8 g_UIWindowResizeSidesY[UI_MAX_WINDOWS];   // same for top/bottom
 static f32 g_UIWindowTopInset;
 static float2 g_UIWindowWorkPosOld;
 static float2 g_UIWindowWorkSizeOld;
@@ -56,6 +62,8 @@ typedef struct UIWindowPlacement_
 
 static UIWindowPlacement g_UIWindowPlacements[UI_MAX_WINDOWS];
 static u32 g_UIWindowPlacementCount;
+static float2 g_UIWindowPlacementWorkPos;   // work area the loaded layout was saved in
+static float2 g_UIWindowPlacementWorkSize;
 static bool g_UIWindowCursorRequested;
 static bool g_UIWindowCursorOwned;
 
@@ -214,60 +222,82 @@ static f32 UIWindowOverlap1D(f32 a0, f32 a1, f32 b0, f32 b1)
     return Maxf32(0.0f, Minf32(a1, b1) - Maxf32(a0, b0));
 }
 
-static s32 UIWindowFindSharedEdgeWindow(s32 windowIndex, u32 edgeMask)
+// marks every window touching the splitter line through the dragged edge: windows ending on
+// the line get UIWindowSide_Far, windows starting on it UIWindowSide_Near. only windows
+// connected to the dragged one (spans touching, transitively) join the group
+static void UIWindowCollectEdgeGroup(s32 windowIndex, bool horizontalAxis, bool farEdge, u8* sides)
 {
+    const f32 edgeEpsilon = 6.0f; // same reach as the resize hit test, small gaps close on the first drag
+    for (u32 i = 0u; i < g_UIWindowCount; i++) sides[i] = UIWindowSide_None;
+
     UIWindow* window = &g_UIWindows[windowIndex];
-    float2 pos = window->position;
-    float2 size = window->scale;
-    f32 x0 = pos.x;
-    f32 y0 = pos.y;
-    f32 x1 = pos.x + size.x;
-    f32 y1 = pos.y + size.y;
-    const f32 edgeEpsilon = 2.0f;
+    f32 line = horizontalAxis ? window->position.x : window->position.y;
+    if (farEdge) line += horizontalAxis ? window->scale.x : window->scale.y;
+    sides[windowIndex] = farEdge ? UIWindowSide_Far : UIWindowSide_Near;
 
-    s32 best = -1;
-    f32 bestOverlap = 0.0f;
-    for (u32 i = 0u; i < g_UIWindowCount; i++)
+    bool grew = true;
+    while (grew)
     {
-        UIWindow* other = &g_UIWindows[i];
-        if ((s32)i == windowIndex || !UIWindowIsVisible(other) || other->isCollapsed) continue;
+        grew = false;
+        for (u32 i = 0u; i < g_UIWindowCount; i++)
+        {
+            UIWindow* other = &g_UIWindows[i];
+            if (sides[i] != UIWindowSide_None || !UIWindowIsVisible(other) || other->isCollapsed) continue;
 
-        float2 otherScale = other->scale;
-        f32 ox0 = other->position.x;
-        f32 oy0 = other->position.y;
-        f32 ox1 = other->position.x + otherScale.x;
-        f32 oy1 = other->position.y + otherScale.y;
-        f32 overlap = 0.0f;
-        bool shared = false;
+            f32 nearEdge = horizontalAxis ? other->position.x : other->position.y;
+            f32 otherFar = nearEdge + (horizontalAxis ? other->scale.x : other->scale.y);
+            u8 side = UIWindowSide_None;
+            if (Absf32(otherFar - line) <= edgeEpsilon) side = UIWindowSide_Far;
+            else if (Absf32(nearEdge - line) <= edgeEpsilon) side = UIWindowSide_Near;
+            if (side == UIWindowSide_None) continue;
 
-        if ((edgeMask & UIWindowState_Resize_RightEdge) != 0u)
-        {
-            shared = Absf32(x1 - ox0) <= edgeEpsilon;
-            overlap = UIWindowOverlap1D(y0, y1, oy0, oy1);
-        }
-        else if ((edgeMask & UIWindowState_Resize_LeftEdge) != 0u)
-        {
-            shared = Absf32(x0 - ox1) <= edgeEpsilon;
-            overlap = UIWindowOverlap1D(y0, y1, oy0, oy1);
-        }
-        else if ((edgeMask & UIWindowState_Resize_BottomEdge) != 0u)
-        {
-            shared = Absf32(y1 - oy0) <= edgeEpsilon;
-            overlap = UIWindowOverlap1D(x0, x1, ox0, ox1);
-        }
-        else if ((edgeMask & UIWindowState_Resize_TopEdge) != 0u)
-        {
-            shared = Absf32(y0 - oy1) <= edgeEpsilon;
-            overlap = UIWindowOverlap1D(x0, x1, ox0, ox1);
-        }
-
-        if (shared && overlap > bestOverlap)
-        {
-            best = (s32)i;
-            bestOverlap = overlap;
+            f32 a0 = horizontalAxis ? other->position.y : other->position.x;
+            f32 a1 = a0 + (horizontalAxis ? other->scale.y : other->scale.x);
+            for (u32 m = 0u; m < g_UIWindowCount; m++)
+            {
+                if (sides[m] == UIWindowSide_None) continue;
+                UIWindow* member = &g_UIWindows[m];
+                f32 b0 = horizontalAxis ? member->position.y : member->position.x;
+                f32 b1 = b0 + (horizontalAxis ? member->scale.y : member->scale.x);
+                if (Minf32(a1, b1) - Maxf32(a0, b0) < -edgeEpsilon) continue;
+                sides[i] = side;
+                grew = true;
+                break;
+            }
         }
     }
-    return best;
+}
+
+// moves the whole splitter group to the mouse, stopping at the first member's min size
+static void UIWindowMoveEdgeGroup(const u8* sides, bool horizontalAxis, f32 mouse, f32 lowerLimit)
+{
+    f32 lo = lowerLimit;
+    f32 hi = 1.0e9f;
+    for (u32 i = 0u; i < g_UIWindowCount; i++)
+    {
+        UIWindow* window = &g_UIWindows[i];
+        f32 pos = horizontalAxis ? window->position.x : window->position.y;
+        f32 size = horizontalAxis ? window->scale.x : window->scale.y;
+        f32 minSize = horizontalAxis ? window->minScale.x : window->minScale.y;
+        if (sides[i] == UIWindowSide_Far) lo = Maxf32(lo, pos + minSize);
+        else if (sides[i] == UIWindowSide_Near) hi = Minf32(hi, pos + size - minSize);
+    }
+    if (lo > hi) return;
+
+    f32 line = Clampf32(mouse, lo, hi);
+    for (u32 i = 0u; i < g_UIWindowCount; i++)
+    {
+        if (sides[i] == UIWindowSide_None) continue;
+        UIWindow* window = &g_UIWindows[i];
+        f32* pos = horizontalAxis ? &window->position.x : &window->position.y;
+        f32* size = horizontalAxis ? &window->scale.x : &window->scale.y;
+        if (sides[i] == UIWindowSide_Far) *size = line - *pos;
+        else
+        {
+            *size = *pos + *size - line;
+            *pos = line;
+        }
+    }
 }
 
 static u32 UIWindowDockMaskFromTarget(UIWindow* target, float2 mouse)
@@ -479,9 +509,218 @@ static void UIWindowDrawSnapRect(Clay_ElementId id, float2 pos, float2 size, u32
     }) {}
 }
 
+// free-space docking: the work area is cut into cells along every window edge, so a free
+// rect lands exactly on its neighbors and resizing later moves them together. flood fill
+// splits the free cells into regions, the biggest rectangle of the largest region gets five
+// dock points (one per side and one in the center)
+enum
+{
+    UIWindowFree_MaxLines = UI_MAX_WINDOWS * 2 + 2,
+    UIWindowFree_MaxCells = (UIWindowFree_MaxLines - 1) * (UIWindowFree_MaxLines - 1),
+    UIWindowFree_Center   = 1 << 30 // dock mask with no side bit: fills the whole free rect
+};
+
+static u8 g_UIWindowFreeOccupied[UIWindowFree_MaxCells];
+static u16 g_UIWindowFreeLabel[UIWindowFree_MaxCells];
+static u32 g_UIWindowFreeQueue[UIWindowFree_MaxCells];
+
+// keeps lines sorted, values closer than a pixel to an existing line are merged into it
+static u32 UIWindowFreeAddLine(f32* lines, u32 count, f32 value)
+{
+    for (u32 i = 0u; i < count; i++)
+        if (Absf32(lines[i] - value) < 1.0f) return count;
+    u32 at = count;
+    for (; at > 0u && lines[at - 1u] > value; at--) lines[at] = lines[at - 1u];
+    lines[at] = value;
+    return count + 1u;
+}
+
+static bool UIWindowFindFreeRect(s32 draggedIndex, float2* outPos, float2* outScale)
+{
+    static const s32 dcol[4] = { -1, 1, 0, 0 };
+    static const s32 drow[4] = { 0, 0, -1, 1 };
+    float2 workPos = UIWindowWorkPos();
+    float2 work = UIWindowWorkSize();
+    if (work.x <= 0.0f || work.y <= 0.0f) return false;
+
+    f32 xs[UIWindowFree_MaxLines];
+    f32 ys[UIWindowFree_MaxLines];
+    u32 numX = UIWindowFreeAddLine(xs, 0u, workPos.x);
+    u32 numY = UIWindowFreeAddLine(ys, 0u, workPos.y);
+    numX = UIWindowFreeAddLine(xs, numX, workPos.x + work.x);
+    numY = UIWindowFreeAddLine(ys, numY, workPos.y + work.y);
+    for (u32 w = 0u; w < g_UIWindowCount; w++)
+    {
+        UIWindow* other = &g_UIWindows[w];
+        if ((s32)w == draggedIndex || !UIWindowIsVisible(other) || other->isCollapsed) continue;
+        float2 oScale = UIWindowScale(other);
+        numX = UIWindowFreeAddLine(xs, numX, Clampf32(other->position.x, workPos.x, workPos.x + work.x));
+        numX = UIWindowFreeAddLine(xs, numX, Clampf32(other->position.x + oScale.x, workPos.x, workPos.x + work.x));
+        numY = UIWindowFreeAddLine(ys, numY, Clampf32(other->position.y, workPos.y, workPos.y + work.y));
+        numY = UIWindowFreeAddLine(ys, numY, Clampf32(other->position.y + oScale.y, workPos.y, workPos.y + work.y));
+    }
+
+    u32 cols = numX - 1u;
+    u32 rows = numY - 1u;
+    u32 cells = cols * rows;
+    for (u32 i = 0u; i < cells; i++)
+    {
+        f32 cx = (xs[i % cols] + xs[i % cols + 1u]) * 0.5f;
+        f32 cy = (ys[i / cols] + ys[i / cols + 1u]) * 0.5f;
+        g_UIWindowFreeLabel[i] = 0u;
+        g_UIWindowFreeOccupied[i] = 0u;
+        for (u32 w = 0u; w < g_UIWindowCount && !g_UIWindowFreeOccupied[i]; w++)
+        {
+            UIWindow* other = &g_UIWindows[w];
+            if ((s32)w == draggedIndex || !UIWindowIsVisible(other) || other->isCollapsed) continue;
+            if (UIHitRect(other->position, UIWindowScale(other), (float2){ cx, cy })) g_UIWindowFreeOccupied[i] = 1u;
+        }
+    }
+
+    // flood fill each free region, remember the one covering the most pixels
+    u16 label = 0u;
+    u16 bestLabel = 0u;
+    f32 bestArea = 0.0f;
+    for (u32 seed = 0u; seed < cells; seed++)
+    {
+        if (g_UIWindowFreeOccupied[seed] || g_UIWindowFreeLabel[seed] != 0u) continue;
+        label++;
+        u32 head = 0u;
+        u32 tail = 0u;
+        f32 area = 0.0f;
+        g_UIWindowFreeLabel[seed] = label;
+        g_UIWindowFreeQueue[tail++] = seed;
+        while (head < tail)
+        {
+            u32 cell = g_UIWindowFreeQueue[head++];
+            s32 r = (s32)(cell / cols);
+            s32 c = (s32)(cell % cols);
+            area += (xs[c + 1] - xs[c]) * (ys[r + 1] - ys[r]);
+            for (u32 k = 0u; k < 4u; k++)
+            {
+                s32 nc = c + dcol[k];
+                s32 nr = r + drow[k];
+                if (nc < 0 || nc >= (s32)cols || nr < 0 || nr >= (s32)rows) continue;
+                u32 n = (u32)nr * cols + (u32)nc;
+                if (g_UIWindowFreeOccupied[n] || g_UIWindowFreeLabel[n] != 0u) continue;
+                g_UIWindowFreeLabel[n] = label;
+                g_UIWindowFreeQueue[tail++] = n;
+            }
+        }
+        if (area > bestArea)
+        {
+            bestArea = area;
+            bestLabel = label;
+        }
+    }
+    if (bestLabel == 0u) return false;
+
+    // biggest rectangle inside the best region: every row span, then runs of fully free columns
+    f32 rectArea = 0.0f;
+    for (u32 r0 = 0u; r0 < rows; r0++)
+    {
+        u8 open[UIWindowFree_MaxLines];
+        for (u32 c = 0u; c < cols; c++) open[c] = 1u;
+        for (u32 r1 = r0; r1 < rows; r1++)
+        {
+            f32 height = ys[r1 + 1u] - ys[r0];
+            u32 start = 0u;
+            for (u32 c = 0u; c < cols; c++)
+            {
+                open[c] &= (u8)(g_UIWindowFreeLabel[r1 * cols + c] == bestLabel);
+                if (!open[c])
+                {
+                    start = c + 1u;
+                    continue;
+                }
+                f32 width = xs[c + 1u] - xs[start];
+                if (width * height <= rectArea) continue;
+                rectArea = width * height;
+                *outPos = (float2){ xs[start], ys[r0] };
+                *outScale = (float2){ width, height };
+            }
+        }
+    }
+    return rectArea > 0.0f;
+}
+
+// part of a free rect a dock point fills: a half for a side mask, all of it for the center
+static void UIWindowFreeHalfRect(u32 mask, float2 pos, float2 scale, float2* outPos, float2* outScale)
+{
+    *outPos = pos;
+    *outScale = scale;
+    if ((mask & UIWindowSnap_Left) != 0u) outScale->x *= 0.5f;
+    if ((mask & UIWindowSnap_Right) != 0u) { outPos->x += scale.x * 0.5f; outScale->x *= 0.5f; }
+    if ((mask & UIWindowSnap_Top) != 0u) outScale->y *= 0.5f;
+    if ((mask & UIWindowSnap_Bottom) != 0u) { outPos->y += scale.y * 0.5f; outScale->y *= 0.5f; }
+}
+
+// draws the free rect and its dock points, sets g_UIWindowFreeDock when the mouse is on one
+static bool UIWindowFreeDockHover(UIWindow* window, s16 zIndex)
+{
+    float2 pos, scale;
+    g_UIWindowFreeDock = 0u;
+    if (!UIWindowFindFreeRect(g_UIWindowCurrent, &pos, &scale)) return false;
+    g_UIWindowFreeRectPos = pos;
+    g_UIWindowFreeRectScale = scale;
+
+    const f32 pointSize = 22.0f;
+    // side points sit inside the rect, clear of the work area edge snap zones (top maximizes)
+    const f32 inset = 72.0f;
+    f32 insetX = Minf32(inset, scale.x * 0.25f);
+    f32 insetY = Minf32(inset, scale.y * 0.25f);
+    float2 center = { pos.x + scale.x * 0.5f, pos.y + scale.y * 0.5f };
+    float2 points[5] = {
+        { pos.x + insetX, center.y },
+        { pos.x + scale.x - insetX, center.y },
+        { center.x, pos.y + insetY },
+        { center.x, pos.y + scale.y - insetY },
+        center
+    };
+    static const u32 masks[5] = { UIWindowSnap_Left, UIWindowSnap_Right, UIWindowSnap_Top, UIWindowSnap_Bottom, UIWindowFree_Center };
+
+    u32 hovered = 0u;
+    for (u32 k = 0u; k < 5u; k++)
+    {
+        float2 half = { points[k].x - pointSize * 0.5f, points[k].y - pointSize * 0.5f };
+        bool hit = UIHitRect(half, F2Set1(pointSize), g_UI.mouse);
+        if (hit)
+        {
+            float2 hp, hs;
+            UIWindowFreeHalfRect(masks[k], pos, scale, &hp, &hs);
+            if (hs.x >= window->minScale.x && hs.y >= window->minScale.y) hovered = masks[k];
+        }
+        UIWindowDrawSnapRect(Clay_GetElementIdWithIndex(CLAY_STRING("UIWindowFreePoint"), k), half, F2Set1(pointSize),
+                             (hovered == masks[k]) ? 0x88008CFFu : 0x44008CFFu, (s16)(zIndex + 2));
+    }
+
+    if (hovered == 0u)
+    {
+        UIWindowDrawSnapRect(CLAY_ID("UIWindowFreeRect"), pos, scale, 0x2200AAFFu, (s16)(zIndex + 1));
+        return false;
+    }
+    float2 hp, hs;
+    UIWindowFreeHalfRect(hovered, pos, scale, &hp, &hs);
+    UIWindowDrawSnapRect(CLAY_ID("UIWindowFreeHalf"), hp, hs, 0x44E8A400u, (s16)(zIndex + 1));
+    g_UIWindowFreeDock = hovered;
+    return true;
+}
+
+static void UIWindowApplyPendingFreeDock(void)
+{
+    if (g_UIWindowActive < 0 || (u32)g_UIWindowActive >= g_UIWindowCount || g_UIWindowFreeDock == 0u) return;
+    UIWindow* window = &g_UIWindows[g_UIWindowActive];
+    if (!UIWindowIsOpen(window)) return;
+    float2 pos, scale;
+    UIWindowFreeHalfRect(g_UIWindowFreeDock, g_UIWindowFreeRectPos, g_UIWindowFreeRectScale, &pos, &scale);
+    if (scale.x >= window->minScale.x && scale.y >= window->minScale.y) UIWindowSetRect(window, pos, scale);
+    g_UIWindowFreeDock = 0u;
+}
+
 static void UIWindowDrawSnapPreview(UIWindow* window)
 {
     if (g_UIWindowState != UIWindowState_Move_TabBar || g_UIWindowActive != g_UIWindowCurrent) return;
+    g_UIWindowFreeDock = 0u;
 
     float2 workPos = UIWindowWorkPos();
     float2 work = UIWindowWorkSize();
@@ -534,6 +773,8 @@ static void UIWindowDrawSnapPreview(UIWindow* window)
         g_UIWindowDockTarget = -1;
         g_UIWindowDockMask = 0u;
     }
+
+    if (UIWindowFreeDockHover(window, zIndex)) return;
 
     g_UIWindowSnapMask = UIWindowSnapMaskFromMouse(g_UI.mouse);
     if (g_UIWindowSnapMask != 0u)
@@ -731,8 +972,6 @@ static u32 UIWindowHandleResize(UIWindow* window, s32 windowIndex, float2 mouse,
     if (g_UI.scrollBarActive) return 0u;
     if (g_UIWindowActive != windowIndex) return 0u;
 
-    float2 pos = window->position;
-    float2 size = window->scale;
     u32 hoverMask = UIWindowResizeHitMask(window, mouse);
 
     if (hoverMask != 0u || (g_UIWindowState & UIWindowState_Resize_EdgeMask) != 0u)
@@ -757,83 +996,22 @@ static u32 UIWindowHandleResize(UIWindow* window, s32 windowIndex, float2 mouse,
         {
             g_UIWindowState = hoverMask;
             u32 resizeMask = g_UIWindowState & UIWindowState_Resize_EdgeMask;
-            g_UIWindowResizeHorizontalNeighbor = -1;
-            g_UIWindowResizeVerticalNeighbor = -1;
-            if ((resizeMask & UIWindowState_Resize_RightEdge) != 0u)       g_UIWindowResizeHorizontalNeighbor = UIWindowFindSharedEdgeWindow(windowIndex, UIWindowState_Resize_RightEdge);
-            else if ((resizeMask & UIWindowState_Resize_LeftEdge) != 0u)   g_UIWindowResizeHorizontalNeighbor = UIWindowFindSharedEdgeWindow(windowIndex, UIWindowState_Resize_LeftEdge);
-            if      ((resizeMask & UIWindowState_Resize_BottomEdge) != 0u) g_UIWindowResizeVerticalNeighbor = UIWindowFindSharedEdgeWindow(windowIndex, UIWindowState_Resize_BottomEdge);
-            else if ((resizeMask & UIWindowState_Resize_TopEdge) != 0u)    g_UIWindowResizeVerticalNeighbor = UIWindowFindSharedEdgeWindow(windowIndex, UIWindowState_Resize_TopEdge);
+            if ((resizeMask & (UIWindowState_Resize_LeftEdge | UIWindowState_Resize_RightEdge)) != 0u)
+                UIWindowCollectEdgeGroup(windowIndex, true, (resizeMask & UIWindowState_Resize_RightEdge) != 0u, g_UIWindowResizeSidesX);
+            if ((resizeMask & (UIWindowState_Resize_TopEdge | UIWindowState_Resize_BottomEdge)) != 0u)
+                UIWindowCollectEdgeGroup(windowIndex, false, (resizeMask & UIWindowState_Resize_BottomEdge) != 0u, g_UIWindowResizeSidesY);
         }
 
         if ((g_UIWindowState & UIWindowState_Resize_EdgeMask) != 0u) g_UI.windowResizeActive = true;
 
-        if ((g_UIWindowState & UIWindowState_Resize_LeftEdge) != 0u)
-        {
-            f32 right = pos.x + size.x;
-            if (g_UIWindowResizeHorizontalNeighbor >= 0)
-            {
-                UIWindow* other = &g_UIWindows[g_UIWindowResizeHorizontalNeighbor];
-                f32 otherLeft = other->position.x;
-                f32 boundary = Clampf32(mouse.x, otherLeft + other->minScale.x, right - window->minScale.x);
-                other->scale.x = boundary - otherLeft;
-                pos.x = boundary;
-                size.x = right - boundary;
-            }
-            else
-            {
-                f32 newX = Minf32(mouse.x, right - window->minScale.x);
-                size.x += pos.x - newX;
-                pos.x = newX;
-            }
-        }
-        if ((g_UIWindowState & UIWindowState_Resize_RightEdge) != 0u)
-        {
-            if (g_UIWindowResizeHorizontalNeighbor >= 0)
-            {
-                UIWindow* other = &g_UIWindows[g_UIWindowResizeHorizontalNeighbor];
-                f32 otherRight = other->position.x + other->scale.x;
-                f32 boundary = Clampf32(mouse.x, pos.x + window->minScale.x, otherRight - other->minScale.x);
-                size.x = boundary - pos.x;
-                other->position.x = boundary;
-                other->scale.x = otherRight - boundary;
-            }
-            else size.x = Maxf32(mouse.x - pos.x, window->minScale.x);
-        }
-        if ((g_UIWindowState & UIWindowState_Resize_TopEdge) != 0u)
-        {
-            f32 bottom = pos.y + size.y;
-            f32 workTop = UIWindowWorkPos().y;
-            if (g_UIWindowResizeVerticalNeighbor >= 0)
-            {
-                UIWindow* other = &g_UIWindows[g_UIWindowResizeVerticalNeighbor];
-                f32 otherTop = other->position.y;
-                f32 boundary = Clampf32(mouse.y, otherTop + other->minScale.y, bottom - window->minScale.y);
-                other->scale.y = boundary - otherTop;
-                pos.y = boundary;
-                size.y = bottom - boundary;
-            }
-            else
-            {
-                f32 newY = Maxf32(Minf32(mouse.y, bottom - window->minScale.y), workTop);
-                size.y += pos.y - newY;
-                pos.y = newY;
-            }
-        }
-        if ((g_UIWindowState & UIWindowState_Resize_BottomEdge) != 0u)
-        {
-            if (g_UIWindowResizeVerticalNeighbor >= 0)
-            {
-                UIWindow* other = &g_UIWindows[g_UIWindowResizeVerticalNeighbor];
-                f32 otherBottom = other->position.y + other->scale.y;
-                f32 boundary = Clampf32(mouse.y, pos.y + window->minScale.y, otherBottom - other->minScale.y);
-                size.y = boundary - pos.y;
-                other->position.y = boundary;
-                other->scale.y = otherBottom - boundary;
-            }
-            else size.y = Maxf32(mouse.y - pos.y, window->minScale.y);
-        }
+        if ((g_UIWindowState & (UIWindowState_Resize_LeftEdge | UIWindowState_Resize_RightEdge)) != 0u)
+            UIWindowMoveEdgeGroup(g_UIWindowResizeSidesX, true, mouse.x, -1.0e9f);
+        if ((g_UIWindowState & (UIWindowState_Resize_TopEdge | UIWindowState_Resize_BottomEdge)) != 0u)
+            UIWindowMoveEdgeGroup(g_UIWindowResizeSidesY, false, mouse.y, UIWindowWorkPos().y);
     }
 
+    float2 pos = window->position;
+    float2 size = window->scale;
     UIWindowSetRect(window, pos, size);
     return (g_UIWindowState & UIWindowState_Resize_EdgeMask) ? g_UIWindowState : hoverMask;
 }
@@ -1009,8 +1187,6 @@ void UIWindowBeginFrame(void)
         g_UIWindowDockMask = 0u;
         g_UIWindowTabTarget = -1;
         g_UIWindowTabDragHash = 0u;
-        g_UIWindowResizeHorizontalNeighbor = -1;
-        g_UIWindowResizeVerticalNeighbor = -1;
     }
     if (!GetMouseDown(MouseButton_Left))
     {
@@ -1018,6 +1194,7 @@ void UIWindowBeginFrame(void)
         {
             if (g_UIWindowTabTarget >= 0) UIWindowApplyPendingTabDock();
             else if (g_UIWindowDockTarget >= 0) UIWindowApplyPendingDock();
+            else if (g_UIWindowFreeDock != 0u) UIWindowApplyPendingFreeDock();
             else UIWindowApplyPendingSnap();
         }
         if (g_UIWindowState != UIWindowState_None) g_UIWindowLayoutChanged = true;
@@ -1026,8 +1203,6 @@ void UIWindowBeginFrame(void)
         g_UIWindowDockTarget = -1;
         g_UIWindowDockMask = 0u;
         g_UIWindowTabTarget = -1;
-        g_UIWindowResizeHorizontalNeighbor = -1;
-        g_UIWindowResizeVerticalNeighbor = -1;
     }
 
     // a tab was clicked last frame, make it the visible member of its group
@@ -1092,6 +1267,9 @@ void UIWindowEndFrame(void)
     if (g_UIRightClickMenuHash != 0u && !g_UIRightClickMenuDrawn) g_UIRightClickMenuHash = 0u;
     g_UIRightClickMenuDrawn = false;
 
+    for (u32 i = 0u; i < g_UIWindowCount; i++)
+        if (!UIWindowIsOpen(&g_UIWindows[i])) g_UIWindows[i].openLast = false;
+
     // captured at frame end so the top inset set while building this frame is included,
     // UIWindowBeginFrame compares against it to remap windows after a resize
     float2 workSize = UIWindowWorkSize();
@@ -1100,6 +1278,12 @@ void UIWindowEndFrame(void)
         g_UIWindowWorkPosOld = UIWindowWorkPos();
         g_UIWindowWorkSizeOld = workSize;
     }
+}
+
+void UIWindowKeepDepthOnReopen(void)
+{
+    for (u32 i = 0u; i < g_UIWindowCount; i++)
+        if (UIWindowIsOpen(&g_UIWindows[i])) g_UIWindows[i].openLast = true;
 }
 
 void UIWindowMarkLayoutChanged(void)
@@ -1195,23 +1379,9 @@ bool UIWindowLoadLayout(const char* path)
     }
     CTexReaderClose(&r);
 
-    // the layout may come from a different application window size, remap the saved
-    // rects from the work area they were stored in to the current one
-    if (savedWorkSize.x > 0.0f && savedWorkSize.y > 0.0f)
-    {
-        float2 workPos = UIWindowWorkPos();
-        float2 workSize = UIWindowWorkSize();
-        f32 sx = workSize.x / savedWorkSize.x;
-        f32 sy = workSize.y / savedWorkSize.y;
-        for (u32 i = 0u; i < g_UIWindowPlacementCount; i++)
-        {
-            UIWindowPlacement* it = &g_UIWindowPlacements[i];
-            it->position.x = workPos.x + (it->position.x - savedWorkPos.x) * sx;
-            it->position.y = workPos.y + (it->position.y - savedWorkPos.y) * sy;
-            it->scale.x *= sx;
-            it->scale.y *= sy;
-        }
-    }
+    // remapped when each window is first built: the screen size and top inset are not known yet here
+    g_UIWindowPlacementWorkPos = savedWorkPos;
+    g_UIWindowPlacementWorkSize = savedWorkSize;
     return g_UIWindowPlacementCount > 0u;
 }
 
@@ -1242,6 +1412,14 @@ bool UIWindowPointVisible(Clay_ElementId id, float2 point)
     if (!UIWindowIsVisible(window) || window->isCollapsed) return false;
     if (!UIHitRect(window->position, UIWindowScale(window), point)) return false;
     return !UIWindowOnTopOf(index, point);
+}
+
+bool UICurrentWindowPointerVisible(void)
+{
+    if (g_UIWindowCurrent < 0) return true;
+    Clay_PointerData pointer = Clay_GetPointerState();
+    return UIWindowPointVisible((Clay_ElementId){ .id = g_UIWindows[g_UIWindowCurrent].hash },
+                                (float2){ pointer.position.x, pointer.position.y });
 }
 
 // point in window coordinates (touch), true when a window or the top bar is under it
@@ -1277,6 +1455,151 @@ bool UIBeginWindow(const char* title, float2 position, float2 scale, bool* open,
     return UIBeginWindowId((Clay_ElementId){ .id = hash }, title, position, scale, open, flags);
 }
 
+bool UIBeginPopup(const char* title, float2 size, bool* open)
+{
+    float2 center = { UIScreenW() * 0.5f - size.x * 0.5f, UIScreenH() * 0.5f - size.y * 0.5f };
+    return UIBeginWindow(title, center, size, open, UIWindowFlags_NoResize);
+}
+
+void UIPopupText(const char* message, const char* detail)
+{
+    CLAY_TEXT(UIStr(message), CLAY_TEXT_CONFIG({ .fontSize = 15, .textColor = UIGetClayColor(UIColor_Text) }));
+    if (detail) CLAY_TEXT(UIStr(detail), CLAY_TEXT_CONFIG({ .fontSize = 13, .textColor = UIGetClayColor(UIColor_SubText) }));
+}
+
+void UIPopupNameInput(char* buffer, u32 capacity)
+{
+    static UITextAreaCustomData inputs[UI_MAX_WINDOWS];
+    if (g_UIWindowCurrent < 0)
+    {
+        AX_WARN("UIPopupNameInput must be called inside a popup");
+        return;
+    }
+    UITextAreaCustomData* data = &inputs[g_UIWindowCurrent];
+    data->type = UICustomType_TextArea;
+    data->buffer = buffer;
+    data->capacity = capacity;
+    // single line: a wrapping text box inserts '\n' on enter, which made file names invalid
+    data->flags = UITextAreaFlags_CenterY | UITextAreaFlags_NoWrap | UITextAreaFlags_Clip;
+
+    CLAY_TEXT(CLAY_STRING("Name:"), CLAY_TEXT_CONFIG({ .fontSize = 14, .textColor = UIGetClayColor(UIColor_Text) }));
+    CLAY(Clay_GetElementIdWithIndex(CLAY_STRING("UIPopupNameBox"), g_UIWindows[g_UIWindowCurrent].hash), {
+        .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(26.0f) } },
+        .custom = { .customData = data }
+    }) {}
+}
+
+static bool UIPopupButton(const char* label)
+{
+    f32 width = StringLength(label) > 8 ? 128.0f : 96.0f;
+    return UIButton(label, (Clay_Dimensions){ width, 30.0f }, false);
+}
+
+UIPopupResult UIPopupButtons(const char* confirmLabel, const char* altLabel, const char* cancelLabel)
+{
+    if (g_UIWindowCurrent < 0)
+    {
+        AX_WARN("UIPopupButtons must be called inside a popup");
+        return UIPopupResult_None;
+    }
+    UIWindow* window = &g_UIWindows[g_UIWindowCurrent];
+    UIPopupResult result = UIPopupResult_None;
+    if (window->isFocused && GetKeyPressed('\r')) result = UIPopupResult_Confirm;
+    if (window->isFocused && GetKeyPressed(SDLK_ESCAPE)) result = UIPopupResult_Cancel;
+
+    CLAY(Clay_GetElementIdWithIndex(CLAY_STRING("UIPopupButtons"), window->hash), {
+        .layout = {
+            .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(34.0f) },
+            .childGap = 10,
+            .layoutDirection = CLAY_LEFT_TO_RIGHT
+        }
+    }) {
+        if (UIPopupButton(confirmLabel)) result = UIPopupResult_Confirm;
+        if (altLabel && UIPopupButton(altLabel)) result = UIPopupResult_Alt;
+        if (UIPopupButton(cancelLabel)) result = UIPopupResult_Cancel;
+    }
+    return result;
+}
+
+enum
+{
+    UIStatus_MaxTasks = 8,
+    UIStatus_TextSize = 128
+};
+
+typedef struct UIStatusEntry_
+{
+    char label[UIStatus_TextSize];
+    f32 progress;
+} UIStatusEntry;
+
+static UIStatusEntry g_UIStatusTasks[UIStatus_MaxTasks];
+static u32 g_UIStatusTaskCount;
+static char g_UIStatusText[UIStatus_TextSize];
+static u64 g_UIStatusTextEnd;
+
+static void UIStatusCopy(char* dst, const char* src)
+{
+    u32 len = Minu32((u32)StringLength(src), (u32)UIStatus_TextSize - 1u);
+    MemCopy(dst, src, len);
+    dst[len] = '\0';
+}
+
+void UIStatusTask(const char* label, f32 progress01)
+{
+    if (g_UIStatusTaskCount >= UIStatus_MaxTasks)
+    {
+        AX_WARN("status task limit reached: %u", (u32)UIStatus_MaxTasks);
+        return;
+    }
+    UIStatusEntry* entry = &g_UIStatusTasks[g_UIStatusTaskCount++];
+    UIStatusCopy(entry->label, label);
+    entry->progress = progress01;
+}
+
+void UIStatusMessage(const char* text, f32 seconds)
+{
+    UIStatusCopy(g_UIStatusText, text);
+    g_UIStatusTextEnd = SDL_GetTicks() + (u64)(seconds * 1000.0f);
+}
+
+void UIStatusDraw(void)
+{
+    u64 now = SDL_GetTicks();
+    bool hasText = now < g_UIStatusTextEnd;
+    if (g_UIStatusTaskCount == 0u && !hasText) return;
+
+    // unknown progress: the bar fills and empties so it reads as busy
+    f32 phase = (f32)(now % 2000u) / 1000.0f;
+    f32 pulse = phase > 1.0f ? 2.0f - phase : phase;
+
+    CLAY(CLAY_ID("UIStatusPanel"), {
+        .layout = {
+            .sizing = { CLAY_SIZING_FIXED(380.0f), CLAY_SIZING_FIT(0) },
+            .padding = CLAY_PADDING_ALL(10),
+            .childGap = 6,
+            .layoutDirection = CLAY_TOP_TO_BOTTOM
+        },
+        .backgroundColor = UIColorToClay(UIGetColor(UIColor_Quad) | 0xFF000000u),
+        .cornerRadius = CLAY_CORNER_RADIUS(6.0f),
+        .border = { .color = UIGetClayColor(UIColor_Border), .width = CLAY_BORDER_ALL(1) },
+        .floating = {
+            .offset = { -12.0f, -12.0f },
+            .zIndex = 200,
+            .attachPoints = { CLAY_ATTACH_POINT_RIGHT_BOTTOM, CLAY_ATTACH_POINT_RIGHT_BOTTOM },
+            .attachTo = CLAY_ATTACH_TO_ROOT
+        }
+    }) {
+        if (hasText) CLAY_TEXT(UIStr(g_UIStatusText), CLAY_TEXT_CONFIG({ .fontSize = 14, .textColor = UIGetClayColor(UIColor_Text) }));
+        for (u32 i = 0u; i < g_UIStatusTaskCount; i++)
+        {
+            UIStatusEntry* entry = &g_UIStatusTasks[i];
+            UIProgressBar(entry->label, entry->progress < 0.0f ? pulse : entry->progress);
+        }
+    }
+    g_UIStatusTaskCount = 0u; // the label buffers stay valid until the layout ends
+}
+
 static UIWindowPlacement* UIWindowPlacementFind(u32 hash)
 {
     for (u32 i = 0u; i < g_UIWindowPlacementCount; i++)
@@ -1288,7 +1611,7 @@ static UIWindowPlacement* UIWindowPlacementFind(u32 hash)
 bool UIBeginWindowId(Clay_ElementId id, const char* title, float2 position, float2 scale, bool* open, u32 flags)
 {
     UIWindowPlacement* placement = UIWindowPlacementFind(id.id);
-    if (placement && !placement->openApplied)
+    if (placement && !placement->openApplied && !(flags & UIWindowFlags_OpenByCaller))
     {
         placement->openApplied = true;
         if (open) *open = placement->open;
@@ -1320,18 +1643,37 @@ bool UIBeginWindowId(Clay_ElementId id, const char* title, float2 position, floa
             placement->rectApplied = true;
             newWindow->position = placement->position;
             newWindow->scale = placement->scale;
+            // the layout may come from a different application window size
+            float2 workSize = UIWindowWorkSize();
+            float2 savedSize = g_UIWindowPlacementWorkSize;
+            if (UIWindowWorkAreaUsable(workSize) && UIWindowWorkAreaUsable(savedSize))
+            {
+                f32 sx = workSize.x / savedSize.x;
+                f32 sy = workSize.y / savedSize.y;
+                newWindow->position.x = workPos.x + (placement->position.x - g_UIWindowPlacementWorkPos.x) * sx;
+                newWindow->position.y = workPos.y + (placement->position.y - g_UIWindowPlacementWorkPos.y) * sy;
+                newWindow->scale.x = placement->scale.x * sx;
+                newWindow->scale.y = placement->scale.y * sy;
+            }
             newWindow->isCollapsed = placement->collapsed;
             newWindow->tabGroup = placement->tabGroup;
             newWindow->tabActive = placement->tabActive;
             if (placement->depth < (u8)UI_MAX_WINDOWS) newWindow->depth = placement->depth;
         }
         if (g_UIWindowActive < 0) g_UIWindowActive = windowIndex;
+        // restored from the layout file as open: keep its saved depth
+        newWindow->openLast = placement && placement->open && !(flags & UIWindowFlags_OpenByCaller);
     }
 
     g_UIWindowCurrent = windowIndex;
     UIWindow* window = &g_UIWindows[windowIndex];
     UIWindowEnsureButtonIcons();
     window->isOpenPtr = open;
+    if (!window->openLast)
+    {
+        window->openLast = true;
+        UIWindowBringToFront(windowIndex);
+    }
     window->flags = flags;
     window->currElement = 0;
     window->numElements = 0;

@@ -3,6 +3,10 @@
 
 // shared by C and HLSL, CompileShaders.py rebuilds every shader that includes this file when it changes
 
+// 1: terrain height maps also drive parallax occlusion mapping (desktop only), needs a C build and a shader compile.
+// off: up to 20 height lookups per pixel for little visible gain. the height blend between layers works either way
+#define TERRAIN_PARALLAX 0
+
 // scene textures (the images packed into the texture pages) lose their top mips on android and web: width and
 // height are divided by 2^this, android 2 = quarter resolution, web 1 = half. TEXTURE_PAGE_SIZE (Graphics.h)
 // and the shader's page texel size follow it
@@ -83,17 +87,18 @@
 
 #define AnimMtxNumF32           8 /* fp16_3x3 rotation:5 + fp32 pos: 3 = 8 */
 #define MAX_BONES               255u
+#define INSTANCE_TINT_BONE      (MAX_BONES - 1u) // slot of the instance tint in the bone buffer, a skin has fewer joints
 #define FOOT_IK_MAX_OFFSET      0.35f /* model units a foot can be moved up or down by the leg IK */
 #define MaxBoneDepth            32
 // 1024 animation is 512mb memory on gpu
 #define MAX_ANIM_INSTANCES      1024ull
 #define ANIM_NUM_FRAMES         24
 #define MAX_ANIM_DURATION       8
-#define MAX_ANIM_COUNT          128
+#define MAX_ANIM_COUNT          192 /* 256 at most, an instance and the network name a clip with 8 bits */
 #define MAX_SKIN_COUNT          128
 #define ANIM_POSE_NUM_INT32     4u
 #define INV_BIND_NUM_INT32      16u /* fp32 4x4 inverse-bind matrix (16 floats) */
-#define MAX_GPU_ANIM_FRAMES     (ANIM_NUM_FRAMES * MAX_ANIM_DURATION * MAX_ANIM_COUNT)
+#define MAX_GPU_ANIM_FRAMES     (ANIM_NUM_FRAMES * MAX_ANIM_DURATION * 128) /* of all clips together, 100 mb of poses */
 #define ANIM_NODE_COUNT         (MAX_BONES * 2)
 #define ANIM_CHILD_PACKED_COUNT ((ANIM_NODE_COUNT + 3) / 4)
 #define ANIMATION_PRECISION     0.001f
@@ -158,7 +163,7 @@
 #define MAX_SURFACE_VERTEX                   16000000ull /* 256 megabytes */
 #define MAX_INDEX  48000000ull /* 196 megabytes */
 #endif
-#define MAX_SKINNED_SOURCE_VERTEX            262144ull
+#define MAX_SKINNED_SOURCE_VERTEX            524288ull /* 16 mb, a character of many parts and its armour sets */
 #define MAX_VERTEX MAX_SURFACE_VERTEX
 
 #endif

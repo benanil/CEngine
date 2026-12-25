@@ -283,6 +283,21 @@ static void InitTerrainTrianglePipeline(void)
     SDL_ReleaseGPUShader(g_GPUDevice, vertex_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, fragment_shader);
     SDL_ReleaseGPUShader(g_GPUDevice, depth_fragment_shader);
+
+    // the world map as shown (TerrainMap.c): one triangle over the target, no vertex buffer
+    SDL_GPUShader* map_vertex_shader   = ShaderPackCreateVertex("TerrainMapVert");
+    SDL_GPUShader* map_fragment_shader = ShaderPackCreateFragment("TerrainMapFrag");
+    g_Pipelines[Pipeline_TerrainMap] = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &(SDL_GPUGraphicsPipelineCreateInfo){
+        .vertex_shader   = map_vertex_shader,
+        .fragment_shader = map_fragment_shader,
+        .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        .target_info     = (SDL_GPUGraphicsPipelineTargetInfo){
+            .num_color_targets         = 1,
+            .color_target_descriptions = &(SDL_GPUColorTargetDescription){ .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM }
+        }
+    });
+    SDL_ReleaseGPUShader(g_GPUDevice, map_vertex_shader);
+    SDL_ReleaseGPUShader(g_GPUDevice, map_fragment_shader);
 }
 
 // editor selection outline: the selected primitive re-draws as an inverted hull, the

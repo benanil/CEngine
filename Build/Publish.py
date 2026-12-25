@@ -29,6 +29,7 @@ MANIFEST = ROOT / "Web" / "assets.txt"
 OUT_ROOT = ROOT / "Build" / "Publish"
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tga", ".bmp"}
 AUDIO_SOURCE_EXTENSIONS = {".wav", ".ogg", ".mp3", ".flac"}
+MESH_SOURCE_EXTENSIONS = {".gltf", ".glb", ".bin", ".fbx", ".obj"}
 GAME_PLATFORMS = ("windows", "web", "web-mobile", "android")
 ENGINE_FOLDERS = ("Assets", "Include", "Math", "Docs", "Source/Gameplay")
 
@@ -44,14 +45,17 @@ def Run(args, cwd=ROOT, env=None) -> None:
         Fail("command failed")
 
 
-def ManifestFiles():
-    """every file of Web/assets.txt, folders expanded, "stream" entries included (a game on disk has no download size)"""
+def ManifestFiles(desktop=False):
+    """every file of Web/assets.txt, folders expanded, "stream" entries included (a game on disk has no download size).
+    desktop: a listed name.m.basis (android and web) stands for name.basis, the file a desktop game loads"""
     for line in MANIFEST.read_text(encoding="utf-8").splitlines():
         entry = line.strip()
         if not entry or entry.startswith("#"):
             continue
         if entry.startswith("stream "):
             entry = entry[len("stream "):].strip()
+        if desktop and entry.endswith(".m.basis"):
+            entry = entry[:-len(".m.basis")] + ".basis"
         path = ROOT / entry
         if path.is_dir():
             yield from (p for p in sorted(path.rglob("*")) if p.is_file())
@@ -61,12 +65,14 @@ def ManifestFiles():
             print("[Publish] warning: manifest entry is missing, not packed: " + entry)
 
 
-def StageManifest(dest: Path) -> None:
+def StageManifest(dest: Path, desktop=False) -> None:
     """copies the manifest assets to dest at the same relative paths. a png/jpg next to a .basis and a wav/ogg next
     to a .qoa stay behind, the game loads the baked file"""
     count, total = 0, 0
-    for src in ManifestFiles():
+    for src in ManifestFiles(desktop):
         ext = src.suffix.lower()
+        if ext in MESH_SOURCE_EXTENSIONS and src.with_suffix(".abm").exists():
+            continue # the game loads the baked .abm, it imports nothing
         if ext in IMAGE_EXTENSIONS and src.with_suffix(".basis").exists():
             continue
         if ext in AUDIO_SOURCE_EXTENSIONS and src.with_suffix(".qoa").exists():
@@ -110,29 +116,15 @@ def CopyRuntime(exeDir: Path, dest: Path, skip=()) -> None:
         shutil.copy2(item, dest / item.name)
 
 
-def BundleVcRuntime(dest: Path) -> None:
-    """the exe links the dynamic MSVC runtime. app-local copies (allowed by the redistributable license) so a
-    player without the Visual C++ Redistributable (https://aka.ms/vs/17/release/vc_redist.x64.exe) can still start it"""
-    if platform.system() != "Windows":
-        return
-    system = Path("C:/Windows/System32")
-    for name in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"):
-        if (system / name).exists():
-            shutil.copy2(system / name, dest / name)
-        else:
-            print("[Publish] warning: {} not found, players need https://aka.ms/vs/17/release/vc_redist.x64.exe".format(name))
-
-
 def GameWindows(out: Path) -> Path:
     dest = out / "Game-Windows"
     Run([sys.executable, "Shaders/CompileShaders.py"])
     exeDir = WindowsBuild(ROOT / "Build" / "Game", ["-DCENGINE_GAME=ON", "-DCENGINE_BAKE_ASSETS=ON", "-DCENGINE_HOT_RELOAD=OFF"])
     FreshFolder(dest)
     CopyRuntime(exeDir, dest)
-    BundleVcRuntime(dest)
     (dest / "Shaders").mkdir()
     shutil.copy2(ROOT / "Shaders" / "shaders.spv.pack", dest / "Shaders" / "shaders.spv.pack")
-    StageManifest(dest)
+    StageManifest(dest, desktop=True)
     return dest
 
 
