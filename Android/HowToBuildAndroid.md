@@ -18,7 +18,7 @@ Steps: `Shaders/CompileShaders.py --mobile --format spv`, stage `Web/assets.txt`
 Assets must be baked by the desktop engine first (Cache/RuntimeImages, .abm, .basis, .qoa), nothing is baked on the device.
 
 Textures: android and web load the mobile variant of every `.basis`, `name.m.basis` (XUASTC LDR 8x8, ASTC 8x8 pages on the phone, BC7 on desktop browsers),
-written by the desktop engine next to the desktop file (Source/AssetManagement/ImageBake.c, Terrain.c, TerrainGrass.c). Run the desktop engine once after
+written by the desktop engine next to the desktop file (Source/AssetManagement/ImageBake.c, Terrain.c). Run the desktop engine once after
 changing sources so the `.m.basis` files exist; the staging scripts ship only `.m.basis`. Terrain albedo layers are 512 there, scene textures lose their top
 mips at load (`SCENE_TEXTURE_MIP_SKIP` in Include/RenderLimits.h: android quarter, web half).
 

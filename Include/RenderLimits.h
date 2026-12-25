@@ -119,6 +119,22 @@
 #define LIGHT_CLUSTER_COUNT      (LIGHT_CLUSTER_X * LIGHT_CLUSTER_Y * LIGHT_CLUSTER_Z)
 #define MAX_LIGHTS_PER_CLUSTER   FROXEL_MAX_CLUSTER_LIGHTS
 
+// grass (Grass.hlsl, TerrainGrass.c): an instance is a tuft, its first blades are the ones the farther lods keep.
+// a blade has 5 vertices, 3 triangles near and mid, 1 far
+#ifdef IS_MOBILE
+#define GRASS_BLADES_NEAR  5u
+#define GRASS_BLADES_MID   3u
+#define GRASS_BLADES_FAR   2u
+#else
+#define GRASS_BLADES_NEAR  12u
+#define GRASS_BLADES_MID   6u
+#define GRASS_BLADES_FAR   3u
+#endif
+#define GRASS_BLADE_VERTS  5u
+#define GRASS_TUFT_RADIUS  0.24f /* meters the blade roots spread around the tuft, tufts are ~0.36 apart */
+#define GRASS_SLOPE_MAX    2.0f  /* rise per meter the packed ground slope can hold */
+#define GRASS_CHUNK_METERS 16.0f /* T_CHUNK_CELLS * T_VOXEL_SIZE, the range of the packed tuft position */
+
 // compute particles: one ring pool, emits past the pool size or the per frame request limit are dropped
 #define PARTICLE_MAX       131072u
 #define PARTICLE_MAX_EMITS 256u

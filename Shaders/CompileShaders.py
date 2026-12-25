@@ -76,6 +76,7 @@ VARIANT_SHADERS = [
     ("SurfaceForward", "TransparentForwardFrag", "frag", "ps_6_6", "TRANSPARENT_SHADING"), # no SSR: tex_ssr belongs to the opaque surface behind
     ("SurfaceDepthOnly", "FoliageDepthOnlyVert", "vert", "vs_6_6", "FOLIAGE_SHADING"),
     ("Shadow/SurfaceShadowDepthOnly", "Shadow/FoliageShadowDepthOnlyVert", "vert", "vs_6_6", "FOLIAGE_SHADING"),
+    ("Grass", "GrassDepthVert", "vert", "vs_6_6", "GRASS_DEPTH_ONLY"), # blade positions without the lighting
 ]
 
 COMPUTE_SHADERS = [

@@ -14,17 +14,19 @@
 #define T_MAX_GRASS      (1u << 21)
 #define T_GRASS_MAX_SLOTS (T_MAX_GRASS / GRASS_PER_CHUNK)
 #define T_GRASS_MAX_DRAWS 4096u
-#define T_GRASS_DRY_BIT   (1u << 31) // of positionZChunkIndex, above the slot index. equal to the one in Grass.hlsl
+#define T_GRASS_DRY_BIT   (1u << 31) // of GrassInstance.xzSlope
+#define T_GRASS_RANK_SHIFT 19u       // of GrassInstance.ySlopeRankSlot, 3 bits
+#define T_GRASS_SLOT_SHIFT 22u       // 10 bits
 #ifdef IS_MOBILE
-#define T_GRASS_NEAR_DISTANCE   22.0f  // all blades, phones are vertex and fill bound on the blades
-#define T_GRASS_MID_DISTANCE    40.0f  // half of the blades, a quarter past this
+#define T_GRASS_NEAR_DISTANCE   22.0f  // all tufts and blades, phones are vertex and fill bound on the blades
+#define T_GRASS_MID_DISTANCE    40.0f  // half of the tufts with GRASS_BLADES_MID blades, a quarter with GRASS_BLADES_FAR past this
 #else
-#define T_GRASS_NEAR_DISTANCE   40.0f  // all blades
-#define T_GRASS_MID_DISTANCE    80.0f  // half of the blades, a quarter past this
+#define T_GRASS_NEAR_DISTANCE   40.0f  // all tufts and blades
+#define T_GRASS_MID_DISTANCE    80.0f  // half of the tufts with GRASS_BLADES_MID blades, a quarter with GRASS_BLADES_FAR past this
 #endif
 #define T_GRASS_KEEP_MARGIN     15.0f  // hysteresis, slots are freed past view distance + this
 #define T_GRASS_MAX_JOBS        4u     // also the most chunk uploads a frame can hold
-// one staged chunk: its blades followed by its TerrainGrassChunkInfo
+// one staged chunk: its tufts followed by its TerrainGrassChunkInfo
 #define T_GRASS_STAGE_STRIDE    (GRASS_PER_CHUNK * sizeof(GrassInstance) + sizeof(TerrainGrassChunkInfo))
 
 // chunk grid: 16^3 cells, 17^3 cell corners, one extra sample on every side for
@@ -135,14 +137,13 @@ typedef struct TDBiome_
 
 #define T_FOLIAGE_MAX_PER_CHUNK 256u
 
-// one camera-facing grass blade, 8 bytes, fed to the grass draw as an instance-rate
-// vertex attribute. positions are chunk-relative meters so a 16 m lod0 chunk keeps full
-// fp16 precision; the shader adds chunks[chunkIndex].origin. per-blade scale/phase is
-// derived procedurally from the world position, so no random needs storing.
+// one tuft of grass blades, 8 bytes, fed to the grass draw as an instance-rate vertex attribute.
+// positions are chunk-relative, 12 bits over the 16 m chunk (4 mm); the shader adds chunks[slot].origin.
+// blade directions, sizes and phases are hashed from the position, so no random needs storing.
 typedef struct GrassInstance_
 {
-	u32 positionXY;         // fp16 x | fp16 y  (chunk-relative)
-	u32 positionZChunkIndex; // fp16 z (low 16) | u16 terrain chunk slot index (high 16)
+    u32 xzSlope;        // x 12 bits | z 12 | ground rise along x 7 | dry 1
+    u32 ySlopeRankSlot; // y 12 bits | ground rise along z 7 | rank in the chunk in eighths 3 | terrain chunk slot 10
 } GrassInstance;
 
 typedef struct TerrainGrassChunk_
@@ -162,14 +163,14 @@ typedef struct TerrainFoliageState_
     SDL_GPUBuffer* grassBuffer;
     SDL_GPUBuffer* chunkBuffer;
     SDL_GPUBuffer* indirectBuffer;
-    Texture grassLayers;
+    SDL_GPUBuffer* indexBuffer; // the triangles of one tuft, see TerrainGrassCreateIndices
     SDL_GPUTransferBuffer* transfer; // T_GRASS_MAX_JOBS staged chunks, then the draw commands
     u8* mapped;                      // non null while chunks are staged
     u16 stagedSlots[T_GRASS_MAX_JOBS];
     u16 stagedCounts[T_GRASS_MAX_JOBS];
     u32 numStaged;
     FrustumPlanes frustum;
-    SDL_GPUIndirectDrawCommand draws[T_GRASS_MAX_DRAWS];
+    SDL_GPUIndexedIndirectDrawCommand draws[T_GRASS_MAX_DRAWS];
     u16 freeSlots[T_GRASS_MAX_SLOTS];
     u32 drawCount;
     u32 freeCount;
