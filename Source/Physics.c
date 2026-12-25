@@ -227,13 +227,18 @@ static void PhysicsLogFn(const char* txt) {
     AX_LOG("%s", txt);
 }
 
+void Physics_InitHooks(void)
+{
+    b3SetAllocator(PhysicsAllocFn, PhysicsFreeFn);
+    b3SetAssertFcn(PhysicsAssertFn);
+    b3SetLogFcn(PhysicsLogFn);
+}
+
 void Physics_Init(void)
 {
     if (B3_IS_NON_NULL(gPhysicsWorld)) return;
 
-    b3SetAllocator(PhysicsAllocFn, PhysicsFreeFn);
-    b3SetAssertFcn(PhysicsAssertFn);
-    b3SetLogFcn(PhysicsLogFn);
+    Physics_InitHooks();
     b3Version version = b3GetVersion();
     AX_LOG("Box3D version %d.%d.%d\n", version.major, version.minor, version.revision);
     Physics_Settings_Load();

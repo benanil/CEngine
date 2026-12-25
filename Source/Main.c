@@ -8,6 +8,7 @@
 #include <SDL3/SDL_main.h>
 #include <box3d/box3d.h>
 
+#include "Include/Physics.h"
 #include "Include/Platform.h"
 #include "Include/SelfTest.h"
 #include "Include/Algorithm.h"
@@ -192,6 +193,7 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
 #endif
 
     InitBuffers();
+    Physics_InitHooks();
 
     if (SelfTest_Requested(argc, argv))
         return SelfTest_Run() ? SDL_APP_SUCCESS : SDL_APP_FAILURE;

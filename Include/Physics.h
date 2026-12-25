@@ -77,6 +77,10 @@ typedef struct PhysicsSystem_
     AsyncTask*          buildTask;
 } PhysicsSystem;
 
+// Box3D's allocator, assert and log functions. has to run before anything uses Box3D (audio keeps a tree of it):
+// memory from the default allocator can not be freed after the switch
+void Physics_InitHooks(void);
+
 // the box3d world is a single global, scene independent instance (Physics_Init creates
 // it lazily on first use) so bodies from different scenes - including gFoliage's private
 // scene - can physically interact. Scene_InitPhysics/Scene_PhysicsDestroy only manage the
