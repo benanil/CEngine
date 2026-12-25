@@ -78,6 +78,17 @@ typedef enum HarvestTarget_
     HarvestTarget_Count
 } HarvestTarget;
 
+// what a rock is made of. chosen from the rock's key and the biome it stands in, every machine finds the same
+typedef enum RockOre_
+{
+    RockOre_None, // plain stone
+    RockOre_Coal,
+    RockOre_Copper,
+    RockOre_Tin,
+    RockOre_Iron,
+    RockOre_Count
+} RockOre;
+
 // snapshot of one placed foliage object, invalid after the next foliage change
 #define DEBRIS_INVALID_SET (~0u) // FoliageInstance.debrisSet of a type that cannot shatter
 
@@ -92,7 +103,7 @@ typedef struct FoliageInstance_
     int3   chunkMin;  // owning chunk, its array index is not stable
     u32    sparseIdx;
     u32    berry;     // FoliageBerry, what grows on a berry bush
-    bool   coal;      // a rock that gives coal instead of stone
+    u32    ore;       // RockOre of a rock
 } FoliageInstance;
 
 // a berry bush is picked with FoliagePickup_Berry, this tells the two kinds apart
@@ -178,6 +189,11 @@ const TerrainGenParams* Terrain_GetGenParams(void);
 // a seed whether the chunks are resident or not. world generation that must repeat (creature placement) uses it
 f32 Terrain_FieldHeight(f32 x, f32 z);
 
+// how much of each biome is at world x, z, the four add up to 1. a pure function of the seed and thread safe.
+// the temperate green land is green (oaks grow) + ash (ash trees grow), the start is either of them
+typedef struct TerrainBiome_ { f32 green, desert, mountain, ash; } TerrainBiome;
+TerrainBiome Terrain_BiomeAt(f32 x, f32 z);
+
 // editor entry points: create applies the params and enables drawing/streaming,
 // delete disables and frees every resident chunk
 void Terrain_CreateWorld(const TerrainGenParams* params);
@@ -251,6 +267,9 @@ bool Foliage_BreakKey(u32 key, float3* position);
 bool Foliage_IsBroken(u32 key);
 // the loaded object with this key, false when its chunk is not loaded or it is gone
 bool Foliage_FindKey(u32 key, FoliageInstance* out);
+// what the rock with this key that stands at world x, z is made of (RockOre), RockOre_Count when no rock there has the
+// key. works for chunks that are not loaded and for broken rocks, a host checks clients with it. main thread only
+u32  Foliage_RockOreAt(u32 key, f32 x, f32 z);
 // keys of the removed objects, for save games. keys depend on the seed. Foliage_SetBroken replaces the list and
 // the objects come back when a chunk builds its foliage again (Terrain_ApplyGenParams does for every chunk)
 u32  Foliage_GetBroken(u32* out, u32 capacity);

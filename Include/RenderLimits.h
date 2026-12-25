@@ -94,11 +94,11 @@
 #define MAX_ANIM_INSTANCES      1024ull
 #define ANIM_NUM_FRAMES         24
 #define MAX_ANIM_DURATION       8
-#define MAX_ANIM_COUNT          128
+#define MAX_ANIM_COUNT          192 /* 256 at most, an instance and the network name a clip with 8 bits */
 #define MAX_SKIN_COUNT          128
 #define ANIM_POSE_NUM_INT32     4u
 #define INV_BIND_NUM_INT32      16u /* fp32 4x4 inverse-bind matrix (16 floats) */
-#define MAX_GPU_ANIM_FRAMES     (ANIM_NUM_FRAMES * MAX_ANIM_DURATION * MAX_ANIM_COUNT)
+#define MAX_GPU_ANIM_FRAMES     (ANIM_NUM_FRAMES * MAX_ANIM_DURATION * 128) /* of all clips together, 100 mb of poses */
 #define ANIM_NODE_COUNT         (MAX_BONES * 2)
 #define ANIM_CHILD_PACKED_COUNT ((ANIM_NODE_COUNT + 3) / 4)
 #define ANIMATION_PRECISION     0.001f

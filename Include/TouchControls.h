@@ -24,6 +24,7 @@ typedef enum TouchButton_
     TouchButton_Camera,
     TouchButton_Play,
     TouchButton_Bag,
+    TouchButton_Crouch,
     TouchButton_Count
 } TouchButton;
 
@@ -71,6 +72,7 @@ static inline void TouchControlsLayout(TouchButtonLayout out[TouchButton_Count],
     out[TouchButton_Camera] = (TouchButtonLayout){ { bx - 1.8f * r, top },  0.5f * r, 1.8f * r, "Camera", SDL_GAMEPAD_BUTTON_GUIDE,     true };
     out[TouchButton_Play]   = (TouchButtonLayout){ { 0.5f * w, top },       0.5f * r, 2.0f * r, "Play / Stop", SDL_GAMEPAD_BUTTON_START, false };
     out[TouchButton_Bag]    = (TouchButtonLayout){ { bx - 6.0f * r, by - 4.6f * r }, sr, sr, "Bag",  SDL_GAMEPAD_BUTTON_NORTH,          true };
+    out[TouchButton_Crouch] = (TouchButtonLayout){ { bx - 3.5f * r, by - 5.3f * r }, sr, sr, "Crouch", SDL_GAMEPAD_BUTTON_RIGHT_STICK,  true };
 }
 
 static inline f32 TouchControlsMoveRadius(f32 w, f32 h) { return 0.12f * (w < h ? w : h) * g_TouchControlsScale; }
