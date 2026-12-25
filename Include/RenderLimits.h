@@ -120,15 +120,17 @@
 #define MAX_LIGHTS_PER_CLUSTER   FROXEL_MAX_CLUSTER_LIGHTS
 
 // grass (Grass.hlsl, TerrainGrass.c): an instance is a tuft, its first blades are the ones the farther lods keep.
-// a blade has 5 vertices, 3 triangles near and mid, 1 far
+// a blade has 5 vertices and GRASS_BLADE_TRIANGLES near and mid. the far lod, and phones everywhere, draw one triangle
 #ifdef IS_MOBILE
 #define GRASS_BLADES_NEAR  5u
 #define GRASS_BLADES_MID   3u
 #define GRASS_BLADES_FAR   2u
+#define GRASS_BLADE_TRIANGLES 1u
 #else
 #define GRASS_BLADES_NEAR  12u
 #define GRASS_BLADES_MID   6u
 #define GRASS_BLADES_FAR   3u
+#define GRASS_BLADE_TRIANGLES 3u
 #endif
 #define GRASS_BLADE_VERTS  5u
 #define GRASS_TUFT_RADIUS  0.24f /* meters the blade roots spread around the tuft, tufts are ~0.36 apart */

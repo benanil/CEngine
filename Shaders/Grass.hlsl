@@ -1,4 +1,5 @@
-// Grass made of real blades: 3 triangles each (root pair, bend pair, tip), no texture and no alpha test.
+// Grass made of real blades: 3 triangles each (root pair, bend pair, tip), 1 far away and on phones (root pair, tip).
+// No texture and no alpha test.
 // One instance is a tuft of GRASS_BLADES_* blades, the index buffer in TerrainGrass.c picks how many of them a chunk
 // draws. Drawn as one indexed indirect multidraw with a command per visible terrain chunk. Everything a blade needs
 // beyond the tuft position and ground slope is hashed from the position, so both passes and rebuilds agree.
@@ -95,7 +96,7 @@ struct GrassVertex
     float  side;   // -1 and 1 at the edges, 0 at the tip
     float  tuftRnd;
     float  bladeRnd;
-    float  texNoise;
+    float  variant; // 1 in the lighter patches: shorter, wider, more spread
     bool   dry;
 };
 
@@ -154,8 +155,8 @@ GrassVertex PlaceBlade(VSInput input)
     float4 rnd2 = HashBytes(GrassHash(tuftSeed + blade * 2u + 2u));
     o.tuftRnd  = HashBytes(tuftSeed).x;
     o.bladeRnd = rnd.x;
-    o.texNoise = (perlin2D(o.tuftPos.xz * 0.05, 2314u) + 1.0f) * 0.5f;
-    float variant = smoothstep(0.6, 0.7, o.texNoise); // lighter patches: shorter, wider, more spread
+    float variant = smoothstep(0.6, 0.7, perlin2D(o.tuftPos.xz * 0.05, 2314u) * 0.5 + 0.5);
+    o.variant  = variant;
 
     // lods: a chunk is never farther than its blades, so what it stops drawing has shrunk to nothing by then
     float dist = distance(o.tuftPos, uCameraTime.xyz);
@@ -227,7 +228,7 @@ VSOutput vert(VSInput input)
 
 #ifndef GRASS_DEPTH_ONLY
     float t = blade.t;
-    float3 tint = lerp(kTint, kTintVariant, smoothstep(0.6, 0.7, blade.texNoise));
+    float3 tint = lerp(kTint, kTintVariant, blade.variant);
     if (blade.dry) // patches of yellow and brown, each blade a little different
         tint = lerp(kTintDryYellow, kTintDryBrown, smoothstep(0.35, 0.65, Noise(blade.tuftPos.xz * 0.12))) * lerp(0.85, 1.15, blade.tuftRnd);
     // brighter toward the tip, one half of the blade darker as if folded along the midrib

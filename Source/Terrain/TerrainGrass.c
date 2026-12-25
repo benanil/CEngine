@@ -29,8 +29,9 @@
 #define GRASS_MIN_PIXELS      1.5f   // least blade width on screen, the tip still tapers to nothing
 #define GRASS_STAGE_BYTES     (T_GRASS_MAX_JOBS * T_GRASS_STAGE_STRIDE)
 #define GRASS_DRAW_BYTES      (T_GRASS_MAX_DRAWS * sizeof(SDL_GPUIndexedIndirectDrawCommand))
-#define GRASS_NEAR_INDICES    (GRASS_BLADES_NEAR * 9u) // 3 triangles a blade, the mid lod draws a prefix of them
-#define GRASS_FAR_INDICES     (GRASS_BLADES_FAR * 3u)  // root pair and tip only, stored after the near ones
+#define GRASS_BLADE_INDICES   (GRASS_BLADE_TRIANGLES * 3u)
+#define GRASS_NEAR_INDICES    (GRASS_BLADES_NEAR * GRASS_BLADE_INDICES) // the mid lod draws a prefix of them
+#define GRASS_FAR_INDICES     (GRASS_BLADES_FAR * 3u) // one triangle a blade, stored after the near ones
 
 STATIC_ASSERT(T_GRASS_MAX_SLOTS <= 1024u, "GrassInstance keeps 10 bits for the slot");
 
@@ -476,11 +477,15 @@ static void TerrainGrassCreatePipeline(TerrainGrassState* tf)
 // blade vertices: 0 1 root pair, 2 3 bend pair, 4 tip
 static void TerrainGrassCreateIndices(TerrainGrassState* tg)
 {
-    static const u8 bladeTriangles[9] = { 0, 1, 2, 2, 1, 3, 2, 3, 4 };
     static const u8 farTriangle[3] = { 0, 1, 4 };
+#if GRASS_BLADE_TRIANGLES == 1u
+    static const u8 bladeTriangles[GRASS_BLADE_INDICES] = { 0, 1, 4 };
+#else
+    static const u8 bladeTriangles[GRASS_BLADE_INDICES] = { 0, 1, 2, 2, 1, 3, 2, 3, 4 };
+#endif
     u16 indices[GRASS_NEAR_INDICES + GRASS_FAR_INDICES];
     for (u32 i = 0; i < GRASS_NEAR_INDICES; i++)
-        indices[i] = (u16)(i / 9u * GRASS_BLADE_VERTS + bladeTriangles[i % 9u]);
+        indices[i] = (u16)(i / GRASS_BLADE_INDICES * GRASS_BLADE_VERTS + bladeTriangles[i % GRASS_BLADE_INDICES]);
     for (u32 i = 0; i < GRASS_FAR_INDICES; i++)
         indices[GRASS_NEAR_INDICES + i] = (u16)(i / 3u * GRASS_BLADE_VERTS + farTriangle[i % 3u]);
     tg->indexBuffer = CreateBuffer(indices, sizeof(indices), SDL_GPU_BUFFERUSAGE_INDEX, "TerrainGrassIndices");
@@ -616,7 +621,7 @@ void TerrainGrass_AppendDraw(TerrainGrassState* tg, const TerrainGrassChunk* chu
     if (!tg || !tg->initialized || !chunk || chunk->slot == UINT32_MAX || chunk->count == 0u) return;
     if (!CheckAABBCulled(Vec3Load(&chunk->aabbMin.x), Vec3Load(&chunk->aabbMax.x), tg->frustum.planes)) return;
     if (tg->drawCount >= T_GRASS_MAX_DRAWS) return;
-    static const u32 lodIndices[3]    = { GRASS_NEAR_INDICES, GRASS_BLADES_MID * 9u, GRASS_FAR_INDICES };
+    static const u32 lodIndices[3]    = { GRASS_NEAR_INDICES, GRASS_BLADES_MID * GRASS_BLADE_INDICES, GRASS_FAR_INDICES };
     static const u32 lodFirstIndex[3] = { 0u, 0u, GRASS_NEAR_INDICES };
     u32 lod = TerrainGrassLod(chunk);
     u32 instances = (u32)((f32)chunk->count * Saturatef32(g_RenderSettings.grassDensity)) >> lod;
