@@ -16,6 +16,7 @@
 #include "Math/Quaternion.h"
 #include "Math/Bitpack.h"
 #include "Math/Color.h"
+#include <SDL3/SDL_timer.h>
 
 #define GIZMO_HOT_COLOR    0xFF00FFFFu
 #define GIZMO_CENTER_COLOR 0xFFCCCCCCu

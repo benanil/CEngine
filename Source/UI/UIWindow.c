@@ -6,6 +6,7 @@
 #include "Include/CTex.h"
 #include "Include/Algorithm.h"
 #include "Math/Color.h"
+#include <SDL3/SDL_timer.h>
 
 typedef enum UIWindowState_
 {

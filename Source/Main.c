@@ -28,6 +28,7 @@
 #include "Include/Editor.h"
 #include "Include/JobSystem.h"
 #include "Include/AssetManager.h"
+#include "Include/SceneSerializer.h"
 #include "Include/Audio.h"
 #include "Include/Profiler.h"
 #include "Include/RenderDoc.h"

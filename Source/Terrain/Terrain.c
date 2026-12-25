@@ -6,6 +6,7 @@
 #include "Include/Algorithm.h"
 #include "Include/BasisCompressWrapper.h"
 #include "Include/BasisBinding.h"
+#include <SDL3/SDL_timer.h>
 
 #define TERRAIN_FILE_VERSION 1
 
