@@ -145,7 +145,7 @@
 #define MAX_SURFACE_VERTEX                   16000000ull /* 256 megabytes */
 #define MAX_INDEX  48000000ull /* 196 megabytes */
 #endif
-#define MAX_SKINNED_SOURCE_VERTEX            262144ull
+#define MAX_SKINNED_SOURCE_VERTEX            524288ull /* 16 mb, a character of many parts and its armour sets */
 #define MAX_VERTEX MAX_SURFACE_VERTEX
 
 #endif

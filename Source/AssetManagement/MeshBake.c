@@ -542,7 +542,9 @@ static void GenerateSkinnedLODsForPrimitive(APrimitive* primitive, const u32* gl
         size_t simplifiedCount = meshopt_simplifyWithAttributes(simplified, localIndices, numIndices,
                                                                 &positions[0].x, numVertices, sizeof(float3),
                                                                 skinAttributes, 7u * sizeof(f32), attributeWeights, 7u,
-                                                                NULL, targetIndexCount, errors[lod] * errorScale, 0, &resultError);
+                                                                NULL, targetIndexCount, errors[lod] * errorScale,
+                                                                // the parts of a character meet at their borders, moving them opens cracks
+                                                                meshopt_SimplifyLockBorder, &resultError);
         if (simplifiedCount < 3u)
         {
             AX_WARN("skinned lod generation failed: lod=%d vertices=%d indices=%d", lod, primitive->numVertices, primitive->numIndices);
