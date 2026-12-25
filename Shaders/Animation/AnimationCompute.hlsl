@@ -276,7 +276,7 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
     ApplyParentBoneAngles(poses, data.numNodes,  data.shoulderNodes & 0xFFFFu, arm);
     ApplyParentBoneAngles(poses, data.numNodes, (data.shoulderNodes >> 16u) & 0xFFFFu, arm);
 
-    ApplyFootIK(poses, data, anim.footIkSnorm8x4);
+    ApplyFootIK(poses, data, anim.footIkSnorm8x4 & 0xFFFFu);
 
     FlattenBoneMatrices(data.numNodes, data.hierarchyOffset, poses);
 
@@ -289,4 +289,7 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
         uint outIdx = instanceIdx * MAX_BONES + i;
         WriteBone(mat, outIdx);
     }
+    // the last bone slot is never a joint, it carries the tint to SkinnedForward.hlsl
+    outBoneMtx[AnimMtxNumF32 * (instanceIdx * MAX_BONES + INSTANCE_TINT_BONE)] =
+        (anim.armSnorm8x4 >> 16u) | (anim.footIkSnorm8x4 & 0xFFFF0000u);
 }

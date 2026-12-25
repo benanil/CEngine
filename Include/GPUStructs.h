@@ -139,10 +139,11 @@ typedef struct GPUAnimationInstance_
     u32 Idx8x4;              // u8x4
     // snorm8x4: neck pitch, neck yaw, spine pitch, spine yaw. +-1 maps to +-BONE_ANGLE_MAX_DEG
     u32 neckSpineSnorm8x4;
-    // snorm8x4: shoulder pitch, shoulder yaw, unused, unused. rotates both shoulders in their
+    // snorm8x2: shoulder pitch, shoulder yaw, then the tint's r and g. rotates both shoulders in their
     // shared parent (Spine2) space, so arms move while neck and head stay put
     u32 armSnorm8x4;
-    // snorm8x4: left foot, right foot ground height, unused, unused. +-1 maps to +-FOOT_IK_MAX_OFFSET, 0: no leg IK
+    // snorm8x2: left foot, right foot ground height, then the tint's b and a. +-1 maps to +-FOOT_IK_MAX_OFFSET, 0: no leg IK
+    // tint: srgb, multiplies the base color of the instance, all four 0: no tint. see AnimationInstance_SetTint
     u32 footIkSnorm8x4;
 } GPUAnimationInstance;
 GPU_STRIDE(GPUAnimationInstance, 64)
