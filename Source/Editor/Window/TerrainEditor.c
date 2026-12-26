@@ -7,6 +7,9 @@
 #include "Include/FileSystem.h"
 #include "Include/Scene.h"
 #include "Include/Terrain.h"
+#include "Include/DragDrop.h"
+#include "Include/Material.h"
+#include <SDL3/SDL_stdinc.h>
 #include "Include/Platform.h"
 #include "Include/Rendering.h"
 
@@ -236,12 +239,6 @@ static void TerrainTextLabel(const char* label)
     }));
 }
 
-static void TerrainLabeledText(Clay_ElementId id, const char* label, char* buffer, u32 capacity)
-{
-    TerrainTextLabel(label);
-    TerrainTextEdit(id, buffer, capacity, 26.0f);
-}
-
 static void TerrainToolbar(void)
 {
     CLAY(CLAY_ID("TerrainToolbar"), {
@@ -339,18 +336,72 @@ static void TerrainEditModeUI(void)
     }));
 }
 
+// drop an image to replace the height map, right click for the layer's default
+static void TerrainLayerHeightBox(TerrainLayerDesc* layer)
+{
+    static const char* const images = ".png;.jpg;.jpeg;.tga;.bmp";
+    Clay_ElementId id = CLAY_ID("TerrainLayerHeight");
+    bool hover = DragDrop_Hovering(id, images);
+    char* text = UIFrameStringAlloc(300u);
+    if (!text) { AX_WARN("out of ui string memory"); return; }
+    SDL_snprintf(text, 300u, "Height map: %s", layer->height[0] ? GetFileName(layer->height) : "default");
+    CLAY(id, {
+        .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(28.0f) }, .padding = { 6, 6, 0, 0 },
+                    .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+        .border = { .color = UIGetClayColor(hover ? UIColor_SelectedBorder : UIColor_Border), .width = CLAY_BORDER_OUTSIDE(1) }
+    }) {
+        CLAY_TEXT(UIStr(text), CLAY_TEXT_CONFIG({ .fontSize = 12, .textColor = UIGetClayColor(UIColor_Text), .wrapMode = CLAY_TEXT_WRAP_NONE }));
+        if (Clay_Hovered() && GetMousePressed(MouseButton_Right)) layer->height[0] = '\0';
+    }
+    const char* dropped = DragDrop_Accept(id, images);
+    if (dropped) StringCopy(dropped, layer->height, sizeof(layer->height));
+}
+
 static void TerrainLayersUI(void)
 {
     UISectionHeader("Paint Layers");
-    static const char* layerOptions[] = { "Layer 0", "Layer 1", "Layer 2", "Layer 3", "Layer 4", "Layer 5", "Layer 6", "Layer 7" };
+    static const char* layerOptions[] = { "Layer 0", "Layer 1", "Layer 2", "Layer 3", "Layer 4", "Layer 5", "Layer 6", "Layer 7", "Coal ore", "Copper ore", "Tin ore", "Iron ore" };
     UIDropdown("Selected layer", layerOptions, TERRAIN_MAX_LAYERS, &terrainUI.selectedLayer);
     TerrainLayerDesc* layer = &Terrain_GetAuthoring()->layers[terrainUI.selectedLayer];
     UICheckbox("Layer enabled", &layer->enabled);
-    TerrainLabeledText(CLAY_ID("TerrainLayerAlbedo"), "Albedo texture path", layer->albedo, sizeof(layer->albedo));
-    TerrainLabeledText(CLAY_ID("TerrainLayerNormal"), "Normal texture path", layer->normal, sizeof(layer->normal));
+    MaterialPathBoxes(CLAY_STRING("TerrainLayerTexture"), layer->albedo, layer->normal, layer->metallicRoughness);
+    TerrainLayerHeightBox(layer);
+
+    // a material's three images become the layer's, its factors don't apply to terrain
+    Clay_ElementId id = CLAY_ID("TerrainLayerDrop");
+    bool hover = DragDrop_Hovering(id, ".mat");
+    CLAY(id, {
+        .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(28.0f) },
+                    .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } },
+        .border = { .color = UIGetClayColor(hover ? UIColor_SelectedBorder : UIColor_Border), .width = CLAY_BORDER_OUTSIDE(1) }
+    }) {
+        CLAY_TEXT(CLAY_STRING("Drop a .mat here for this layer"), CLAY_TEXT_CONFIG({ .fontSize = 12, .textColor = UIGetClayColor(UIColor_SubText) }));
+    }
+    const char* dropped = DragDrop_Accept(id, ".mat");
+    MaterialAsset material;
+    if (dropped && Material_Load(&material, dropped))
+    {
+        if (material.albedo[0]) StringCopy(material.albedo, layer->albedo, sizeof(layer->albedo));
+        if (material.normal[0]) StringCopy(material.normal, layer->normal, sizeof(layer->normal));
+        if (material.metallicRoughness[0]) StringCopy(material.metallicRoughness, layer->metallicRoughness, sizeof(layer->metallicRoughness));
+    }
+
+    if (Terrain_LayersBaking()) UIText("Compressing terrain layers, this takes a while...");
+    else if (UIButton("Apply layer textures", (Clay_Dimensions){ 200.0f, 26.0f }, false)) Terrain_ApplyLayers();
 }
 
 static bool foliageTypeOpen[64];
+
+// a sphere per material of the type's mesh
+static void TerrainFoliageMaterials(u32 type)
+{
+    u32 count = Foliage_NumMaterials(type);
+    CLAY(Clay_GetElementIdWithIndex(CLAY_STRING("FoliageMaterials"), type), {
+        .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10 }
+    }) {
+        for (u32 m = 0u; m < count; m++) MaterialFoliageBox(type, m);
+    }
+}
 
 static void TerrainFoliageUI(void)
 {
@@ -403,6 +454,8 @@ static void TerrainFoliageUI(void)
             edited |= UIEditFloatID("Frequency", i, &params.frequency, 0.05f, 4.0f, 0.01f, 2);
         }
         
+        TerrainFoliageMaterials(i);
+
         anyEdited |= edited;
         // params changed: bump this type's build generation so resident chunks rebuild
         // just their foliage instances, the terrain mesh itself is left alone
@@ -435,30 +488,17 @@ static void TerrainStatsUI(void)
 static void TerrainDeletePopup(void)
 {
     if (!terrainUI.deleteConfirmOpen) return;
-    float2 center = { UIScreenW() * 0.5f - 220.0f, UIScreenH() * 0.5f - 85.0f };
-    if (!UIBeginWindow("Delete Terrain?", center, (float2){ 440.0f, 170.0f }, &terrainUI.deleteConfirmOpen, UIWindowFlags_NoResize)) return;
+    if (!UIBeginPopup("Delete Terrain?", (float2){ 440.0f, 170.0f }, &terrainUI.deleteConfirmOpen)) return;
 
-    CLAY_TEXT(CLAY_STRING("Delete the active terrain from the scene?"), CLAY_TEXT_CONFIG({
-        .fontSize = 15,
-        .textColor = UIGetClayColor(UIColor_Text)
-    }));
-    CLAY_TEXT(CLAY_STRING("Saved .terrain files are not removed."), CLAY_TEXT_CONFIG({
-        .fontSize = 13,
-        .textColor = UIGetClayColor(UIColor_SubText)
-    }));
-    CLAY(CLAY_ID("TerrainDeleteButtons"), {
-        .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(34.0f) }, .childGap = 10, .layoutDirection = CLAY_LEFT_TO_RIGHT }
-    }) {
-        if (UIButton("Delete", (Clay_Dimensions){ 96.0f, 30.0f }, false) || GetKeyPressed('\r'))
-        {
-            terrainUI.created = false;
-            terrainUI.editMode = false;
-            Terrain_DeleteWorld();
-            terrainUI.deleteConfirmOpen = false;
-        }
-        if (UIButton("Cancel", (Clay_Dimensions){ 96.0f, 30.0f }, false))
-            terrainUI.deleteConfirmOpen = false;
+    UIPopupText("Delete the active terrain from the scene?", "Saved .terrain files are not removed.");
+    UIPopupResult result = UIPopupButtons("Delete", NULL, "Cancel");
+    if (result == UIPopupResult_Confirm)
+    {
+        terrainUI.created = false;
+        terrainUI.editMode = false;
+        Terrain_DeleteWorld();
     }
+    if (result != UIPopupResult_None) terrainUI.deleteConfirmOpen = false;
     UIEndWindow();
 }
 

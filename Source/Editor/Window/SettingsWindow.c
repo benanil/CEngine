@@ -7,14 +7,24 @@
 #include "Include/Platform.h"
 #include "Include/Random.h"
 #include "Include/Algorithm.h"
+#include "Include/Graphics.h"
 #include "Include/Physics.h"
 #include "../EditorInternal.h"
 
 #define EDITOR_SETTINGS_PATH    "EditorSettings.txt"
 #define EDITOR_SETTINGS_VERSION 1
+#define EDITOR_DPI_MIN  50u
+#define EDITOR_DPI_MAX  200u
+#define EDITOR_DPI_STEP 10u
 
-EditorSettings g_EditorSettings = { .ContinueLastUI = true, .ShowLightIcons = true, .ShowProbeIcons = true, .PlayAnimations = true };
+EditorSettings g_EditorSettings = { .ContinueLastUI = true, .ShowLightIcons = true, .ShowProbeIcons = true, .PlayAnimations = true, .DpiPercent = 100u };
 static bool gSettingsLoaded;
+
+static void EditorApplyDpi(u32 percent)
+{
+    g_EditorSettings.DpiPercent = Minu32(Maxu32(percent, EDITOR_DPI_MIN), EDITOR_DPI_MAX);
+    g_UIUserScale = (f32)g_EditorSettings.DpiPercent / 100.0f; // picked up by the next UIBeginFrame
+}
 
 void EditorSettingsSave(void)
 {
@@ -28,6 +38,7 @@ void EditorSettingsSave(void)
         CTexPushKey(&w, "show_light_icons"); CTexPushInt(&w, g_EditorSettings.ShowLightIcons ? 1 : 0);
         CTexPushKey(&w, "show_probe_icons"); CTexPushInt(&w, g_EditorSettings.ShowProbeIcons ? 1 : 0);
         CTexPushKey(&w, "play_animations");  CTexPushInt(&w, g_EditorSettings.PlayAnimations ? 1 : 0);
+        CTexPushKey(&w, "dpi_percent");      CTexPushInt(&w, (s64)g_EditorSettings.DpiPercent);
         CTexPushKey(&w, "last_scene");       CTexPushStr(&w, g_EditorSettings.LastScene);
         CTexWriterEnd(&w);
     }
@@ -51,6 +62,7 @@ void EditorSettingsLoad(void)
             else if (CTexKeyIs(&r, "show_light_icons")) g_EditorSettings.ShowLightIcons = CTexReadInt(&r) != 0;
             else if (CTexKeyIs(&r, "show_probe_icons")) g_EditorSettings.ShowProbeIcons = CTexReadInt(&r) != 0;
             else if (CTexKeyIs(&r, "play_animations"))  g_EditorSettings.PlayAnimations  = CTexReadInt(&r) != 0;
+            else if (CTexKeyIs(&r, "dpi_percent"))      EditorApplyDpi((u32)CTexReadInt(&r));
             else if (CTexKeyIs(&r, "last_scene"))       CTexReadStr(&r, g_EditorSettings.LastScene, sizeof(g_EditorSettings.LastScene));
             else AX_WARN("editor settings unknown key '%s'", r.key);
         }
@@ -86,6 +98,28 @@ void DrawSettingsWindow(bool* open)
             .fontSize = 18,
             .textColor = UIGetClayColor(UIColor_Text)
         }));
+        static char dpiText[32];
+        SDL_snprintf(dpiText, sizeof(dpiText), "Editor DPI: %u%%", g_EditorSettings.DpiPercent);
+        CLAY(CLAY_ID("SettingsDpiRow"), {
+            .layout = {
+                .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(34.0f) },
+                .childGap = 10,
+                .childAlignment = { .y = CLAY_ALIGN_Y_CENTER },
+                .layoutDirection = CLAY_LEFT_TO_RIGHT
+            }
+        }) {
+            // buttons, not a slider: rescaling while dragging would move the slider under the mouse
+            CLAY_TEXT(UIStr(dpiText), CLAY_TEXT_CONFIG({ .fontSize = 15, .textColor = UIGetClayColor(UIColor_Text) }));
+            u32 percent = g_EditorSettings.DpiPercent;
+            if (UIButton("-", (Clay_Dimensions){ 32.0f, 30.0f }, false))     percent -= EDITOR_DPI_STEP;
+            if (UIButton("+", (Clay_Dimensions){ 32.0f, 30.0f }, false))     percent += EDITOR_DPI_STEP;
+            if (UIButton("Reset", (Clay_Dimensions){ 80.0f, 30.0f }, false)) percent = 100u;
+            if (percent != g_EditorSettings.DpiPercent)
+            {
+                EditorApplyDpi(percent);
+                EditorSettingsSave();
+            }
+        }
         bool openLast = g_EditorSettings.OpenLastScene;
         if (UICheckbox("Open last active scene on startup", &openLast))
         {

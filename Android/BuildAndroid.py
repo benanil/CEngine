@@ -20,6 +20,7 @@ ASSETS = ANDROID / "assets"          # gradle packs this folder into the apk, SD
 MANIFEST = ROOT / "Web" / "assets.txt"  # same gameplay set as the web build
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tga", ".bmp"}
 AUDIO_SOURCE_EXTENSIONS = {".wav", ".ogg", ".mp3", ".flac"}
+MESH_SOURCE_EXTENSIONS = {".gltf", ".glb", ".bin", ".fbx", ".obj"}
 SHADER_PACK = "Shaders/shaders.mobile.spv.pack"
 ACTIVITY = "com.cengine.game/.CEngineActivity"
 
@@ -67,6 +68,8 @@ def StageAssets():
         if not src.exists():
             Fail("missing " + str(src))
         ext = src.suffix.lower()
+        if ext in MESH_SOURCE_EXTENSIONS and src.with_suffix(".abm").exists():
+            continue # the game loads the baked .abm, it imports nothing
         if ext == ".basis" and not src.name.endswith(".m.basis"):
             continue # the desktop variant (UASTC), the phone loads the XUASTC 8x8 .m.basis written next to it
         if ext in IMAGE_EXTENSIONS and src.with_name(src.stem + ".m.basis").exists():

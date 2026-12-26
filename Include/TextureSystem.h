@@ -83,6 +83,8 @@ void TextureSystem_RemoveBundle(TextureSystem* ts, const SceneBundle* bundle, u3
 // the platform's block compressed format (file write runs on a worker thread). the dump
 // is editor local, game builds will bake basis instead. out: 0 on failure or empty class
 s32 TextureSystem_SaveBakedClass(TextureSystem* ts, u32 textureClass, const char* path);
+// until every dump file is written, before one is read. thread safe
+void TextureSystem_WaitDumps(void);
 
 // restores a freshly initialized texture system from raw page dumps plus the saved
 // descriptor and material tables (descriptors include the default entries). atlasPaths

@@ -12,6 +12,7 @@
 #include "Include/Scene.h"
 #include "Include/SceneBundleCache.h"
 #include "Include/Terrain.h"
+#include "Include/Material.h"
 #include "Include/Random.h"
 #include "Include/Algorithm.h"
 #include "Include/Script.h"
@@ -40,7 +41,7 @@
 #define T_FOLIAGE_GROUND_SNAP_OFFSET 0.1f
 #define T_ROCK_VARIANTS 4u
 #define T_ROCK_PIECES   8u
-#define T_ROCK_COAL_VARIANT 2u // the variant with the RockBasalt textures
+#define T_ROCK_MODELS   (T_ROCK_VARIANTS + RockOre_Count - RockOre_Copper) // the metal ores have a model each
 #define T_TREE_SPECIES  4u // procedural plants: three trees and a bush
 #define T_TREE_VARIANTS 3u // seeds of one species, they share a foliage group
 #define T_BROKEN_CAPACITY 16384u // power of two, open addressing, 0 is empty
@@ -76,12 +77,13 @@ typedef struct tFoliageType_
     u32   debrisSet;
     u32   pickup;        // FoliagePickup
     u32   berry;         // FoliageBerry
-    bool  coal;          // a rock that breaks into coal, the black basalt
+    u32   ore;           // RockOre
     u8    biome;         // FoliageBiome bits, 0 = green
     bool  placableOnRock; // may stand on rock ground, everything else stays off it
     // ground this type keeps free of grass, local units before the instance scale
     f32   clearHalfX, clearHalfZ, clearCenterX, clearCenterZ;
     u8    clearShape;    // as GrassClear.shape, 0 lets grass through
+    char material[FOLIAGE_MATERIALS][MATERIAL_PATH_SIZE]; // .mat files over the mesh's own, "" for none
 } FoliageType;
 
 
@@ -91,6 +93,7 @@ typedef struct tFoliagePlacement_
     u64 rotation;    // packed final terrain-aligned rotation
     f32 scale;       // final uniform scale (size * variance), pre-multiplied on the worker
     u32 typeIndex;
+    u32 key;         // identifies the object across rebuilds, never depends on the ground height
 } tFoliagePlacement;
 
 typedef struct tFoliageJob_
@@ -142,9 +145,15 @@ typedef struct tFoliageState_
     u64   changedGroups;
     u32   numBroken;
     u32   broken[T_BROKEN_CAPACITY]; // keys of harvested objects, session only
+    u32   numPicked;
+    u32   picked[FOLIAGE_MAX_PICKED]; // keys of bushes without their berries
+    u32   numPlanted;
+    FoliagePlanted planted[FOLIAGE_MAX_PLANTED];
 
     FoliageType types[T_MAX_FOLIAGE_SCENE];
     u32          firstTreeType; // 0 when trees are not registered
+    u32          firstRockType;
+    u32          oreTypes[RockOre_Count]; // of the metal ores, 0 when there is none
     u32          itemBundles[ItemProp_Count];
     SceneBundle* treeBundles[T_TREE_SPECIES * T_TREE_VARIANTS];
     SceneBundle* retiredTreeBundles[T_TREE_SPECIES * T_TREE_VARIANTS]; // freed on the next reload
@@ -171,12 +180,36 @@ Scene* GetFoliageScene() {
     return &gFoliage.scene;
 }
 
+TerrainBiome Terrain_BiomeAt(f32 x, f32 z)
+{
+    TDBiome biome = TD_BiomeV(VecSet1(x), VecSet1(z));
+    f32 desert = VecGetX(biome.desert), mountain = VecGetX(biome.mountain), ash = VecGetX(biome.ash);
+    return (TerrainBiome){ Maxf32(1.0f - desert - mountain - ash, 0.0f), desert, mountain, ash };
+}
+
 static void VisitFile(const char* path, void* data)
 {
     (void)data;
     int pathLen = StringLength(path);
     u8 isMesh = FileHasExtension(path, pathLen, ".fbx") || FileHasExtension(path, pathLen, ".gltf") ||
                 FileHasExtension(path, pathLen, ".obj") || FileHasExtension(path, pathLen, ".glb");
+
+    // a published game ships the .abm alone. the type keeps the .gltf path, saves refer to it and the loader reads the .abm
+    char source[T_FOLIAGE_MAX_PATH];
+    if (FileHasExtension(path, pathLen, ".abm") && pathLen + 2 < T_FOLIAGE_MAX_PATH)
+    {
+        static const char* const sources[4] = { "glb", "fbx", "obj", "gltf" }; // gltf last, it stays in source
+        for (u32 i = 0u; i < 4u; i++)
+        {
+            MemCopy(source, path, pathLen + 1);
+            pathLen = ChangeExtension(source, pathLen, sources[i]);
+            if (FileExist(source)) return; // the source is visited itself
+            pathLen = StringLength(path);
+        }
+        path = source;
+        pathLen = StringLength(source);
+        isMesh = 1u;
+    }
     if (!isMesh) return;
 
     if (gFoliage.numTypes >= T_MAX_FOLIAGE_SCENE || pathLen <= 0 || pathLen >= T_FOLIAGE_MAX_PATH) {
@@ -214,26 +247,32 @@ static inline f32 NormalAlignFromBounds(v128f localBoundsMin, v128f localBoundsM
     return Clampf32(1.0f / (tallness * tallness * tallness), 0.03f, 0.75f);
 }
 
-// publishes the visual and the fractured pieces of one rock variant, each variant has its own
-// pbr material (albedo, normal, metallic roughness), its pieces reuse it
+// publishes the visual and the fractured pieces of one rock model, each model has its own
+// pbr material (albedo, normal, metallic roughness), its pieces reuse it.
+// the first T_ROCK_VARIANTS are the rocks placement mixes, the metal ores after them replace some (CellOre)
 static bool PrepareRockVariant(u32 variant, u32 groupIndex)
 {
-    static const char* visualNames[T_ROCK_VARIANTS] = { "ProcRock0", "ProcRock1", "ProcRock2", "ProcRock3" };
-    static const char* pieceNames[T_ROCK_VARIANTS]  = { "ProcRockPieces0", "ProcRockPieces1", "ProcRockPieces2", "ProcRockPieces3" };
-    static const u32 seeds[T_ROCK_VARIANTS]         = { 47952u, 1337u, 90210u, 5081u };
-    static const f32 roughness[T_ROCK_VARIANTS]     = { 0.35f, 0.45f, 0.28f, 0.40f };
-    static const f32 frequency[T_ROCK_VARIANTS]     = { 1.0f, 1.3f, 0.8f, 2.0f };
-    // heavy low shapes: round boulder, flat slab, faceted block, lumpy elongated
-    static const float3 stretch[T_ROCK_VARIANTS]    = { { 1.0f, 0.75f, 1.0f }, { 1.2f, 0.45f, 0.95f }, { 0.85f, 0.7f, 0.8f }, { 1.4f, 0.6f, 0.7f } };
-    static const u32 cuts[T_ROCK_VARIANTS]          = { 0u, 3u, 5u, 0u };
-    static const f32 cutDepth[T_ROCK_VARIANTS]      = { 0.8f, 0.8f, 0.72f, 0.8f };
-    static const f32 taper[T_ROCK_VARIANTS]         = { 0.35f, 0.25f, 0.45f, 0.3f };
-    static const f32 baseCut[T_ROCK_VARIANTS]       = { 0.55f, 0.6f, 0.5f, 0.55f };
-    // generated by Scripts/GenerateRockAssets.py (basalt also becomes coal later)
-    #define ROCK_SET(name) { "Assets/Foliage/Textures/" name "_Albedo.png", "Assets/Foliage/Textures/" name "_Normal.png", \
-                             "Assets/Foliage/Textures/" name "_MR.png" }
-    static const char* texNames[T_ROCK_VARIANTS][3] = {
-        ROCK_SET("RockGranite"), ROCK_SET("RockSandstone"), ROCK_SET("RockBasalt"), ROCK_SET("RockGranite")
+    static const char* visualNames[T_ROCK_MODELS] = { "ProcRock0", "ProcRock1", "ProcRock2", "ProcRock3", "OreCopper", "OreTin", "OreIron" };
+    static const char* pieceNames[T_ROCK_MODELS]  = { "ProcRockPieces0", "ProcRockPieces1", "ProcRockPieces2", "ProcRockPieces3",
+                                                      "OreCopperPieces", "OreTinPieces", "OreIronPieces" };
+    static const u32 ores[T_ROCK_MODELS]          = { RockOre_None, RockOre_None, RockOre_Coal, RockOre_None, RockOre_Copper, RockOre_Tin, RockOre_Iron };
+    static const u32 seeds[T_ROCK_MODELS]         = { 47952u, 1337u, 90210u, 5081u, 7411u, 60493u, 24007u };
+    static const f32 roughness[T_ROCK_MODELS]     = { 0.35f, 0.45f, 0.28f, 0.40f, 0.38f, 0.42f, 0.30f };
+    static const f32 frequency[T_ROCK_MODELS]     = { 1.0f, 1.3f, 0.8f, 2.0f, 1.2f, 1.7f, 0.9f };
+    // heavy low shapes: round boulder, flat slab, faceted block, lumpy elongated, then boulder, long lump, blunt block
+    static const float3 stretch[T_ROCK_MODELS]    = { { 1.0f, 0.75f, 1.0f }, { 1.2f, 0.45f, 0.95f }, { 0.85f, 0.7f, 0.8f }, { 1.4f, 0.6f, 0.7f },
+                                                      { 1.0f, 0.75f, 0.9f }, { 1.25f, 0.65f, 0.8f }, { 0.95f, 0.75f, 0.9f } };
+    static const u32 cuts[T_ROCK_MODELS]          = { 0u, 3u, 5u, 0u, 2u, 1u, 4u };
+    static const f32 cutDepth[T_ROCK_MODELS]      = { 0.8f, 0.8f, 0.72f, 0.8f, 0.8f, 0.8f, 0.78f };
+    static const f32 taper[T_ROCK_MODELS]         = { 0.35f, 0.25f, 0.45f, 0.3f, 0.35f, 0.3f, 0.3f };
+    static const f32 baseCut[T_ROCK_MODELS]       = { 0.55f, 0.6f, 0.5f, 0.55f, 0.55f, 0.55f, 0.55f };
+    // generated by Scripts/GenerateRockAssets.py. the ores are veins in the granite and share its normal map
+    #define ROCK_SET(name, normal) { "Assets/Foliage/Textures/" name "_Albedo.png", "Assets/Foliage/Textures/" normal "_Normal.png", \
+                                     "Assets/Foliage/Textures/" name "_MR.png" }
+    static const char* texNames[T_ROCK_MODELS][3] = {
+        ROCK_SET("RockGranite", "RockGranite"), ROCK_SET("RockSandstone", "RockSandstone"),
+        ROCK_SET("RockBasalt", "RockBasalt"),   ROCK_SET("RockGranite", "RockGranite"),
+        ROCK_SET("OreCopper", "RockGranite"),   ROCK_SET("OreTin", "RockGranite"), ROCK_SET("OreIron", "RockGranite")
     };
     #undef ROCK_SET
 
@@ -261,6 +300,7 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex)
         desc.normalTexture            = SceneBundle_AddImageFile(bundle, texNames[variant][1]);
         desc.metallicRoughnessTexture = SceneBundle_AddImageFile(bundle, texNames[variant][2]);
         desc.roughness = 1.0f; // scales the texture's green channel
+        desc.metallic  = ores[variant] >= RockOre_Copper ? 1.0f : 0.0f; // the veins shine, the other rocks are dull
         SceneBundle_SetMaterial(bundle, SceneBundle_AddMaterial(bundle, &desc));
     }
     u32 bundleSlot = Scene_AddRuntimeBundle(&gFoliage.scene, bundle, visualNames[variant]);
@@ -285,6 +325,7 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex)
     }
     else AX_WARN("rock pieces add failed");
 
+    if (ores[variant] >= RockOre_Copper) gFoliage.oreTypes[ores[variant]] = gFoliage.numTypes;
     FoliageType* rock = &gFoliage.types[gFoliage.numTypes++];
     MemSet(rock, 0, sizeof(*rock));
     SDL_strlcpy(rock->path, visualNames[variant], sizeof(rock->path));
@@ -292,7 +333,7 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex)
     rock->bundleSlot    = bundleSlot;
     rock->renderIdx     = bundleIdx;
     rock->harvestTarget = HarvestTarget_Rock;
-    rock->coal          = variant == T_ROCK_COAL_VARIANT;
+    rock->ore           = ores[variant];
     rock->hull          = b3CreateHull((const b3Vec3*)meshes.visual.positions, meshes.visual.primitive->numVertices, T_ROCK_HULL_VERTS);
     if (!rock->hull) AX_WARN("rock hull failed, using box collider");
     rock->debrisSet     = debrisSet;
@@ -322,7 +363,33 @@ static bool PrepareRockVariant(u32 variant, u32 groupIndex)
 static void PrepareRocks()
 {
     u32 groupIndex = gFoliage.numTypes + 1u;
+    gFoliage.firstRockType = gFoliage.numTypes;
     for (u32 variant = 0; variant < T_ROCK_VARIANTS; variant++)
+        if (!PrepareRockVariant(variant, groupIndex)) return;
+}
+
+// an ore stands where a rock was placed, so it belongs to the group of the rocks and shares what the group shares
+static void SyncOreParams(void)
+{
+    const FoliageParams* rock = &gFoliage.types[gFoliage.firstRockType].params;
+    for (u32 ore = 0; ore < RockOre_Count; ore++)
+    {
+        if (!gFoliage.oreTypes[ore]) continue;
+        FoliageParams* params = &gFoliage.types[gFoliage.oreTypes[ore]].params;
+        params->groupIndex = rock->groupIndex;
+        params->density    = rock->density;
+        params->rarity     = rock->rarity;
+        params->frequency  = rock->frequency;
+    }
+}
+
+// call after every other type is registered: the group index of a type comes from its place in the table and is part of
+// the keys of its objects, types in between would change every tree of an old save
+static void PrepareOres(void)
+{
+    if (gFoliage.numTypes <= gFoliage.firstRockType) { AX_WARN("no rocks to put ore in"); return; }
+    u32 groupIndex = (u32)gFoliage.types[gFoliage.firstRockType].params.groupIndex;
+    for (u32 variant = T_ROCK_VARIANTS; variant < T_ROCK_MODELS; variant++)
         if (!PrepareRockVariant(variant, groupIndex)) return;
 }
 
@@ -414,11 +481,11 @@ static bool BuildTreeType(u32 index, u32 tree)
     type->numEntities = CountNumEntities(&gFoliage.scene.surfaceSet, type->renderIdx, 1, NULL, false);
     type->params.colliderType   = desc.createTrunk ? b3_capsuleShape : b3_shapeTypeCount;
     type->params.colliderRadius = desc.trunk.radiusBottom * desc.scale;
-    type->harvestTarget         = desc.createTrunk ? HarvestTarget_Wood : HarvestTarget_Pickup;
+    type->harvestTarget         = desc.createTrunk ? HarvestTarget_Wood : HarvestTarget_Bush;
     bool bush = treeSpecies[tree / T_TREE_VARIANTS] == TreePreset_Bush;
     type->berry                 = bush ? bushBerry[tree % T_TREE_VARIANTS] : FoliageBerry_None;
     type->pickup                = desc.createTrunk ? FoliagePickup_None
-                                : (type->berry ? FoliagePickup_Berry : FoliagePickup_Plant);
+                                : (type->berry ? FoliagePickup_Berry : FoliagePickup_Bush);
     SetGrassFootprint(type);
     return true;
 }
@@ -665,8 +732,11 @@ u32 Foliage_GatherPickups(float3 center, f32 radius, FoliagePickable* out, u32 c
             if (F3Dot(d, d) > radius * radius) continue;
 
             FoliagePickable* pick = &out[count++];
+            bool picked = type->pickup == FoliagePickup_Berry && Foliage_IsPicked(foliage->key);
             pick->position = position;
-            pick->pickup = type->pickup;
+            pick->pickup = picked ? FoliagePickup_Bush : type->pickup;
+            // the footprint is 0.7 of the bounds (SetGrassFootprint)
+            pick->radius = type->harvestTarget == HarvestTarget_Bush ? type->clearHalfX * EntityGetScale(entity).x : 0.0f;
             pick->instance = (FoliageInstance){
                 .entity    = *entity,
                 .key       = foliage->key,
@@ -676,7 +746,8 @@ u32 Foliage_GatherPickups(float3 center, f32 radius, FoliagePickable* out, u32 c
                 .typeIndex = foliage->typeIndex,
                 .chunkMin  = chunk->min,
                 .sparseIdx = foliage->range.start,
-                .berry     = type->berry
+                .berry     = picked ? FoliageBerry_None : type->berry,
+                .ore       = type->ore
             };
         }
     }
@@ -713,6 +784,7 @@ void Foliage_ReloadTrees(void)
         gFoliage.cutState[tree] = T_CUT_NONE;
         BuildTreeType(index, tree);
     }
+    Foliage_RefreshMaterial(NULL); // the new bundles have the meshes' materials
     PregenerateTreeCuts();
     gFoliage.changedGroups = ~0ull;
     gFoliage.scene.renderDataDirty = true;
@@ -809,6 +881,7 @@ static void Foliage_LoadTypes(void)
     PrepareTrees();
     PrepareItems();
     PrepareDesertPlants();
+    PrepareOres();
     PregenerateTreeCuts();
     if (sFoliagePendingParams[0])
     {
@@ -885,8 +958,73 @@ void Foliage_SetParams(u32 index, const FoliageParams* params)
             gFoliage.types[i].params.frequency = params->frequency;
         }
     }
+    SyncOreParams();
 }
 #define FOLIAGE_FILE_VERSION 1
+
+//------------------------------------------------------------------------
+// materials of the types, saved with the foliage params
+
+static const SceneBundleRef* TypeBundle(u32 type)
+{
+    if (type >= gFoliage.numTypes || gFoliage.types[type].bundleSlot == INVALID_BUNDLE) return NULL;
+    const SceneBundleRef* ref = Scene_Bundle(&gFoliage.scene, gFoliage.types[type].bundleSlot);
+    return ref && ref->bundle ? ref : NULL;
+}
+
+u32 Foliage_NumMaterials(u32 type)
+{
+    const SceneBundleRef* ref = TypeBundle(type);
+    return ref ? Minu32((u32)Maxs32(ref->bundle->numMaterials, 0), FOLIAGE_MATERIALS) : 0u;
+}
+
+const char* Foliage_MaterialPath(u32 type, u32 local)
+{
+    return type < gFoliage.numTypes && local < FOLIAGE_MATERIALS ? gFoliage.types[type].material[local] : "";
+}
+
+void Foliage_SetMaterial(u32 type, u32 local, const char* path)
+{
+    if (local >= Foliage_NumMaterials(type)) { AX_WARN("no material %u on foliage type %u", local, type); return; }
+    u32 slot = TypeBundle(type)->materialOffset + local;
+    char* stored = gFoliage.types[type].material[local];
+    if (!path || !path[0])
+    {
+        stored[0] = '\0';
+        Scene_ResetMaterial(&gFoliage.scene, slot);
+    }
+    else if (Scene_AssignMaterial(&gFoliage.scene, slot, path))
+    {
+        if (stored != path) StringCopy(path, stored, MATERIAL_PATH_SIZE);
+    }
+}
+
+u32 Foliage_MaterialSlot(u32 type, u32 local)
+{
+    return local < Foliage_NumMaterials(type) ? TypeBundle(type)->materialOffset + local : UINT32_MAX;
+}
+
+bool Foliage_FindMaterialSlot(u32 slot, u32* type, u32* local)
+{
+    for (u32 t = 0; t < gFoliage.numTypes; t++)
+    {
+        const SceneBundleRef* ref = TypeBundle(t);
+        if (!ref || slot < ref->materialOffset || slot >= ref->materialOffset + Foliage_NumMaterials(t)) continue;
+        *type = t;
+        *local = slot - ref->materialOffset;
+        return true;
+    }
+    return false;
+}
+
+void Foliage_RefreshMaterial(const char* path)
+{
+    for (u32 t = 0; t < gFoliage.numTypes; t++)
+        for (u32 m = 0; m < Foliage_NumMaterials(t); m++)
+            if (gFoliage.types[t].material[m][0] && (!path || SDL_strcmp(gFoliage.types[t].material[m], path) == 0))
+                Foliage_SetMaterial(t, m, gFoliage.types[t].material[m]);
+}
+
 void Foliage_Save(const char* path)
 {
     CTexWriter w;
@@ -909,6 +1047,23 @@ void Foliage_Save(const char* path)
         CTexPushIntNamed(&w, "sizeVariance"  , params->sizeVariance);
         CTexPushF32Named(&w, "colliderEntity", params->colliderEntity);
         CTexPushF32Named(&w, "colliderRadius", params->colliderRadius);
+    }
+
+    u32 numMaterials = 0;
+    for (u32 i = 0; i < gFoliage.numTypes; i++)
+        for (u32 m = 0; m < FOLIAGE_MATERIALS; m++) numMaterials += gFoliage.types[i].material[m][0] != '\0';
+    CTexPushKey(&w, "materials");
+    CTexPushInt(&w, (s64)numMaterials);
+    for (u32 i = 0; i < gFoliage.numTypes; i++)
+    {
+        for (u32 m = 0; m < FOLIAGE_MATERIALS; m++)
+        {
+            if (!gFoliage.types[i].material[m][0]) continue;
+            CTexPushKey(&w, "material");
+            CTexPushStr(&w, gFoliage.types[i].path);
+            CTexPushInt(&w, (s64)m);
+            CTexPushStr(&w, gFoliage.types[i].material[m]);
+        }
     }
     CTexWriterEnd(&w);
 }
@@ -947,8 +1102,26 @@ void Foliage_Load(const char* filePath)
         CTexReadF32Named(&r, "colliderEntity", &params->colliderEntity);
         CTexReadF32Named(&r, "colliderRadius", &params->colliderRadius);
     }
+    // the file says which materials differ, everything else shows its own again
+    for (u32 t = 0; t < gFoliage.numTypes; t++)
+        for (u32 m = 0; m < Foliage_NumMaterials(t); m++)
+            if (gFoliage.types[t].material[m][0]) Foliage_SetMaterial(t, m, NULL);
+    if (!r.failed && CTexNextLine(&r) && CTexKeyIs(&r, "materials"))
+    {
+        u32 count = Minu32(CTexReadU32(&r), T_MAX_FOLIAGE_SCENE * FOLIAGE_MATERIALS);
+        for (u32 i = 0; i < count && CTexReadLine(&r, "material"); i++)
+        {
+            char path[T_FOLIAGE_MAX_PATH], material[MATERIAL_PATH_SIZE];
+            CTexReadStr(&r, path, sizeof(path));
+            u32 local = CTexReadU32(&r);
+            CTexReadStr(&r, material, sizeof(material));
+            for (u32 t = 0; t < gFoliage.numTypes; t++)
+                if (SDL_strcmp(gFoliage.types[t].path, path) == 0) { Foliage_SetMaterial(t, local, material); break; }
+        }
+    }
     if (r.failed) AX_WARN("foliage params partially loaded: %s", filePath);
     CTexReaderClose(&r);
+    SyncOreParams(); // files from before the ores have no rows for them
     gFoliage.changedGroups = ~0ull; // chunks placed with the old params place again
 }
 
@@ -960,6 +1133,7 @@ void Foliage_RandomizeParams(void)
         type->params.density = RepeatMinMaxF32(PCGNext(&gFoliage.pcg), 3.5f, 8.0f);
         type->params.rarity = RepeatMinMaxF32(PCGNext(&gFoliage.pcg), 0.85f, 0.95f);
     }
+    SyncOreParams();
     gFoliage.changedGroups = ~0ull;
 }
 
@@ -1053,10 +1227,227 @@ static u8 GetFoliageGroups(u8 group, u8 foliages[T_MAX_FOLIAGE_SCENE])
     for (u32 t = 0; t < gFoliage.numTypes; t++)
     {
         const FoliageType* type = &gFoliage.types[t];
+        if (type->ore >= RockOre_Copper) continue; // never drawn from the group, that would change the other rocks
         if (type->params.groupIndex == group && type->renderIdx != INVALID_BUNDLE && type->params.enabled)
             foliages[activeGroups++] = t; 
     }
     return activeGroups;
+}
+
+// the candidate cells of one group in a chunk column. a pure function of the column, the seed and the group's params
+typedef struct FoliageGrid_
+{
+    ALIGNSIMD f32 rnd[T_NOISE_AXIS_MAX * T_NOISE_AXIS_MAX * 6];
+    ALIGNSIMD f32 existance[T_NOISE_AXIS_MAX * T_NOISE_AXIS_MAX];
+    ALIGNSIMD f32 rarity[T_NOISE_AXIS_MAX * T_NOISE_AXIS_MAX];
+    ALIGNSIMD f32 densityX[T_NOISE_AXIS_MAX];
+    ALIGNSIMD f32 densityZ[T_NOISE_AXIS_MAX];
+    f32 density;
+    s32 axis;
+    u32 seed;
+    u8  types[T_MAX_FOLIAGE_SCENE];
+    u8  numTypes;
+} FoliageGrid;
+
+typedef struct FoliageCell_
+{
+    const f32* rnd;    // six values in -1..1
+    f32 x, z;          // inside the chunk
+    u32 typeIndex;
+} FoliageCell;
+
+static s32 GridAxis(f32 density)
+{
+    s32 axis = (s32)((f32)T_CHUNK_CELLS / density);
+    return Clamps32((axis + 3) & ~3, 4, T_NOISE_AXIS_MAX);
+}
+
+// false when no type of the group is active
+static bool GridBegin(FoliageGrid* grid, s32 chunkX, s32 chunkZ, u32 group)
+{
+    MemSet(grid->types, 0, sizeof(grid->types));
+    grid->numTypes = GetFoliageGroups((u8)group, grid->types);
+    if (grid->numTypes == 0u) return false;
+
+    const FoliageType* baseType = &gFoliage.types[grid->types[0]];
+    grid->seed = WangHash(gFoliage.seed + (u32)chunkX * 73856093u ^ (u32)chunkZ * 19349663u ^ (group * 83492791u + 1u));
+    grid->density = Maxf32(baseType->params.density, T_MIN_DENSITY);
+    grid->axis = GridAxis(grid->density);
+    f32 rarityGate = Clampf32(baseType->params.rarity, 0.05f, 1.0f);
+    u32 typeNoiseSeed = WangHash((group + 1u) * 0x9e3779b9u + gFoliage.seed);
+    f32 noiseFrequency = baseType->params.frequency * 0.05f;
+
+    GetRandom(grid->seed, grid->axis * grid->axis * 6, grid->rnd);
+    Foliage_GetExistance(chunkX, chunkZ, grid->axis, noiseFrequency, typeNoiseSeed, grid->existance);
+    GetDensityPerlin(chunkX, chunkZ, VecSet1(grid->density), grid->axis, typeNoiseSeed, grid->densityX, grid->densityZ);
+    Foliage_GetRarityGate(chunkX, chunkZ, grid->axis, rarityGate, grid->rarity, typeNoiseSeed);
+    return true;
+}
+
+// the candidate of a cell whose unshifted place in the chunk is x, z. false when the cell stays empty
+static bool GridCell(const FoliageGrid* grid, u32 noiseIdx, f32 x, f32 z, FoliageCell* out)
+{
+    if (grid->existance[noiseIdx] < grid->rarity[noiseIdx]) return false;
+    // per cell, not a running stream: a dig that rejects one candidate must not move the others
+    out->rnd = grid->rnd + noiseIdx * 6u;
+    out->typeIndex = grid->types[(u32)Clampf32((out->rnd[0] + 1.0f) * grid->numTypes * 0.5f, 0.0f, grid->numTypes - 1.0f)];
+    out->x = Clampf32(out->rnd[1] * grid->density * 0.2f + x, 0.0f, T_CHUNK_CELLS);
+    out->z = Clampf32(out->rnd[2] * grid->density * 0.2f + z, 0.0f, T_CHUNK_CELLS);
+    return true;
+}
+
+// chunk column, group and cell: no height in it, so sculpting keeps harvested objects gone
+static u32 CellKey(s32 chunkX, s32 chunkZ, u32 group, u32 noiseIdx)
+{
+    u32 key = WangHash((u32)chunkX * 73856093u ^ (u32)chunkZ * 83492791u);
+    key = WangHash(key ^ ((group << 16u) | noiseIdx));
+    return key ? key : 1u;
+}
+
+// biome weights blend over T_BIOME_BLEND meters, far wider than a chunk: evaluate the
+// four chunk corners once (one per lane) and interpolate them for each placement
+static TDBiome ColumnBiome(s32 chunkX, s32 chunkZ)
+{
+    const f32 minX = (f32)chunkX, minZ = (f32)chunkZ;
+    const f32 maxX = minX + T_CHUNK_CELLS, maxZ = minZ + T_CHUNK_CELLS;
+    return TD_BiomeV(VecSetR(minX, maxX, minX, maxX), VecSetR(minZ, minZ, maxZ, maxZ));
+}
+
+static v128f CornerWeights(f32 localX, f32 localZ)
+{
+    f32 u = localX * (1.0f / T_CHUNK_CELLS), v = localZ * (1.0f / T_CHUNK_CELLS);
+    return VecMul(VecSetR(1.0f - u, u, 1.0f - u, u), VecSetR(1.0f - v, 1.0f - v, v, v));
+}
+
+// which rocks hold metal: the part of the rocks that are not coal, per biome. the weights of the biomes mix the rows.
+// copper is found everywhere but little of it in the green land, tin is a desert ore, iron is in the mountains only
+static u32 CellOre(const FoliageType* type, u32 key, f32 desert, f32 mountain)
+{
+    if (type->harvestTarget != HarvestTarget_Rock || type->ore != RockOre_None) return type->ore;
+    //                                                      copper  tin    iron
+    static const f32 green[RockOre_Count]    = { 0.0f, 0.0f, 0.12f, 0.01f, 0.0f };
+    static const f32 dry[RockOre_Count]      = { 0.0f, 0.0f, 0.18f, 0.22f, 0.0f };
+    static const f32 high[RockOre_Count]     = { 0.0f, 0.0f, 0.18f, 0.04f, 0.24f };
+    f32 rest = Maxf32(1.0f - desert - mountain, 0.0f);
+    f32 roll = NextFloat01(WangHash(key ^ WangHash(gFoliage.seed ^ 0x03E5u)));
+    for (u32 ore = RockOre_Copper; ore < RockOre_Count; ore++)
+    {
+        roll -= green[ore] * rest + dry[ore] * desert + high[ore] * mountain;
+        if (roll < 0.0f) return ore == RockOre_Iron && mountain < 0.5f ? RockOre_None : ore;
+    }
+    return RockOre_None;
+}
+
+// the rocks that show where a deposit is: a few large ones of its ore standing over it
+typedef struct MineRock_ { f32 x, z, yaw, scale; u32 key; } MineRock;
+
+static MineRock MineRockAt(s32 cellX, s32 cellZ, const TerrainMine* mine, u32 index)
+{
+    u32 hash = WangHash(gFoliage.seed ^ 0x3112u);
+    hash = WangHash(hash ^ (u32)cellX * 73856093u);
+    hash = WangHash(hash ^ (u32)cellZ * 19349663u);
+    u32 key = WangHash(hash ^ (index * 83492791u + 1u));
+    // around the middle, evenly turned so they don't pile up
+    f32 angle = 2.0f * MATH_PI * ((f32)index + NextFloat01(WangHash(key ^ 1u)) * 0.7f) / (f32)TERRAIN_MINE_ROCKS;
+    f32 reach = mine->radius * (0.15f + 0.45f * NextFloat01(WangHash(key ^ 2u)));
+    return (MineRock){
+        .x     = mine->x + Cos(angle) * reach,
+        .z     = mine->z + Sin(angle) * reach,
+        .yaw   = NextFloat01(WangHash(key ^ 3u)) * 2.0f * MATH_PI,
+        .scale = 1.3f + NextFloat01(WangHash(key ^ 4u)) * 0.8f,
+        .key   = key ? key : 1u
+    };
+}
+
+// rock type that shows an ore, UINT32_MAX when it was not made. coal has no model of its own set, it is a plain variant
+static u32 OreRockType(u32 ore)
+{
+    if (ore == RockOre_Coal) return gFoliage.firstRockType + 2u;
+    return gFoliage.oreTypes[ore] ? gFoliage.oreTypes[ore] : UINT32_MAX;
+}
+
+static void PlaceMineRocks(tFoliageJob* job)
+{
+    if (!gFoliage.firstRockType || gFoliage.numTypes < gFoliage.firstRockType + T_ROCK_VARIANTS) return;
+    u32 group = (u32)gFoliage.types[gFoliage.firstRockType].params.groupIndex;
+    if (!job->placeAllEnabled && !BitsetGet(&job->changedGroups, group)) return;
+
+    f32 minX = (f32)job->chunkMin.x, minZ = (f32)job->chunkMin.z;
+    s32 cellX = (s32)Floorf32(minX / TERRAIN_MINE_CELL), lastX = (s32)Floorf32((minX + T_CHUNK_CELLS) / TERRAIN_MINE_CELL);
+    s32 firstZ = (s32)Floorf32(minZ / TERRAIN_MINE_CELL), lastZ = (s32)Floorf32((minZ + T_CHUNK_CELLS) / TERRAIN_MINE_CELL);
+    for (; cellX <= lastX; cellX++)
+    for (s32 cellZ = firstZ; cellZ <= lastZ; cellZ++)
+    {
+        TerrainMine mine;
+        if (!Terrain_MineOfCell(cellX, cellZ, &mine)) continue;
+        u32 typeIndex = OreRockType(mine.ore);
+        if (typeIndex == UINT32_MAX) continue;
+        const FoliageType* type = &gFoliage.types[typeIndex];
+        if (!type->params.enabled || type->renderIdx == INVALID_BUNDLE) continue;
+        for (u32 i = 0; i < TERRAIN_MINE_ROCKS && job->count < T_FOLIAGE_MAX_PER_CHUNK; i++)
+        {
+            MineRock rock = MineRockAt(cellX, cellZ, &mine, i);
+            f32 localX = rock.x - minX, localZ = rock.z - minZ;
+            if (localX < 0.0f || localX >= T_CHUNK_CELLS || localZ < 0.0f || localZ >= T_CHUNK_CELLS) continue;
+            f32 localY; float3 normal;
+            if (!tFoliageFindSurfaceY(job->density, localX, localZ, &localY, &normal)) continue;
+            float3 localPos = F3Sub((float3){ localX, localY, localZ }, F3MulF(normal, T_FOLIAGE_GROUND_SNAP_OFFSET));
+            tFoliagePlacement* placement = &job->placements[job->count++];
+            placement->localPos  = Pack16x4Fixed(Vec3Load(&localPos.x), (f32)T_CHUNK_CELLS);
+            placement->rotation  = PackQuaternionS16NormRet(CreateFoliageRotation(normal, rock.yaw, type->normalAlign));
+            placement->scale     = rock.scale;
+            placement->typeIndex = typeIndex;
+            placement->key       = rock.key;
+        }
+    }
+}
+
+// RockOre_Count: not a rock of a deposit
+static u32 MineRockOre(u32 key, f32 x, f32 z)
+{
+    s32 baseX = (s32)Floorf32(x / TERRAIN_MINE_CELL), baseZ = (s32)Floorf32(z / TERRAIN_MINE_CELL);
+    for (s32 n = 0; n < 9; n++)
+    {
+        s32 cellX = baseX + n % 3 - 1, cellZ = baseZ + n / 3 - 1;
+        TerrainMine mine;
+        if (!Terrain_MineOfCell(cellX, cellZ, &mine)) continue;
+        for (u32 i = 0; i < TERRAIN_MINE_ROCKS; i++)
+            if (MineRockAt(cellX, cellZ, &mine, i).key == key) return mine.ore;
+    }
+    return RockOre_Count;
+}
+
+u32 Foliage_RockOreAt(u32 key, f32 x, f32 z)
+{
+    static FoliageGrid grid; // too big for the web stack
+    if (!sFoliageTypesLoaded || gFoliage.numTypes <= gFoliage.firstRockType) return RockOre_Count;
+    u32 mineOre = MineRockOre(key, x, z);
+    if (mineOre != RockOre_Count) return mineOre;
+    const FoliageParams* params = &gFoliage.types[gFoliage.firstRockType].params;
+    u32 group = (u32)params->groupIndex;
+    s32 axis = GridAxis(Maxf32(params->density, T_MIN_DENSITY));
+    s32 baseX = (s32)Floorf32(x / (f32)T_CHUNK_CELLS), baseZ = (s32)Floorf32(z / (f32)T_CHUNK_CELLS);
+    // a rock may stand a little outside the column that placed it
+    for (s32 n = 0; n < 9; n++)
+    {
+        s32 chunkX = (baseX + n % 3 - 1) * T_CHUNK_CELLS, chunkZ = (baseZ + n / 3 - 1) * T_CHUNK_CELLS;
+        s32 wanted = 0;
+        while (wanted < axis * axis && CellKey(chunkX, chunkZ, group, (u32)wanted) != key) wanted++;
+        if (wanted == axis * axis) continue;
+        if (!GridBegin(&grid, chunkX, chunkZ, group)) return RockOre_Count;
+
+        f32 cellX = grid.density * 0.5f, cellZ = cellX;
+        for (s32 i = 0; i < wanted / axis; i++) cellX += grid.densityX[i];
+        for (s32 i = 0; i < wanted % axis; i++) cellZ += grid.densityZ[i];
+        FoliageCell cell;
+        if (cellX >= T_CHUNK_CELLS || cellZ >= T_CHUNK_CELLS || !GridCell(&grid, (u32)wanted, cellX, cellZ, &cell)) return RockOre_Count;
+        const FoliageType* type = &gFoliage.types[cell.typeIndex];
+        if (type->harvestTarget != HarvestTarget_Rock) return RockOre_Count;
+        const TDBiome corners = ColumnBiome(chunkX, chunkZ);
+        v128f weights = CornerWeights(cell.x, cell.z);
+        return CellOre(type, key, VecDotf(corners.desert, weights), VecDotf(corners.mountain, weights));
+    }
+    return RockOre_Count;
 }
 
 // worker thread: pure placement, touches only this job slot's output and the read-only
@@ -1065,70 +1456,52 @@ static void RunFoliageJob(void* userData)
 {
     tFoliageJob* job = (tFoliageJob*)userData;
     job->count = 0u;
-    ALIGNSIMD f32 rnd[T_NOISE_AXIS_MAX * T_NOISE_AXIS_MAX * 6];
-    ALIGNSIMD f32 existance[T_NOISE_AXIS_MAX * T_NOISE_AXIS_MAX];
-    ALIGNSIMD f32 rarity[T_NOISE_AXIS_MAX * T_NOISE_AXIS_MAX];
-    ALIGNSIMD f32 densityX[T_NOISE_AXIS_MAX];
-    ALIGNSIMD f32 densityY[T_NOISE_AXIS_MAX];
-
-    // biome weights blend over T_BIOME_BLEND meters, far wider than a chunk: evaluate the
-    // four chunk corners once (one per lane) and interpolate them for each placement
-    const f32 minX = (f32)job->chunkMin.x, minZ = (f32)job->chunkMin.z;
-    const f32 maxX = minX + T_CHUNK_CELLS, maxZ = minZ + T_CHUNK_CELLS;
-    const TDBiome corners = TD_BiomeV(VecSetR(minX, maxX, minX, maxX), VecSetR(minZ, minZ, maxZ, maxZ));
+    FoliageGrid grid;
+    const TDBiome corners = ColumnBiome(job->chunkMin.x, job->chunkMin.z);
 
     for (u8 g = 0; g < T_MAX_FOLIAGE_GROUPS; g++)
     {
-        u8 group = g;
-        u8 foliages[T_MAX_FOLIAGE_SCENE] = {0};
-        u8 numFoliages = GetFoliageGroups(group, foliages);
         bool changed = BitsetGet(&job->changedGroups, g) || job->placeAllEnabled;
-        if (numFoliages == 0 || !changed) continue;
-        
-        const FoliageType* baseType = &gFoliage.types[foliages[0]];
-        u32 seed = WangHash(gFoliage.seed + (u32)job->chunkMin.x * 73856093u ^ (u32)job->chunkMin.z * 19349663u ^ (group * 83492791u + 1u));
-        f32 density = Maxf32(baseType->params.density, T_MIN_DENSITY);
-        f32 rarityGate = Clampf32(baseType->params.rarity, 0.05f, 1.0f);
-        u32 typeNoiseSeed = WangHash((group + 1u) * 0x9e3779b9u + gFoliage.seed);
-        f32 noiseFrequency = baseType->params.frequency * 0.05f;
-        
-        s32 noiseAxis = (s32)((f32)T_CHUNK_CELLS / density);
-        noiseAxis = Clamps32((noiseAxis + 3) & ~3, 4, T_NOISE_AXIS_MAX);
+        if (!changed || !GridBegin(&grid, job->chunkMin.x, job->chunkMin.z, g)) continue;
 
-        GetRandom(seed, noiseAxis * noiseAxis * 6, rnd);
-        Foliage_GetExistance(job->chunkMin.x, job->chunkMin.z, noiseAxis, noiseFrequency, typeNoiseSeed, existance);
-        GetDensityPerlin(job->chunkMin.x, job->chunkMin.z, VecSet1(density), noiseAxis, typeNoiseSeed, densityX, densityY);
-        Foliage_GetRarityGate(job->chunkMin.x, job->chunkMin.z, noiseAxis, rarityGate, rarity, typeNoiseSeed);
-        s32 rId = 0, ix = 0, iz = 0;
-        for (f32 x = density * 0.5f; x < T_CHUNK_CELLS && ix < noiseAxis; x += densityX[ix], ix++)
+        s32 ix = 0, iz = 0;
+        for (f32 x = grid.density * 0.5f; x < T_CHUNK_CELLS && ix < grid.axis; x += grid.densityX[ix], ix++)
         {
             iz = 0;
-            for (f32 z = density * 0.5f; z < T_CHUNK_CELLS && iz < noiseAxis; z += densityY[iz], iz++)
+            for (f32 z = grid.density * 0.5f; z < T_CHUNK_CELLS && iz < grid.axis; z += grid.densityZ[iz], iz++)
             {
-                u32 noiseIdx = ix * noiseAxis + iz;
-                if (job->count >= T_FOLIAGE_MAX_PER_CHUNK) return;
-                if (existance[noiseIdx] < rarity[noiseIdx]) continue;
-                u32 foliageIndex = (u32)Clampf32((rnd[rId++] + 1.0f) * numFoliages * 0.5f, 0.0f, numFoliages-1.0f);
-                foliageIndex = foliages[foliageIndex];
+                u32 noiseIdx = ix * grid.axis + iz;
+                if (job->count >= T_FOLIAGE_MAX_PER_CHUNK) break;
+                FoliageCell cell;
+                if (!GridCell(&grid, noiseIdx, x, z, &cell)) continue;
+                u32 foliageIndex = cell.typeIndex;
                 const FoliageType* type = &gFoliage.types[foliageIndex];
-                
-                f32 localX = Clampf32(rnd[rId++] * density * 0.2f + x, 0.0f, T_CHUNK_CELLS);
-                f32 localZ = Clampf32(rnd[rId++] * density * 0.2f + z, 0.0f, T_CHUNK_CELLS);
-                f32 u = localX * (1.0f / T_CHUNK_CELLS), v = localZ * (1.0f / T_CHUNK_CELLS);
-                v128f bilinear = VecMul(VecSetR(1.0f - u, u, 1.0f - u, u), VecSetR(1.0f - v, 1.0f - v, v, v));
+
+                f32 localX = cell.x, localZ = cell.z;
+                v128f bilinear = CornerWeights(localX, localZ);
                 f32 desert   = VecDotf(corners.desert, bilinear);
                 f32 mountain = VecDotf(corners.mountain, bilinear);
                 // each biome keeps its own types. in a blend band the chance crosses over
                 if (type->biome != FoliageBiome_Any)
                 {
                     f32 ash = VecDotf(corners.ash, bilinear);
-                    f32 chance = NextFloat01(WangHash(seed ^ (noiseIdx * 2654435761u)));
+                    f32 chance = NextFloat01(WangHash(grid.seed ^ (noiseIdx * 2654435761u)));
                     u32 region = FoliageBiome_Oak;
                     if (chance < desert) region = FoliageBiome_Desert;
                     else if (chance < desert + mountain) region = FoliageBiome_Mountain;
                     else if (chance < desert + mountain + ash) region = FoliageBiome_Ash;
                     u32 allowed = type->biome ? type->biome : FoliageBiome_Green;
                     if (!(allowed & region)) continue;
+                }
+
+                u32 key = CellKey(job->chunkMin.x, job->chunkMin.z, g, noiseIdx);
+                u32 oreType = gFoliage.oreTypes[CellOre(type, key, desert, mountain)];
+                // place, key and size stay those of the rock, only the model changes
+                if (oreType && gFoliage.types[oreType].renderIdx != INVALID_BUNDLE)
+                {
+                    foliageIndex = oreType;
+                    type = &gFoliage.types[oreType];
+                    if (!type->params.enabled) continue;
                 }
 
                 f32 localY; float3 normal;
@@ -1139,12 +1512,14 @@ static void RunFoliageJob(void* userData)
                 float3 localPos = F3Sub((float3){ localX, localY, localZ }, F3MulF(normal, T_FOLIAGE_GROUND_SNAP_OFFSET));
                 tFoliagePlacement* placement = &job->placements[job->count++];
                 placement->localPos = Pack16x4Fixed(Vec3Load(&localPos.x), (f32)T_CHUNK_CELLS);
-                placement->rotation = PackQuaternionS16NormRet(CreateFoliageRotation(normal, rnd[rId++] * MATH_PI, type->normalAlign));
-                placement->scale = 1.0f + (type->params.sizeVariance * rnd[rId++] * 0.3f);
+                placement->rotation = PackQuaternionS16NormRet(CreateFoliageRotation(normal, cell.rnd[3] * MATH_PI, type->normalAlign));
+                placement->scale = 1.0f + (type->params.sizeVariance * cell.rnd[4] * 0.3f);
                 placement->typeIndex = foliageIndex;
+                placement->key = key;
             }
         }
     }
+    PlaceMineRocks(job);
 }
 
 // Safe because group entries remain contiguous and never reorder.
@@ -1333,14 +1708,6 @@ static void SetFolliageCollider(const FoliageType* type, u32 numEntityAdded, Ren
     if (meshHull) b3DestroyHull(meshHull); // the shape keeps its own copy
 }
 
-static u32 PlacementKey(int3 chunkMin, const tFoliagePlacement* placement)
-{
-    u32 hash = WangHash((u32)chunkMin.x * 73856093u ^ (u32)chunkMin.y * 19349663u ^ (u32)chunkMin.z * 83492791u);
-    hash = WangHash(hash ^ (u32)placement->localPos);
-    hash = WangHash(hash ^ (u32)(placement->localPos >> 32));
-    return hash ? hash : 1u;
-}
-
 // out: slot holding the key, or the empty slot where it belongs
 static u32 BrokenSlot(u32 key)
 {
@@ -1350,12 +1717,11 @@ static u32 BrokenSlot(u32 key)
     return slot;
 }
 
-static bool PlacementIsBroken(int3 chunkMin, const tFoliagePlacement* placement)
+static bool PlacementIsBroken(const tFoliagePlacement* placement)
 {
     if (gFoliage.numBroken == 0u || gFoliage.types[placement->typeIndex].harvestTarget == HarvestTarget_None)
         return false;
-    u32 key = PlacementKey(chunkMin, placement);
-    return gFoliage.broken[BrokenSlot(key)] == key;
+    return gFoliage.broken[BrokenSlot(placement->key)] == placement->key;
 }
 
 // out: chunk slot of the object rooted at sparseIdx, NULL when it isn't a live foliage object
@@ -1412,8 +1778,8 @@ bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out)
     out->typeIndex = foliage->typeIndex;
     out->chunkMin  = chunk->min;
     out->sparseIdx = sparseIdx;
-    out->berry     = type->berry;
-    out->coal      = type->coal;
+    out->berry     = Foliage_IsPicked(foliage->key) ? FoliageBerry_None : type->berry;
+    out->ore       = type->ore;
     return true;
 }
 
@@ -1615,6 +1981,45 @@ void Foliage_RemoveInstance(const FoliageInstance* instance)
     InvalidateGrassAround(position, position); // grass grows back
 }
 
+bool Foliage_IsBroken(u32 key) { return key && gFoliage.broken[BrokenSlot(key)] == key; }
+
+bool Foliage_FindKey(u32 key, FoliageInstance* out)
+{
+    if (!key) return false;
+    const u64* occupied = tGetOccupiedChunksBitset();
+    for (u32 word = 0; word < T_CHUNK_BITSET_WORDS; word++)
+    {
+        for (u64 bits = occupied[word]; bits; bits &= bits - 1u)
+        {
+            tChunk* chunk = tGetChunkByIndex(word * 64u + (u32)TrailingZeroCount64(bits));
+            for (u32 j = 0; chunk && j < chunk->foliageCount; j++)
+                if (chunk->foliageEntities[j].key == key && Foliage_FindInstance(chunk->foliageEntities[j].range.start, out))
+                    return true;
+        }
+    }
+    return false;
+}
+
+bool Foliage_BreakKey(u32 key, float3* position)
+{
+    if (!key) return false;
+    u32 slot = BrokenSlot(key);
+    if (gFoliage.broken[slot] == key) return false;
+    if (gFoliage.numBroken >= T_BROKEN_CAPACITY - T_BROKEN_CAPACITY / 4u) { AX_WARN("broken foliage list full"); return false; }
+
+    // the live object, when its chunk is loaded. otherwise it is left out when the chunk builds its foliage
+    FoliageInstance instance;
+    if (!Foliage_FindKey(key, &instance))
+    {
+        gFoliage.broken[slot] = key;
+        gFoliage.numBroken++;
+        return false;
+    }
+    if (position) *position = EntityGetPos(&instance.entity);
+    Foliage_RemoveInstance(&instance);
+    return true;
+}
+
 u32 Foliage_GetBroken(u32* out, u32 capacity)
 {
     u32 count = 0u;
@@ -1634,6 +2039,226 @@ void Foliage_SetBroken(const u32* keys, u32 count)
         gFoliage.numBroken += gFoliage.broken[slot] == 0u;
         gFoliage.broken[slot] = keys[i];
     }
+}
+
+//------------------------------------------------------------------------
+// berries that were picked, and what the player planted
+
+#define T_BERRY_PART 1u // of a bush mesh: leaves, berries, impostor (GenerateTree)
+
+static void ShowBerriesOf(Range range, const FoliageType* type, bool show)
+{
+    if (!type->berry || type->renderIdx == INVALID_BUNDLE) return;
+    RenderSet* set = &gFoliage.scene.surfaceSet;
+    u32 berries = set->bundlePrimRange[type->renderIdx].start + T_BERRY_PART;
+    for (u32 i = 0; i < range.count; i++)
+    {
+        Entity* entity = &set->entities[set->sparseData[range.start + i].id];
+        if (EntityGetPrimitiveID(entity) != berries) continue;
+        u32 flags = EntityGetFlags(entity);
+        EntitySetFlags(entity, (EntityFlags)(show ? flags & ~(u32)EntityFlags_Hidden : flags | EntityFlags_Hidden));
+    }
+    gFoliage.scene.renderDataDirty = 1;
+}
+
+bool Foliage_IsPicked(u32 key)
+{
+    for (u32 i = 0; i < gFoliage.numPicked; i++)
+        if (gFoliage.picked[i] == key) return true;
+    return false;
+}
+
+void Foliage_SetPicked(u32 key, bool picked)
+{
+    if (!key || Foliage_IsPicked(key) == picked) return;
+    if (picked)
+    {
+        if (gFoliage.numPicked == FOLIAGE_MAX_PICKED) { AX_WARN("picked bush list full"); return; }
+        gFoliage.picked[gFoliage.numPicked++] = key;
+    }
+    else for (u32 i = 0; i < gFoliage.numPicked; i++)
+    {
+        if (gFoliage.picked[i] != key) continue;
+        gFoliage.picked[i] = gFoliage.picked[--gFoliage.numPicked];
+        break;
+    }
+    FoliageInstance instance; // not loaded: the chunk looks at the list when it places its foliage
+    tChunk* chunk;
+    if (!Foliage_FindKey(key, &instance)) return;
+    const FoliageEntity* foliage = FindChunkEntry(instance.chunkMin, instance.sparseIdx, &chunk);
+    if (foliage) ShowBerriesOf(foliage->range, &gFoliage.types[foliage->typeIndex], !picked);
+}
+
+void Foliage_ClearPicked(void)
+{
+    while (gFoliage.numPicked) Foliage_SetPicked(gFoliage.picked[gFoliage.numPicked - 1u], false);
+}
+
+// foliage type of a plant, UINT32_MAX until the types are loaded
+static u32 PlantType(u32 plant, u32 key)
+{
+    static const TreePreset presets[FoliagePlant_Count] = {
+        TreePreset_Bush, TreePreset_Bush, TreePreset_Oak, TreePreset_Ash, TreePreset_Spruce
+    };
+    if (!sFoliageTypesLoaded || !gFoliage.firstTreeType || plant >= FoliagePlant_Count) return UINT32_MAX;
+    u32 variant = key % T_TREE_VARIANTS;
+    if (plant == FoliagePlant_BushRed || plant == FoliagePlant_BushBlue)
+    {
+        u32 berry = plant == FoliagePlant_BushRed ? FoliageBerry_Red : FoliageBerry_Blue;
+        for (variant = 0u; variant < T_TREE_VARIANTS - 1u && bushBerry[variant] != berry;) variant++;
+    }
+    for (u32 species = 0; species < T_TREE_SPECIES; species++)
+        if (treeSpecies[species] == presets[plant]) return gFoliage.firstTreeType + species * T_TREE_VARIANTS + variant;
+    return UINT32_MAX;
+}
+
+u32 Foliage_PlantBundle(u32 plant, u32 key)
+{
+    u32 type = PlantType(plant, key);
+    return type == UINT32_MAX ? INVALID_BUNDLE : gFoliage.types[type].bundleSlot;
+}
+
+void Foliage_ShowBerries(u32 firstSparse, u32 count, u32 plant, u32 key, bool show)
+{
+    u32 type = PlantType(plant, key);
+    if (type != UINT32_MAX) ShowBerriesOf((Range){ firstSparse, count }, &gFoliage.types[type], show);
+}
+
+static int3 PlantedChunk(const FoliagePlanted* p)
+{
+    return (int3){ (s32)Floorf32(p->position.x / (f32)T_CHUNK_CELLS) * T_CHUNK_CELLS,
+                   (s32)Floorf32(p->position.y / (f32)T_CHUNK_CELLS) * T_CHUNK_CELLS,
+                   (s32)Floorf32(p->position.z / (f32)T_CHUNK_CELLS) * T_CHUNK_CELLS };
+}
+
+static void DirtyPlantedChunk(const FoliagePlanted* p)
+{
+    u32 type = PlantType(p->plant, p->key);
+    tChunk* chunk = tFindChunkByMin(PlantedChunk(p));
+    if (type == UINT32_MAX || !chunk || !chunk->foliageBuilt) return; // a new chunk places everything
+    chunk->foliageDirtyGroups |= 1ull << (u32)gFoliage.types[type].params.groupIndex;
+}
+
+static bool PlantedHas(const FoliagePlanted* list, u32 count, u32 key)
+{
+    for (u32 i = 0; i < count; i++)
+        if (list[i].key == key) return true;
+    return false;
+}
+
+void Foliage_SetPlanted(const FoliagePlanted* list, u32 count)
+{
+    if (count > FOLIAGE_MAX_PLANTED) { AX_WARN("too many plants: %u", count); count = FOLIAGE_MAX_PLANTED; }
+    for (u32 i = 0; i < gFoliage.numPlanted; i++) // a broken one is already gone from the world
+        if (!PlantedHas(list, count, gFoliage.planted[i].key) && !Foliage_IsBroken(gFoliage.planted[i].key))
+            DirtyPlantedChunk(&gFoliage.planted[i]);
+    for (u32 i = 0; i < count; i++)
+        if (!PlantedHas(gFoliage.planted, gFoliage.numPlanted, list[i].key)) DirtyPlantedChunk(&list[i]);
+    if (count) MemCopy(gFoliage.planted, list, count * sizeof(FoliagePlanted));
+    gFoliage.numPlanted = count;
+}
+
+// the plants of a finished job's chunk join what the job placed. main thread, before the placements are added
+static void AppendPlanted(tFoliageJob* job)
+{
+    for (u32 i = 0; i < gFoliage.numPlanted; i++)
+    {
+        const FoliagePlanted* p = &gFoliage.planted[i];
+        int3 min = PlantedChunk(p);
+        if (min.x != job->chunkMin.x || min.y != job->chunkMin.y || min.z != job->chunkMin.z) continue;
+        u32 typeIndex = PlantType(p->plant, p->key);
+        if (typeIndex == UINT32_MAX) continue;
+        const FoliageType* type = &gFoliage.types[typeIndex];
+        bool placed = job->placeAllEnabled || BitsetGet(&job->changedGroups, (u32)type->params.groupIndex);
+        if (!placed || !type->params.enabled || type->renderIdx == INVALID_BUNDLE) continue;
+        if (job->count >= T_FOLIAGE_MAX_PER_CHUNK) { AX_WARN("no room for a plant in its chunk"); return; }
+
+        f32 ground = p->position.y; // it may have been dug since
+        TD_GroundHeight(p->position.x, p->position.z, p->position.y + 2.0f, 10.0f, &ground);
+        float3 local = { p->position.x - (f32)min.x,
+                         Clampf32(ground - T_FOLIAGE_GROUND_SNAP_OFFSET - (f32)min.y, 0.0f, (f32)T_CHUNK_CELLS),
+                         p->position.z - (f32)min.z };
+        tFoliagePlacement* placement = &job->placements[job->count++];
+        placement->localPos  = Pack16x4Fixed(Vec3Load(&local.x), (f32)T_CHUNK_CELLS);
+        placement->rotation  = PackQuaternionS16NormRet(CreateFoliageRotation(F3Up(), p->yaw, type->normalAlign));
+        placement->scale     = 1.0f;
+        placement->typeIndex = typeIndex;
+        placement->key       = p->key;
+    }
+}
+
+//------------------------------------------------------------------------
+// objects follow the ground while it is sculpted
+
+#define T_SNAP_MAX 64u
+
+typedef struct FoliageSnap_ { tChunk* chunk; u32 slot; float3 at; f32 ground; } FoliageSnap;
+static FoliageSnap sSnaps[T_SNAP_MAX];
+static u32 sNumSnaps;
+
+// call before an edit: remembers the ground under every object the brush can reach
+void Foliage_SnapBegin(float3 center, f32 radius)
+{
+    sNumSnaps = 0u;
+    if (!sFoliageTypesLoaded) return;
+    const RenderSet* set = &gFoliage.scene.surfaceSet;
+    const f32 reach = radius + 1.0f, size = (f32)T_CHUNK_CELLS;
+    const u64* occupied = tGetOccupiedChunksBitset();
+    for (u32 word = 0; word < T_CHUNK_BITSET_WORDS; word++)
+    for (u64 bits = occupied[word]; bits; bits &= bits - 1u)
+    {
+        tChunk* chunk = tGetChunkByIndex(word * 64u + (u32)TrailingZeroCount64(bits));
+        if (!chunk || !chunk->foliageCount) continue;
+        // an object that snapped before may stand below or above its chunk
+        if ((f32)chunk->min.x > center.x + reach || (f32)chunk->min.x + size < center.x - reach ||
+            (f32)chunk->min.z > center.z + reach || (f32)chunk->min.z + size < center.z - reach ||
+            (f32)chunk->min.y > center.y + size  || (f32)chunk->min.y + size < center.y - size) continue;
+
+        for (u32 j = 0; j < chunk->foliageCount; j++)
+        {
+            const FoliageEntity* foliage = &chunk->foliageEntities[j];
+            const Entity* entity = &set->entities[set->sparseData[foliage->range.start].id];
+            float3 position = EntityGetPos(entity);
+            f32 dx = position.x - center.x, dz = position.z - center.z;
+            if (dx * dx + dz * dz > reach * reach) continue;
+            position.y += gFoliage.types[foliage->typeIndex].localBaseY * EntityGetScale(entity).x;
+            f32 ground;
+            if (!TD_GroundHeight(position.x, position.z, position.y + 2.0f, 10.0f, &ground)) continue;
+            if (sNumSnaps == T_SNAP_MAX) { AX_WARN("too many objects under one brush"); return; }
+            sSnaps[sNumSnaps++] = (FoliageSnap){ chunk, j, position, ground };
+        }
+    }
+}
+
+// call after the edit: moves them and their colliders by as much as the ground moved
+void Foliage_SnapEnd(void)
+{
+    RenderSet* set = &gFoliage.scene.surfaceSet;
+    for (u32 i = 0; i < sNumSnaps; i++)
+    {
+        const FoliageSnap* snap = &sSnaps[i];
+        f32 ground;
+        if (!TD_GroundHeight(snap->at.x, snap->at.z, snap->at.y + 2.0f, 10.0f, &ground)) continue;
+        f32 moved = ground - snap->ground;
+        if (Absf32(moved) < 0.001f) continue;
+
+        Range range = snap->chunk->foliageEntities[snap->slot].range;
+        for (u32 e = 0; e < range.count; e++)
+        {
+            Entity* entity = &set->entities[set->sparseData[range.start + e].id];
+            float3 position = EntityGetPos(entity);
+            EntitySetPositionV(entity, VecSetR(position.x, position.y + moved, position.z, 0.0f));
+        }
+        b3BodyId body = gFoliage.scene.physics.bodies[range.start];
+        if (B3_IS_NON_NULL(body))
+        {
+            b3Vec3 position = b3Body_GetPosition(body);
+            position.y += moved;
+            b3Body_SetTransform(body, position, b3Body_GetRotation(body));
+        }
+        gFoliage.scene.renderDataDirty = 1;
+    }
+    sNumSnaps = 0u;
 }
 
 // Runs once per batch, after all of its jobs are done.
@@ -1658,6 +2283,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
         if (chunk && !chunk->foliageBuilt) chunk = NULL;
         resolvedChunks[i] = chunk;
         if (!chunk) continue;
+        AppendPlanted(job);
         chunk->foliagePlaced = true; // grass runs after this function, and also goes on when the add below fails
         // remove invalidated foliages only
         for (s32 j = 0; j < chunk->foliageCount; j++)
@@ -1675,7 +2301,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
 
         for (u32 p = 0; p < job->count; p++)
         {
-            if (PlacementIsBroken(job->chunkMin, &job->placements[p])) continue;
+            if (PlacementIsBroken(&job->placements[p])) continue;
             FoliageType* type = &gFoliage.types[job->placements[p].typeIndex];
             totalEntityAdded += CountNumEntities(set, type->renderIdx, 1, primitiveCounts, false);
         }
@@ -1710,7 +2336,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
         for (u32 p = 0; p < job->count; p++)
         {
             const tFoliagePlacement* placement = &job->placements[p];
-            if (PlacementIsBroken(job->chunkMin, placement)) continue;
+            if (PlacementIsBroken(placement)) continue;
             FoliageType* type = &gFoliage.types[placement->typeIndex];
 
             float3 worldPos = F3Add(ToFloat3(job->chunkMin), Vec3Get(Unpack16x4Fixed(placement->localPos, (f32)T_CHUNK_CELLS)));
@@ -1730,8 +2356,10 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
             chunk->foliageEntities[chunk->foliageCount++] = (FoliageEntity){
                 (Range){ sparseCursor, numEntityAdded},
                 placement->typeIndex,
-                PlacementKey(job->chunkMin, placement)
+                placement->key
             };
+            if (type->berry && Foliage_IsPicked(placement->key))
+                ShowBerriesOf((Range){ sparseCursor, numEntityAdded }, type, false);
 
             ProfilerBegin(CpuZone_FoliageCollider);
             SetFolliageCollider(type, numEntityAdded, set, sparseCursor, rise);

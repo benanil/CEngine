@@ -297,20 +297,32 @@ v128f TD_HeightV(v128f x, v128f z)
 #define TD_ROCK_FREQ   1.4f  // noise frequency: bigger = smaller and denser crags
 #define TD_ROCK_LEDGE  1.4f  // vertical frequency against horizontal, above 1 makes ledges
 #define TD_ROCK_HIGH_Y 33.0f // temperate ground turns to rock from this world y, as in TerrainChunk.hlsl
+#define TD_ROCK_WALK   0.25f // part of the crags left on rock that is flat enough to walk on
+
+// meters the temperate rock line moves up or down, so it is not a level contour. value noise with fixed seeds,
+// RockLineOffset in TerrainChunk.hlsl is the same function
+v128f TD_RockLineV(v128f x, v128f z)
+{
+    v128f broad = Value2((Vec2W){ VecMulf(x, 1.0f / 55.0f), VecMulf(z, 1.0f / 55.0f) }, VeciSet1(0x52C4u));
+    v128f fine  = Value2((Vec2W){ VecMulf(x, 1.0f / 13.0f), VecMulf(z, 1.0f / 13.0f) }, VeciSet1(0x52C5u));
+    return VecFmadd(VecSubf(broad, 0.5f), VecSet1(16.0f), VecMulf(VecSubf(fine, 0.5f), 5.0f));
+}
 
 // how strongly the column is bumped, 0 where it is not rock. rock is where the smooth heightfield is steep (from
-// dx, dz, its slope) or, on temperate ground, high. steep faces get more so they move as much along their normal
-static v128f RockAmountV(v128f height, v128f dx, v128f dz, const TDBiome* biome)
+// dx, dz, its slope) or, on temperate ground, above the rock line (lineHeight is height without the line's offset).
+// steep faces get more so they move as much along their normal, walkable ones get little
+static v128f RockAmountV(v128f lineHeight, v128f dx, v128f dz, const TDBiome* biome)
 {
     v128f slopeSq = VecFmadd(dx, dx, VecMul(dz, dz));
     v128f slope = VecSqrt(slopeSq);
-    v128f temperate = VecMax(SmoothstepV(slope, 0.8f, 1.3f), SmoothstepV(height, TD_ROCK_HIGH_Y, TD_ROCK_HIGH_Y + 8.0f));
+    v128f temperate = VecMax(SmoothstepV(slope, 0.8f, 1.3f), SmoothstepV(lineHeight, TD_ROCK_HIGH_Y, TD_ROCK_HIGH_Y + 8.0f));
     v128f rest = VecSub(VecOne(), VecAdd(biome->desert, biome->mountain));
     v128f amount = VecMul(temperate, VecMax(rest, VecZero()));
     amount = VecFmadd(SmoothstepV(slope, 0.6f, 1.1f), biome->desert, amount);
     amount = VecFmadd(SmoothstepV(slope, 0.5f, 1.0f), biome->mountain, amount);
     v128f stretch = VecMin(VecSqrt(VecAddf(slopeSq, 1.0f)), VecSet1(2.0f));
-    return VecMulf(VecMul(amount, stretch), TD_ROCK_BUMP);
+    v128f steep = VecFmadd(SmoothstepV(slope, 0.6f, 1.2f), VecSet1(1.0f - TD_ROCK_WALK), VecSet1(TD_ROCK_WALK));
+    return VecMulf(VecMul(VecMul(amount, stretch), steep), TD_ROCK_BUMP);
 }
 
 // signed distance added to the field, positive carves. folded noise: sharp crests outward, round hollows
@@ -346,10 +358,64 @@ static f32 RawAt(f32 x, f32 y, f32 z)
         // heights 1 m to either side give the slope
         ALIGNSIMD f32 h[4];
         VecStore(h, TD_HeightV(VecSetR(x - 1.0f, x + 1.0f, x, x), VecSetR(z, z, z - 1.0f, z + 1.0f)));
-        v128f amount = RockAmountV(height, VecSet1((h[1] - h[0]) * 0.5f), VecSet1((h[3] - h[2]) * 0.5f), &biome);
+        v128f amount = RockAmountV(VecSub(height, TD_RockLineV(wx, wz)), VecSet1((h[1] - h[0]) * 0.5f), VecSet1((h[3] - h[2]) * 0.5f), &biome);
         sdf = VecAdd(sdf, RockNoiseV(wx, wy, wz, amount));
     }
     return VecGetX(sdf);
+}
+
+//------------------------------------------------------------------------
+// ore deposits
+
+#define TD_MINE_DEPTH      0.35f // meters of plain ground over the ore
+#define TD_MINE_DEPTH_FADE 0.45f
+
+bool Terrain_MineOfCell(s32 cellX, s32 cellZ, TerrainMine* out)
+{
+    u32 hash = WangHash(td_Params.seed ^ 0x3114E5u);
+    hash = WangHash(hash ^ (u32)cellX * 73856093u);
+    hash = WangHash(hash ^ (u32)cellZ * 19349663u);
+    f32 radius = 8.0f + NextFloat01(WangHash(hash ^ 1u)) * (TERRAIN_MINE_RADIUS - 8.0f);
+    f32 room = TERRAIN_MINE_CELL - 2.0f * TERRAIN_MINE_RADIUS;
+    f32 x = (f32)cellX * TERRAIN_MINE_CELL + TERRAIN_MINE_RADIUS + NextFloat01(WangHash(hash ^ 2u)) * room;
+    f32 z = (f32)cellZ * TERRAIN_MINE_CELL + TERRAIN_MINE_RADIUS + NextFloat01(WangHash(hash ^ 3u)) * room;
+    TDBiome biome = TD_BiomeV(VecSet1(x), VecSet1(z));
+    f32 desert = VecGetX(biome.desert), mountain = VecGetX(biome.mountain);
+    bool high = mountain >= 0.5f, dry = desert >= 0.5f;
+    if (NextFloat01(WangHash(hash ^ 4u)) >= (high ? 0.75f : 0.45f)) return false;
+
+    // chance of coal, copper, tin, the rest is iron
+    static const f32 chances[3][3] = {
+        { 0.55f, 0.35f, 0.10f }, // green
+        { 0.00f, 0.40f, 0.60f }, // desert
+        { 0.20f, 0.20f, 0.00f }  // mountain
+    };
+    u32 region = high ? 2u : (u32)dry;
+    f32 roll = NextFloat01(WangHash(hash ^ 5u));
+    u32 ore = RockOre_Coal;
+    while (ore < RockOre_Iron && roll >= chances[region][ore - RockOre_Coal]) roll -= chances[region][ore++ - RockOre_Coal];
+    if (ore == RockOre_Iron && !high) ore = RockOre_Copper; // rounding of the sums
+    *out = (TerrainMine){ x, z, radius, ore };
+    return true;
+}
+
+f32 Terrain_OreAt(float3 point, u32* ore)
+{
+    *ore = RockOre_None;
+    TerrainMine mine;
+    if (!Terrain_MineOfCell((s32)Floorf32(point.x / TERRAIN_MINE_CELL), (s32)Floorf32(point.z / TERRAIN_MINE_CELL), &mine)) return 0.0f;
+    f32 dx = point.x - mine.x, dz = point.z - mine.z;
+    f32 distance = Sqrtf(dx * dx + dz * dz);
+    // a ragged outline
+    f32 ragged = VecGetX(Value2((Vec2W){ VecSet1(point.x * 0.22f), VecSet1(point.z * 0.22f) }, VeciSet1(td_Params.seed ^ 0x0E5u)));
+    f32 reach = mine.radius * (0.7f + 0.3f * ragged);
+    if (distance >= reach) return 0.0f;
+    *ore = mine.ore;
+
+    f32 depth = -RawAt(point.x, point.y, point.z);
+    if (depth <= TD_MINE_DEPTH) return 0.0f;
+    f32 side = Saturatef32((reach - distance) / (reach * 0.35f));
+    return side * Saturatef32((depth - TD_MINE_DEPTH) / TD_MINE_DEPTH_FADE);
 }
 
 f32 TD_At(f32 x, f32 y, f32 z)
@@ -361,6 +427,94 @@ f32 TD_At(f32 x, f32 y, f32 z)
     if (TerrainEdit_NumChunks() != 0u)
         density += TerrainEdit_DeltaAt((s32)Floorf32(x + 0.5f), (s32)Floorf32(y + 0.5f), (s32)Floorf32(z + 0.5f));
     return Minf32(density, y - TERRAIN_BEDROCK_SURFACE_Y);
+}
+
+// TD_At of the four lattice corners around a column in one SIMD pass, lanes x0z0, x1z0, x0z1, x1z1. everything that
+// does not change with y is made once
+typedef struct TDColumn_
+{
+    v128f x, z, height, land, rock;
+    s32 ix, iz;
+} TDColumn;
+
+static TDColumn ColumnBegin(f32 x, f32 z)
+{
+    TDColumn c;
+    c.ix = (s32)Floorf32(x);
+    c.iz = (s32)Floorf32(z);
+    f32 x0 = (f32)c.ix, z0 = (f32)c.iz;
+    c.x = VecSetR(x0, x0 + 1.0f, x0, x0 + 1.0f);
+    c.z = VecSetR(z0, z0, z0 + 1.0f, z0 + 1.0f);
+    TDBiome biome;
+    c.height = ElevationV(c.x, c.z, &biome);
+    c.land = Vec1Minus(TD_IslandFadeV(c.x, c.z));
+    // heights 1 m to either side give the slope
+    v128f dx = VecMulf(VecSub(TD_HeightV(VecAddf(c.x, 1.0f), c.z), TD_HeightV(VecSubf(c.x, 1.0f), c.z)), 0.5f);
+    v128f dz = VecMulf(VecSub(TD_HeightV(c.x, VecAddf(c.z, 1.0f)), TD_HeightV(c.x, VecSubf(c.z, 1.0f))), 0.5f);
+    c.rock = RockAmountV(VecSub(c.height, TD_RockLineV(c.x, c.z)), dx, dz, &biome);
+    return c;
+}
+
+// the column's field at lattice level y, bilinear at fx, fz. clamped: the value the mesher sees, which places the
+// surface. out: the unclamped one, the distance a march may skip by
+static f32 ColumnAt(const TDColumn* c, s32 y, f32 fx, f32 fz, f32* clamped)
+{
+    v128f wy = VecSet1((f32)y);
+    v128f sdf = VecFmadd(CarveV(c->x, wy, c->z), c->land, VecSub(wy, c->height));
+
+    ALIGNSIMD f32 height[4], rock[4], v[4];
+    VecStore(height, c->height);
+    VecStore(rock, c->rock);
+    bool rocky = false;
+    for (u32 i = 0; i < 4u; i++)
+    {
+        if (Absf32((f32)y - height[i]) >= TD_ROCK_REACH + TERRAIN_SDF_CLAMP) rock[i] = 0.0f;
+        rocky |= rock[i] != 0.0f;
+    }
+    if (rocky) sdf = VecAdd(sdf, RockNoiseV(c->x, wy, c->z, VecLoad(rock)));
+    VecStore(v, sdf);
+
+    f32 raw[4], cut[4];
+    for (u32 i = 0; i < 4u; i++)
+    {
+        f32 value = v[i];
+        if (TerrainEdit_NumChunks() != 0u)
+            value += TerrainEdit_DeltaAt(c->ix + (s32)(i & 1u), y, c->iz + (s32)(i >> 1u));
+        raw[i] = Minf32(value, (f32)y - TERRAIN_BEDROCK_SURFACE_Y);
+        cut[i] = Clampf32(raw[i], -TERRAIN_SDF_CLAMP, TERRAIN_SDF_CLAMP);
+    }
+    *clamped = Lerpf32(Lerpf32(cut[0], cut[2], fz), Lerpf32(cut[1], cut[3], fz), fx);
+    return Lerpf32(Lerpf32(raw[0], raw[2], fz), Lerpf32(raw[1], raw[3], fz), fx);
+}
+
+bool TD_GroundHeight(f32 x, f32 z, f32 startY, f32 depth, f32* outY)
+{
+    TDColumn column = ColumnBegin(x, z);
+    f32 fx = x - (f32)column.ix, fz = z - (f32)column.iz;
+    s32 level = (s32)Floorf32(startY) + 1;
+    s32 bottom = level - (s32)depth - 1;
+
+    f32 above;
+    f32 distance = ColumnAt(&column, level, fx, fz, &above);
+    if (above < 0.0f) return false; // buried
+
+    s32 step = 1;
+    while (level > bottom)
+    {
+        f32 below;
+        f32 next = ColumnAt(&column, level - step, fx, fz, &below);
+        if (below < 0.0f)
+        {
+            if (step > 1) { step = 1; continue; } // walk up to the crossing, it is linear between two levels
+            *outY = (f32)(level - 1) + below / (below - above);
+            return true;
+        }
+        level -= step;
+        above = below;
+        distance = next;
+        step = Maxs32((s32)(distance * 0.5f), 1); // far above the ground: skip, as the ray marches do
+    }
+    return false;
 }
 
 // trilinear read of a chunk's cached density grid at a chunk local point, in meters of sdf
@@ -492,7 +646,8 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
         v128f dx = VecSet1((padded[i + 1] - padded[i - 1]) * (0.5f / voxel));
         v128f dz = VecSet1((padded[i + Pad] - padded[i - Pad]) * (0.5f / voxel));
         heights[z * T_SAMPLES_AXIS + x] = padded[i];
-        rock[z * T_SAMPLES_AXIS + x] = VecGetX(RockAmountV(VecSet1(padded[i]), dx, dz, &biome));
+        v128f line = TD_RockLineV(VecSet1(ox + (f32)(x - 1) * voxel), VecSet1(oz + (f32)(z - 1) * voxel));
+        rock[z * T_SAMPLES_AXIS + x] = VecGetX(RockAmountV(VecSub(VecSet1(padded[i]), line), dx, dz, &biome));
     }
 
     s8* dst = out;

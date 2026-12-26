@@ -3,6 +3,10 @@
 
 // shared by C and HLSL, CompileShaders.py rebuilds every shader that includes this file when it changes
 
+// 1: terrain height maps also drive parallax occlusion mapping (desktop only), needs a C build and a shader compile.
+// off: up to 20 height lookups per pixel for little visible gain. the height blend between layers works either way
+#define TERRAIN_PARALLAX 0
+
 // scene textures (the images packed into the texture pages) lose their top mips on android and web: width and
 // height are divided by 2^this, android 2 = quarter resolution, web 1 = half. TEXTURE_PAGE_SIZE (Graphics.h)
 // and the shader's page texel size follow it
@@ -83,17 +87,18 @@
 
 #define AnimMtxNumF32           8 /* fp16_3x3 rotation:5 + fp32 pos: 3 = 8 */
 #define MAX_BONES               255u
+#define INSTANCE_TINT_BONE      (MAX_BONES - 1u) // slot of the instance tint in the bone buffer, a skin has fewer joints
 #define FOOT_IK_MAX_OFFSET      0.35f /* model units a foot can be moved up or down by the leg IK */
 #define MaxBoneDepth            32
 // 1024 animation is 512mb memory on gpu
 #define MAX_ANIM_INSTANCES      1024ull
 #define ANIM_NUM_FRAMES         24
 #define MAX_ANIM_DURATION       8
-#define MAX_ANIM_COUNT          128
+#define MAX_ANIM_COUNT          192 /* 256 at most, an instance and the network name a clip with 8 bits */
 #define MAX_SKIN_COUNT          128
 #define ANIM_POSE_NUM_INT32     4u
 #define INV_BIND_NUM_INT32      16u /* fp32 4x4 inverse-bind matrix (16 floats) */
-#define MAX_GPU_ANIM_FRAMES     (ANIM_NUM_FRAMES * MAX_ANIM_DURATION * MAX_ANIM_COUNT)
+#define MAX_GPU_ANIM_FRAMES     (ANIM_NUM_FRAMES * MAX_ANIM_DURATION * 128) /* of all clips together, 100 mb of poses */
 #define ANIM_NODE_COUNT         (MAX_BONES * 2)
 #define ANIM_CHILD_PACKED_COUNT ((ANIM_NODE_COUNT + 3) / 4)
 #define ANIMATION_PRECISION     0.001f
@@ -119,6 +124,24 @@
 #define LIGHT_CLUSTER_COUNT      (LIGHT_CLUSTER_X * LIGHT_CLUSTER_Y * LIGHT_CLUSTER_Z)
 #define MAX_LIGHTS_PER_CLUSTER   FROXEL_MAX_CLUSTER_LIGHTS
 
+// grass (Grass.hlsl, TerrainGrass.c): an instance is a tuft, its first blades are the ones the farther lods keep.
+// a blade has 5 vertices and GRASS_BLADE_TRIANGLES near and mid. the far lod, and phones everywhere, draw one triangle
+#ifdef IS_MOBILE
+#define GRASS_BLADES_NEAR  5u
+#define GRASS_BLADES_MID   3u
+#define GRASS_BLADES_FAR   2u
+#define GRASS_BLADE_TRIANGLES 1u
+#else
+#define GRASS_BLADES_NEAR  12u
+#define GRASS_BLADES_MID   6u
+#define GRASS_BLADES_FAR   3u
+#define GRASS_BLADE_TRIANGLES 3u
+#endif
+#define GRASS_BLADE_VERTS  5u
+#define GRASS_TUFT_RADIUS  0.24f /* meters the blade roots spread around the tuft, tufts are ~0.36 apart */
+#define GRASS_SLOPE_MAX    2.0f  /* rise per meter the packed ground slope can hold */
+#define GRASS_CHUNK_METERS 16.0f /* T_CHUNK_CELLS * T_VOXEL_SIZE, the range of the packed tuft position */
+
 // compute particles: one ring pool, emits past the pool size or the per frame request limit are dropped
 #define PARTICLE_MAX       131072u
 #define PARTICLE_MAX_EMITS 256u
@@ -140,7 +163,7 @@
 #define MAX_SURFACE_VERTEX                   16000000ull /* 256 megabytes */
 #define MAX_INDEX  48000000ull /* 196 megabytes */
 #endif
-#define MAX_SKINNED_SOURCE_VERTEX            262144ull
+#define MAX_SKINNED_SOURCE_VERTEX            524288ull /* 16 mb, a character of many parts and its armour sets */
 #define MAX_VERTEX MAX_SURFACE_VERTEX
 
 #endif

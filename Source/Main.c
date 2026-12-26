@@ -8,6 +8,7 @@
 #include <SDL3/SDL_main.h>
 #include <box3d/box3d.h>
 
+#include "Include/Physics.h"
 #include "Include/Platform.h"
 #include "Include/SelfTest.h"
 #include "Include/Algorithm.h"
@@ -28,6 +29,7 @@
 #include "Include/Editor.h"
 #include "Include/JobSystem.h"
 #include "Include/AssetManager.h"
+#include "Include/SceneSerializer.h"
 #include "Include/Audio.h"
 #include "Include/Profiler.h"
 #include "Include/RenderDoc.h"
@@ -90,6 +92,7 @@ static void BenchInit(int argc, char* argv[])
         g_RenderSettings.renderScale     = 1.0f;
         g_RenderSettings.enableTimeOfDay = false;
         g_RenderSettings.enableWeather   = false;
+        SceneSettings_Freeze();
     }
 }
 
@@ -190,6 +193,7 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
 #endif
 
     InitBuffers();
+    Physics_InitHooks();
 
     if (SelfTest_Requested(argc, argv))
         return SelfTest_Run() ? SDL_APP_SUCCESS : SDL_APP_FAILURE;

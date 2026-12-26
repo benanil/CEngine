@@ -6,6 +6,7 @@
 // keys: 1 translate, 2 rotate, 3 scale, g local/global axes, ctrl+f focus the camera,
 // escape deselects. rotation uses a linear tangent drag (reference: unity runtime
 // transform gizmo), handles render as camera facing quads so the lines have thickness
+#include "Include/UIWindow.h"
 #include "EditorInternal.h"
 #include "Include/Scene.h"
 #include "Include/Camera.h"
@@ -15,6 +16,7 @@
 #include "Math/Quaternion.h"
 #include "Math/Bitpack.h"
 #include "Math/Color.h"
+#include <SDL3/SDL_timer.h>
 
 #define GIZMO_HOT_COLOR    0xFF00FFFFu
 #define GIZMO_CENTER_COLOR 0xFFCCCCCCu
@@ -585,6 +587,16 @@ static void GizmoHandleAxes(v128f rotation, v128f axes[3])
 
 // applies the current drag delta to every member around the shared pivot. each member
 // keeps its own aabb center pinned to its transformed location
+void EditorWarnMaxScale(void)
+{
+    static u64 nextLog;
+    UIStatusMessage("Max supported object scale is 10, value clamped", 3.0f);
+    u64 now = SDL_GetTicks();
+    if (now < nextLog) return;
+    nextLog = now + 3000u;
+    AX_WARN("object scale clamped to the max supported value: %.1f", ENTITY_MAX_SCALE);
+}
+
 static void GizmoApplyMembers(Scene* scene, const v128f axes[3], f32 mouseY)
 {
     v128f pivot = gizmo.startPivot;
@@ -636,7 +648,9 @@ static void GizmoApplyMembers(Scene* scene, const v128f axes[3], f32 mouseY)
                           gizmo.hotAxis == 1 ? factor : 1.0f,
                           gizmo.hotAxis == 2 ? factor : 1.0f,
                           0.0f);
-            v128f scale = VecClamp(VecMul(member->startScale01, scaleFactor), VecSet1(0.0001f), VecSet1(1.0f));
+            v128f wanted = VecMul(member->startScale01, scaleFactor);
+            if (Maxf32(VecGetX(wanted), Maxf32(VecGetY(wanted), VecGetZ(wanted))) > 1.001f) EditorWarnMaxScale();
+            v128f scale = VecClamp(wanted, VecSet1(0.0001f), VecSet1(1.0f));
             VecSetW(scale, 0.0f);
             EntitySetScaleV(entity, VecMulf(scale, ENTITY_MAX_SCALE));
 

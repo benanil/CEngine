@@ -3,7 +3,9 @@
 #include "Include/UIWindow.h"
 #include "Include/Random.h"
 #include "Include/Rendering.h"
+#include "Include/SceneSerializer.h"
 #include "Include/Terrain.h"
+#include "Include/RenderLimits.h"
 #include "Include/Algorithm.h"
 #include "Include/RenderDoc.h"
 #include "../EditorInternal.h"
@@ -13,7 +15,6 @@ enum {
     GraphicsSection_Features,
     GraphicsSection_Sun,
     GraphicsSection_Lights,
-    GraphicsSection_Weather,
     GraphicsSection_Shadows,
     GraphicsSection_AO,
     GraphicsSection_SSR,
@@ -78,25 +79,17 @@ void DrawGraphicsWindow(bool* open)
                 UISliderFloatValue("Terrain view distance", &settings->terrainDrawDistance, TERRAIN_DRAW_DISTANCE_MIN, TERRAIN_DRAW_DISTANCE_MAX, 0);
                 UISliderFloatValue("Terrain LOD distance", &settings->terrainLodDistance, 0.05f, 16.0f, 2);
                 UICheckbox("Terrain wireframe (hides grass)", &settings->terrainWireframe);
+#if TERRAIN_PARALLAX
+                UISliderFloatValue("Terrain parallax depth", &settings->terrainParallaxDepth, 0.0f, 0.4f, 2);
+#endif
                 // scene resolution multiplier, the ui stays at native resolution
                 UIEditFloat("Render scale", &settings->renderScale, 0.25f, 2.0f, 0.25, 3);
             }
-            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorSunHeader"), "Sun", GraphicsSection_Sun)) {
-                UISliderFloatValue("Yaw"  , &settings->sunYaw  , -180.0f, 180.0f, 1);
-                UISliderFloatValue("Pitch", &settings->sunPitch, -10.0f, 89.0f, 1);
-                UICheckbox("Time of day", &settings->enableTimeOfDay);
-                if (settings->enableTimeOfDay)
-                {
-                    UISliderFloatValue("Hour", &settings->timeOfDay, 0.0f, 24.0f, 2);
-                    UISliderFloatValue("Day length (s)", &settings->dayLengthSeconds, 0.0f, 1200.0f, 0);
-                }
+            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorSunHeader"), "Sky lighting", GraphicsSection_Sun)) {
+                // sun, ambient, weather and fog colors are scene settings: Scene window
 #ifndef IS_MOBILE
                 UICheckbox("Sky lighting (IBL, probes)", &settings->enableSkyLighting);
 #endif
-                UICheckbox("Night ambient", &settings->enableNightAmbient);
-                UISliderFloatValue("Night ambient intensity", &settings->nightAmbientIntensity, 0.0f, 0.5f, 3);
-                UISliderFloatValue("Sky diffuse" , &settings->skyDiffuseIntensity , 0.0f, 2.0f, 2);
-                UISliderFloatValue("Sky specular", &settings->skySpecularIntensity, 0.0f, 2.0f, 2);
                 UICheckbox("Terrain probes", &settings->enableTerrainProbes);
                 UISliderFloatValue("Terrain probe spacing", &settings->terrainProbeSpacing, 8.0f, 64.0f, 0);
             }
@@ -111,13 +104,6 @@ void DrawGraphicsWindow(bool* open)
                 UITextU32("Max lights", lightInfo.maxLights);
                 UIEditInt("Point shadow maps", &settings->maxVisiblePointShadows, 0, POINT_SHADOW_MAX_LIGHTS);
                 UIEditInt("Spot shadow maps", &settings->maxVisibleSpotShadows, 0, SPOT_SHADOW_MAX_LIGHTS);
-            }
-            if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorWeatherHeader"), "Weather", GraphicsSection_Weather)) {
-                UICheckbox("Weather cycle", &settings->enableWeather);
-                if (settings->enableWeather)
-                    UISliderFloatValue("State length (s)", &settings->weatherSeconds, 10.0f, 600.0f, 0);
-                UISliderFloatValue("Cloud coverage", &settings->cloudCoverage, 0.0f, 1.0f, 2);
-                UISliderFloatValue("Fogginess"     , &settings->fogginess    , 0.0f, 1.0f, 2);
             }
             if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorShadowHeader"), "Shadows", GraphicsSection_Shadows)) {
                 UISliderFloatValue("Max distance"   , &settings->shadowMaxDistance      , 25.0f, 1000.0f, 1);
@@ -168,7 +154,6 @@ void DrawGraphicsWindow(bool* open)
                 UISliderFloatValue("Bloom clamp"    , &settings->bloomClamp    , 1.00f, 128.0f, 1);
                 UISliderFloatValue("Bloom intensity", &settings->bloomIntensity, 0.00f, 1.00f, 3);
                 UICheckbox("Auto exposure", &settings->enableAutoExposure);
-                UISliderFloatValue("Exposure"      , &settings->exposure       , 0.10f, 4.00f, 2);
                 if (settings->enableAutoExposure)
                 {
                     UISliderFloatValue("Auto exposure key"  , &settings->autoExposureKey  , 0.02f, 1.00f, 2);
@@ -177,7 +162,6 @@ void DrawGraphicsWindow(bool* open)
                     UISliderFloatValue("Auto exposure max"  , &settings->autoExposureMax  , 1.00f, 32.0f, 1);
                 }
                 UISliderFloatValue("Gamma"         , &settings->gamma          , 1.00f, 3.20f, 2);
-                UISliderFloatValue("God rays"      , &settings->godRayIntensity, 0.00f, 8.00f, 2);
                 UIEditInt("God ray samples", &settings->godRaySamples, 0, 128);
                 UICheckbox("Chromatic aberration", &settings->enableChromaticAberration);
                 if (settings->enableChromaticAberration)
@@ -201,21 +185,7 @@ void DrawGraphicsWindow(bool* open)
             }
             if (GraphicsSectionHeader(CLAY_ID("GraphicsEditorFogHeader"), "Height fog", GraphicsSection_Fog)) {
                 UICheckbox("Enable height fog", &settings->enableHeightFog);
-                UISliderFloatValue("Density"    , &settings->fogDensity   , 0.00f,  1.00f, 2);
-                UISliderFloatValue("Base height", &settings->fogHeight    , -50.0f, 50.00f, 1);
-                UISliderFloatValue("Falloff"    , &settings->fogFalloff   , 0.001f, 0.50f, 3);
-                UISliderFloatValue("Sun scatter", &settings->fogSunScatter, 0.00f,  1.00f, 2);
-                UIColorEdit3("Color", settings->fogColor);
                 UICheckbox("Volumetric (froxel)", &settings->enableVolumetricFog);
-                if (settings->enableVolumetricFog)
-                {
-                    UISliderFloatValue("Anisotropy"    , &settings->volumetricAnisotropy, 0.00f, 0.95f, 2);
-                    UISliderFloatValue("Sun shafts"    , &settings->volumetricSunScale  , 0.00f, 4.00f, 2);
-                    UISliderFloatValue("Light scatter" , &settings->volumetricLightScale, 0.00f, 8.00f, 2);
-                    UISliderFloatValue("Noise amount"  , &settings->volumetricNoiseAmount, 0.00f, 1.00f, 2);
-                    UISliderFloatValue("Noise size"    , &settings->volumetricNoiseSize  , 0.50f, 50.0f, 1);
-                    UISliderFloatValue("Noise speed"   , &settings->volumetricNoiseSpeed , 0.00f, 10.0f, 1);
-                }
             }
         }
         CLAY(CLAY_ID("GraphicsEditorButtons"), {
@@ -228,7 +198,9 @@ void DrawGraphicsWindow(bool* open)
             if (UIButton("Reset", (Clay_Dimensions){ 100.0f, 34.0f }, false))
             {
                 gGraphicsWindow.QualityIndex = 2u;
-                *settings = RenderSettingsDefaults();
+                RenderSettings defaults = RenderSettingsDefaults();
+                SceneSettings_Copy(&defaults, settings); // the scene's own settings stay
+                *settings = defaults;
             }
 #ifndef IS_WEB
             if (RenderDocAvailable())

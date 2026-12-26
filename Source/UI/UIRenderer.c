@@ -8,6 +8,7 @@
 #include "Include/Algorithm.h"
 #include "Include/Rendering.h"
 #include "Include/UIWindow.h"
+#include "Include/DragDrop.h"
 #include "Include/IconRender.h"
 #include "Extern/kb/kb_text_shape.h"
 
@@ -261,6 +262,8 @@ static void UIRenderLayoutCustom(const Clay_RenderCommand* command)
     UITextAreaCustomData* custom = (UITextAreaCustomData*)data->customData;
     if (custom && custom->type == UICustomType_TextArea)
     {
+        if (custom->fontSize > 0.0f) UIPushFloat(UIFloat_TextScale, custom->fontSize / 32.0f);
+        g_UI.textAllowed = custom->allowed;
         if (UITextAreaFlags(NULL,
                             (float2){ command->boundingBox.x, command->boundingBox.y },
                             custom->buffer,
@@ -269,6 +272,8 @@ static void UIRenderLayoutCustom(const Clay_RenderCommand* command)
                             custom->flags,
                             &custom->dragDeltaX))
             custom->edited = 1u;
+        g_UI.textAllowed = NULL;
+        if (custom->fontSize > 0.0f) UIPopFloat(UIFloat_TextScale);
         return;
     }
 
@@ -446,6 +451,7 @@ void UIBeginFrame(void)
     g_UI.clipRect[2] = g_UI.screenSize.x;
     g_UI.clipRect[3] = g_UI.screenSize.y;
 
+    DragDrop_BeginFrame();
     f32 mx, my;
     wGetMouseWindowPos(&mx, &my);
     if (PlatformCtx.WindowWidth > 0 && PlatformCtx.WindowHeight > 0)
@@ -484,6 +490,7 @@ char* UIFrameStringAlloc(u32 size)
 
 void UIEndFrame(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget)
 {
+    DragDrop_DrawGhost(g_UI.mouse.x, g_UI.mouse.y);
     Clay__CloseElement(); // close EDITOR_ROOT
 
     Clay_RenderCommandArray commands = UIEndLayout();

@@ -12,8 +12,7 @@
 #include "NoiseHash.hlsl"
 
 #define TERRAIN_UV_SCALE  (1.0 / 6.0)
-#define TERRAIN_NORMAL_DX 1
-#define TERRAIN_NORMAL_STRENGTH 0.35
+#define TERRAIN_NORMAL_STRENGTH 0.8
 #define T_CHUNK_CELLS 16.0 /* equal to T_CHUNK_CELLS */
 #define T_DESERT_SAND_LAYER 4u /* equal to T_DESERT_SAND_LAYER */
 #define T_DESERT_ROCK_LAYER 5u /* equal to T_DESERT_ROCK_LAYER */
@@ -21,6 +20,39 @@
 #define T_MOUNTAIN_GROUND_LAYER 7u /* equal to T_MOUNTAIN_GROUND_LAYER */
 #define T_HIGH_ROCK_START 33.0 /* temperate ground turns to rock between these world heights */
 #define T_HIGH_ROCK_END   41.0
+#define T_ORE_LAYER 8u              /* equal to T_ORE_LAYER */
+#define T_NUM_LAYERS 12u           /* equal to T_LAYER_COUNT */
+#define T_TRI_CUTOFF 0.02          /* triplanar planes weighing less are not sampled */
+#define T_HEIGHT_BLEND 0.25        /* softness of the height map transition between layers */
+#define T_PARALLAX_DISTANCE 35.0   /* meters, parallax fades out up to here */
+#ifdef IS_MOBILE
+    #define T_SHADE_LAYERS 2u      /* heaviest layers that are sampled per pixel */
+    #define T_GRAD_SCALE 2.0       /* one mip blurrier */
+#else
+    #define T_SHADE_LAYERS 3u
+    #define T_GRAD_SCALE 1.0
+#endif
+
+// TD_RockLineV (TerrainDensity.c): Value2 of Math/Perlin.h and the same constants
+float ValueHashF01(uint h) { return asfloat((h >> 9) | 0x3f800000u) - 1.0; }
+
+float ValueNoiseCpu(float2 p, uint seed)
+{
+    int2 c = int2(floor(p));
+    float2 t = frac(p);
+    t = t * t * (3.0 - 2.0 * t);
+    uint hx0 = hashPartial(hashKey(uint(c.x)), seed);
+    uint hx1 = hashPartial(hashKey(uint(c.x + 1)), seed);
+    uint ky0 = hashKey(uint(c.y));
+    uint ky1 = hashKey(uint(c.y + 1));
+    return lerp(lerp(ValueHashF01(hashFinish(hx0, ky0)), ValueHashF01(hashFinish(hx1, ky0)), t.x),
+                lerp(ValueHashF01(hashFinish(hx0, ky1)), ValueHashF01(hashFinish(hx1, ky1)), t.x), t.y);
+}
+
+float RockLineOffset(float2 xz)
+{
+    return (ValueNoiseCpu(xz * (1.0 / 55.0), 0x52C4u) - 0.5) * 16.0 + (ValueNoiseCpu(xz * (1.0 / 13.0), 0x52C5u) - 0.5) * 5.0;
+}
 
 Texture2DArray<float4> AlbedoLayers : register(t0, space2);
 Texture2DArray<float4> NormalLayers : register(t1, space2);
@@ -63,7 +95,7 @@ struct VSOutput
     float3 worldPos : TEXCOORD0;
     float3 normal   : NORMAL;
     nointerpolation uint materials : TEXCOORD1;
-    float2 biome : TEXCOORD8; // x desert, y mountain amount, interpolated so borders don't follow triangles
+    float3 biome : TEXCOORD8; // x desert, y mountain, z ore amount, interpolated so borders don't follow triangles
     float4 shadowPos0 : TEXCOORD2;
     float4 shadowPos1 : TEXCOORD3;
     float4 shadowPos2 : TEXCOORD4;
@@ -90,6 +122,9 @@ cbuffer ps_params : register(b0, space3)
     float4 uSunColor; // rgb direct light scale, w ambient scale
     float4 uSkyLight; // x sky diffuse scale, y sky specular scale, z 1 in a reflection probe capture
     float4 uAmbientFill; // rgb flat diffuse light: the night fill, plus the whole ambient while sky lighting is off. w 1 = sky lighting
+#if TERRAIN_PARALLAX
+    float4 uParallax;    // x height map depth in meters
+#endif
 };
 
 int DecodeS16(uint v) {
@@ -117,7 +152,7 @@ VSOutput vert(VSInput i, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
     f16_3 normal = UnpackNormal(i.normal);
     o.normal = float3(normal);
     o.materials = i.materials;
-    o.biome = float2((i.materials >> 24) & 0xFu, i.materials >> 28) * (1.0 / 15.0);
+    o.biome = float3((i.materials >> 24) & 0xFu, i.materials >> 28, (i.materials >> 12) & 0xFu) * (1.0 / 15.0);
     ShadowCascadeBuffer cascades = sShadowCascades[0];
     o.shadowPos0 = MulShadowCascade(cascades, 0u, float4(worldPos, 1.0));
     o.shadowPos1 = MulShadowCascade(cascades, 1u, float4(worldPos, 1.0));
@@ -128,119 +163,187 @@ VSOutput vert(VSInput i, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
     return o;
 }
 
-float4 SampleTriplanarLayer(Texture2DArray<float4> tex, float layer, float3 wpos, float3 blend)
+// triplanar with explicit gradients of the undisplaced surface, parallax would break the implicit ones.
+// planes with a zero weight are skipped, flat ground samples one
+float4 SampleTriplanarLayer(Texture2DArray<float4> tex, uint layer, float3 wpos, float3 blend, float3 dx, float3 dy)
 {
-#ifdef IS_MOBILE
-    // texture bound on phones: planes that carry almost no weight are skipped (flat ground samples one plane)
-    float3 b = float3(blend.x > 0.04 ? blend.x : 0.0, blend.y > 0.04 ? blend.y : 0.0, blend.z > 0.04 ? blend.z : 0.0);
-    b /= max(b.x + b.y + b.z, 1.0e-4);
+    float3 p = wpos * TERRAIN_UV_SCALE;
     float4 result = 0.0;
-    if (b.x > 0.0) result += tex.SampleBias(Sampler, float3(wpos.zy * TERRAIN_UV_SCALE, layer), 1.0) * b.x;
-    if (b.y > 0.0) result += tex.SampleBias(Sampler, float3(wpos.xz * TERRAIN_UV_SCALE, layer), 1.0) * b.y;
-    if (b.z > 0.0) result += tex.SampleBias(Sampler, float3(wpos.xy * TERRAIN_UV_SCALE, layer), 1.0) * b.z;
+    if (blend.x > 0.0) result += tex.SampleGrad(Sampler, float3(p.zy, float(layer)), dx.zy, dy.zy) * blend.x;
+    if (blend.y > 0.0) result += tex.SampleGrad(Sampler, float3(p.xz, float(layer)), dx.xz, dy.xz) * blend.y;
+    if (blend.z > 0.0) result += tex.SampleGrad(Sampler, float3(p.xy, float(layer)), dx.xy, dy.xy) * blend.z;
     return result;
-#else
-    float4 sx = tex.Sample(Sampler, float3(wpos.zy * TERRAIN_UV_SCALE, layer));
-    float4 sy = tex.Sample(Sampler, float3(wpos.xz * TERRAIN_UV_SCALE, layer));
-    float4 sz = tex.Sample(Sampler, float3(wpos.xy * TERRAIN_UV_SCALE, layer));
-    return sx * blend.x + sy * blend.y + sz * blend.z;
-#endif
-}
-// biome ground by slope, rockness 1 on the steep parts
-float4 SampleSlope(Texture2DArray<float4> tex, uint flatLayer, uint steepLayer, float rockness, float3 wpos, float3 blend)
-{
-    return lerp(SampleTriplanarLayer(tex, float(flatLayer), wpos, blend),
-                SampleTriplanarLayer(tex, float(steepLayer), wpos, blend), rockness);
 }
 
-/*
-// https://bgolus.medium.com/normal-mapping-for-a-triplanar-shader-10bf39dca05a
-float3 SampleTriplanarNormal(float layer, float3 wpos, float3 blend, float3 N)
+#if TERRAIN_PARALLAX && !defined(IS_MOBILE)
+// height of the two heaviest layers, 1 is the mesh surface. stored in the alpha of the arm array
+float SampleHeight(uint2 layers, float2 weights, float3 wpos, float3 blend, float3 dx, float3 dy)
 {
-    float3 tx = NormalLayers.Sample(Sampler, float3(wpos.zy * TERRAIN_UV_SCALE, layer)).xyz * 2.0 - 1.0;
-    float3 ty = NormalLayers.Sample(Sampler, float3(wpos.xz * TERRAIN_UV_SCALE, layer)).xyz * 2.0 - 1.0;
-    float3 tz = NormalLayers.Sample(Sampler, float3(wpos.xy * TERRAIN_UV_SCALE, layer)).xyz * 2.0 - 1.0;
-#if TERRAIN_NORMAL_DX
-    tx.y = -tx.y;
-    ty.y = -ty.y;
-    tz.y = -tz.y;
-#endif
-    tx.xy *= TERRAIN_NORMAL_STRENGTH;
-    ty.xy *= TERRAIN_NORMAL_STRENGTH;
-    tz.xy *= TERRAIN_NORMAL_STRENGTH;
-    tx.z = sqrt(saturate(1.0 - dot(tx.xy, tx.xy)));
-    ty.z = sqrt(saturate(1.0 - dot(ty.xy, ty.xy)));
-    tz.z = sqrt(saturate(1.0 - dot(tz.xy, tz.xy)));
-
-    float signX = N.x < 0.0 ? -1.0 : 1.0;
-    float signY = N.y < 0.0 ? -1.0 : 1.0;
-    float signZ = N.z < 0.0 ? -1.0 : 1.0;
-    float3 nx = float3(tx.z * signX, tx.y, tx.x);
-    float3 ny = float3(ty.x, ty.z * signY, ty.y);
-    float3 nz = float3(tz.x, tz.y, tz.z * signZ);
-    float3 detailN = normalize(nx * blend.x + ny * blend.y + nz * blend.z);
-    if (dot(detailN, N) < 0.0) detailN = -detailN;
-    return normalize(lerp(N, detailN, 0.8));
+    float height = SampleTriplanarLayer(ArmLayers, layers.x, wpos, blend, dx, dy).a * weights.x;
+    if (weights.y > 0.0) height += SampleTriplanarLayer(ArmLayers, layers.y, wpos, blend, dx, dy).a * weights.y;
+    return height;
 }
-*/
+
+// parallax occlusion mapping in world space: marches the view ray under the mesh surface until it is below the height
+// field, returns the offset to the hit
+float3 ParallaxOffset(uint2 layers, float2 weights, float3 wpos, float3 viewDir, float NdotV, float depth,
+                      float3 blend, float3 dx, float3 dy)
+{
+    uint steps = uint(lerp(20.0, 8.0, saturate(NdotV)));
+    float3 ray = -viewDir * (depth / max(NdotV, 0.25)); // ray.length reaches the full depth
+    float stepSize = 1.0 / float(steps);
+    float lastDiff = SampleHeight(layers, weights, wpos, blend, dx, dy) - 1.0;
+    [loop] for (uint s = 1u; s <= steps; s++)
+    {
+        float t = float(s) * stepSize;
+        float diff = t - (1.0 - SampleHeight(layers, weights, wpos + ray * t, blend, dx, dy));
+        if (diff >= 0.0)
+            return ray * (t - stepSize * diff / max(diff - lastDiff, 1.0e-4));
+        lastDiff = diff;
+    }
+    return ray;
+}
+#endif
+
+#ifndef IS_MOBILE
+// bend of the surface normal by a layer's normal map, in world space, added to the mesh normal.
+// the maps are DirectX style: green points along +v, which is a positive world axis on all three planes
+float3 SampleTriplanarBump(uint layer, float3 wpos, float3 blend, float3 dx, float3 dy)
+{
+    float3 p = wpos * TERRAIN_UV_SCALE;
+    float3 bump = 0.0;
+    if (blend.x > 0.0)
+    {
+        float2 n = NormalLayers.SampleGrad(Sampler, float3(p.zy, float(layer)), dx.zy, dy.zy).xy * 2.0 - 1.0;
+        bump += float3(0.0, n.y, n.x) * blend.x;
+    }
+    if (blend.y > 0.0)
+    {
+        float2 n = NormalLayers.SampleGrad(Sampler, float3(p.xz, float(layer)), dx.xz, dy.xz).xy * 2.0 - 1.0;
+        bump += float3(n.x, 0.0, n.y) * blend.y;
+    }
+    if (blend.z > 0.0)
+    {
+        float2 n = NormalLayers.SampleGrad(Sampler, float3(p.xy, float(layer)), dx.xy, dy.xy).xy * 2.0 - 1.0;
+        bump += float3(n.x, n.y, 0.0) * blend.z;
+    }
+    return bump;
+}
+#endif
+
 float4 frag(VSOutput i) : SV_Target0
 {
     float3 N = normalize(i.normal);
     float3 triBlend = pow(abs(N), 4.0);
     triBlend /= max(triBlend.x + triBlend.y + triBlend.z, 1.0e-4);
+    triBlend = max(triBlend - T_TRI_CUTOFF, 0.0);
+    triBlend /= max(triBlend.x + triBlend.y + triBlend.z, 1.0e-4);
+    float3 dx = ddx(i.worldPos) * (TERRAIN_UV_SCALE * T_GRAD_SCALE);
+    float3 dy = ddy(i.worldPos) * (TERRAIN_UV_SCALE * T_GRAD_SCALE);
 
-    uint layerA = i.materials & 0xFFu;
-    uint layerB = (i.materials >> 8) & 0xFFu;
+    uint layerA = min(i.materials & 0xFu, T_NUM_LAYERS - 1u);
+    uint layerB = min((i.materials >> 8) & 0xFu, T_NUM_LAYERS - 1u);
+    uint ore = min((i.materials >> 4) & 0xFu, T_NUM_LAYERS - T_ORE_LAYER); // 0 none
     float wA = float((i.materials >> 16) & 0xFFu) * (1.0 / 255.0);
-    float wB = 1.0 - wA;
 
     float desert = i.biome.x;
     float mountain = i.biome.y;
     float temperate = saturate(1.0 - desert - mountain);
     float desertRock = 1.0 - smoothstep(0.68, 0.82, N.y);
+    float mountainRock = 1.0 - smoothstep(0.70, 0.84, N.y);
+    // the highest temperate ground is bare rock
+    float highRock = smoothstep(T_HIGH_ROCK_START, T_HIGH_ROCK_END, i.worldPos.y - RockLineOffset(i.worldPos.xz));
 
+    // how much of every layer this pixel has, biomes pick theirs by slope
+    float layerWeights[T_NUM_LAYERS] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+    layerWeights[layerA] += wA * (1.0 - highRock) * temperate;
+    layerWeights[layerB] += (1.0 - wA) * (1.0 - highRock) * temperate;
+    layerWeights[T_DESERT_SAND_LAYER] += (1.0 - desertRock) * desert;
+    layerWeights[T_DESERT_ROCK_LAYER] += desertRock * desert;
+    layerWeights[T_MOUNTAIN_GROUND_LAYER] += (1.0 - mountainRock) * mountain;
+    layerWeights[T_MOUNTAIN_ROCK_LAYER] += highRock * temperate + mountainRock * mountain;
+    // a deposit under the surface takes over from the ground
+    float oreAmount = ore ? saturate(i.biome.z * 1.5) : 0.0;
+    if (oreAmount > 0.0)
+    {
+        for (uint l = 0u; l < T_ORE_LAYER; l++) layerWeights[l] *= 1.0 - oreAmount;
+        layerWeights[T_ORE_LAYER + ore - 1u] = oreAmount;
+    }
+
+    // the heaviest layers, the weight of the first one left out is subtracted so it fades instead of popping
+    uint layers[T_SHADE_LAYERS];
+    float weights[T_SHADE_LAYERS];
+    float leftOut = 0.0;
+    for (uint k = 0u; k <= T_SHADE_LAYERS; k++)
+    {
+        uint best = 0u;
+        for (uint l = 1u; l < T_NUM_LAYERS; l++)
+            if (layerWeights[l] > layerWeights[best]) best = l;
+        if (k < T_SHADE_LAYERS)
+        {
+            layers[k] = best;
+            weights[k] = layerWeights[best];
+            layerWeights[best] = 0.0;
+        }
+        else leftOut = layerWeights[best];
+    }
+    float weightSum = 0.0;
+    for (uint k = 0u; k < T_SHADE_LAYERS; k++)
+    {
+        weights[k] = max(weights[k] - leftOut, 0.0);
+        weightSum += weights[k];
+    }
+    for (uint k = 0u; k < T_SHADE_LAYERS; k++) weights[k] /= max(weightSum, 1.0e-4);
+
+    float3 texPos = i.worldPos;
+#if TERRAIN_PARALLAX && !defined(IS_MOBILE)
+    float3 toCamera = uCameraPositionPS.xyz - i.worldPos;
+    float cameraDist = length(toCamera);
+    float depth = uParallax.x * saturate((T_PARALLAX_DISTANCE - cameraDist) / (T_PARALLAX_DISTANCE * 0.3));
+    float3 rayDir = toCamera / max(cameraDist, 1.0e-4);
+    float NdotV = dot(N, rayDir);
+    
+    if (depth > 0.0 && NdotV > 0.0 && uSkyLight.z < 0.5) // not in probe captures
+    {
+        float2 marchWeights = max(float2(weights[0], weights[1]) - weights[2], 0.0);
+        marchWeights /= max(marchWeights.x + marchWeights.y, 1.0e-4);
+        texPos += ParallaxOffset(uint2(layers[0], layers[1]), marchWeights, i.worldPos, rayDir, NdotV, depth,
+                                 triBlend, dx, dy);
+    }
+#endif
+
+    // height blend: where layers meet, the one that sticks out higher covers the other
+    float4 albedos[T_SHADE_LAYERS];
+    float4 arms[T_SHADE_LAYERS];
+    float highest = 0.0;
+    for (uint k = 0u; k < T_SHADE_LAYERS; k++)
+    {
+        albedos[k] = 0.0;
+        arms[k] = 0.0;
+        if (weights[k] <= 0.0) continue;
+        albedos[k] = SampleTriplanarLayer(AlbedoLayers, layers[k], texPos, triBlend, dx, dy);
+        arms[k] = SampleTriplanarLayer(ArmLayers, layers[k], texPos, triBlend, dx, dy);
+        highest = max(highest, weights[k] + arms[k].a);
+    }
     float4 albedoSample = 0.0;
     float4 armSample = 0.0;
-    if (temperate > 0.0)
+    float blendSum = 0.0;
+    float3 bump = 0.0;
+    for (uint k = 0u; k < T_SHADE_LAYERS; k++)
     {
-#ifdef IS_MOBILE
-        // a layer with almost no weight is not sampled at all, most of the ground is one material
-        float4 albedo = 0.0;
-        float wSum = 0.0;
-        if (wA > 0.03) { albedo += SampleTriplanarLayer(AlbedoLayers, float(layerA), i.worldPos, triBlend) * wA; wSum += wA; }
-        if (wB > 0.03) { albedo += SampleTriplanarLayer(AlbedoLayers, float(layerB), i.worldPos, triBlend) * wB; wSum += wB; }
-        albedo /= max(wSum, 1.0e-4);
-        float4 arm = SampleTriplanarLayer(ArmLayers, float(wA >= wB ? layerA : layerB), i.worldPos, triBlend);
-#else
-        float4 albedo = SampleTriplanarLayer(AlbedoLayers, float(layerA), i.worldPos, triBlend) * wA
-                      + SampleTriplanarLayer(AlbedoLayers, float(layerB), i.worldPos, triBlend) * wB;
-        float4 arm = SampleTriplanarLayer(ArmLayers, float(layerA), i.worldPos, triBlend) * wA
-                   + SampleTriplanarLayer(ArmLayers, float(layerB), i.worldPos, triBlend) * wB;
+        float b = max(weights[k] + arms[k].a - (highest - T_HEIGHT_BLEND), 0.0) * saturate(weights[k] * 8.0);
+        albedoSample += albedos[k] * b;
+        armSample += arms[k] * b;
+        blendSum += b;
+#ifndef IS_MOBILE
+        if (b > 0.0) bump += SampleTriplanarBump(layers[k], texPos, triBlend, dx, dy) * b;
 #endif
-        // the highest temperate ground is bare rock
-        float highRock = smoothstep(T_HIGH_ROCK_START, T_HIGH_ROCK_END, i.worldPos.y);
-        if (highRock > 0.0)
-        {
-            albedo = lerp(albedo, SampleTriplanarLayer(AlbedoLayers, float(T_MOUNTAIN_ROCK_LAYER), i.worldPos, triBlend), highRock);
-            arm = lerp(arm, SampleTriplanarLayer(ArmLayers, float(T_MOUNTAIN_ROCK_LAYER), i.worldPos, triBlend), highRock);
-        }
-        albedoSample += albedo * temperate;
-        armSample += arm * temperate;
     }
-    if (desert > 0.0)
-    {
-        albedoSample += SampleSlope(AlbedoLayers, T_DESERT_SAND_LAYER, T_DESERT_ROCK_LAYER, desertRock, i.worldPos, triBlend) * desert;
-        armSample += SampleSlope(ArmLayers, T_DESERT_SAND_LAYER, T_DESERT_ROCK_LAYER, desertRock, i.worldPos, triBlend) * desert;
-    }
-    if (mountain > 0.0)
-    {
-        float rock = 1.0 - smoothstep(0.70, 0.84, N.y);
-        albedoSample += SampleSlope(AlbedoLayers, T_MOUNTAIN_GROUND_LAYER, T_MOUNTAIN_ROCK_LAYER, rock, i.worldPos, triBlend) * mountain;
-        armSample += SampleSlope(ArmLayers, T_MOUNTAIN_GROUND_LAYER, T_MOUNTAIN_ROCK_LAYER, rock, i.worldPos, triBlend) * mountain;
-    }
+    albedoSample /= max(blendSum, 1.0e-5);
+    armSample /= max(blendSum, 1.0e-5);
+    bump /= max(blendSum, 1.0e-5);
 
-    // float normalLayer = wA >= wB ? layerA : layerB;
-    float3 shadingN = N; // SampleTriplanarNormal(normalLayer, i.worldPos, triBlend, N);
+    float3 shadingN = normalize(N + bump * TERRAIN_NORMAL_STRENGTH);
     float3 baseColor = float3(SRGBToLinear(f16_3(albedoSample.rgb))) * max(armSample.r, 0.08);
 
     if (uBrushPosRadius.w > 0.0)
@@ -251,13 +354,15 @@ float4 frag(VSOutput i) : SV_Target0
     }
 
     float3 viewDir = uCameraPositionPS.xyz - i.worldPos;
-    if (dot(shadingN, viewDir) < 0.0) shadingN = -shadingN;
+    // the side of the mesh faces the camera, not the bumped normal: bumps may tilt away at grazing angles
+    float facing = dot(N, viewDir) < 0.0 ? -1.0 : 1.0;
+    shadingN *= facing;
     float metallic = saturate(armSample.b);
     float roughness = SpecularAntiAliasing(saturate(armSample.g), ddx(shadingN), ddy(shadingN));
 
     float shadow = SampleCascadedShadow(ShadowMap, ShadowSampler, DistantShadowMap,
                                         i.shadowPos0, i.shadowPos1, i.shadowPos2, i.distantShadowPos,
-                                        i.viewDepth, i.cascadeSplits, shadingN, uSunDirection.xyz, i.position.xy);
+                                        i.viewDepth, i.cascadeSplits, N * facing, uSunDirection.xyz, i.position.xy);
     float2 uv = saturate(i.position.xy / float2(uOutputSize));
     float ao = AmbientOcclusion.SampleLevel(Sampler, uv, 0.0);
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0);
@@ -272,9 +377,9 @@ float4 frag(VSOutput i) : SV_Target0
     {
         SkyLookup sky = MakeSkyLookup(shadingN, normalize(viewDir), roughness);
         diffuseLight += SampleSkyIrradiance(SkyIrradiance, SkyEnvSampler, sky.normalUV) * uSkyLight.x;
-        float facing = saturate(dot(shadingN, normalize(viewDir)));
+        float grazing = saturate(dot(shadingN, normalize(viewDir)));
         specularLight = SampleSkySpecular(SkyEnvironment, SkyEnvSampler, sky) * uSkyLight.y
-                      * lerp(TERRAIN_GRAZING_SPECULAR, 1.0f, facing);
+                      * lerp(TERRAIN_GRAZING_SPECULAR, 1.0f, grazing);
     }
 #endif
     color += ApplyAmbientLighting(baseColor, shadingN, viewDir, metallic, roughness, ao,

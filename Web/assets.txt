@@ -16,12 +16,9 @@ Assets/Meshes/Shovel
 stream Assets/Foliage
 # procedural trees and rocks: their textures, baked by the desktop engine (no basis encoder on web)
 Cache/RuntimeImages/Basis
-Assets/Textures/Terrain/TerrainAlbedo.m.basis
-Assets/Textures/Terrain/TerrainNormal.m.basis
-Assets/Textures/Terrain/TerrainARM.m.basis
-Assets/Textures/Grass.m.basis
-Assets/Textures/Grass0.png
-Assets/Textures/Grass1.png
+Assets/Textures/Terrain/TerrainAlbedo12.m.basis
+Assets/Textures/Terrain/TerrainNormal12.m.basis
+Assets/Textures/Terrain/TerrainARMH12.m.basis
 Assets/Fonts/maple-mono-latin-400-normal.ttf
 Assets/Fonts/JetBrainsMono-Regular.ttf
 Assets/Fonts/NotoEmoji-Regular.ttf
@@ -29,3 +26,10 @@ Assets/Audio
 Assets/Icons/CLogo.png
 # building textures of the private gameplay repository (Source/Game): web CI without that clone needs --allow-missing
 Source/Game/Assets/Textures/Building
+# the player, the armour, the enemies and the sounds, from the same private repository
+Assets/Meshes/Animals
+Source/Game/Assets/Meshes/Survivor
+Source/Game/Assets/Meshes/Armour
+Source/Game/Assets/Meshes/Items
+Source/Game/Assets/Meshes/Skeleton
+Source/Game/Assets/Audio

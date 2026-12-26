@@ -1,0 +1,1423 @@
+[32maxInfo: Memory.c -line:260 TLSF initialized tlsf=0000029677330000 memory=0000029677330000 total=2048 mb pool=0000029677331988 poolSize=2047 mb[0m
+WARNING: [33mPlatformWindows.c -line:36 missing SDL window for Win32 handle[0m
+App name: CEngine.exe
+App version: <unspecified>
+App ID: <unspecified>
+SDL revision: SDL-3.5.0-release-3.4.0-2179-g4578269db
+SDL chose video backend 'windows'
+Validation layers enabled, expect debug level performance!
+SDL chose gpu backend 'vulkan'
+Validation layers enabled, expect debug level performance!
+SDL_GPU Driver: Vulkan
+Vulkan Device: NVIDIA GeForce RTX 3080
+Vulkan Driver: NVIDIA 621.24
+Vulkan Conformance: 1.4.3.3
+texture compression: BC
+[32maxInfo: Slug.c -line:367 fallback font[0m
+[32maxInfo: Slug.c -line:367 fallback font[0m
+[32maxInfo: Slug.c -line:367 fallback font[0m
+[32maxInfo: Slug.c -line:367 fallback font[0m
+[32maxInfo: Slug.c -line:367 fallback font[0m
+SDL chose audio backend 'wasapi'
+AUDIO: attempt to open playback device 'Speakers (7- TOPPING USB DAC)' at spec (F32LE,2,48000)
+AUDIO: attempt to open playback device 'Speakers (7- TOPPING USB DAC)' succeeded! Opened at spec (F32LE,2,48000)
+[32maxInfo: Physics.c -line:236 Box3D version 0.2.0
+[0m
+[32maxInfo: SceneSerializer.c -line:626 scene loaded through the slow path (no baked atlases): Assets/Scenes/Terrain.scene[0m
+WARNING: [33mSceneSerializer.c -line:673 scene entity group out of range: 1 >= 1[0m
+WARNING: [33mSceneSerializer.c -line:673 scene entity group out of range: 2 >= 1[0m
+[32maxInfo: SceneSerializer.c -line:779 scene loaded: Assets/Scenes/Terrain.scene bundles=0 entities=0 lights=0 baked=0 0.00s[0m
+[32maxInfo: MarchingTerrain.c -line:918 marching terrain chunks reset[0m
+[32maxInfo: AssetManager.c -line:63 asset cache hit: Assets/Foliage/Plants/s3dplants_mountainflower01red.abm[0m
+[32maxInfo: AssetManager.c -line:63 asset cache hit: Assets/Foliage/Plants/columbinebush.abm[0m
+[32maxInfo: AssetManager.c -line:63 asset cache hit: Assets/Foliage/Plants/s3dplants_pineshrub03.abm[0m
+[32maxInfo: AssetManager.c -line:63 asset cache hit: Assets/Foliage/Plants/s3dplants_swordfern01.abm[0m
+[32maxInfo: AssetManager.c -line:472 abm load: Assets/Foliage/Plants/s3dplants_swordfern01.abm[0m
+[32maxInfo: AssetManager.c -line:472 abm load: Assets/Foliage/Plants/s3dplants_mountainflower01red.abm[0m
+[32maxInfo: AssetManager.c -line:472 abm load: Assets/Foliage/Plants/columbinebush.abm[0m
+[32maxInfo: AssetManager.c -line:472 abm load: Assets/Foliage/Plants/s3dplants_pineshrub03.abm[0m
+[32maxInfo: AssetManager.c -line:63 asset cache hit: Assets/Foliage/Plants/s3dplants_swordfern06.abm[0m
+[32maxInfo: AssetManager.c -line:846 abm load complete: Assets/Foliage/Plants/s3dplants_swordfern01.abm meshes=1 nodes=1 skins=0 animations=0[0m
+[32maxInfo: AssetManager.c -line:846 abm load complete: Assets/Foliage/Plants/s3dplants_mountainflower01red.abm meshes=1 nodes=1 skins=0 animations=0[0m
+[32maxInfo: AssetManager.c -line:846 abm load complete: Assets/Foliage/Plants/columbinebush.abm meshes=1 nodes=1 skins=0 animations=0[0m
+[32maxInfo: AssetManager.c -line:472 abm load: Assets/Foliage/Plants/s3dplants_swordfern06.abm[0m
+[32maxInfo: AssetManager.c -line:846 abm load complete: Assets/Foliage/Plants/s3dplants_pineshrub03.abm meshes=2 nodes=2 skins=0 animations=0[0m
+[32maxInfo: AssetManager.c -line:846 abm load complete: Assets/Foliage/Plants/s3dplants_swordfern06.abm meshes=1 nodes=1 skins=0 animations=0[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=752 nodes=915 0.00s[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=288 nodes=339 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=2988 nodes=3592 0.00s[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=402 nodes=465 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=470 nodes=525 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TerrainFoliage.c -line:775 foliage: Assets/Foliage/Plants/columbinebush.gltf[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=1 shared=0 materials=1 descriptors=5 watermark=1 0.04s[0m
+[32maxInfo: TerrainFoliage.c -line:775 foliage: Assets/Foliage/Plants/s3dplants_mountainflower01red.gltf[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=2 shared=0 materials=1 descriptors=7 watermark=2 0.07s[0m
+[32maxInfo: TerrainFoliage.c -line:775 foliage: Assets/Foliage/Plants/s3dplants_pineshrub03.gltf[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 2 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 2 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=0 materials=2 descriptors=11 watermark=4 0.11s[0m
+[32maxInfo: TerrainFoliage.c -line:775 foliage: Assets/Foliage/Plants/s3dplants_swordfern01.gltf[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=2 shared=0 materials=1 descriptors=13 watermark=5 0.06s[0m
+[32maxInfo: TerrainFoliage.c -line:775 foliage: Assets/Foliage/Plants/s3dplants_swordfern06.gltf[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=2 shared=0 materials=1 descriptors=15 watermark=6 0.06s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=570 indices=2160 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=570 indices=3597[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=720 nodes=828 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 2 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=0 materials=2 descriptors=19 watermark=8 0.05s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=855 indices=3348 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=855 indices=5202[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=1116 nodes=1313 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=2 shared=0 materials=1 descriptors=21 watermark=9 0.18s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=2562 indices=15360 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=2562 indices=23220[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=5120 nodes=6007 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=0 materials=1 descriptors=24 watermark=10 0.21s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=4844 indices=17310 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=4844 indices=30462[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=5770 nodes=6774 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=2562 indices=15360 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=2562 indices=23220[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=5120 nodes=5991 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=0 materials=1 descriptors=27 watermark=11 0.17s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=5199 indices=17616 skins=0[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=342/342, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=5199 indices=30948[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=5872 nodes=6930 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=2562 indices=15360 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=2562 indices=23220[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=5120 nodes=6013 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=0 materials=1 descriptors=30 watermark=12 0.19s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=4942 indices=17394 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=4942 indices=30546[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=5798 nodes=6856 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=2562 indices=15360 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=2562 indices=23220[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=5120 nodes=6027 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=3 materials=1 descriptors=30 watermark=13 0.00s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=5980 indices=18288 skins=0[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=486/486, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=5980 indices=33114[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=6096 nodes=7202 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=13868 indices=36006 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=13868 indices=36006[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=7709 nodes=8851 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 3 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 2 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=6 shared=0 materials=3 descriptors=36 watermark=16 0.07s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=13868 indices=36006 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=13868 indices=36006[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=7709 nodes=9075 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=6 shared=4 materials=3 descriptors=38 watermark=19 0.02s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=13868 indices=36006 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=13868 indices=36006[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=7709 nodes=9135 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=6 shared=4 materials=3 descriptors=40 watermark=22 0.02s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=14172 indices=33276 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=14172 indices=33276[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=7213 nodes=8207 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 3 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 2 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=6 shared=0 materials=3 descriptors=46 watermark=25 0.07s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=14172 indices=33276 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=14172 indices=33276[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=7213 nodes=8161 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=6 shared=4 materials=3 descriptors=48 watermark=28 0.02s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=14172 indices=33276 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=14172 indices=33276[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=7213 nodes=8203 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=6 shared=4 materials=3 descriptors=50 watermark=31 0.02s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=11712 indices=27960 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=11712 indices=27960[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=6397 nodes=7759 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 2 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=6 shared=3 materials=3 descriptors=53 watermark=34 0.02s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=11712 indices=27960 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=11712 indices=27960[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=6397 nodes=7779 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=6 shared=4 materials=3 descriptors=55 watermark=37 0.02s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=11712 indices=27960 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=11712 indices=27960[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=6397 nodes=7773 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=6 shared=4 materials=3 descriptors=57 watermark=40 0.02s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=2402 indices=8502 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=2402 indices=8502[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=1921 nodes=2315 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:667 texture class 0 pages grown to 2 layers[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 2 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=0 materials=3 descriptors=60 watermark=43 0.02s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=1826 indices=4182 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=1826 indices=4182[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=961 nodes=1159 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=1 materials=3 descriptors=62 watermark=46 0.02s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=1584 indices=2379 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=1584 indices=2379[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=561 nodes=672 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=1 materials=2 descriptors=64 watermark=48 0.02s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=70 indices=324 skins=0[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=50.455902[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=70 indices=504[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=108 nodes=123 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=3 materials=1 descriptors=64 watermark=49 0.00s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=230 indices=720 skins=0[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=48[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=230 indices=1362[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=240 nodes=282 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=4 materials=2 descriptors=64 watermark=51 0.00s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=345 indices=1080 skins=0[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=216/216, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=345 indices=1872[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=360 nodes=426 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=4 materials=2 descriptors=64 watermark=53 0.00s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=230 indices=720 skins=0[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=48[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=230 indices=1368[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=240 nodes=254 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=4 materials=2 descriptors=64 watermark=55 0.00s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=70 indices=324 skins=0[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=51.981895[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=70 indices=504[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=108 nodes=117 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=3 materials=1 descriptors=64 watermark=56 0.00s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=420 indices=1944 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=420 indices=3624[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=648 nodes=757 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=575 indices=1800 skins=0[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=360/360, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=360/360, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=575 indices=2880[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=600 nodes=678 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=70 indices=324 skins=0[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=37.163616[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=70 indices=324[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=108 nodes=111 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=666 indices=3240 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=666 indices=5040[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=1080 nodes=1263 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=0 materials=1 descriptors=67 watermark=61 0.06s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=1880 indices=7344 skins=0[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=144 density=57.747635[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=432/432, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=432/432, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=44.846478[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=51.255856[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=46.797848[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=47.327217[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=47.318924[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=1880 indices=11304[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=2448 nodes=2835 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=888 indices=4320 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=888 indices=6660[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=1440 nodes=1697 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=3 materials=1 descriptors=67 watermark=63 0.00s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=2440 indices=9396 skins=0[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=144 density=59.997955[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=432/432, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=432/432, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=44.846481[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=51.255863[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=46.797848[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=47.327198[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=47.318916[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=2440 indices=14886[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=3132 nodes=3628 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=370 indices=1728 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=370 indices=2772[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=576 nodes=685 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=3 materials=1 descriptors=67 watermark=65 0.00s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=824 indices=3672 skins=0[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=60[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=60[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=60[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=60[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=60[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=60[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=44.846481[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=51.255852[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=46.797859[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=47.327213[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=47.318909[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=108 density=48.511707[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=2 indices=324/324, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=824 indices=4152[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=1224 nodes=1380 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=703 indices=2700 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=703 indices=4230[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=900 nodes=1067 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=2 shared=2 materials=1 descriptors=67 watermark=67 0.00s[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=1520 indices=5184 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=1520 indices=7956[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=1728 nodes=2051 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=2 shared=2 materials=1 descriptors=67 watermark=68 0.00s[0m
+[32maxInfo: Memory.c -line:437 memory after foliage: tlsf used 367 MB free 1680 MB[0m
+[32maxInfo: Graphics.c -line:168 geometry after foliage: skinned used 0 of 6 MB[0m
+[32maxInfo: Graphics.c -line:168 geometry after foliage: surface used 2 of 244 MB[0m
+[32maxInfo: Graphics.c -line:168 geometry after foliage: index used 2 of 183 MB[0m
+[32maxInfo: Graphics.c -line:168 geometry after foliage: terrain vert used 12 of 252 MB[0m
+[32maxInfo: Graphics.c -line:168 geometry after foliage: terrain index used 6 of 210 MB[0m
+[32maxInfo: TerrainFoliage.c -line:822 terrain chunks resident peak 0 of 81920[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=13362 indices=61377 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=13362 indices=61377[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=8354 nodes=9601 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=772 indices=2304 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=772 indices=2304[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=256 nodes=288 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=13374 indices=61431 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=13374 indices=61431[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=8360 nodes=9829 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=772 indices=2304 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=772 indices=2304[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=256 nodes=278 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=13414 indices=61503 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=13414 indices=61503[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=8368 nodes=9869 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=772 indices=2304 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=772 indices=2304[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=256 nodes=282 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=13897 indices=55347 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=13897 indices=55347[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=7856 nodes=8911 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=772 indices=2304 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=772 indices=2304[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=256 nodes=288 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=13897 indices=55347 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=13897 indices=55347[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=7856 nodes=8925 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=772 indices=2304 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=772 indices=2304[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=256 nodes=286 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=13885 indices=55293 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=13885 indices=55293[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=7850 nodes=8889 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=772 indices=2304 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=772 indices=2304[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=256 nodes=282 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=12309 indices=49587 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=12309 indices=49587[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=7044 nodes=8467 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=772 indices=2304 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=772 indices=2304[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=256 nodes=284 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=12305 indices=49551 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=12305 indices=49551[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=7040 nodes=8465 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=772 indices=2304 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=772 indices=2304[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=256 nodes=284 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=12309 indices=49587 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=12309 indices=49587[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=7044 nodes=8513 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=772 indices=2304 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=772 indices=2304[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=256 nodes=280 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MarchingTerrain.c -line:918 marching terrain chunks reset[0m
+WARNING: [33mPlatform.c -line:358 Gamepad added[0m
+[32maxInfo: Physics.c -line:328 physics: built 0 static collider meshes
+[0m
+[32maxInfo: Physics.c -line:466 physics collider group 37 uses lod 1: 5120 -> 2560 triangles[0m
+[32maxInfo: Physics.c -line:466 physics collider group 10 uses lod 1: 5120 -> 2560 triangles[0m
+[32maxInfo: Physics.c -line:466 physics collider group 19 uses lod 1: 5120 -> 2560 triangles[0m
+[32maxInfo: Physics.c -line:466 physics collider group 28 uses lod 1: 5120 -> 2560 triangles[0m
+[32maxInfo: Physics.c -line:466 physics collider group 124 uses lod 1: 576 -> 288 triangles[0m
+[32maxInfo: SceneSerializer.c -line:308 scene saved: Cache/PlaySnapshot.scene bundles=0 entities=0 lights=0 0.00s[0m
+[32maxInfo: AssetManager.c -line:63 asset cache hit: Assets/Meshes/Animals/Boar.abm[0m
+[32maxInfo: AssetManager.c -line:63 asset cache hit: Assets/Meshes/Biker/Biker.abm[0m
+[32maxInfo: AssetManager.c -line:63 asset cache hit: Assets/Meshes/Biker/Biker.abm[0m
+[32maxInfo: AssetManager.c -line:472 abm load: Assets/Meshes/Biker/Biker.abm[0m
+[32maxInfo: AssetManager.c -line:63 asset cache hit: Assets/Meshes/Animals/Deer_Stag.abm[0m
+[32maxInfo: AssetManager.c -line:472 abm load: Assets/Meshes/Animals/Deer_Stag.abm[0m
+[32maxInfo: AssetManager.c -line:472 abm load: Assets/Meshes/Biker/Biker.abm[0m
+[32maxInfo: AssetManager.c -line:63 asset cache hit: Assets/Meshes/Pickaxe/scene.abm[0m
+[32maxInfo: AssetManager.c -line:472 abm load: Assets/Meshes/Pickaxe/scene.abm[0m
+[32maxInfo: AssetManager.c -line:846 abm load complete: Assets/Meshes/Pickaxe/scene.abm meshes=2 nodes=6 skins=0 animations=0[0m
+[32maxInfo: AssetManager.c -line:63 asset cache hit: Assets/Meshes/Shovel/scene.abm[0m
+[32maxInfo: AssetManager.c -line:472 abm load: Assets/Meshes/Shovel/scene.abm[0m
+[32maxInfo: AssetManager.c -line:846 abm load complete: Assets/Meshes/Shovel/scene.abm meshes=6 nodes=15 skins=0 animations=0[0m
+[32maxInfo: AssetManager.c -line:63 asset cache hit: Assets/Meshes/Axe/scene.abm[0m
+[32maxInfo: AssetManager.c -line:472 abm load: Assets/Meshes/Axe/scene.abm[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=1476 indices=1476 skins=0[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=16[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1332/1332, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=406 indices=2016 skins=0[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=32[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=1476 indices=1788[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=1616 indices=6144 skins=0[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=406 indices=3378[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=504/504, reusing previous lod[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=4676 nodes=4994 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: AssetManager.c -line:846 abm load complete: Assets/Meshes/Axe/scene.abm meshes=2 nodes=7 skins=0 animations=0[0m
+[32maxInfo: AssetManager.c -line:846 abm load complete: Assets/Meshes/Biker/Biker.abm meshes=1 nodes=55 skins=1 animations=18[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=228 indices=228 skins=0[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=40[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=12[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=24[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=228 indices=408[0m
+[32maxInfo: AssetManager.c -line:472 abm load: Assets/Meshes/Animals/Boar.abm[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=288 indices=288 skins=0[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=40[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=32[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=24[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=288 indices=564[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=492 nodes=553 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=384 indices=384 skins=0[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=76 nodes=77 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=3380 nodes=3672 0.00s[0m
+[32maxInfo: AssetManager.c -line:846 abm load complete: Assets/Meshes/Animals/Deer_Stag.abm meshes=1 nodes=60 skins=1 animations=56[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=672 nodes=720 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=5718 nodes=6551 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=40[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=5952 nodes=6378 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=48[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=1616 indices=9588[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=40[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=384 indices=666[0m
+[32maxInfo: AssetManager.c -line:846 abm load complete: Assets/Meshes/Biker/Biker.abm meshes=1 nodes=55 skins=1 animations=18[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=96 nodes=97 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=128 nodes=133 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: AssetManager.c -line:846 abm load complete: Assets/Meshes/Animals/Boar.abm meshes=5 nodes=152 skins=1 animations=3[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=2048 nodes=2296 0.00s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=8738 nodes=10262 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=5718 nodes=6551 0.01s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=14800 nodes=17173 0.02s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=5 shared=5 materials=4 descriptors=67 watermark=72 0.11s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=4 materials=2 descriptors=67 watermark=74 0.02s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=5 shared=5 materials=4 descriptors=67 watermark=78 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=4 materials=2 descriptors=67 watermark=80 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=5 shared=5 materials=4 descriptors=67 watermark=84 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=4 materials=2 descriptors=67 watermark=86 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=5 shared=5 materials=4 descriptors=67 watermark=90 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=4 materials=2 descriptors=67 watermark=92 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=5 shared=5 materials=4 descriptors=67 watermark=96 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=4 materials=2 descriptors=67 watermark=98 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=5 shared=5 materials=4 descriptors=67 watermark=102 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=4 materials=2 descriptors=67 watermark=104 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=5 shared=5 materials=4 descriptors=67 watermark=108 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=4 materials=2 descriptors=67 watermark=110 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=5 shared=5 materials=4 descriptors=67 watermark=114 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=4 materials=2 descriptors=67 watermark=116 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=5 shared=5 materials=4 descriptors=67 watermark=120 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=4 materials=2 descriptors=67 watermark=122 0.00s[0m
+[32maxInfo: Animation.c -line:396 num animation: 18[0m
+[32maxInfo: BuildingMeshes.c -line:1809 building meshes: 519 primitives[0m
+[32maxInfo: MeshBake.c -line:785 mesh bake: meshes=1 vertices=268195 indices=441903 skins=0[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3396/3396, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3396/3396, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3396/3396, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2976/2976, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2808/2808, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2808/2808, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1884/1884, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2052/2052, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2052/2052, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2556/2556, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2304/2304, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2220/2220, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=204/204, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=204/204, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=204/204, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1620/1620, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1452/1452, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1620/1620, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1992/1992, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=840/840, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1992/1992, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=840/840, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1992/1992, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=840/840, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2244/2244, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1656/1656, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1992/1992, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=112 density=46.249264[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=112 density=46.249264[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=112 density=46.249264[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2808/2808, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2736/2736, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2880/2880, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1116/1116, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1116/1116, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1116/1116, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=840/840, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=528/528, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=840/840, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=528/528, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=280 density=57.042007[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=840/840, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=280 density=57.041504[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=840/840, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=876/876, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=876/876, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=876/876, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1212/1212, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=876/876, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=876/876, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=96 density=17.733728[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=288/288, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=112 density=40.208485[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=124 density=22.108873[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=372/372, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=112 density=40.208485[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=152 density=26.855698[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=456/456, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=152 density=26.527073[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=456/456, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1884/1884, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1884/1884, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1884/1884, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2808/2808, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3060/3060, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2808/2808, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=140 density=50.046936[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=420/420, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=112 density=41.544643[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2160/2160, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1836/1836, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=648/648, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=648/648, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=924/924, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1428/1428, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=504/504, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2916/2916, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1260/1260, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=16[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=420/420, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1512/1512, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1584/1584, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=648/648, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=612/612, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1212/1212, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1128/1128, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=8[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=8[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=312/312, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=36[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=312/312, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=36[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=960/960, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=876/876, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2628/2628, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1044/1044, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2736/2736, reusing previous lod[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=972/972, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=76 density=29.588900[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=228/228, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3132/3132, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1296/1296, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=8[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=8[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=60.842892[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=456/456, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=40[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=60.842892[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=456/456, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=40[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=140 density=26.680294[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=420/420, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=140 density=26.680294[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=420/420, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=504/504, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1182/1236, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=504/504, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1182/1236, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=504/504, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1182/1236, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=6132/6132, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=12[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=36[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=420/420, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=54.157326[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=124 density=61.846432[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=372/372, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=54.157326[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=124 density=61.846432[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=372/372, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=52[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=960/960, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=231/231, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=960/960, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=231/231, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=120 density=23.966419[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=360/360, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=120 density=25.362116[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=360/360, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=456/456, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=112 density=35.314915[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=444/444, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=588/588, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=12[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2436/2436, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=24[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=32.139378[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=64 density=23.095039[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=192/192, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=48[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=672/672, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=672/672, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=49[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=42[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=672/672, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3060/3060, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=420/420, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2388/2388, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2724/2724, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2220/2220, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1716/1716, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1260/1260, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2052/2052, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2016/2016, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=40[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1620/1620, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1044/1044, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1488/1488, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=840/840, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1572/1572, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=588/588, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2208/2208, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1416/1416, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=672/672, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=112 density=46.705147[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=112 density=48.033905[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2520/2520, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2340/2340, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1080/1080, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=720/720, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=492/492, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=840/840, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=252 density=55.854988[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=224 density=42.529934[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=672/672, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=876/876, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=708/708, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1128/1128, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=876/876, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=96 density=18.672466[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=288/288, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=41.771149[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=68 density=19.025158[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=204/204, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=50.300163[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=140 density=45.219044[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=420/420, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=96 density=27.802238[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=288/288, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1716/1716, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1044/1044, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2556/2556, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2520/2520, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=140 density=51.629482[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=420/420, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=112 density=59.111145[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1980/1980, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1548/1548, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=504/504, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=504/504, reusing previous lod[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=840/840, reusing previous lod[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=0 materials=1 descriptors=7 watermark=1 0.22s[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+WARNING: [33mAnimation.c -line:450 couldn't find animation from name idle (1)[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1344/1344, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=924/924, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=504/504, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2556/2556, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2196/2196, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1188/1188, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=936/936, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=16[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=420/420, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1296/1296, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=936/936, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=612/612, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=360/360, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1212/1212, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=792/792, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1044/1044, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=840/840, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=8[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=8[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=8[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=8[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=264/264, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=24[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=504/504, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=264/264, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=24[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=708/708, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2412/2412, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1944/1944, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=900/900, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=792/792, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2520/2520, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2124/2124, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=828/828, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=792/792, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=76 density=29.979692[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=228/228, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2916/2916, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=76 density=31.811275[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=228/228, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2232/2232, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1116/1116, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=20[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1044/1044, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=8[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=8[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=8[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=8[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=61.835072[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=68 density=54.385124[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=204/204, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=12[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=0 materials=1 descriptors=10 watermark=2 0.05s[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=61.353695[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=372/372, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=40[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=21.734951[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=22.819735[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=756/756, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=672/672, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=504/504, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1182/1236, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=61.616890[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1098/1152, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=5208/5208, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=12[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=4368/4368, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=12[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=36[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=36[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=56.367596[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=96 density=57.087032[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=288/288, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=59.737526[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=40[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=52[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=52[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=960/960, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=231/231, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=588/588, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=231/231, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=120 density=23.978106[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=360/360, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=100 density=25.732185[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=300/300, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=456/456, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=384/384, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=84 density=29.639494[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=408/408, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=112 density=41.543461[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=336/336, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=240/240, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=588/588, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=12[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2352/2352, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=420/420, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=12[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1848/1848, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=24[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=56[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=28[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=48[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=36[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=16[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=12[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=4152/4152, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=4152/4152, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2220/2220, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2220/2220, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1632/1632, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1632/1632, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2832/2832, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2832/2832, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1008/1008, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1008/1008, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2892/2892, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2892/2892, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1368/1368, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1368/1368, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1212/1212, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1212/1212, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=208 density=37.626911[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=624/624, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=208 density=37.626911[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=624/624, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2220/2220, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2220/2220, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=168 density=50.481453[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=504/504, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=168 density=50.481453[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=504/504, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2220/2220, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2220/2220, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=924/924, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=924/924, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=252/252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3000/3000, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3000/3000, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=36[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=36[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1596/1596, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1596/1596, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1548/1548, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1548/1548, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=36[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=36[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1176/1176, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1176/1176, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2712/2712, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=2712/2712, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3072/3072, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3072/3072, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3360/3360, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3360/3360, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=36[0m
+[32maxInfo: MeshBake.c -line:415 lod generation skipped: too few triangles=36[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=828/828, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=828/828, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=196 density=25.433834[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=588/588, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=196 density=25.433834[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=588/588, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=308 density=47.164536[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=924/924, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=308 density=47.164536[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=924/924, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1770/1824, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1770/1824, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=6252/6252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=6252/6252, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=176 density=57.489868[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=528/528, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=176 density=57.489868[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=528/528, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=208 density=63.260334[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=624/624, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=208 density=63.260334[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=624/624, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=492/492, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=492/492, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1191/1191, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1191/1191, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=216 density=37.479198[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=648/648, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:438 lod generation: low density mesh, lossless only triangles=216 density=37.479198[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=648/648, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1443/1443, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1443/1443, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=780/780, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=780/780, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3060/3060, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=3060/3060, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=408/408, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=408/408, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1071/1218, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:481 static lod skipped: lod=1 indices=1071/1218, reusing previous lod[0m
+[32maxInfo: MeshBake.c -line:1051 mesh bake complete: vertices=268195 indices=523512[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 2 images[0m
+[32maxInfo: BVH.c -line:298 bvh built: tris=147301 nodes=172973 0.14s[0m
+[32maxInfo: SceneBundleCache.c -line:208 bvh creation success[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 2 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 2 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=6 shared=0 materials=2 descriptors=16 watermark=4 0.39s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=0 materials=1 descriptors=19 watermark=5 0.17s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=0 materials=2 descriptors=22 watermark=7 0.05s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=2 shared=0 materials=3 descriptors=24 watermark=10 0.18s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=5 shared=2 materials=3 descriptors=27 watermark=13 0.19s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=3 materials=3 descriptors=27 watermark=16 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=5 shared=5 materials=3 descriptors=27 watermark=19 0.00s[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=7 shared=6 materials=4 descriptors=28 watermark=23 0.01s[0m
+WARNING: [33mAnimation.c -line:351 left shoulder node null[0m
+WARNING: [33mAnimation.c -line:352 right shoulder node null[0m
+WARNING: [33mAnimation.c -line:353 left foot node null[0m
+WARNING: [33mAnimation.c -line:354 right foot node null[0m
+[32maxInfo: Animation.c -line:396 num animation: 74[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 1 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=4 shared=0 materials=1 descriptors=31 watermark=24 0.18s[0m
+[32maxInfo: CreatureView.c -line:370 creature model Assets/Meshes/Animals/Deer_Stag.gltf bind pose height 186.487, entity scale 0.01873[0m
+WARNING: [33mAnimation.c -line:351 left shoulder node null[0m
+WARNING: [33mAnimation.c -line:352 right shoulder node null[0m
+WARNING: [33mAnimation.c -line:353 left foot node null[0m
+WARNING: [33mAnimation.c -line:354 right foot node null[0m
+[32maxInfo: Animation.c -line:396 num animation: 77[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 2 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=2 shared=0 materials=2 descriptors=33 watermark=26 0.11s[0m
+[32maxInfo: CreatureView.c -line:370 creature model Assets/Meshes/Animals/Boar.gltf bind pose height 91.722, entity scale 0.02009[0m
+[32maxInfo: Animation.c -line:396 num animation: 95[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 0 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=3 shared=3 materials=1 descriptors=33 watermark=27 0.00s[0m
+[32maxInfo: TextureSystem.c -line:667 texture class 0 pages grown to 2 layers[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 0 packed 4 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 1 packed 4 images[0m
+[32maxInfo: TextureSystem.c -line:1193 texture class 2 packed 4 images[0m
+[32maxInfo: TextureSystem.c -line:1242 texture bundle appended images=16 shared=4 materials=10 descriptors=45 watermark=37 0.56s[0m
+[32maxInfo: MarchingTerrain.c -line:918 marching terrain chunks reset[0m
+[32maxInfo: Save.c -line:451 save applied on the main thread: edits and clear 0.6 ms, world restart 8.9 ms, modules and buildings 1.1 ms[0m
+WARNING: [33mWorldMap.c -line:314 the map file does not fit the save[0m
+[32maxInfo: Save.c -line:566 world ready for the character after 0.32 s (collider)[0m
+[32maxInfo: Placeables.c -line:346 too far to place[0m
+[32maxInfo: Placeables.c -line:346 too far to place[0m
+[32maxInfo: Placeables.c -line:346 too far to place[0m
+[32maxInfo: Placeables.c -line:346 too far to place[0m
+[32maxInfo: AudioSteam.c -line:722 audio geometry scene rebuilt, 1328 instances in 37.09 ms[0m
+[32maxInfo: AudioSteam.c -line:722 audio geometry scene rebuilt, 888 instances in 37.98 ms[0m
+[32maxInfo: AudioSteam.c -line:722 audio geometry scene rebuilt, 1124 instances in 35.04 ms[0m
+AUDIO: closing playback device 'Speakers (7- TOPPING USB DAC)'
+[32maxInfo: MarchingTerrain.c -line:918 marching terrain chunks reset[0m
+Leaked thread (00000298D9202E00)
+Leaked thread (00000298D9200700)
+Leaked thread (00000298D91FFA00)
+Leaked thread (00000298D9201400)
+Leaked thread (00000298D9202100)
+Leaked thread (00000298D9A6DC00)
+Leaked thread (00000298D9A6B500)
+Leaked thread (00000298CB4E7C10)
+Leaked thread (00000298D9203210)
+Leaked thread (00000298D9202510)
+Leaked thread (00000298D9201810)
+Leaked thread (00000298D9200B10)
+Leaked thread (00000298D91FFE10)
+Leaked thread (00000298D9A6AC10)
+Leaked thread (00000298D9A6D310)
+Leaked thread (00000298D9202920)
+Leaked thread (00000298D9201C20)
+Leaked thread (00000298D9200220)
+Leaked thread (00000298D91FF520)
+Leaked thread (00000298D9200F20)
+Leaked thread (00000298D9A6D720)
+Leaked thread (00000298D9A6B020)
+Leaked thread (00000298D9202D30)
+Leaked thread (00000298D9202030)
+Leaked thread (00000298D9200630)
+Leaked thread (00000298D91FF930)
+Leaked thread (00000298D9A6DB30)
+Leaked thread (00000298D9A6CE30)
+Leaked thread (00000298D9203140)
+Leaked thread (00000298D91FFD40)
+Leaked thread (00000298D9200A40)
+Leaked thread (00000298D9202440)
+Leaked thread (00000298D9A6D240)
+Leaked thread (00000298D9A6B840)
+Leaked thread (00000298D9A6C540)
+Leaked thread (00000298D9200150)
+Leaked thread (00000298D9201B50)
+Leaked thread (00000298D9202850)
+Leaked thread (00000298D9200E50)
+Leaked thread (00000298D9A6D650)
+Leaked thread (00000298D9A6AF50)
+Leaked thread (00000298D9202C60)
+Leaked thread (00000298D9201F60)
+Leaked thread (00000298D91FF860)
+Leaked thread (00000298D9200560)
+Leaked thread (00000298D9201260)
+Leaked thread (00000298D9203070)
+Leaked thread (00000298D9201670)
+Leaked thread (00000298D9202370)
+Leaked thread (00000298D9200970)
+Leaked thread (00000298D91FFC70)
+Leaked thread (00000298D9A6AA70)
+Leaked thread (00000298D9200080)
+Leaked thread (00000298D9200D80)
+Leaked thread (00000298D9201A80)
+Leaked thread (00000298D9202780)
+Leaked thread (00000298D9A6D580)
+Leaked thread (00000298D9A6C880)
+Leaked thread (00000298D9A6BB80)
+Leaked thread (00000298D9A6AE80)
+Leaked thread (00000298D9202B90)
+Leaked thread (00000298D91FF790)
+Leaked thread (00000298D9200490)
+Leaked thread (00000298D9201E90)
+Leaked thread (00000298D9201190)
+Leaked thread (00000298CB4E79A0)
+Leaked thread (00000298D9202FA0)
+Leaked thread (00000298D92008A0)
+Leaked thread (00000298D92022A0)
+Leaked thread (00000298D92015A0)
+Leaked thread (00000298D91FFBA0)
+Leaked thread (00000298D9A6C3A0)
+Leaked thread (00000298D9A6A9A0)
+Leaked thread (00000298D92033B0)
+Leaked thread (00000298D91FFFB0)
+Leaked thread (00000298D92026B0)
+Leaked thread (00000298D92019B0)
+Leaked thread (00000298D9200CB0)
+Leaked thread (00000298D9A6D4B0)
+Leaked thread (00000298D9A6C7B0)
+Leaked thread (00000298D9A6BAB0)
+Leaked thread (00000298D9202AC0)
+Leaked thread (00000298D9201DC0)
+Leaked thread (00000298D91FF6C0)
+Leaked thread (00000298D92003C0)
+Leaked thread (00000298D92010C0)
+Leaked thread (00000298D9A6BEC0)
+Leaked thread (00000298D9202ED0)
+Leaked thread (00000298D92007D0)
+Leaked thread (00000298D92014D0)
+Leaked thread (00000298D92021D0)
+Leaked thread (00000298D91FFAD0)
+Leaked thread (00000298D9A6CFD0)
+Leaked thread (00000298D9A6A8D0)
+Leaked thread (00000298D92032E0)
+Leaked thread (00000298D91FFEE0)
+Leaked thread (00000298D9200BE0)
+Leaked thread (00000298D92018E0)
+Leaked thread (00000298D92025E0)
+Leaked thread (00000298D9A6D3E0)
+Leaked thread (00000298D92029F0)
+Leaked thread (00000298D91FF5F0)
+Leaked thread (00000298D92002F0)
+Leaked thread (00000298D9200FF0)
+Leaked thread (00000298D9201CF0)
+Leaked thread (00000298D9A6CAF0)

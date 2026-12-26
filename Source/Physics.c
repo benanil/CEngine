@@ -65,11 +65,13 @@ void Physics_SetGeometryListener(PhysicsGeometryFn fn, void* user)
     gGeometryUser = user;
 }
 
-static void PhysicsEmitMeshFreed(const b3MeshData* mesh)
+// physics is done with the mesh. a listener takes it over, its threads may still be reading it
+static void PhysicsReleaseMesh(b3MeshData* mesh)
 {
-    if (!gGeometryFn || !mesh) return;
+    if (!mesh) return;
+    if (!gGeometryFn) { b3DestroyMesh(mesh); return; }
     PhysicsGeometry geometry = { .mesh = mesh };
-    gGeometryFn(PhysicsGeometry_MeshFreed, &geometry, gGeometryUser);
+    gGeometryFn(PhysicsGeometry_MeshReleased, &geometry, gGeometryUser);
 }
 
 static void PhysicsEmitRemove(b3BodyId body)
@@ -225,13 +227,18 @@ static void PhysicsLogFn(const char* txt) {
     AX_LOG("%s", txt);
 }
 
+void Physics_InitHooks(void)
+{
+    b3SetAllocator(PhysicsAllocFn, PhysicsFreeFn);
+    b3SetAssertFcn(PhysicsAssertFn);
+    b3SetLogFcn(PhysicsLogFn);
+}
+
 void Physics_Init(void)
 {
     if (B3_IS_NON_NULL(gPhysicsWorld)) return;
 
-    b3SetAllocator(PhysicsAllocFn, PhysicsFreeFn);
-    b3SetAssertFcn(PhysicsAssertFn);
-    b3SetLogFcn(PhysicsLogFn);
+    Physics_InitHooks();
     b3Version version = b3GetVersion();
     AX_LOG("Box3D version %d.%d.%d\n", version.major, version.minor, version.revision);
     Physics_Settings_Load();
@@ -383,8 +390,7 @@ static void PhysicsDestroyMeshStorage(Scene* scene)
     for (u32 i = 0; i < scene->surfaceSet.maxGroups; i++)
     {
         if (!PTR_VALID(scene->physics.meshes[i])) continue;
-        PhysicsEmitMeshFreed(scene->physics.meshes[i]);
-        b3DestroyMesh(scene->physics.meshes[i]);
+        PhysicsReleaseMesh(scene->physics.meshes[i]);
         scene->physics.meshes[i] = NULL;
     }
 }
@@ -633,8 +639,7 @@ void Physics_DestroyTerrainChunk(u64* inOutBody, struct b3MeshData** inOutMesh)
     *inOutBody = 0u;
     if (*inOutMesh)
     {
-        PhysicsEmitMeshFreed(*inOutMesh);
-        b3DestroyMesh(*inOutMesh);
+        PhysicsReleaseMesh(*inOutMesh);
         *inOutMesh = NULL;
     }
 }
@@ -691,8 +696,7 @@ bool Physics_SyncTerrainChunkMesh(u64* inOutBody, struct b3MeshData** inOutMesh,
     PhysicsEmitBody(PhysicsGeometry_Add, body); // replaces the old mesh instance before it is freed
     if (oldMesh)
     {
-        PhysicsEmitMeshFreed(oldMesh);
-        b3DestroyMesh(oldMesh);
+        PhysicsReleaseMesh(oldMesh);
     }
     return true;
 }
@@ -913,8 +917,7 @@ static void Physics_RemoveGroupMeshes(Scene* scene, u32 firstGroup, u32 groupCou
     for (u32 i = firstGroup; i < last; i++)
     {
         if (!meshes[i]) continue;
-        PhysicsEmitMeshFreed(meshes[i]);
-        b3DestroyMesh(meshes[i]);
+        PhysicsReleaseMesh(meshes[i]);
         meshes[i] = NULL;
     }
     if (afterRemoved >= set->maxGroups) return;

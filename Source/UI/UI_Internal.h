@@ -83,6 +83,7 @@ typedef struct UIContext_
     bool canResizeWindow;
     bool canMoveWindow;
     u64 active;
+    const char* textAllowed; // UITextAreaCustomData.allowed of the text area being built
     u64 keyboardFocus;
     u64 textDragFocus;
     u64 numericDragId; // shift+drag scrub owner for UITextAreaFlags_NumericDrag boxes

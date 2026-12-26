@@ -58,7 +58,7 @@ int main(int argc, char** argv)
     Run(1.5f, "wall moved", blocked, clear);
 
     Emit(PhysicsGeometry_Remove, 2, NULL, (float3){ 0 }, 0);
-    Emit(PhysicsGeometry_MeshFreed, 0, wall, (float3){ 0 }, 0);
+    Emit(PhysicsGeometry_MeshReleased, 0, wall, (float3){ 0 }, 0);
     Run(0.5f, "wall removed", blocked, clear);
 
     AudioSetSpatialMode(AudioSpatialMode_Builtin);

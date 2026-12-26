@@ -1,6 +1,5 @@
 // scene hierarchy and texture system inspector windows
 #include "../EditorInternal.h"
-#include "Include/ImageBake.h"
 #include "Include/UIWindow.h"
 #include "Include/Platform.h"
 #include "Include/Random.h"
@@ -30,6 +29,7 @@ typedef struct EditorSceneFile_
 
 // hierarchy selection, bundle row when node is -1, nothing when bundle is INVALID_BUNDLE
 static bool sceneInfoOpen       = true;
+static bool sceneSettingsOpen;
 
 SceneObjectSelection sceneObjectSelection;
 u32 sceneSelectedEntity = INVALID_ENTITY;
@@ -278,6 +278,49 @@ void SceneAddPrimitive(void* data)
     Scene_Spawn(scene, bundle, VecZero(), QIdentity(), VecOne(), EntityFlags_ColliderEnabled);
 }
 
+// saved with the scene, the graphics window holds the player's quality settings
+static void SceneSettingsUI(Scene* scene)
+{
+    RenderSettings* settings = &g_RenderSettings;
+    sceneSettingsOpen ^= UICollapsingHeader(CLAY_ID("SceneSettingsHeader"), CLAY_STRING("Scene Settings"), sceneSettingsOpen);
+    if (!sceneSettingsOpen) return;
+
+    UISliderFloatValue("Sun yaw"  , &settings->sunYaw  , -180.0f, 180.0f, 1);
+    UISliderFloatValue("Sun pitch", &settings->sunPitch, -10.0f, 89.0f, 1);
+    UICheckbox("Time of day", &settings->enableTimeOfDay);
+    if (settings->enableTimeOfDay)
+    {
+        UISliderFloatValue("Hour", &settings->timeOfDay, 0.0f, 24.0f, 2);
+        UISliderFloatValue("Day length (s)", &settings->dayLengthSeconds, 0.0f, 1200.0f, 0);
+    }
+    UISliderFloatValue("Ambient boost", &scene->ambientBoost, 0.0f, 8.0f, 2);
+    UISliderFloatValue("Sky diffuse" , &settings->skyDiffuseIntensity , 0.0f, 2.0f, 2);
+    UISliderFloatValue("Sky specular", &settings->skySpecularIntensity, 0.0f, 2.0f, 2);
+    UICheckbox("Night ambient", &settings->enableNightAmbient);
+    UISliderFloatValue("Night ambient intensity", &settings->nightAmbientIntensity, 0.0f, 0.5f, 3);
+    UISliderFloatValue("Exposure", &settings->exposure, 0.10f, 4.00f, 2);
+    UISliderFloatValue("God rays", &settings->godRayIntensity, 0.00f, 8.00f, 2);
+    UISliderFloatValue("Wind", &settings->windStrength, 0.0f, 1.0f, 2);
+    UICheckbox("Weather cycle", &settings->enableWeather);
+    if (settings->enableWeather)
+        UISliderFloatValue("State length (s)", &settings->weatherSeconds, 10.0f, 600.0f, 0);
+    UISliderFloatValue("Cloud coverage", &settings->cloudCoverage, 0.0f, 1.0f, 2);
+    UISliderFloatValue("Fogginess"     , &settings->fogginess    , 0.0f, 1.0f, 2);
+    UIColorEdit3("Fog color", settings->fogColor);
+    UISliderFloatValue("Fog density"    , &settings->fogDensity   , 0.00f,  1.00f, 2);
+    UISliderFloatValue("Fog base height", &settings->fogHeight    , -50.0f, 50.00f, 1);
+    UISliderFloatValue("Fog falloff"    , &settings->fogFalloff   , 0.001f, 0.50f, 3);
+    UISliderFloatValue("Fog sun scatter", &settings->fogSunScatter, 0.00f,  1.00f, 2);
+    UISliderFloatValue("Fog anisotropy" , &settings->volumetricAnisotropy, 0.00f, 0.95f, 2);
+    UISliderFloatValue("Sun shafts"     , &settings->volumetricSunScale  , 0.00f, 4.00f, 2);
+    UISliderFloatValue("Light scatter"  , &settings->volumetricLightScale, 0.00f, 8.00f, 2);
+    UISliderFloatValue("Noise amount"   , &settings->volumetricNoiseAmount, 0.00f, 1.00f, 2);
+    UISliderFloatValue("Noise size"     , &settings->volumetricNoiseSize  , 0.50f, 50.0f, 1);
+    UISliderFloatValue("Noise speed"    , &settings->volumetricNoiseSpeed , 0.00f, 10.0f, 1);
+    if (UIButton("Reset scene settings", (Clay_Dimensions){ 190.0f, 26.0f }, false))
+        SceneSettings_Reset(scene);
+}
+
 void DrawSceneWindow(bool* open)
 {
     Clay_ElementId windowID = (Clay_ElementId) { .id = StringToHash("SceneWindow", 5381u) };
@@ -346,24 +389,6 @@ void DrawSceneWindow(bool* open)
             UIPopFloat(UIFloat_TextScale);
         }
 
-        SceneAsyncRequest* asyncRequest = GetSceneManager()->asyncRequest;
-        if (asyncRequest)
-        {
-            const char* asyncText = "Spawning bundle...";
-            if (asyncRequest->op == SceneAsyncOp_OpenScene) asyncText = "Opening scene...";
-            else if (asyncRequest->op == SceneAsyncOp_ImportMesh) asyncText = "Importing mesh...";
-            CLAY_TEXT(UIStr(asyncText), CLAY_TEXT_CONFIG({
-                .fontSize = 13,
-                .textColor = UIGetClayColor(UIColor_SubText)
-            }));
-        }
-
-        u32 bakeDone, bakeTotal;
-        if (ImageBake_Progress(false, &bakeDone, &bakeTotal))
-            UIProgressBar("Compressing textures", (f32)bakeDone / (f32)bakeTotal);
-        if (ImageBake_Progress(true, &bakeDone, &bakeTotal))
-            UIProgressBar("Mobile textures (background)", (f32)bakeDone / (f32)bakeTotal);
-
         CLAY(CLAY_ID("SceneFilesPanel"), UIScrollPanelDeclaration(140.0f, 2u)) {
             SceneFilesUI();
         }
@@ -403,11 +428,14 @@ void DrawSceneWindow(bool* open)
         }
         UIDivider(CLAY_ID("SceneWindowDivider"));
         
+        SceneSettingsUI(scene);
+        UIDivider(CLAY_ID("SceneSettingsDivider"));
         SceneLightsUI(scene);
         SceneProbesUI(scene);
         UIDivider(CLAY_ID("SceneWindowDivider2"));
         
         SceneInspectorUI(scene);
+        SceneMaterialUI(scene);
         UIDivider(CLAY_ID("SceneWindowDivider3"));
         
         SceneTreeUI(scene, windowID);

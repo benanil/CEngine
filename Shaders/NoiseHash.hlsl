@@ -33,9 +33,7 @@ float Noise(float2 uv)
     return lerp(lerp(lb, rb, f.x), lerp(lt, rt, f.x), f.y);
 }
 
-#if defined(IS_MOBILE) || defined(IS_WEB)
-    #define perlin2D(uv, seed)  (Noise((uv)) * 2.0 - 1.0f)
-#else
+// the integer hashes of Math/Perlin.h, for noise that has to match the CPU
 uint hashKey(uint c)
 {
     uint k = c * 0x27d4eb2fu;
@@ -60,6 +58,9 @@ uint hashFinish(uint h, uint ky)
     return h ^ (h >> 16);
 }
 
+#if defined(IS_MOBILE) || defined(IS_WEB)
+    #define perlin2D(uv, seed)  (Noise((uv)) * 2.0 - 1.0f)
+#else
 float gradSigned2D(uint h, float2 d)
 {
     float sx = (h & 1u) == 0u ? d.x : -d.x;

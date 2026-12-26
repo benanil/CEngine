@@ -14,17 +14,22 @@
 #define T_MAX_GRASS      (1u << 21)
 #define T_GRASS_MAX_SLOTS (T_MAX_GRASS / GRASS_PER_CHUNK)
 #define T_GRASS_MAX_DRAWS 4096u
-#define T_GRASS_DRY_BIT   (1u << 31) // of positionZChunkIndex, above the slot index. equal to the one in Grass.hlsl
+#define T_GRASS_DRY_BIT   (1u << 31) // of GrassInstance.xzSlope
+#define T_GRASS_RANK_SHIFT 19u       // of GrassInstance.ySlopeRankSlot, 3 bits
+#define T_GRASS_SLOT_SHIFT 22u       // 10 bits
 #ifdef IS_MOBILE
-#define T_GRASS_NEAR_DISTANCE   22.0f  // all blades, phones are vertex and fill bound on the blades
-#define T_GRASS_MID_DISTANCE    40.0f  // half of the blades, a quarter past this
+#define T_GRASS_NEAR_DISTANCE   22.0f  // all tufts and blades, phones are vertex and fill bound on the blades
+#define T_GRASS_MID_DISTANCE    40.0f  // half of the tufts with GRASS_BLADES_MID blades, a quarter with GRASS_BLADES_FAR past this
 #else
-#define T_GRASS_NEAR_DISTANCE   40.0f  // all blades
-#define T_GRASS_MID_DISTANCE    80.0f  // half of the blades, a quarter past this
+#define T_GRASS_NEAR_DISTANCE   40.0f  // all tufts and blades
+#define T_GRASS_MID_DISTANCE    80.0f  // half of the tufts with GRASS_BLADES_MID blades, a quarter with GRASS_BLADES_FAR past this
 #endif
+#define GRASS_BLADE_INDICES   (GRASS_BLADE_TRIANGLES * 3u)
+#define GRASS_NEAR_INDICES    (GRASS_BLADES_NEAR * GRASS_BLADE_INDICES) // the mid lod draws a prefix of them
+#define GRASS_FAR_INDICES     (GRASS_BLADES_FAR * 3u) // one triangle a blade, stored after the near ones
 #define T_GRASS_KEEP_MARGIN     15.0f  // hysteresis, slots are freed past view distance + this
 #define T_GRASS_MAX_JOBS        4u     // also the most chunk uploads a frame can hold
-// one staged chunk: its blades followed by its TerrainGrassChunkInfo
+// one staged chunk: its tufts followed by its TerrainGrassChunkInfo
 #define T_GRASS_STAGE_STRIDE    (GRASS_PER_CHUNK * sizeof(GrassInstance) + sizeof(TerrainGrassChunkInfo))
 
 // chunk grid: 16^3 cells, 17^3 cell corners, one extra sample on every side for
@@ -106,12 +111,16 @@
 // array stores them unchanged (1 byte/sample) and decodes to meters on read
 #define T_DENSITY_DECODE_SCALE (-(TERRAIN_SDF_CLAMP) / 127.0f)
 
-#define T_LAYER_COUNT 8u
+#define T_LAYER_COUNT 12u
 #define T_GRASS_LAYER 0u
+#define T_DIRT_LAYER  1u      // brown mud and leaves, grows dry blades
 #define T_DESERT_SAND_LAYER 4u
 #define T_DESERT_ROCK_LAYER 5u
 #define T_MOUNTAIN_ROCK_LAYER 6u
 #define T_MOUNTAIN_GROUND_LAYER 7u
+#define T_ORE_LAYER   8u      // coal, copper, tin, iron, in RockOre order (Scripts/GenerateOreTextures.py)
+// a vertex's materials: layer a 4 bits, ore of the deposit 4, layer b 4, ore amount 4, weight of a 8, desert 4, mountain 4
+#define T_LAYER_MASK  0x0Fu
 
 // biomes are cells of a jittered grid (cellular noise), one biome each, and every cell has its own terrain
 // frequency and height. the borders are bent with noise and BLEND meters around them mix the neighbours
@@ -135,14 +144,13 @@ typedef struct TDBiome_
 
 #define T_FOLIAGE_MAX_PER_CHUNK 256u
 
-// one camera-facing grass blade, 8 bytes, fed to the grass draw as an instance-rate
-// vertex attribute. positions are chunk-relative meters so a 16 m lod0 chunk keeps full
-// fp16 precision; the shader adds chunks[chunkIndex].origin. per-blade scale/phase is
-// derived procedurally from the world position, so no random needs storing.
+// one tuft of grass blades, 8 bytes, fed to the grass draw as an instance-rate vertex attribute.
+// positions are chunk-relative, 12 bits over the 16 m chunk (4 mm); the shader adds chunks[slot].origin.
+// blade directions, sizes and phases are hashed from the position, so no random needs storing.
 typedef struct GrassInstance_
 {
-	u32 positionXY;         // fp16 x | fp16 y  (chunk-relative)
-	u32 positionZChunkIndex; // fp16 z (low 16) | u16 terrain chunk slot index (high 16)
+    u32 xzSlope;        // x 12 bits | z 12 | ground rise along x 7 | dry 1
+    u32 ySlopeRankSlot; // y 12 bits | ground rise along z 7 | rank in the chunk in eighths 3 | terrain chunk slot 10
 } GrassInstance;
 
 typedef struct TerrainGrassChunk_
@@ -162,14 +170,14 @@ typedef struct TerrainFoliageState_
     SDL_GPUBuffer* grassBuffer;
     SDL_GPUBuffer* chunkBuffer;
     SDL_GPUBuffer* indirectBuffer;
-    Texture grassLayers;
+    SDL_GPUBuffer* indexBuffer; // the triangles of one tuft, see TerrainGrassCreateIndices
     SDL_GPUTransferBuffer* transfer; // T_GRASS_MAX_JOBS staged chunks, then the draw commands
     u8* mapped;                      // non null while chunks are staged
     u16 stagedSlots[T_GRASS_MAX_JOBS];
     u16 stagedCounts[T_GRASS_MAX_JOBS];
     u32 numStaged;
     FrustumPlanes frustum;
-    SDL_GPUIndirectDrawCommand draws[T_GRASS_MAX_DRAWS];
+    SDL_GPUIndexedIndirectDrawCommand draws[T_GRASS_MAX_DRAWS];
     u16 freeSlots[T_GRASS_MAX_SLOTS];
     u32 drawCount;
     u32 freeCount;
@@ -341,6 +349,9 @@ void Foliage_DestroyChunkFoliage(tChunk* chunk);
 // per-frame: integrates the finished batch of worker jobs and schedules the next one for stale
 // resident chunks. never waits, foliage shows up a few frames after its chunk. called once from tUpdate
 void Foliage_Update(void);
+// around a terrain edit: standing objects and their colliders move with the ground
+void Foliage_SnapBegin(float3 center, f32 radius);
+void Foliage_SnapEnd(void);
 // false while the types are still streaming in, grass does not wait for foliage then
 bool Foliage_IsReady(void);
 // footprints of the foliage standing on or reaching into a chunk, for its grass job. main thread only
@@ -391,8 +402,11 @@ typedef struct tDensityGenerator_
 extern const char* const tAlbedoPaths[T_LAYER_COUNT];
 extern const char* const tNormalPaths[T_LAYER_COUNT];
 extern const char* const tMetallicRoughnessPaths[T_LAYER_COUNT];
+extern const char* const tHeightPaths[T_LAYER_COUNT]; // "" for a layer without one
 
 // tChunkPositionKey packs the position into bits 3..63
+void TerrainMap_Destroy(void); // TerrainMap.c
+
 purefn u64 tChunkKey(int3 position)
 {
 	return ((u64)((u32)(position.x + 0x100000) & 0x1FFFFFu) << 40)
@@ -422,6 +436,8 @@ void TD_GetYRange(f32* outMin, f32* outMax);
 
 // analytic column surface height (heightfield term, before the 3D carve)
 v128f TD_HeightV(v128f x, v128f z);
+// meters the temperate rock line is moved at x, z. pure and thread safe
+v128f TD_RockLineV(v128f x, v128f z);
 // biome weights at x, z. pure and thread safe
 TDBiome TD_BiomeV(v128f x, v128f z);
 // island falloff mask 0..1: 0 on the island proper, ramping to 1 out on the open sea
@@ -431,6 +447,9 @@ f32   TD_SampleDensity(const s8* density, float3 localPos);
 bool  TD_ColumnSurface(const s8* density, f32 x, f32 z, f32* outY, float3* outNormal);
 // signed field at a world point, sculpt edits included: > 0 air, < 0 solid, 0 = surface.
 f32  TD_At(f32 x, f32 y, f32 z);
+// highest ground at or below startY in the column at x, z, where the mesh of the field has it: bilinear over the 1m
+// lattice, sculpt edits included, chunks need not be built. looks depth meters down, false when startY is buried
+bool TD_GroundHeight(f32 x, f32 z, f32 startY, f32 depth, f32* outY);
 
 struct TerrainGenParams_;
 void TD_SetParams(const struct TerrainGenParams_* params);
@@ -494,6 +513,9 @@ bool TerrainEdit_Deserialize(const void* data, u64 size);
 u32  Terrain_BuildChunkGrass(int3 chunkMin, const s8* density, const GrassClear* foliage, u32 numFoliage,
                              GrassInstance* out, float3* outMin, float3* outMax);
 bool TerrainGrass_Init(TerrainGrassState* tf);
+// the grass draw with the caller's blade, chunk origin and indirect buffers (world map tiles)
+void TerrainGrass_DrawBuffers(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUBuffer* blades,
+                              SDL_GPUBuffer* chunks, SDL_GPUBuffer* draws, u32 drawCount);
 void TerrainGrass_BeginFrame(TerrainGrassState* tf, const FrustumPlanes* frustum);
 bool TerrainGrass_UploadChunk(TerrainGrassState* tf, TerrainGrassChunk* chunk, const GrassInstance* src);
 void TerrainGrass_FreeChunk(TerrainGrassState* tf, TerrainGrassChunk* chunk);

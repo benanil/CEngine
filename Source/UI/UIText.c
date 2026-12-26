@@ -4,6 +4,7 @@
 #include "Include/Platform.h"
 #include "Include/Memory.h"
 #include "Include/UIRenderer.h"
+#include "Include/Random.h"
 #include "UI_Internal.h"
 
 typedef struct UITextCommand_
@@ -197,6 +198,7 @@ static bool UIInsertBytesAtCaret(char* buffer, u32 capacity, const char* text, u
         u32 copy = (u32)(step > 0 ? step : 1);
         i += copy;
         if (!multiline && (c == '\r' || c == '\n')) continue;
+        if (g_UI.textAllowed && ((u8)c >= 0x80u || !SDL_strchr(g_UI.textAllowed, c))) continue;
         if (len + copy >= capacity) break;
 
         SDL_memmove(buffer + caretByte + copy, buffer + caretByte, (size_t)(len - caretByte + 1u));
@@ -407,6 +409,7 @@ static bool UITextEditBehavior(u64 id, char* buffer, u32 capacity, bool multilin
                     len = UIStringLength(buffer, capacity);
                     codepoints = StringCodepointCount(buffer, len);
                 }
+                else UITextBlur(); // a single line is done with return
                 break;
             default:
                 break;
@@ -604,22 +607,49 @@ static void UISetKeyboardFocus(u64 id)
     else SDL_StopTextInput(g_SDLWindow);
 }
 
+static u64 UITextBufferID(const char* buffer)
+{
+    return MurmurHash((u64)(uintptr_t)buffer);
+}
+
+bool UITextFocused(const char* buffer)
+{
+    return g_UI.keyboardFocus && (!buffer || g_UI.keyboardFocus == UITextBufferID(buffer));
+}
+
+void UITextFocus(const char* buffer)
+{
+    if (!buffer || UITextFocused(buffer)) return;
+    UISetKeyboardFocus(UITextBufferID(buffer));
+    UISetCaret(StringCodepointCount(buffer, (u32)StringLength(buffer)), false);
+}
+
+void UITextBlur(void)
+{
+    UISetKeyboardFocus(0u);
+}
+
 bool UITextAreaFlags(const char* label, float2 pos, char* buffer, u32 capacity, float2 size, u32 flags, f32* outDragDelta)
 {
     f32 labelFontSize = 32.0f * UIGetFloat(UIFloat_TextScale) * g_UI.uiScale;
     if (label) SlugAppendText2D(NULL, label, pos, labelFontSize, UIGetColor(UIColor_Text));
     float2 labelSize = SlugCalcTextSize(SlugGetDemoFont(), label, labelFontSize);
     float2 boxPos = label ? (float2){ pos.x, pos.y + labelSize.y + 8.0f } : pos;
-    u64 id = UIAutoID(buffer);
+    u64 id = (flags & UITextAreaFlags_StableID) ? UITextBufferID(buffer) : UIAutoID(buffer);
     bool hovered = RectPointIntersect(boxPos, size, g_UI.mouse) != 0u;
     bool focused = g_UI.keyboardFocus == id;
 
-    UIPushRoundedRect(boxPos, size, 6.0f, UIGetColor(UIColor_TextBoxBG));
-    UIPushBorder(UIGetFloat(UIFloat_BorderWidth), focused ? UIGetColor(UIColor_SelectedBorder) : UIGetColor(UIColor_Border));
-    UIPushFloat(UIFloat_TextScale, 0.5f);
+    if (!(flags & UITextAreaFlags_NoFrame))
+    {
+        UIPushRoundedRect(boxPos, size, 6.0f, UIGetColor(UIColor_TextBoxBG));
+        UIPushBorder(UIGetFloat(UIFloat_BorderWidth), focused ? UIGetColor(UIColor_SelectedBorder) : UIGetColor(UIColor_Border));
+    }
+    if (!(flags & UITextAreaFlags_NoFrame)) UIPushFloat(UIFloat_TextScale, 0.5f); // NoFrame: the caller's scale
+    else UIPushFloat(UIFloat_TextScale, UIGetFloat(UIFloat_TextScale));
 
     float2 textPos = { boxPos.x + 10.0f, boxPos.y + 8.0f };
     float2 textSize = SlugCalcTextSize(NULL, buffer, 32.0f * UIGetFloat(UIFloat_TextScale));
+    if (buffer && !buffer[0]) textSize.y = SlugCalcTextSize(NULL, "A", 32.0f * UIGetFloat(UIFloat_TextScale)).y; // caret of an empty line
     if (flags & UITextAreaFlags_CenterX)
         textPos.x = boxPos.x + (size.x * 0.5f - (textSize.x * 0.5f));
 
@@ -647,6 +677,8 @@ bool UITextAreaFlags(const char* label, float2 pos, char* buffer, u32 capacity, 
             }
             else
             {
+                // a tap on the focused line brings a dismissed phone keyboard back
+                if (focused && IsMobilePlatform()) { SDL_StopTextInput(g_SDLWindow); SDL_StartTextInput(g_SDLWindow); }
                 UISetKeyboardFocus(id);
                 UISetCaret(UITextLayoutHitTest(&layout, g_UI.mouse), shiftHeld);
                 g_UI.textDragFocus = id;

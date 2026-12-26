@@ -2,7 +2,7 @@ sounds 1
 # Sound events. one key per line, 'event' starts a new definition.
 # clips: .wav/.ogg/.mp3 are baked to .qoa (48khz) next to the source on first load or when the source changes.
 # keys (defaults):
-#   bus sfx                  master sfx music ambient voice ui
+#   bus sfx                  master sfx music ambient voice ui outdoor (nature, part of ambient, muffled inside)
 #   clip path                up to 8, a random one plays, never the same twice in a row
 #   volume 1
 #   pitch 1 1                random range
@@ -22,7 +22,9 @@ sounds 1
 
 event tool_swing
 bus sfx
-clip Assets/Audio/SwordSlash.wav
+clip Source/Game/Assets/Audio/tools/tool_swing_1.ogg
+clip Source/Game/Assets/Audio/tools/tool_swing_2.ogg
+clip Source/Game/Assets/Audio/tools/tool_swing_3.ogg
 volume 0.5
 pitch 0.9 1.15
 distance 1 25
@@ -56,11 +58,9 @@ maxInstances 3
 
 event rock_break_body
 bus sfx
-clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
-clip Assets/Audio/Kenney/impactSoft_heavy_001.ogg
-clip Assets/Audio/Kenney/impactSoft_heavy_002.ogg
-clip Assets/Audio/Kenney/impactSoft_heavy_003.ogg
-clip Assets/Audio/Kenney/impactSoft_heavy_004.ogg
+clip Source/Game/Assets/Audio/tools/rock_break_body_1.ogg
+clip Source/Game/Assets/Audio/tools/rock_break_body_2.ogg
+clip Source/Game/Assets/Audio/tools/rock_break_body_3.ogg
 volume 0.9
 pitch 0.5 0.65
 distance 3 100
@@ -69,14 +69,11 @@ maxInstances 3
 
 event rock_debris
 bus sfx
-clip Assets/Audio/Kenney/impactMining_000.ogg
-clip Assets/Audio/Kenney/impactMining_001.ogg
-clip Assets/Audio/Kenney/impactMining_002.ogg
-clip Assets/Audio/Kenney/impactMining_003.ogg
-clip Assets/Audio/Kenney/impactMining_004.ogg
-clip Assets/Audio/Kenney/footstep_concrete_000.ogg
-clip Assets/Audio/Kenney/footstep_concrete_001.ogg
-clip Assets/Audio/Kenney/footstep_concrete_002.ogg
+clip Source/Game/Assets/Audio/tools/rock_debris_1.ogg
+clip Source/Game/Assets/Audio/tools/rock_debris_2.ogg
+clip Source/Game/Assets/Audio/tools/rock_debris_3.ogg
+clip Source/Game/Assets/Audio/tools/rock_debris_4.ogg
+clip Source/Game/Assets/Audio/tools/rock_debris_5.ogg
 volume 0.45
 pitch 0.8 1.6
 distance 2 50
@@ -133,7 +130,8 @@ maxInstances 4
 
 event tree_snap
 bus sfx
-clip Assets/Audio/Kenney/impactWood_heavy_004.ogg
+clip Source/Game/Assets/Audio/tools/tree_snap_1.ogg
+clip Source/Game/Assets/Audio/tools/tree_snap_2.ogg
 volume 1
 pitch 0.6 0.75
 distance 3 90
@@ -164,9 +162,9 @@ maxInstances 3
 
 event leaves_rustle
 bus sfx
-clip Assets/Audio/Kenney/footstep_grass_000.ogg
-clip Assets/Audio/Kenney/footstep_grass_001.ogg
-clip Assets/Audio/Kenney/footstep_grass_002.ogg
+clip Source/Game/Assets/Audio/tools/leaves_rustle_1.ogg
+clip Source/Game/Assets/Audio/tools/leaves_rustle_2.ogg
+clip Source/Game/Assets/Audio/tools/leaves_rustle_3.ogg
 volume 0.8
 pitch 0.6 0.8
 distance 4 90
@@ -175,9 +173,9 @@ maxInstances 4
 
 event log_hit
 bus sfx
-clip Assets/Audio/Kenney/impactWood_heavy_000.ogg
-clip Assets/Audio/Kenney/impactWood_heavy_001.ogg
-clip Assets/Audio/Kenney/impactWood_heavy_003.ogg
+clip Source/Game/Assets/Audio/tools/log_hit_1.ogg
+clip Source/Game/Assets/Audio/tools/log_hit_2.ogg
+clip Source/Game/Assets/Audio/tools/log_hit_3.ogg
 volume 0.7
 pitch 0.6 0.8
 distance 3 70
@@ -188,7 +186,9 @@ maxInstances 4
 # placeholder until a real impactMetal / impactPlate recording replaces the clip
 event tool_clank
 bus sfx
-clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
+clip Source/Game/Assets/Audio/tools/tool_clank_1.ogg
+clip Source/Game/Assets/Audio/tools/tool_clank_2.ogg
+clip Source/Game/Assets/Audio/tools/tool_clank_3.ogg
 volume 0.75
 pitch 0.55 0.8
 distance 1 40
@@ -224,11 +224,11 @@ occlusion 0
 
 event footstep_concrete
 bus sfx
-clip Assets/Audio/Kenney/footstep_concrete_000.ogg
-clip Assets/Audio/Kenney/footstep_concrete_001.ogg
-clip Assets/Audio/Kenney/footstep_concrete_002.ogg
-clip Assets/Audio/Kenney/footstep_concrete_003.ogg
-clip Assets/Audio/Kenney/footstep_concrete_004.ogg
+clip Source/Game/Assets/Audio/footsteps/footstep_concrete_1.ogg
+clip Source/Game/Assets/Audio/footsteps/footstep_concrete_2.ogg
+clip Source/Game/Assets/Audio/footsteps/footstep_concrete_3.ogg
+clip Source/Game/Assets/Audio/footsteps/footstep_concrete_4.ogg
+clip Source/Game/Assets/Audio/footsteps/footstep_concrete_5.ogg
 volume 0.6
 pitch 0.92 1.08
 distance 1 25
@@ -249,14 +249,15 @@ fadeIn 0.5
 
 event creak
 bus sfx
-clip Assets/Audio/timber-tree-falling-1.wav
-clip Assets/Audio/TreeFall.mp3
+clip Source/Game/Assets/Audio/building/creak_1.ogg
+clip Source/Game/Assets/Audio/building/creak_2.ogg
 pitch 0.8 1.1
 distance 1 30
 
 event metal_pot
 bus sfx
-clip Assets/Audio/Kenney/metalPot1.ogg
+clip Source/Game/Assets/Audio/building/metal_pot_1.ogg
+clip Source/Game/Assets/Audio/building/metal_pot_2.ogg
 pitch 0.9 1.1
 distance 1 40
 
@@ -342,7 +343,9 @@ priority 255
 
 event ui_pick
 bus ui
-clip Assets/Audio/Kenney/cloth1.ogg
+clip Source/Game/Assets/Audio/ui/ui_pick_1.ogg
+clip Source/Game/Assets/Audio/ui/ui_pick_2.ogg
+clip Source/Game/Assets/Audio/ui/ui_pick_3.ogg
 volume 0.45
 pitch 1.15 1.3
 spatial 0
@@ -352,7 +355,9 @@ cooldown 0.04
 
 event ui_place
 bus ui
-clip Assets/Audio/Kenney/cloth2.ogg
+clip Source/Game/Assets/Audio/ui/ui_place_1.ogg
+clip Source/Game/Assets/Audio/ui/ui_place_2.ogg
+clip Source/Game/Assets/Audio/ui/ui_place_3.ogg
 volume 0.45
 pitch 0.9 1.0
 spatial 0
@@ -362,7 +367,8 @@ cooldown 0.04
 
 event ui_open
 bus ui
-clip Assets/Audio/Kenney/cloth3.ogg
+clip Source/Game/Assets/Audio/ui/ui_open_1.ogg
+clip Source/Game/Assets/Audio/ui/ui_open_2.ogg
 volume 0.4
 pitch 0.95 1.05
 spatial 0
@@ -383,7 +389,8 @@ cooldown 0.04
 
 event ui_repair
 bus ui
-clip Assets/Audio/Kenney/metalPot1.ogg
+clip Source/Game/Assets/Audio/ui/ui_repair_1.ogg
+clip Source/Game/Assets/Audio/ui/ui_repair_2.ogg
 volume 0.3
 pitch 1.3 1.45
 spatial 0
@@ -393,7 +400,8 @@ cooldown 0.04
 
 event ui_error
 bus ui
-clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
+clip Source/Game/Assets/Audio/ui/ui_error_1.ogg
+clip Source/Game/Assets/Audio/ui/ui_error_2.ogg
 volume 0.35
 pitch 1.5 1.6
 spatial 0
@@ -429,9 +437,9 @@ cooldown 0.04
 
 event craft_hands
 bus sfx
-clip Assets/Audio/Kenney/cloth1.ogg
-clip Assets/Audio/Kenney/cloth2.ogg
-clip Assets/Audio/Kenney/cloth3.ogg
+clip Source/Game/Assets/Audio/crafting/craft_hands_1.ogg
+clip Source/Game/Assets/Audio/crafting/craft_hands_2.ogg
+clip Source/Game/Assets/Audio/crafting/craft_hands_3.ogg
 volume 0.5
 pitch 0.95 1.1
 spatial 0
@@ -440,8 +448,9 @@ maxInstances 4
 
 event craft_hands_tap
 bus sfx
-clip Assets/Audio/Kenney/impactSoft_heavy_001.ogg
-clip Assets/Audio/Kenney/impactWood_heavy_003.ogg
+clip Source/Game/Assets/Audio/crafting/craft_hands_tap_1.ogg
+clip Source/Game/Assets/Audio/crafting/craft_hands_tap_2.ogg
+clip Source/Game/Assets/Audio/crafting/craft_hands_tap_3.ogg
 volume 0.3
 pitch 1.5 1.75
 spatial 0
@@ -663,12 +672,12 @@ clip Source/Game/Assets/Audio/footsteps/footstep_wood_4.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_wood_5.ogg
 
 event amb_night
-bus ambient
-volume 0.6
+bus outdoor
+volume 0.5
 distance 1 60
 loop 1
 spatial 0
-priority 60
+priority 200
 maxInstances 1
 fadeIn 1.5
 clip Source/Game/Assets/Audio/ambience/amb_night_1.ogg
@@ -711,7 +720,9 @@ clip Source/Game/Assets/Audio/creatures/zombie_attack_3.ogg
 # soft impacts at other pitches, the hit and the butchering are soft impacts and cloth
 event deer_alert
 bus sfx
-clip Source/Game/Assets/Audio/creatures/zombie_alert_1.ogg
+clip Source/Game/Assets/Audio/creatures/deer_alert_1.ogg
+clip Source/Game/Assets/Audio/creatures/deer_alert_2.ogg
+clip Source/Game/Assets/Audio/creatures/deer_alert_3.ogg
 volume 0.45
 pitch 1.7 1.9
 distance 3 70
@@ -721,9 +732,11 @@ cooldown 1.5
 
 event deer_flee_hoof
 bus sfx
-clip Assets/Audio/Kenney/footstep_grass_000.ogg
-clip Assets/Audio/Kenney/footstep_grass_001.ogg
-clip Assets/Audio/Kenney/footstep_grass_002.ogg
+clip Source/Game/Assets/Audio/footsteps/deer_flee_hoof_1.ogg
+clip Source/Game/Assets/Audio/footsteps/deer_flee_hoof_2.ogg
+clip Source/Game/Assets/Audio/footsteps/deer_flee_hoof_3.ogg
+clip Source/Game/Assets/Audio/footsteps/deer_flee_hoof_4.ogg
+clip Source/Game/Assets/Audio/footsteps/deer_flee_hoof_5.ogg
 volume 0.55
 pitch 0.7 0.9
 distance 2 45
@@ -733,7 +746,9 @@ cooldown 0.08
 
 event deer_hurt
 bus sfx
-clip Source/Game/Assets/Audio/creatures/zombie_alert_2.ogg
+clip Source/Game/Assets/Audio/creatures/deer_hurt_1.ogg
+clip Source/Game/Assets/Audio/creatures/deer_hurt_2.ogg
+clip Source/Game/Assets/Audio/creatures/deer_hurt_3.ogg
 volume 0.6
 pitch 1.5 1.7
 distance 3 60
@@ -742,7 +757,8 @@ maxInstances 2
 
 event deer_death
 bus sfx
-clip Source/Game/Assets/Audio/creatures/zombie_alert_3.ogg
+clip Source/Game/Assets/Audio/creatures/deer_death_1.ogg
+clip Source/Game/Assets/Audio/creatures/deer_death_2.ogg
 volume 0.65
 pitch 1.2 1.35
 distance 3 60
@@ -751,8 +767,10 @@ maxInstances 2
 
 event boar_grunt
 bus sfx
-clip Source/Game/Assets/Audio/creatures/zombie_idle_1.ogg
-clip Source/Game/Assets/Audio/creatures/zombie_idle_2.ogg
+clip Source/Game/Assets/Audio/creatures/boar_grunt_1.ogg
+clip Source/Game/Assets/Audio/creatures/boar_grunt_2.ogg
+clip Source/Game/Assets/Audio/creatures/boar_grunt_3.ogg
+clip Source/Game/Assets/Audio/creatures/boar_grunt_4.ogg
 volume 0.6
 pitch 0.6 0.75
 distance 3 55
@@ -762,7 +780,9 @@ cooldown 0.8
 
 event boar_charge
 bus sfx
-clip Source/Game/Assets/Audio/creatures/zombie_attack_1.ogg
+clip Source/Game/Assets/Audio/creatures/boar_charge_1.ogg
+clip Source/Game/Assets/Audio/creatures/boar_charge_2.ogg
+clip Source/Game/Assets/Audio/creatures/boar_charge_3.ogg
 volume 0.75
 pitch 0.55 0.65
 distance 3 70
@@ -771,7 +791,9 @@ maxInstances 2
 
 event boar_hurt
 bus sfx
-clip Source/Game/Assets/Audio/creatures/zombie_attack_2.ogg
+clip Source/Game/Assets/Audio/creatures/boar_hurt_1.ogg
+clip Source/Game/Assets/Audio/creatures/boar_hurt_2.ogg
+clip Source/Game/Assets/Audio/creatures/boar_hurt_3.ogg
 volume 0.7
 pitch 0.7 0.8
 distance 3 60
@@ -780,7 +802,8 @@ maxInstances 2
 
 event boar_death
 bus sfx
-clip Source/Game/Assets/Audio/creatures/zombie_attack_3.ogg
+clip Source/Game/Assets/Audio/creatures/boar_death_1.ogg
+clip Source/Game/Assets/Audio/creatures/boar_death_2.ogg
 volume 0.75
 pitch 0.5 0.6
 distance 3 60
@@ -789,7 +812,9 @@ maxInstances 2
 
 event zombie_hurt
 bus sfx
-clip Source/Game/Assets/Audio/creatures/zombie_alert_1.ogg
+clip Source/Game/Assets/Audio/creatures/zombie_hurt_1.ogg
+clip Source/Game/Assets/Audio/creatures/zombie_hurt_2.ogg
+clip Source/Game/Assets/Audio/creatures/zombie_hurt_3.ogg
 volume 0.7
 pitch 0.8 0.9
 distance 2 50
@@ -798,7 +823,9 @@ maxInstances 3
 
 event zombie_death
 bus sfx
-clip Source/Game/Assets/Audio/creatures/zombie_alert_3.ogg
+clip Source/Game/Assets/Audio/creatures/zombie_die_1.ogg
+clip Source/Game/Assets/Audio/creatures/zombie_die_2.ogg
+clip Source/Game/Assets/Audio/creatures/zombie_die_3.ogg
 volume 0.8
 pitch 0.7 0.8
 distance 2 55
@@ -807,9 +834,10 @@ maxInstances 2
 
 event creature_hit
 bus sfx
-clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
-clip Assets/Audio/Kenney/impactSoft_heavy_001.ogg
-clip Assets/Audio/Kenney/impactSoft_heavy_002.ogg
+clip Source/Game/Assets/Audio/creatures/creature_hit_1.ogg
+clip Source/Game/Assets/Audio/creatures/creature_hit_2.ogg
+clip Source/Game/Assets/Audio/creatures/creature_hit_3.ogg
+clip Source/Game/Assets/Audio/creatures/creature_hit_4.ogg
 volume 0.8
 pitch 0.85 1.1
 distance 2 45
@@ -819,9 +847,9 @@ cooldown 0.05
 
 event creature_butcher
 bus sfx
-clip Assets/Audio/Kenney/cloth1.ogg
-clip Assets/Audio/Kenney/cloth2.ogg
-clip Assets/Audio/Kenney/cloth3.ogg
+clip Source/Game/Assets/Audio/creatures/creature_butcher_1.ogg
+clip Source/Game/Assets/Audio/creatures/creature_butcher_2.ogg
+clip Source/Game/Assets/Audio/creatures/creature_butcher_3.ogg
 volume 0.7
 pitch 0.7 0.85
 distance 2 35
@@ -853,9 +881,10 @@ clip Source/Game/Assets/Audio/survival/eat_meat_3.ogg
 # survival, placeholders (Source/Game/sound-wishlist.md): soft body impacts until real grunts exist
 event player_hurt
 bus sfx
-clip Assets/Audio/Kenney/impactSoft_heavy_001.ogg
-clip Assets/Audio/Kenney/impactSoft_heavy_002.ogg
-clip Assets/Audio/Kenney/impactSoft_heavy_003.ogg
+clip Source/Game/Assets/Audio/creatures/player_hurt_1.ogg
+clip Source/Game/Assets/Audio/creatures/player_hurt_2.ogg
+clip Source/Game/Assets/Audio/creatures/player_hurt_3.ogg
+clip Source/Game/Assets/Audio/creatures/player_hurt_4.ogg
 volume 0.8
 pitch 0.7 0.85
 spatial 0
@@ -865,7 +894,7 @@ cooldown 0.15
 
 event player_death
 bus sfx
-clip Assets/Audio/Kenney/impactSoft_heavy_004.ogg
+clip Source/Game/Assets/Audio/creatures/player_death_1.ogg
 volume 0.9
 pitch 0.45 0.5
 spatial 0
@@ -874,9 +903,935 @@ maxInstances 1
 
 event player_respawn
 bus ui
-clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
+clip Source/Game/Assets/Audio/creatures/player_respawn_1.ogg
 volume 0.4
 pitch 1.2 1.3
 spatial 0
 priority 230
 maxInstances 1
+
+event bow_draw
+bus sfx
+clip Source/Game/Assets/Audio/tools/bow_draw_1.ogg
+clip Source/Game/Assets/Audio/tools/bow_draw_2.ogg
+clip Source/Game/Assets/Audio/tools/bow_draw_3.ogg
+volume 0.6
+pitch 0.95 1.05
+distance 1 15
+priority 140
+maxInstances 3
+
+event bow_release
+bus sfx
+clip Source/Game/Assets/Audio/tools/bow_release_1.ogg
+clip Source/Game/Assets/Audio/tools/bow_release_2.ogg
+clip Source/Game/Assets/Audio/tools/bow_release_3.ogg
+volume 0.8
+pitch 0.95 1.06
+distance 2 45
+priority 170
+maxInstances 4
+
+event arrow_land
+bus sfx
+clip Source/Game/Assets/Audio/tools/arrow_land_1.ogg
+clip Source/Game/Assets/Audio/tools/arrow_land_2.ogg
+clip Source/Game/Assets/Audio/tools/arrow_land_3.ogg
+clip Source/Game/Assets/Audio/tools/arrow_land_4.ogg
+volume 0.75
+pitch 0.92 1.08
+distance 2 40
+priority 140
+maxInstances 4
+
+event arrow_hit_flesh
+bus sfx
+clip Source/Game/Assets/Audio/tools/arrow_hit_flesh_1.ogg
+clip Source/Game/Assets/Audio/tools/arrow_hit_flesh_2.ogg
+clip Source/Game/Assets/Audio/tools/arrow_hit_flesh_3.ogg
+volume 0.85
+pitch 0.92 1.08
+distance 2 45
+priority 175
+maxInstances 4
+
+#---------------------------------------------------------------- generated (Stable Audio Open)
+
+event skeleton_idle
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/skeleton_idle_1.ogg
+clip Source/Game/Assets/Audio/creatures/skeleton_idle_2.ogg
+clip Source/Game/Assets/Audio/creatures/skeleton_idle_3.ogg
+
+event skeleton_alert
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/skeleton_alert_1.ogg
+clip Source/Game/Assets/Audio/creatures/skeleton_alert_2.ogg
+
+event skeleton_attack
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/skeleton_attack_1.ogg
+clip Source/Game/Assets/Audio/creatures/skeleton_attack_2.ogg
+clip Source/Game/Assets/Audio/creatures/skeleton_attack_3.ogg
+
+event skeleton_hurt
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/skeleton_hurt_1.ogg
+clip Source/Game/Assets/Audio/creatures/skeleton_hurt_2.ogg
+clip Source/Game/Assets/Audio/creatures/skeleton_hurt_3.ogg
+
+event skeleton_death
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/skeleton_death_1.ogg
+clip Source/Game/Assets/Audio/creatures/skeleton_death_2.ogg
+
+event lighthouse_deliver
+bus sfx
+clip Assets/Audio/Kenney/impactWood_heavy_000.ogg
+volume 0.8
+pitch 0.8 0.9
+spatial 0
+
+event lighthouse_stage
+bus ui
+clip Assets/Audio/pluck_001.ogg
+volume 0.7
+pitch 0.6 0.6
+spatial 0
+
+event lighthouse_light
+bus sfx
+clip Assets/Audio/Ambient/Fire.ogg
+volume 0.9
+pitch 1.0 1.0
+spatial 0
+
+event lighthouse_wave
+bus sfx
+clip Assets/Audio/Kenney/metalPot1.ogg
+volume 0.7
+pitch 0.45 0.5
+spatial 0
+
+event lighthouse_hit
+bus sfx
+clip Assets/Audio/Kenney/impactMining_000.ogg
+volume 1.0
+pitch 0.6 0.75
+distance 8 250
+
+event lighthouse_out
+bus sfx
+clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
+volume 1.0
+pitch 0.4 0.4
+spatial 0
+
+event ship_horn
+bus sfx
+clip Assets/Audio/Kenney/metalPot1.ogg
+volume 1.0
+pitch 0.3 0.3
+spatial 0
+
+event lighthouse_win
+bus ui
+clip Assets/Audio/pluck_001.ogg
+volume 0.8
+pitch 0.8 0.8
+spatial 0
+
+#---------------------------------------------------------------- generated (Stable Audio Open)
+
+event build_place_stone
+bus sfx
+volume 0.9
+pitch 0.92 1.08
+distance 1 35
+priority 140
+maxInstances 4
+clip Source/Game/Assets/Audio/building/build_place_stone_1.ogg
+clip Source/Game/Assets/Audio/building/build_place_stone_2.ogg
+clip Source/Game/Assets/Audio/building/build_place_stone_3.ogg
+
+event build_remove
+bus sfx
+volume 0.9
+pitch 0.92 1.08
+distance 1 35
+priority 140
+maxInstances 4
+clip Source/Game/Assets/Audio/building/build_remove_1.ogg
+clip Source/Game/Assets/Audio/building/build_remove_2.ogg
+clip Source/Game/Assets/Audio/building/build_remove_3.ogg
+
+event build_upgrade
+bus sfx
+volume 0.9
+pitch 0.92 1.08
+distance 1 35
+priority 140
+maxInstances 4
+clip Source/Game/Assets/Audio/building/build_upgrade_1.ogg
+clip Source/Game/Assets/Audio/building/build_upgrade_2.ogg
+
+event build_repair
+bus sfx
+volume 0.9
+pitch 0.92 1.08
+distance 1 35
+priority 140
+maxInstances 4
+clip Source/Game/Assets/Audio/building/build_repair_1.ogg
+clip Source/Game/Assets/Audio/building/build_repair_2.ogg
+
+event build_invalid
+bus sfx
+volume 0.9
+pitch 0.92 1.08
+distance 1 35
+priority 140
+maxInstances 4
+clip Source/Game/Assets/Audio/building/build_invalid_1.ogg
+clip Source/Game/Assets/Audio/building/build_invalid_2.ogg
+
+event chest_open
+bus sfx
+volume 0.9
+pitch 0.92 1.08
+distance 1 35
+priority 140
+maxInstances 4
+clip Source/Game/Assets/Audio/building/chest_open_1.ogg
+clip Source/Game/Assets/Audio/building/chest_open_2.ogg
+clip Source/Game/Assets/Audio/building/chest_open_3.ogg
+
+event chest_close
+bus sfx
+volume 0.9
+pitch 0.92 1.08
+distance 1 35
+priority 140
+maxInstances 4
+clip Source/Game/Assets/Audio/building/chest_close_1.ogg
+clip Source/Game/Assets/Audio/building/chest_close_2.ogg
+clip Source/Game/Assets/Audio/building/chest_close_3.ogg
+
+event bed_use
+bus sfx
+volume 0.9
+pitch 0.92 1.08
+distance 1 35
+priority 140
+maxInstances 4
+clip Source/Game/Assets/Audio/building/bed_use_1.ogg
+
+event pickup_generic
+bus sfx
+volume 0.7
+pitch 0.92 1.1
+distance 1 20
+priority 120
+maxInstances 4
+clip Source/Game/Assets/Audio/pickups/pickup_generic_1.ogg
+clip Source/Game/Assets/Audio/pickups/pickup_generic_2.ogg
+clip Source/Game/Assets/Audio/pickups/pickup_generic_3.ogg
+
+event item_drop
+bus sfx
+volume 0.7
+pitch 0.92 1.1
+distance 1 20
+priority 120
+maxInstances 4
+clip Source/Game/Assets/Audio/pickups/item_drop_1.ogg
+clip Source/Game/Assets/Audio/pickups/item_drop_2.ogg
+clip Source/Game/Assets/Audio/pickups/item_drop_3.ogg
+
+event torch_ignite
+bus sfx
+volume 0.7
+distance 1 25
+priority 120
+maxInstances 4
+clip Source/Game/Assets/Audio/fire/torch_ignite_1.ogg
+
+event torch_loop
+bus sfx
+volume 0.7
+distance 1 25
+priority 120
+maxInstances 4
+clip Source/Game/Assets/Audio/fire/torch_loop_1.ogg
+
+event hoe_hit
+bus sfx
+volume 1
+pitch 0.9 1.1
+distance 1 40
+priority 150
+maxInstances 4
+clip Source/Game/Assets/Audio/tools/hoe_hit_1.ogg
+clip Source/Game/Assets/Audio/tools/hoe_hit_2.ogg
+clip Source/Game/Assets/Audio/tools/hoe_hit_3.ogg
+
+event spear_throw
+bus sfx
+volume 1
+pitch 0.9 1.1
+distance 1 40
+priority 150
+maxInstances 4
+clip Source/Game/Assets/Audio/tools/spear_throw_1.ogg
+clip Source/Game/Assets/Audio/tools/spear_throw_2.ogg
+clip Source/Game/Assets/Audio/tools/spear_throw_3.ogg
+
+event sword_swing
+bus sfx
+volume 1
+pitch 0.9 1.1
+distance 1 40
+priority 150
+maxInstances 4
+clip Source/Game/Assets/Audio/tools/sword_swing_1.ogg
+clip Source/Game/Assets/Audio/tools/sword_swing_2.ogg
+clip Source/Game/Assets/Audio/tools/sword_swing_3.ogg
+
+event pick_on_ore
+bus sfx
+volume 1
+pitch 0.9 1.1
+distance 1 40
+priority 150
+maxInstances 4
+clip Source/Game/Assets/Audio/tools/pick_on_ore_1.ogg
+clip Source/Game/Assets/Audio/tools/pick_on_ore_2.ogg
+clip Source/Game/Assets/Audio/tools/pick_on_ore_3.ogg
+
+event tool_break
+bus sfx
+volume 1
+pitch 0.9 1.1
+distance 1 40
+priority 150
+maxInstances 4
+clip Source/Game/Assets/Audio/tools/tool_break_1.ogg
+clip Source/Game/Assets/Audio/tools/tool_break_2.ogg
+
+event footstep_water
+bus sfx
+volume 0.6
+pitch 0.92 1.08
+distance 1 20
+priority 100
+maxInstances 4
+occlusion 0
+clip Source/Game/Assets/Audio/footsteps/footstep_water_1.ogg
+clip Source/Game/Assets/Audio/footsteps/footstep_water_2.ogg
+clip Source/Game/Assets/Audio/footsteps/footstep_water_3.ogg
+clip Source/Game/Assets/Audio/footsteps/footstep_water_4.ogg
+
+event jump
+bus sfx
+volume 0.6
+pitch 0.92 1.08
+distance 1 20
+priority 100
+maxInstances 4
+occlusion 0
+clip Source/Game/Assets/Audio/footsteps/jump_1.ogg
+clip Source/Game/Assets/Audio/footsteps/jump_2.ogg
+clip Source/Game/Assets/Audio/footsteps/jump_3.ogg
+
+event land_soft
+bus sfx
+volume 0.6
+pitch 0.92 1.08
+distance 1 20
+priority 100
+maxInstances 4
+occlusion 0
+clip Source/Game/Assets/Audio/footsteps/land_soft_1.ogg
+clip Source/Game/Assets/Audio/footsteps/land_soft_2.ogg
+clip Source/Game/Assets/Audio/footsteps/land_soft_3.ogg
+
+event land_hard
+bus sfx
+volume 0.6
+pitch 0.92 1.08
+distance 1 20
+priority 100
+maxInstances 4
+occlusion 0
+clip Source/Game/Assets/Audio/footsteps/land_hard_1.ogg
+clip Source/Game/Assets/Audio/footsteps/land_hard_2.ogg
+clip Source/Game/Assets/Audio/footsteps/land_hard_3.ogg
+
+event swim
+bus ambient
+volume 0.6
+distance 1 60
+loop 1
+spatial 0
+priority 60
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/swim_1.ogg
+
+event campfire_light
+bus sfx
+volume 0.7
+distance 1 25
+priority 120
+maxInstances 4
+clip Source/Game/Assets/Audio/fire/campfire_light_1.ogg
+clip Source/Game/Assets/Audio/fire/campfire_light_2.ogg
+
+event campfire_extinguish
+bus sfx
+volume 0.7
+distance 1 25
+priority 120
+maxInstances 4
+clip Source/Game/Assets/Audio/fire/campfire_extinguish_1.ogg
+
+event rain_light
+bus ambient
+volume 0.6
+distance 1 60
+loop 1
+spatial 0
+priority 60
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/rain_light_1.ogg
+
+event rain_heavy
+bus ambient
+volume 0.6
+distance 1 60
+loop 1
+spatial 0
+priority 60
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/rain_heavy_1.ogg
+
+event wind_gust
+pitch 0.9 1.1
+bus outdoor
+volume 0.4
+distance 1 60
+loop 0
+spatial 0
+priority 60
+maxInstances 2
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/wind_gust_1.ogg
+clip Source/Game/Assets/Audio/ambience/wind_gust_2.ogg
+clip Source/Game/Assets/Audio/ambience/wind_gust_3.ogg
+
+event amb_beach
+bus outdoor
+volume 0.55
+distance 1 60
+loop 1
+spatial 0
+priority 200
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/amb_beach_1.ogg
+
+event amb_cave
+bus ambient
+volume 0.6
+distance 1 60
+loop 1
+spatial 0
+priority 200
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/amb_cave_1.ogg
+
+event water_splash
+bus sfx
+volume 1
+pitch 0.9 1.1
+distance 1 40
+priority 150
+maxInstances 4
+clip Source/Game/Assets/Audio/tools/water_splash_1.ogg
+clip Source/Game/Assets/Audio/tools/water_splash_2.ogg
+clip Source/Game/Assets/Audio/tools/water_splash_3.ogg
+
+event rabbit_hop
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/rabbit_hop_1.ogg
+clip Source/Game/Assets/Audio/creatures/rabbit_hop_2.ogg
+clip Source/Game/Assets/Audio/creatures/rabbit_hop_3.ogg
+
+event rabbit_squeak
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/rabbit_squeak_1.ogg
+clip Source/Game/Assets/Audio/creatures/rabbit_squeak_2.ogg
+clip Source/Game/Assets/Audio/creatures/rabbit_squeak_3.ogg
+
+event chicken_cluck
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/chicken_cluck_1.ogg
+clip Source/Game/Assets/Audio/creatures/chicken_cluck_2.ogg
+clip Source/Game/Assets/Audio/creatures/chicken_cluck_3.ogg
+clip Source/Game/Assets/Audio/creatures/chicken_cluck_4.ogg
+
+event chicken_flap
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/chicken_flap_1.ogg
+clip Source/Game/Assets/Audio/creatures/chicken_flap_2.ogg
+
+event animal_hurt
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/animal_hurt_1.ogg
+clip Source/Game/Assets/Audio/creatures/animal_hurt_2.ogg
+
+event animal_die
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/animal_die_1.ogg
+clip Source/Game/Assets/Audio/creatures/animal_die_2.ogg
+
+event zombie_footstep
+bus sfx
+volume 0.6
+pitch 0.92 1.08
+distance 1 20
+priority 100
+maxInstances 4
+occlusion 0
+clip Source/Game/Assets/Audio/footsteps/zombie_footstep_1.ogg
+clip Source/Game/Assets/Audio/footsteps/zombie_footstep_2.ogg
+clip Source/Game/Assets/Audio/footsteps/zombie_footstep_3.ogg
+clip Source/Game/Assets/Audio/footsteps/zombie_footstep_4.ogg
+
+event hunger_stomach
+bus sfx
+volume 0.7
+pitch 0.95 1.05
+spatial 0
+priority 200
+maxInstances 2
+clip Source/Game/Assets/Audio/survival/hunger_stomach_1.ogg
+clip Source/Game/Assets/Audio/survival/hunger_stomach_2.ogg
+
+event heartbeat_low_health
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/heartbeat_low_health_1.ogg
+
+event night_sting
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/night_sting_1.ogg
+
+event eat_egg
+bus sfx
+volume 0.7
+pitch 0.95 1.05
+spatial 0
+priority 200
+maxInstances 2
+clip Source/Game/Assets/Audio/survival/eat_egg_1.ogg
+clip Source/Game/Assets/Audio/survival/eat_egg_2.ogg
+
+event drink
+bus sfx
+volume 0.7
+pitch 0.95 1.05
+spatial 0
+priority 200
+maxInstances 2
+clip Source/Game/Assets/Audio/survival/drink_1.ogg
+clip Source/Game/Assets/Audio/survival/drink_2.ogg
+
+event menu_start
+bus ui
+volume 0.7
+spatial 0
+priority 220
+maxInstances 4
+clip Source/Game/Assets/Audio/ui/menu_start_1.ogg
+
+event menu_back
+bus ui
+volume 0.7
+spatial 0
+priority 220
+maxInstances 4
+clip Source/Game/Assets/Audio/ui/menu_back_1.ogg
+clip Source/Game/Assets/Audio/ui/menu_back_2.ogg
+
+event ui_slider_tick
+bus ui
+volume 0.7
+spatial 0
+priority 220
+maxInstances 4
+clip Source/Game/Assets/Audio/ui/ui_slider_tick_1.ogg
+clip Source/Game/Assets/Audio/ui/ui_slider_tick_2.ogg
+clip Source/Game/Assets/Audio/ui/ui_slider_tick_3.ogg
+
+event menu_delete
+bus ui
+volume 0.7
+spatial 0
+priority 220
+maxInstances 4
+clip Source/Game/Assets/Audio/ui/menu_delete_1.ogg
+
+event menu_music
+bus music
+volume 0.5
+spatial 0
+loop 1
+priority 255
+maxInstances 1
+fadeIn 2
+clip Source/Game/Assets/Audio/music/menu_music_1.ogg
+
+event music_day
+bus music
+volume 0.5
+spatial 0
+loop 1
+priority 255
+maxInstances 1
+fadeIn 2
+clip Source/Game/Assets/Audio/music/music_day_1.ogg
+
+event music_night
+bus music
+volume 0.5
+spatial 0
+loop 1
+priority 255
+maxInstances 1
+fadeIn 2
+clip Source/Game/Assets/Audio/music/music_night_1.ogg
+
+event music_night_tense
+bus music
+volume 0.5
+spatial 0
+loop 1
+priority 255
+maxInstances 1
+fadeIn 2
+clip Source/Game/Assets/Audio/music/music_night_tense_1.ogg
+
+#---------------------------------------------------------------- generated (Stable Audio Open)
+
+event music_piano
+bus music
+volume 0.55
+spatial 0
+loop 0
+priority 255
+maxInstances 1
+fadeIn 0
+clip Source/Game/Assets/Audio/music/music_piano_1.ogg
+clip Source/Game/Assets/Audio/music/music_piano_2.ogg
+clip Source/Game/Assets/Audio/music/music_piano_3.ogg
+clip Source/Game/Assets/Audio/music/music_piano_4.ogg
+clip Source/Game/Assets/Audio/music/music_piano_5.ogg
+clip Source/Game/Assets/Audio/music/music_piano_6.ogg
+
+event music_title
+bus music
+volume 0.6
+spatial 0
+loop 0
+priority 255
+maxInstances 1
+fadeIn 0
+clip Source/Game/Assets/Audio/music/music_title_1.ogg
+clip Source/Game/Assets/Audio/music/music_title_2.ogg
+clip Source/Game/Assets/Audio/music/music_title_3.ogg
+
+event amb_wind
+bus outdoor
+volume 0.55
+distance 1 60
+loop 1
+spatial 0
+priority 200
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/amb_wind_1.ogg
+
+event amb_meadow
+bus outdoor
+volume 0.6
+distance 1 60
+loop 1
+spatial 0
+priority 200
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/amb_meadow_1.ogg
+
+event amb_desert
+bus outdoor
+volume 0.55
+distance 1 60
+loop 1
+spatial 0
+priority 200
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/amb_desert_1.ogg
+
+event amb_mountain
+bus outdoor
+volume 0.55
+distance 1 60
+loop 1
+spatial 0
+priority 200
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/amb_mountain_1.ogg
+
+event bird_song
+bus outdoor
+volume 0.6
+pitch 0.94 1.06
+distance 14 110
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_song_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_song_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_song_3.ogg
+clip Source/Game/Assets/Audio/nature/bird_song_4.ogg
+clip Source/Game/Assets/Audio/nature/bird_song_5.ogg
+clip Source/Game/Assets/Audio/nature/bird_song_6.ogg
+
+event bird_chirp
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 10 90
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_chirp_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_chirp_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_chirp_3.ogg
+clip Source/Game/Assets/Audio/nature/bird_chirp_4.ogg
+
+event bird_cuckoo
+bus outdoor
+volume 0.5
+pitch 1 1
+distance 25 140
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_cuckoo_1.ogg
+
+event bird_woodpecker
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 18 120
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_woodpecker_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_woodpecker_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_woodpecker_3.ogg
+
+event insect_bee
+bus outdoor
+volume 0.45
+pitch 0.94 1.06
+distance 3 25
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/insect_bee_1.ogg
+clip Source/Game/Assets/Audio/nature/insect_bee_2.ogg
+clip Source/Game/Assets/Audio/nature/insect_bee_3.ogg
+
+event insect_grasshopper
+bus outdoor
+volume 0.35
+pitch 0.94 1.06
+distance 6 50
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/insect_grasshopper_1.ogg
+clip Source/Game/Assets/Audio/nature/insect_grasshopper_2.ogg
+clip Source/Game/Assets/Audio/nature/insect_grasshopper_3.ogg
+
+event bird_hawk
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 25 150
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_hawk_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_hawk_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_hawk_3.ogg
+
+event bird_raven
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 20 130
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_raven_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_raven_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_raven_3.ogg
+
+event bird_gull
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 20 130
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_gull_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_gull_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_gull_3.ogg
+clip Source/Game/Assets/Audio/nature/bird_gull_4.ogg
+
+event bird_owl
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 25 140
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_owl_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_owl_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_owl_3.ogg
+
+event sand_blow
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 8 60
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/sand_blow_1.ogg
+clip Source/Game/Assets/Audio/nature/sand_blow_2.ogg
+clip Source/Game/Assets/Audio/nature/sand_blow_3.ogg
+
+event cave_drip
+bus ambient
+volume 0.6
+pitch 0.94 1.06
+distance 5 60
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/cave_drip_1.ogg
+clip Source/Game/Assets/Audio/nature/cave_drip_2.ogg
+clip Source/Game/Assets/Audio/nature/cave_drip_3.ogg
+clip Source/Game/Assets/Audio/nature/cave_drip_4.ogg
+
+# the gusts of Ambience.c in the trees, the clips of leaves_rustle outside
+event leaves_wind
+bus outdoor
+clip Source/Game/Assets/Audio/tools/leaves_rustle_1.ogg
+clip Source/Game/Assets/Audio/tools/leaves_rustle_2.ogg
+clip Source/Game/Assets/Audio/tools/leaves_rustle_3.ogg
+volume 0.3
+pitch 0.55 0.75
+distance 12 80
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0

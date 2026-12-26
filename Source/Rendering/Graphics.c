@@ -55,6 +55,7 @@ void ReflectionProbes_DestroyDevice(void);
 
 
 f32 g_UIDpiScale = 1.0f;
+f32 g_UIUserScale = 1.0f;
 
 void GraphicsLogTexture(const SDL_GPUTextureCreateInfo* info, const char* label)
 {
@@ -72,7 +73,7 @@ void GraphicsUpdateUIScale(void)
 {
     f32 scale = g_SDLWindow ? SDL_GetWindowDisplayScale(g_SDLWindow) : 1.0f;
     if (!(scale >= 1.0f)) scale = 1.0f; // 0 on failure
-    g_UIDpiScale = Minf32(scale, 4.0f);
+    g_UIDpiScale = Clampf32(Minf32(scale, 4.0f) * g_UIUserScale, 0.5f, 4.0f);
 }
 
 Graphics gGFX = {0};

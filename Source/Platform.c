@@ -1,6 +1,7 @@
 #ifndef PLATFORM_C
 #define PLATFORM_C
 
+#include "Include/DragDrop.h"
 #include "Include/Platform.h"
 #include "Include/Bitset.h"
 #include "Include/Camera.h"
@@ -290,6 +291,16 @@ void EventCallback(const SDL_Event* event)
             PlatformCtx.MouseMotionX += event->motion.xrel; // many events a frame, cleared at its end
             PlatformCtx.MouseMotionY += event->motion.yrel;
             break;
+        case SDL_EVENT_DROP_POSITION:
+            DragDrop_OSPosition(event->drop.x, event->drop.y);
+            break;
+        case SDL_EVENT_DROP_FILE:
+            DragDrop_OSPosition(event->drop.x, event->drop.y);
+            DragDrop_OSFile(event->drop.data);
+            break;
+        case SDL_EVENT_DROP_COMPLETE:
+            DragDrop_OSComplete();
+            break;
         case SDL_EVENT_MOUSE_WHEEL:
             PlatformCtx.MouseWheelDelta += event->wheel.y;
             break;
@@ -411,6 +422,7 @@ void GetMousePos(f32* x, f32* y)
 #ifdef TOUCH_CONTROLS
     if (g_Touch.enabled) { *x = PlatformCtx.MousePosX; *y = PlatformCtx.MousePosY; return; } // last ui touch
 #endif
+    if (DragDrop_MouseOverride(x, y)) return;
     SDL_GetMouseState(x, y);
 }
 

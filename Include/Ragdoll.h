@@ -34,6 +34,10 @@ typedef struct RagdollBoneDef_
     float3      axis;       // hinge axis in entity space: +x left, +y up, +z forward
 } RagdollBoneDef;
 
+// sparse ids of the skinned set that show the same skeleton
+typedef struct RagdollRange_ { u32 sparse, numEntities; } RagdollRange;
+#define RAGDOLL_MAX_EXTRA 4u
+
 typedef struct RagdollDesc_
 {
     AnimationSystem*      anims;
@@ -41,6 +45,9 @@ typedef struct RagdollDesc_
     u32                   animOffset;    // first gpu animation slot of the bundle
     u32                   sparse;        // first sparse id of the entity, its primitives follow
     u32                   numEntities;
+    // clothes: entities of other bundles with the same joint order and inverse binds, they follow the body
+    RagdollRange          extra[RAGDOLL_MAX_EXTRA];
+    u32                   numExtra;
     const RagdollBoneDef* bones;
     u32                   numBones;
     v128f                 position;      // of the entity
@@ -66,6 +73,9 @@ bool Ragdoll_Update(u32 handle, f32 dt, RagdollState* out);
 // once per frame: a player moving through bodies kicks them along. also switches off the bodies far from the player,
 // the terrain has colliders only near the camera. feet and height and radius in world units, velocity per second
 void Ragdoll_Interact(float3 feet, f32 height, f32 radius, float3 velocity);
+// the skin matrix of a joint: bind pose space to the space of the entity. false: the handle is not alive
+bool Ragdoll_GetJoint(u32 handle, u32 joint, mat4x4* out);
+
 // removes bodies and bone overrides
 void Ragdoll_Stop(u32 handle);
 

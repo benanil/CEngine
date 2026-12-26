@@ -25,7 +25,6 @@ extern "C" {
 #define BASIS_FLAG_Y_FLIP         0x10   // Flip image vertically before compression
 #define BASIS_FLAG_METALLIC_ROUGHNESS 0x20
 #define BASIS_FLAG_LINEAR         0x40   // Use linear metrics without channel swizzling/BC5 preference
-#define BASIS_FLAG_RED_ALPHA      0x80   // texture arrays: two channel, sample .r = source red, .g = source alpha
 
 // Quality preset for fast/slow trade-off (used when quality level is not set)
 #define BASIS_QUALITY_FASTEST     0
@@ -98,6 +97,8 @@ int basis_compress_array_memory(const unsigned char* const* layer_mips,
  * RGBA32 mip chain per layer, and writes it as a texture-2D-array .basis file.
  *
  * @param paths           layer paths, count entries.
+ * @param alpha_paths     NULL, or count images whose red channel, stretched to 0..255, becomes the layer's alpha
+ *                        (height maps). an empty or unreadable entry gives 128.
  * @param count           number of texture array layers.
  * @param size            target square layer size, matching LoadTextureArray().
  * @param srgb            use sRGB resizing for source layer normalization.
@@ -105,6 +106,7 @@ int basis_compress_array_memory(const unsigned char* const* layer_mips,
  * @return 0 on success, non-zero error code on failure.
  */
 int basis_compress_texture_array_files(const char* const* paths,
+                                       const char* const* alpha_paths,
                                        unsigned int count,
                                        int size,
                                        bool srgb,
@@ -129,6 +131,7 @@ Texture basis_load_texture_array(const char* input_filename,
  * Used to bake the mobile (XUASTC 8x8) variants next to the desktop ones. returns 0 when the file exists or was built.
  */
 int basis_build_texture_array_file(const char* const* paths,
+                                   const char* const* alpha_paths,
                                    unsigned int count,
                                    int size,
                                    bool srgb,
@@ -141,6 +144,7 @@ int basis_build_texture_array_file(const char* const* paths,
  * if basis build/load fails.
  */
 Texture basis_load_or_build_texture_array(const char* const* paths,
+                                          const char* const* alpha_paths,
                                           unsigned int count,
                                           int size,
                                           bool srgb,

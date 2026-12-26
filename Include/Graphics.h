@@ -259,6 +259,7 @@ typedef struct WindowState
 
 // ui layout space is the swapchain size divided by this (window display scale, phones are 2-3). set every frame by UIBeginFrame
 AX_ENGINE_DATA f32 g_UIDpiScale;
+AX_ENGINE_DATA f32 g_UIUserScale; // editor DPI setting, multiplies the display scale
 void GraphicsUpdateUIScale(void);
 void GraphicsLogTexture(const SDL_GPUTextureCreateInfo* info, const char* label); // android: logs big gpu textures with a running total
 AX_ENGINE_DATA WindowState g_WindowState;

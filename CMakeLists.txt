@@ -13,6 +13,13 @@ set(CMAKE_MSVC_PARALLEL_COMPILE OFF)
 # Declare the project
 project(CEngine)
 
+option(CENGINE_GAME "Game build without the editor" OFF)
+# the shipped game runs on a PC without the Visual C++ Redistributable: the runtime is linked into the exe and into
+# every library built here (set before add_subdirectory). not for the editor, it shares its heap with Gameplay.dll
+if(CENGINE_GAME)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 option(CENGINE_TESTS "Build unit tests only" OFF)
 
 if(CENGINE_TESTS)
@@ -73,8 +80,16 @@ if(CENGINE_TESTS)
         target_link_libraries(RenderSetBench PRIVATE Dbghelp dwmapi)
     endif()
 
+    add_executable(NetTests Tests/NetTests.c Source/Network/Net.c Source/Network/NetSocket.c)
+    target_include_directories(NetTests PRIVATE ${CMAKE_SOURCE_DIR})
+    target_link_libraries(NetTests PRIVATE SDL3::SDL3)
+    if(WIN32)
+        target_link_libraries(NetTests PRIVATE ws2_32)
+    endif()
+
     enable_testing()
     add_test(NAME RenderSet COMMAND RenderSetTests)
+    add_test(NAME Net COMMAND NetTests)
     return()
 endif()
 
@@ -103,7 +118,7 @@ else()
     add_executable(${EXECUTABLE_NAME})
 endif()
 
-if(NOT EMSCRIPTEN AND NOT ANDROID)
+if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT CENGINE_GAME)
     find_package(OpenMP)
 endif()
 if (OPENMP_FOUND)
@@ -210,16 +225,20 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/SceneBundleAuthoring.c
     Source/SelfTest.c
     Source/SceneSerializer.c
+    Source/Material.c
     Source/DemoScene.c
     Source/DDSTexture.c
     Source/Physics.c
     Source/Ragdoll.c
+    Source/Network/Net.c
+    Source/Network/NetSocket.c
 
     Source/Audio/Audio.c
     Source/Audio/AudioMixer.c
     Source/Audio/AudioClip.c
 
     Source/Terrain/Terrain.c
+    Source/Terrain/TerrainMap.c
     Source/Terrain/TerrainMaterial.c
     Source/Terrain/TerrainFoliage.c
     Source/Terrain/TerrainGrass.c
@@ -248,6 +267,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/UI/UIRenderer.c
     Source/UI/UIText.c
     Source/UI/UIWindow.c
+    Source/UI/DragDrop.c
     Source/UI/TouchControls.c
     Source/UI/IconAtlas.c
 
@@ -272,7 +292,6 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
 # CENGINE_GAME (defines GAME_BUILD): the shipped game. no editor windows, gizmos, importers or tab bar, Source/GameShell.c
 # stands in for them and opens CENGINE_GAME_SCENE. what the game loads is the Web/assets.txt manifest, baked by the
 # desktop engine. Build/Publish.py (or the editor Publish window) builds it for every platform
-option(CENGINE_GAME "Game build without the editor" OFF)
 set(CENGINE_GAME_SCENE "Assets/Scenes/Terrain.scene" CACHE STRING "scene the game build opens")
 if(CENGINE_GAME)
     target_sources(${EXECUTABLE_NAME} PRIVATE Source/GameShell.c)
@@ -287,6 +306,8 @@ else()
         Source/Editor/EditorGizmo.c
         Source/Editor/Lights.c
         Source/Editor/Inspector.c
+        Source/Editor/MaterialInspector.c
+        Source/Editor/MaterialPreview.c
         Source/Editor/SceneTree.c
         Source/Editor/ImportDetail.c
         Source/Editor/Window/TexturesWindow.c
@@ -486,6 +507,10 @@ if(ANDROID)
     target_link_libraries(${EXECUTABLE_NAME} PUBLIC log android vulkan)
 endif()
 
+if(WIN32)
+    target_link_libraries(${EXECUTABLE_NAME} PUBLIC ws2_32) # Source/Network
+endif()
+
 target_link_libraries(${EXECUTABLE_NAME} PUBLIC SDL3::SDL3) # If using satelite libraries, SDL must be the last item in the list.
 
 # the engine and Gameplay.dll have to share one set of physics worlds
@@ -505,7 +530,8 @@ target_link_libraries(${EXECUTABLE_NAME} PRIVATE box3d::box3d)
 # Audio
 # wav/ogg/mp3 -> qoa conversion (stb_vorbis, dr_mp3) unless CENGINE_BAKE_ASSETS: then only .qoa files load
 # CENGINE_STEAM_AUDIO: HRTF, physics driven occlusion and real time reflections. the sdk is downloaded
-#   once into Extern/steamaudio (gitignored). off: built-in panning/ITD/head shadow spatializer, no deps
+#   once into Extern/steamaudio (gitignored). Windows: python Build/BuildPhonon.py swaps the 53 MB prebuilt
+#   phonon.dll for a 7 MB source build. off: built-in panning/ITD/head shadow spatializer, no deps
 if(EMSCRIPTEN OR ANDROID OR IOS)
     set(CENGINE_STEAM_AUDIO_DEFAULT OFF)
 else()

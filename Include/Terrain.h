@@ -15,7 +15,7 @@ extern "C" {
 #define TERRAIN_FIXED_WORLD_DEFAULT_SIZE 128u
 #define TERRAIN_FIXED_WORLD_MAX_SIZE     512u
 
-#define TERRAIN_MAX_LAYERS 8u
+#define TERRAIN_MAX_LAYERS 12u
 
 // streamed voxel terrain meshed with the Transvoxel algorithm (https://transvoxel.org/).
 // chunks generate on worker threads from a procedural density field and render through
@@ -75,8 +75,32 @@ typedef enum HarvestTarget_
     HarvestTarget_Pickup, // taken by hand, tools pass it by (Pickups.c)
     HarvestTarget_Deadwood, // a fallen log or driftwood, an axe breaks it into logs
     HarvestTarget_Cactus,   // any tool bursts it into pieces
+    HarvestTarget_Bush,     // no collider. berries are taken by hand and grow again, any tool breaks the bush
     HarvestTarget_Count
 } HarvestTarget;
+
+// what a rock is made of. chosen from the rock's key and the biome it stands in, every machine finds the same
+typedef enum RockOre_
+{
+    RockOre_None, // plain stone
+    RockOre_Coal,
+    RockOre_Copper,
+    RockOre_Tin,
+    RockOre_Iron,
+    RockOre_Count
+} RockOre;
+
+// ore deposits under the ground, at most one in every square of TERRAIN_MINE_CELL meters. a pure function of the seed
+// and thread safe: the terrain mesher paints them, the foliage puts rocks of their ore over them, the game gives ore to
+// who digs in one. iron deposits are in the mountains only
+#define TERRAIN_MINE_CELL   96.0f
+#define TERRAIN_MINE_RADIUS 14.0f // the largest, a deposit lies inside its square
+#define TERRAIN_MINE_ROCKS  5u    // standing over every deposit
+typedef struct TerrainMine_ { f32 x, z, radius; u32 ore; } TerrainMine; // ore: RockOre
+bool Terrain_MineOfCell(s32 cellX, s32 cellZ, TerrainMine* out); // false: the square has none
+// 0..1 how much ore the ground at point has, from its depth below the generated surface (digs do not count).
+// ore: what it is, set wherever a deposit is under or over the point, RockOre_None elsewhere
+f32 Terrain_OreAt(float3 point, u32* ore);
 
 // snapshot of one placed foliage object, invalid after the next foliage change
 #define DEBRIS_INVALID_SET (~0u) // FoliageInstance.debrisSet of a type that cannot shatter
@@ -92,7 +116,7 @@ typedef struct FoliageInstance_
     int3   chunkMin;  // owning chunk, its array index is not stable
     u32    sparseIdx;
     u32    berry;     // FoliageBerry, what grows on a berry bush
-    bool   coal;      // a rock that gives coal instead of stone
+    u32    ore;       // RockOre of a rock
 } FoliageInstance;
 
 // a berry bush is picked with FoliagePickup_Berry, this tells the two kinds apart
@@ -111,7 +135,8 @@ typedef enum FoliagePickup_
     FoliagePickup_Stick,
     FoliagePickup_Branch,
     FoliagePickup_Plant,
-    FoliagePickup_Berry
+    FoliagePickup_Berry,
+    FoliagePickup_Bush // nothing to take by hand: a bush without berries, or one that was picked
 } FoliagePickup;
 
 typedef struct FoliagePickable_
@@ -119,6 +144,7 @@ typedef struct FoliagePickable_
     FoliageInstance instance; // for Foliage_RemoveInstance
     float3 position;
     u32    pickup;            // FoliagePickup
+    f32    radius;            // of a bush, from its position on the ground
 } FoliagePickable;
 
 // a tree variant split for the axe (TreeCutInfo has the details): the bundle of the stump, the wedge pieces around
@@ -146,6 +172,7 @@ typedef struct TerrainLayerDesc_
     char albedo[256];
     char normal[256];
     char metallicRoughness[256];
+    char height[256]; // displacement map, packed into the alpha of the AO / rough / metal array
 } TerrainLayerDesc;
 
 // authoring metadata persisted in the .terrain file alongside the gen params. the
@@ -156,6 +183,12 @@ typedef struct TerrainAuthoring_
 {
     TerrainLayerDesc layers[TERRAIN_MAX_LAYERS];
 } TerrainAuthoring;
+
+// after the layer paths of Terrain_GetAuthoring changed: compresses them in the background and loads them when
+// done. false when there is nothing to do or a bake is running
+bool Terrain_ApplyLayers(void);
+bool Terrain_LayersBaking(void);
+void Terrain_UpdateLayers(void); // tUpdate calls it
 
 // mutable authoring settings owned by the terrain; the editor UI binds directly to
 // this and Terrain_SaveWorld/LoadWorld are the single owners of its serialization
@@ -171,6 +204,11 @@ const TerrainGenParams* Terrain_GetGenParams(void);
 // a seed whether the chunks are resident or not. world generation that must repeat (creature placement) uses it
 f32 Terrain_FieldHeight(f32 x, f32 z);
 
+// how much of each biome is at world x, z, the four add up to 1. a pure function of the seed and thread safe.
+// the temperate green land is green (oaks grow) + ash (ash trees grow), the start is either of them
+typedef struct TerrainBiome_ { f32 green, desert, mountain, ash; } TerrainBiome;
+TerrainBiome Terrain_BiomeAt(f32 x, f32 z);
+
 // editor entry points: create applies the params and enables drawing/streaming,
 // delete disables and frees every resident chunk
 void Terrain_CreateWorld(const TerrainGenParams* params);
@@ -182,11 +220,20 @@ void Terrain_DeleteWorld(void);
 // into the terrain's sibling .chunks file
 void Terrain_SetBrushCursor(float3 position, f32 radius, bool active);
 void Terrain_SculptSphere(float3 center, f32 radius, f32 strength, f32 softness);
+// a sculpt downwards by depth meters that sinks over a fraction of a second (the first part applies at once).
+// foliage and grass follow the ground
+void Terrain_Dig(float3 center, f32 radius, f32 depth, f32 softness);
+void Terrain_UpdateDigs(void); // tUpdate calls it
 // levels the ground inside radius toward the world height, strength 0..1 of the gap per call
 void Terrain_Flatten(float3 center, f32 radius, f32 height, f32 strength, f32 softness);
 // paint accumulates pressure into the voxels' two-slot blend weight, strength is
 // weight units (0..255) per apply, call every frame while the brush drags
 void Terrain_PaintSphere(float3 center, f32 radius, u32 layer, f32 strength, f32 softness);
+
+// worked ground: writes dirt into the painted material of the voxels, so it is saved with the edits and has no limit of
+// its own. the meshes do not read the paint, nothing looks different and nothing is built again
+void Terrain_MarkSoil(float3 center, f32 radius);
+bool Terrain_IsSoil(float3 position); // on the ground
 
 // edited-region persistence for .chunks files. Save/Load store one binary record per
 // sculpted/painted 16m region; apply gen params afterwards so chunks remesh with edits.
@@ -235,12 +282,48 @@ bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out);
 bool Foliage_SetInstanceTransform(const FoliageInstance* instance, v128f position, v128f scale);
 // removes the object and keeps it gone for the rest of the session
 void Foliage_RemoveInstance(const FoliageInstance* instance);
+// removes the object with this key (another player harvested it). true when it was loaded, position: where it stood
+bool Foliage_BreakKey(u32 key, float3* position);
+bool Foliage_IsBroken(u32 key);
+// the loaded object with this key, false when its chunk is not loaded or it is gone
+bool Foliage_FindKey(u32 key, FoliageInstance* out);
+// what the rock with this key that stands at world x, z is made of (RockOre), RockOre_Count when no rock there has the
+// key. works for chunks that are not loaded and for broken rocks, a host checks clients with it. main thread only
+u32  Foliage_RockOreAt(u32 key, f32 x, f32 z);
 // keys of the removed objects, for save games. keys depend on the seed. Foliage_SetBroken replaces the list and
 // the objects come back when a chunk builds its foliage again (Terrain_ApplyGenParams does for every chunk)
 u32  Foliage_GetBroken(u32* out, u32 capacity);
 void Foliage_SetBroken(const u32* keys, u32 count);
 // hand pickable objects whose origin is within radius of center, returns how many were written
 u32 Foliage_GatherPickups(float3 center, f32 radius, FoliagePickable* out, u32 capacity);
+// berries of a bush: picked ones are not drawn and Foliage_GatherPickups gives the bush as FoliagePickup_Bush. the game
+// decides when they are back. keys as for the broken objects
+#define FOLIAGE_MAX_PICKED 1024u
+void Foliage_SetPicked(u32 key, bool picked);
+bool Foliage_IsPicked(u32 key);
+void Foliage_ClearPicked(void);
+
+// what a player can plant. grown plants stand in the world like the generated ones: they are cut, picked and broken alike
+typedef enum FoliagePlant_
+{
+    FoliagePlant_BushRed, FoliagePlant_BushBlue,
+    FoliagePlant_Oak, FoliagePlant_Ash, FoliagePlant_Spruce,
+    FoliagePlant_Count
+} FoliagePlant;
+typedef struct FoliagePlanted_
+{
+    float3 position; // on the ground
+    f32    yaw;
+    u32    key;      // not 0, a broken key stays gone
+    u32    plant;    // FoliagePlant
+} FoliagePlanted;
+#define FOLIAGE_MAX_PLANTED 256u
+// replaces the list, only the chunks where something came or went place their foliage again
+void Foliage_SetPlanted(const FoliagePlanted* list, u32 count);
+// foliage scene bundle of a plant for Scene_Spawn, the key picks the look. INVALID_BUNDLE until loaded
+u32  Foliage_PlantBundle(u32 plant, u32 key);
+// hides or shows the berries of a bush spawned from Foliage_PlantBundle
+void Foliage_ShowBerries(u32 firstSparse, u32 count, u32 plant, u32 key, bool show);
 // foliage scene bundle of a small item model (ItemProp in AssetManager.h) for Scene_Spawn, INVALID_BUNDLE until loaded
 u32 Foliage_ItemBundle(u32 prop);
 // meshes for chopping a tree. the first request of a tree type starts building them on a worker thread and returns
@@ -249,6 +332,16 @@ bool Foliage_GetTreeCut(const FoliageInstance* instance, FoliageTreeCut* out);
 // puts finished tree cut meshes into the foliage scene, once per frame on the main thread
 void Foliage_UpdateTreeCuts(void);
      
+// .mat materials of a type's mesh, saved with Foliage_Save
+#define FOLIAGE_MATERIALS 4u
+u32  Foliage_NumMaterials(u32 type);
+const char* Foliage_MaterialPath(u32 type, u32 local); // "": the mesh's own
+void Foliage_SetMaterial(u32 type, u32 local, const char* path); // NULL: back to the mesh's own
+u32  Foliage_MaterialSlot(u32 type, u32 local); // in the foliage scene, UINT32_MAX when there is none
+// the type and material index behind a material slot of the foliage scene
+bool Foliage_FindMaterialSlot(u32 slot, u32* type, u32* local);
+void Foliage_RefreshMaterial(const char* path); // the .mat file changed, NULL: all of them
+
 void Foliage_Save(const char* path);
 void Foliage_Load(const char* path);
 
@@ -320,6 +413,47 @@ typedef struct TerrainGrassPatch_ { float3 center; f32 radius, soft; } TerrainGr
 #define TERRAIN_GRASS_MAX_PATCHES 128u
 u32  Terrain_GetGrassPatches(TerrainGrassPatch* out, u32 capacity);
 void Terrain_SetGrassPatches(const TerrainGrassPatch* patches, u32 count);
+
+// world map tiles (TerrainMap.c): TERRAIN_MAP_CHUNKS^2 chunk columns seen from above, RGBA8, +x right, +z down,
+// alpha 0 where there is no ground. tile x, z covers [x, x + 1] * TERRAIN_MAP_METERS
+#define TERRAIN_MAP_CHUNKS 4
+#define TERRAIN_MAP_METERS 64.0f
+#define TERRAIN_MAP_PIXELS 128u
+typedef enum TerrainMapResult_
+{
+    TerrainMapResult_None, TerrainMapResult_Pending, TerrainMapResult_Ready
+} TerrainMapResult;
+
+// 0 while the tile's chunks are not all built (or are too far), else a value that changes when a mesh changes
+u32  Terrain_MapSignature(s32 tileX, s32 tileZ);
+// asks the renderer for a tile (the real scene through an orthographic camera, drawn in the next Render), one at a
+// time. false when busy or not ready
+bool Terrain_MapCapture(s32 tileX, s32 tileZ);
+// Ready once: rgba receives TERRAIN_MAP_PIXELS^2 pixels, alpha is the height of the highest thing under the pixel:
+// TERRAIN_MAP_HEIGHT_MIN + (alpha - 1) * TERRAIN_MAP_HEIGHT_STEP, 0 where there is nothing
+TerrainMapResult Terrain_MapCaptureResult(u32* rgba);
+
+#define TERRAIN_MAP_HEIGHT_MIN  (-16.0f)
+#define TERRAIN_MAP_HEIGHT_STEP 0.75f
+#define TERRAIN_MAP_LOOKUP      128u // tiles per side of the lookup texture of a view
+
+// the map as shown (Shaders/TerrainMap.hlsl): hillshade and shadows from the heights, fog clouds where no tile is.
+// atlas: tiles of TERRAIN_MAP_PIXELS, atlasTiles a side, alpha is the height. lookup: one RGBA8 texel a tile from
+// lookupX, lookupZ, r + g * 256 the slot in the atlas, a 255 where the tile exists
+typedef struct TerrainMapView_
+{
+    SDL_GPUTexture* atlas;
+    SDL_GPUTexture* lookup;
+    u32 atlasTiles, tilePixels; // tiles a side, pixels a side of one
+    s32 lookupX, lookupZ;
+    f32 centerX, centerZ; // world position in the middle of the target
+    f32 metersPerPixel;
+    f32 time;             // seconds, the clouds drift
+    u32 width, height;    // of the target
+} TerrainMapView;
+
+// draws the view into an RGBA8 color target, in its own command buffer
+void Terrain_MapCompose(const TerrainMapView* view, SDL_GPUTexture* target);
 
 #define TERRAIN_GRASS_MAX_DISTANCE 200.0f // more needs more grass slots
 

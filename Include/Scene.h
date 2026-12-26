@@ -56,6 +56,9 @@ typedef struct Scene_
     AnimationSystem  animSystem;
     PhysicsSystem    physics;
 
+    struct MaterialOverride_* materialOverrides; // Include/Material.h, NULL until one is made
+    u32                       numMaterialOverrides;
+
     bool isFoliageScene;
     bool leafShading;    // surface meshes draw with the leaf wind and backlight shaders
     f32  ambientBoost; // default 1.0f, max 4.0f

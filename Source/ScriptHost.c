@@ -193,7 +193,12 @@ static bool LoadModule(void)
         return false;
     }
 
-    SDL_SharedObject* object = SDL_LoadObject(copy);
+    // absolute: windows looks for a relative path next to the executable first and could find an old copy there
+    char full[1024];
+    char* directory = SDL_GetCurrentDirectory(); // ends with a separator
+    SDL_snprintf(full, sizeof(full), "%s%s", directory ? directory : "", copy);
+    SDL_free(directory);
+    SDL_SharedObject* object = SDL_LoadObject(full);
     ScriptModuleGetFn get = object ? (ScriptModuleGetFn)SDL_LoadFunction(object, "ScriptModule_Get") : NULL;
     if (!get)
     {
