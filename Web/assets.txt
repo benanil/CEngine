@@ -32,4 +32,9 @@ Source/Game/Assets/Meshes/Survivor
 Source/Game/Assets/Meshes/Armour
 Source/Game/Assets/Meshes/Items
 Source/Game/Assets/Meshes/Skeleton
+Source/Game/Assets/Meshes/Giant
+Source/Game/Assets/Meshes/Robin
+Source/Game/Assets/Meshes/Wolf
+Source/Game/Assets/Meshes/Goblin
+Source/Game/Assets/Meshes/Rabbit
 Source/Game/Assets/Audio

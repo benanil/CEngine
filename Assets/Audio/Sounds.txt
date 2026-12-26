@@ -1835,3 +1835,177 @@ priority 70
 maxInstances 3
 occlusion 0
 reflections 0
+
+#---------------------------------------------------------------- generated (Stable Audio Open)
+
+event wolf_howl
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 6 160
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/wolf_howl_1.ogg
+clip Source/Game/Assets/Audio/creatures/wolf_howl_2.ogg
+
+event wolf_growl
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/wolf_growl_1.ogg
+clip Source/Game/Assets/Audio/creatures/wolf_growl_2.ogg
+clip Source/Game/Assets/Audio/creatures/wolf_growl_3.ogg
+
+event wolf_bite
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/wolf_bite_1.ogg
+clip Source/Game/Assets/Audio/creatures/wolf_bite_2.ogg
+clip Source/Game/Assets/Audio/creatures/wolf_bite_3.ogg
+
+event wolf_hurt
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/wolf_hurt_1.ogg
+clip Source/Game/Assets/Audio/creatures/wolf_hurt_2.ogg
+clip Source/Game/Assets/Audio/creatures/wolf_hurt_3.ogg
+
+event wolf_death
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/wolf_death_1.ogg
+clip Source/Game/Assets/Audio/creatures/wolf_death_2.ogg
+
+event goblin_idle
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/goblin_idle_1.ogg
+clip Source/Game/Assets/Audio/creatures/goblin_idle_2.ogg
+clip Source/Game/Assets/Audio/creatures/goblin_idle_3.ogg
+
+event goblin_alert
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/goblin_alert_1.ogg
+clip Source/Game/Assets/Audio/creatures/goblin_alert_2.ogg
+clip Source/Game/Assets/Audio/creatures/goblin_alert_3.ogg
+
+event goblin_attack
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/goblin_attack_1.ogg
+clip Source/Game/Assets/Audio/creatures/goblin_attack_2.ogg
+clip Source/Game/Assets/Audio/creatures/goblin_attack_3.ogg
+
+event goblin_hurt
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/goblin_hurt_1.ogg
+clip Source/Game/Assets/Audio/creatures/goblin_hurt_2.ogg
+clip Source/Game/Assets/Audio/creatures/goblin_hurt_3.ogg
+
+event goblin_death
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/goblin_death_1.ogg
+clip Source/Game/Assets/Audio/creatures/goblin_death_2.ogg
+
+event giant_idle
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/giant_idle_1.ogg
+clip Source/Game/Assets/Audio/creatures/giant_idle_2.ogg
+clip Source/Game/Assets/Audio/creatures/giant_idle_3.ogg
+
+event giant_roar
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 4 160
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/giant_roar_1.ogg
+clip Source/Game/Assets/Audio/creatures/giant_roar_2.ogg
+
+event giant_attack
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/giant_attack_1.ogg
+clip Source/Game/Assets/Audio/creatures/giant_attack_2.ogg
+clip Source/Game/Assets/Audio/creatures/giant_attack_3.ogg
+
+event giant_hurt
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 2 60
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/giant_hurt_1.ogg
+clip Source/Game/Assets/Audio/creatures/giant_hurt_2.ogg
+clip Source/Game/Assets/Audio/creatures/giant_hurt_3.ogg
+
+event giant_death
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 3 120
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/giant_death_1.ogg
+clip Source/Game/Assets/Audio/creatures/giant_death_2.ogg
+
+event giant_step
+bus sfx
+volume 0.9
+pitch 0.9 1.1
+distance 3 90
+priority 150
+maxInstances 6
+clip Source/Game/Assets/Audio/creatures/giant_step_1.ogg
+clip Source/Game/Assets/Audio/creatures/giant_step_2.ogg
+clip Source/Game/Assets/Audio/creatures/giant_step_3.ogg
+clip Source/Game/Assets/Audio/creatures/giant_step_4.ogg
