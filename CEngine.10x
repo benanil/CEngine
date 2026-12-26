@@ -1240,6 +1240,42 @@
 							<File>
 								<Path>Source/Game/WorldMap.h</Path>
 							</File>
+							<File>
+								<Path>Source/Game/Bow.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Bow.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/CharacterLook.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/CharacterLook.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/CharacterPose.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/CharacterPose.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/CharacterPreview.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/CharacterPreview.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Equipment.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Equipment.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/EquipUI.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/EquipUI.h</Path>
+							</File>
 						</Children>
 					</Folder>
 					<Folder>

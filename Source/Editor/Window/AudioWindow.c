@@ -340,6 +340,11 @@ static void BusesUI(void)
         if (UISliderFloatValueId(AudioBusName((AudioBus)b), (s32)b, &volume, 0.0f, 1.5f, 2))
             AudioSetBusVolume((AudioBus)b, volume, 0.05f);
     }
+    AudioStats s;
+    AudioGetStats(&s);
+    UIText("Peak level");
+    for (u32 b = 0; b < AudioBus_Count; b++)
+        UIReadonlyRow(CLAY_IDI("AudioBusPeak", b), AudioBusName((AudioBus)b), UIFmtF(s.busPeak[b], 3));
 }
 
 static void TestsUI(void)

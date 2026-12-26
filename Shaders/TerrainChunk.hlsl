@@ -20,7 +20,8 @@
 #define T_MOUNTAIN_GROUND_LAYER 7u /* equal to T_MOUNTAIN_GROUND_LAYER */
 #define T_HIGH_ROCK_START 33.0 /* temperate ground turns to rock between these world heights */
 #define T_HIGH_ROCK_END   41.0
-#define T_NUM_LAYERS 8u            /* equal to T_LAYER_COUNT */
+#define T_ORE_LAYER 8u              /* equal to T_ORE_LAYER */
+#define T_NUM_LAYERS 12u           /* equal to T_LAYER_COUNT */
 #define T_TRI_CUTOFF 0.02          /* triplanar planes weighing less are not sampled */
 #define T_HEIGHT_BLEND 0.25        /* softness of the height map transition between layers */
 #define T_PARALLAX_DISTANCE 35.0   /* meters, parallax fades out up to here */
@@ -94,7 +95,7 @@ struct VSOutput
     float3 worldPos : TEXCOORD0;
     float3 normal   : NORMAL;
     nointerpolation uint materials : TEXCOORD1;
-    float2 biome : TEXCOORD8; // x desert, y mountain amount, interpolated so borders don't follow triangles
+    float3 biome : TEXCOORD8; // x desert, y mountain, z ore amount, interpolated so borders don't follow triangles
     float4 shadowPos0 : TEXCOORD2;
     float4 shadowPos1 : TEXCOORD3;
     float4 shadowPos2 : TEXCOORD4;
@@ -151,7 +152,7 @@ VSOutput vert(VSInput i, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
     f16_3 normal = UnpackNormal(i.normal);
     o.normal = float3(normal);
     o.materials = i.materials;
-    o.biome = float2((i.materials >> 24) & 0xFu, i.materials >> 28) * (1.0 / 15.0);
+    o.biome = float3((i.materials >> 24) & 0xFu, i.materials >> 28, (i.materials >> 12) & 0xFu) * (1.0 / 15.0);
     ShadowCascadeBuffer cascades = sShadowCascades[0];
     o.shadowPos0 = MulShadowCascade(cascades, 0u, float4(worldPos, 1.0));
     o.shadowPos1 = MulShadowCascade(cascades, 1u, float4(worldPos, 1.0));
@@ -240,8 +241,9 @@ float4 frag(VSOutput i) : SV_Target0
     float3 dx = ddx(i.worldPos) * (TERRAIN_UV_SCALE * T_GRAD_SCALE);
     float3 dy = ddy(i.worldPos) * (TERRAIN_UV_SCALE * T_GRAD_SCALE);
 
-    uint layerA = min(i.materials & 0xFFu, T_NUM_LAYERS - 1u);
-    uint layerB = min((i.materials >> 8) & 0xFFu, T_NUM_LAYERS - 1u);
+    uint layerA = min(i.materials & 0xFu, T_NUM_LAYERS - 1u);
+    uint layerB = min((i.materials >> 8) & 0xFu, T_NUM_LAYERS - 1u);
+    uint ore = min((i.materials >> 4) & 0xFu, T_NUM_LAYERS - T_ORE_LAYER); // 0 none
     float wA = float((i.materials >> 16) & 0xFFu) * (1.0 / 255.0);
 
     float desert = i.biome.x;
@@ -253,13 +255,20 @@ float4 frag(VSOutput i) : SV_Target0
     float highRock = smoothstep(T_HIGH_ROCK_START, T_HIGH_ROCK_END, i.worldPos.y - RockLineOffset(i.worldPos.xz));
 
     // how much of every layer this pixel has, biomes pick theirs by slope
-    float layerWeights[T_NUM_LAYERS] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+    float layerWeights[T_NUM_LAYERS] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
     layerWeights[layerA] += wA * (1.0 - highRock) * temperate;
     layerWeights[layerB] += (1.0 - wA) * (1.0 - highRock) * temperate;
     layerWeights[T_DESERT_SAND_LAYER] += (1.0 - desertRock) * desert;
     layerWeights[T_DESERT_ROCK_LAYER] += desertRock * desert;
     layerWeights[T_MOUNTAIN_GROUND_LAYER] += (1.0 - mountainRock) * mountain;
     layerWeights[T_MOUNTAIN_ROCK_LAYER] += highRock * temperate + mountainRock * mountain;
+    // a deposit under the surface takes over from the ground
+    float oreAmount = ore ? saturate(i.biome.z * 1.5) : 0.0;
+    if (oreAmount > 0.0)
+    {
+        for (uint l = 0u; l < T_ORE_LAYER; l++) layerWeights[l] *= 1.0 - oreAmount;
+        layerWeights[T_ORE_LAYER + ore - 1u] = oreAmount;
+    }
 
     // the heaviest layers, the weight of the first one left out is subtracted so it fades instead of popping
     uint layers[T_SHADE_LAYERS];

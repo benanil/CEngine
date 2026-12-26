@@ -12,14 +12,14 @@
 
 #define T_ALBEDO_SIZE  2048
 #define T_DETAIL_SIZE  1024
-#define T_ALBEDO_BASIS "Assets/Textures/Terrain/TerrainAlbedo.basis"
-#define T_NORMAL_BASIS "Assets/Textures/Terrain/TerrainNormal.basis"
-#define T_ARM_BASIS    "Assets/Textures/Terrain/TerrainARMH.basis"
+#define T_ALBEDO_BASIS "Assets/Textures/Terrain/TerrainAlbedo12.basis"
+#define T_NORMAL_BASIS "Assets/Textures/Terrain/TerrainNormal12.basis"
+#define T_ARM_BASIS    "Assets/Textures/Terrain/TerrainARMH12.basis"
 // android and web: XUASTC 8x8 files, the albedo layers at 512 instead of 2048. the desktop engine bakes them next to the desktop files
 #define T_ALBEDO_SIZE_MOBILE  512
-#define T_ALBEDO_BASIS_MOBILE "Assets/Textures/Terrain/TerrainAlbedo.m.basis"
-#define T_NORMAL_BASIS_MOBILE "Assets/Textures/Terrain/TerrainNormal.m.basis"
-#define T_ARM_BASIS_MOBILE    "Assets/Textures/Terrain/TerrainARMH.m.basis"
+#define T_ALBEDO_BASIS_MOBILE "Assets/Textures/Terrain/TerrainAlbedo12.m.basis"
+#define T_NORMAL_BASIS_MOBILE "Assets/Textures/Terrain/TerrainNormal12.m.basis"
+#define T_ARM_BASIS_MOBILE    "Assets/Textures/Terrain/TerrainARMH12.m.basis"
 
 typedef struct TerrainState_
 {
@@ -42,7 +42,11 @@ const char* const tAlbedoPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/ground054_diff_1k.png",
     "Assets/Foliage/Textures/RockSandstone_Albedo.png",
     "Assets/Textures/Terrain/rock062_diff_1k.png",
-    "Assets/Textures/Terrain/ground047_diff_1k.png"
+    "Assets/Textures/Terrain/ground047_diff_1k.png",
+    "Assets/Textures/Terrain/ore_coal_diff_1k.png",
+    "Assets/Textures/Terrain/ore_copper_diff_1k.png",
+    "Assets/Textures/Terrain/ore_tin_diff_1k.png",
+    "Assets/Textures/Terrain/ore_iron_diff_1k.png"
 };
 
 const char* const tNormalPaths[T_LAYER_COUNT] = {
@@ -53,7 +57,11 @@ const char* const tNormalPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/ground054_nor_dx_1k.png",
     "Assets/Foliage/Textures/RockSandstone_Normal.png",
     "Assets/Textures/Terrain/rock062_nor_dx_1k.png",
-    "Assets/Textures/Terrain/ground047_nor_dx_1k.png"
+    "Assets/Textures/Terrain/ground047_nor_dx_1k.png",
+    "Assets/Textures/Terrain/ore_coal_nor_dx_1k.png",
+    "Assets/Textures/Terrain/ore_copper_nor_dx_1k.png",
+    "Assets/Textures/Terrain/ore_tin_nor_dx_1k.png",
+    "Assets/Textures/Terrain/ore_iron_nor_dx_1k.png"
 };
 
 const char* const tMetallicRoughnessPaths[T_LAYER_COUNT] = {
@@ -64,7 +72,11 @@ const char* const tMetallicRoughnessPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/ground054_arm_1k.png",
     "Assets/Textures/Terrain/desert_rock_arm_1k.png",
     "Assets/Textures/Terrain/rock062_arm_1k.png",
-    "Assets/Textures/Terrain/ground047_arm_1k.png"
+    "Assets/Textures/Terrain/ground047_arm_1k.png",
+    "Assets/Textures/Terrain/ore_coal_arm_1k.png",
+    "Assets/Textures/Terrain/ore_copper_arm_1k.png",
+    "Assets/Textures/Terrain/ore_tin_arm_1k.png",
+    "Assets/Textures/Terrain/ore_iron_arm_1k.png"
 };
 
 const char* const tHeightPaths[T_LAYER_COUNT] = {
@@ -75,7 +87,11 @@ const char* const tHeightPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/Ground054_1K-PNG_Displacement.png",
     "",
     "Assets/Textures/Terrain/Rock062_1K-PNG_Displacement.png",
-    "Assets/Textures/Terrain/Ground047_1K-PNG_Displacement.png"
+    "Assets/Textures/Terrain/Ground047_1K-PNG_Displacement.png",
+    "Assets/Textures/Terrain/ore_coal_disp_1k.png",
+    "Assets/Textures/Terrain/ore_copper_disp_1k.png",
+    "Assets/Textures/Terrain/ore_tin_disp_1k.png",
+    "Assets/Textures/Terrain/ore_iron_disp_1k.png"
 };
 
 // the images of the layers and the baked files made from them: the shipped ones for the default set,
@@ -384,6 +400,28 @@ void Terrain_PaintSphere(float3 center, f32 radius, u32 layer, f32 strength, f32
     float3 mn, mx;
     TerrainEdit_PaintSphere(center, radius, (u8)Clamps32((s32)layer + 1, 1, 15), strength, softness, &mn, &mx);
     tInvalidateRegion(mn, mx);
+}
+
+#define SOIL_MATERIAL (T_DIRT_LAYER + 1u) // paint 0 is the untouched ground
+
+void Terrain_MarkSoil(float3 center, f32 radius)
+{
+    if (!tGetEnabled()) return;
+    float3 mn, mx;
+    TerrainEdit_PaintSphere(center, radius, (u8)SOIL_MATERIAL, 255.0f, 0.0f, &mn, &mx);
+}
+
+bool Terrain_IsSoil(float3 position)
+{
+    s32 x = (s32)Floorf32(position.x + 0.5f), y = (s32)Floorf32(position.y + 0.5f), z = (s32)Floorf32(position.z + 0.5f);
+    for (s32 offset = -1; offset <= 1; offset++) // the surface runs between the voxels
+    {
+        u32 packed = TerrainEdit_MaterialAt(x, y + offset, z);
+        u32 weight = packed >> 8; // of the second slot
+        if ((packed & 15u) == SOIL_MATERIAL && weight < 128u) return true;
+        if (((packed >> 4) & 15u) == SOIL_MATERIAL && weight >= 128u) return true;
+    }
+    return false;
 }
 
 // todo physics raycast

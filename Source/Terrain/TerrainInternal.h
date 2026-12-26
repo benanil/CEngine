@@ -111,13 +111,16 @@
 // array stores them unchanged (1 byte/sample) and decodes to meters on read
 #define T_DENSITY_DECODE_SCALE (-(TERRAIN_SDF_CLAMP) / 127.0f)
 
-#define T_LAYER_COUNT 8u
+#define T_LAYER_COUNT 12u
 #define T_GRASS_LAYER 0u
 #define T_DIRT_LAYER  1u      // brown mud and leaves, grows dry blades
 #define T_DESERT_SAND_LAYER 4u
 #define T_DESERT_ROCK_LAYER 5u
 #define T_MOUNTAIN_ROCK_LAYER 6u
 #define T_MOUNTAIN_GROUND_LAYER 7u
+#define T_ORE_LAYER   8u      // coal, copper, tin, iron, in RockOre order (Scripts/GenerateOreTextures.py)
+// a vertex's materials: layer a 4 bits, ore of the deposit 4, layer b 4, ore amount 4, weight of a 8, desert 4, mountain 4
+#define T_LAYER_MASK  0x0Fu
 
 // biomes are cells of a jittered grid (cellular noise), one biome each, and every cell has its own terrain
 // frequency and height. the borders are bent with noise and BLEND meters around them mix the neighbours

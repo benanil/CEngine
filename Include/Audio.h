@@ -22,6 +22,7 @@ enum AudioBus_
     AudioBus_Ambient,
     AudioBus_Voice,
     AudioBus_UI,
+    AudioBus_Outdoor, // nature, mixed into Ambient: its volume applies too. muffled on its own when the listener is inside
     AudioBus_Count
 };
 typedef u8 AudioBus;
@@ -80,6 +81,7 @@ typedef struct AudioStats_
     f32  directMs;                  // last occlusion simulation, game thread
     f32  reflectionMs;              // last reflection simulation, worker thread
     u32  reflectionRuns;
+    f32  busPeak[AudioBus_Count];   // level after the filter and volume of the bus, falls slowly
 } AudioStats;
 
 typedef struct AudioDebugVoice_
@@ -158,6 +160,9 @@ void AudioSetPitch(AudioHandle handle, f32 pitch);
 
 void AudioSetBusVolume(AudioBus bus, f32 volume, f32 fadeSeconds);
 f32  AudioGetBusVolume(AudioBus bus);
+// muffles a bus: 12 dB per octave above cutoffHz. AUDIO_LOWPASS_OFF or more is no filter
+#define AUDIO_LOWPASS_OFF 20000.0f
+void AudioSetBusLowpass(AudioBus bus, f32 cutoffHz, f32 fadeSeconds);
 void AudioSetSpatialMode(AudioSpatialMode mode);
 
 // edit the returned settings then call AudioApplySettings

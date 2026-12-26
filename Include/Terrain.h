@@ -15,7 +15,7 @@ extern "C" {
 #define TERRAIN_FIXED_WORLD_DEFAULT_SIZE 128u
 #define TERRAIN_FIXED_WORLD_MAX_SIZE     512u
 
-#define TERRAIN_MAX_LAYERS 8u
+#define TERRAIN_MAX_LAYERS 12u
 
 // streamed voxel terrain meshed with the Transvoxel algorithm (https://transvoxel.org/).
 // chunks generate on worker threads from a procedural density field and render through
@@ -75,6 +75,7 @@ typedef enum HarvestTarget_
     HarvestTarget_Pickup, // taken by hand, tools pass it by (Pickups.c)
     HarvestTarget_Deadwood, // a fallen log or driftwood, an axe breaks it into logs
     HarvestTarget_Cactus,   // any tool bursts it into pieces
+    HarvestTarget_Bush,     // no collider. berries are taken by hand and grow again, any tool breaks the bush
     HarvestTarget_Count
 } HarvestTarget;
 
@@ -88,6 +89,18 @@ typedef enum RockOre_
     RockOre_Iron,
     RockOre_Count
 } RockOre;
+
+// ore deposits under the ground, at most one in every square of TERRAIN_MINE_CELL meters. a pure function of the seed
+// and thread safe: the terrain mesher paints them, the foliage puts rocks of their ore over them, the game gives ore to
+// who digs in one. iron deposits are in the mountains only
+#define TERRAIN_MINE_CELL   96.0f
+#define TERRAIN_MINE_RADIUS 14.0f // the largest, a deposit lies inside its square
+#define TERRAIN_MINE_ROCKS  5u    // standing over every deposit
+typedef struct TerrainMine_ { f32 x, z, radius; u32 ore; } TerrainMine; // ore: RockOre
+bool Terrain_MineOfCell(s32 cellX, s32 cellZ, TerrainMine* out); // false: the square has none
+// 0..1 how much ore the ground at point has, from its depth below the generated surface (digs do not count).
+// ore: what it is, set wherever a deposit is under or over the point, RockOre_None elsewhere
+f32 Terrain_OreAt(float3 point, u32* ore);
 
 // snapshot of one placed foliage object, invalid after the next foliage change
 #define DEBRIS_INVALID_SET (~0u) // FoliageInstance.debrisSet of a type that cannot shatter
@@ -122,7 +135,8 @@ typedef enum FoliagePickup_
     FoliagePickup_Stick,
     FoliagePickup_Branch,
     FoliagePickup_Plant,
-    FoliagePickup_Berry
+    FoliagePickup_Berry,
+    FoliagePickup_Bush // nothing to take by hand: a bush without berries, or one that was picked
 } FoliagePickup;
 
 typedef struct FoliagePickable_
@@ -130,6 +144,7 @@ typedef struct FoliagePickable_
     FoliageInstance instance; // for Foliage_RemoveInstance
     float3 position;
     u32    pickup;            // FoliagePickup
+    f32    radius;            // of a bush, from its position on the ground
 } FoliagePickable;
 
 // a tree variant split for the axe (TreeCutInfo has the details): the bundle of the stump, the wedge pieces around
@@ -215,6 +230,11 @@ void Terrain_Flatten(float3 center, f32 radius, f32 height, f32 strength, f32 so
 // weight units (0..255) per apply, call every frame while the brush drags
 void Terrain_PaintSphere(float3 center, f32 radius, u32 layer, f32 strength, f32 softness);
 
+// worked ground: writes dirt into the painted material of the voxels, so it is saved with the edits and has no limit of
+// its own. the meshes do not read the paint, nothing looks different and nothing is built again
+void Terrain_MarkSoil(float3 center, f32 radius);
+bool Terrain_IsSoil(float3 position); // on the ground
+
 // edited-region persistence for .chunks files. Save/Load store one binary record per
 // sculpted/painted 16m region; apply gen params afterwards so chunks remesh with edits.
 u32  Terrain_NumEditedRegions(void);
@@ -276,6 +296,34 @@ u32  Foliage_GetBroken(u32* out, u32 capacity);
 void Foliage_SetBroken(const u32* keys, u32 count);
 // hand pickable objects whose origin is within radius of center, returns how many were written
 u32 Foliage_GatherPickups(float3 center, f32 radius, FoliagePickable* out, u32 capacity);
+// berries of a bush: picked ones are not drawn and Foliage_GatherPickups gives the bush as FoliagePickup_Bush. the game
+// decides when they are back. keys as for the broken objects
+#define FOLIAGE_MAX_PICKED 1024u
+void Foliage_SetPicked(u32 key, bool picked);
+bool Foliage_IsPicked(u32 key);
+void Foliage_ClearPicked(void);
+
+// what a player can plant. grown plants stand in the world like the generated ones: they are cut, picked and broken alike
+typedef enum FoliagePlant_
+{
+    FoliagePlant_BushRed, FoliagePlant_BushBlue,
+    FoliagePlant_Oak, FoliagePlant_Ash, FoliagePlant_Spruce,
+    FoliagePlant_Count
+} FoliagePlant;
+typedef struct FoliagePlanted_
+{
+    float3 position; // on the ground
+    f32    yaw;
+    u32    key;      // not 0, a broken key stays gone
+    u32    plant;    // FoliagePlant
+} FoliagePlanted;
+#define FOLIAGE_MAX_PLANTED 256u
+// replaces the list, only the chunks where something came or went place their foliage again
+void Foliage_SetPlanted(const FoliagePlanted* list, u32 count);
+// foliage scene bundle of a plant for Scene_Spawn, the key picks the look. INVALID_BUNDLE until loaded
+u32  Foliage_PlantBundle(u32 plant, u32 key);
+// hides or shows the berries of a bush spawned from Foliage_PlantBundle
+void Foliage_ShowBerries(u32 firstSparse, u32 count, u32 plant, u32 key, bool show);
 // foliage scene bundle of a small item model (ItemProp in AssetManager.h) for Scene_Spawn, INVALID_BUNDLE until loaded
 u32 Foliage_ItemBundle(u32 prop);
 // meshes for chopping a tree. the first request of a tree type starts building them on a worker thread and returns

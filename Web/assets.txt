@@ -16,9 +16,9 @@ Assets/Meshes/Shovel
 stream Assets/Foliage
 # procedural trees and rocks: their textures, baked by the desktop engine (no basis encoder on web)
 Cache/RuntimeImages/Basis
-Assets/Textures/Terrain/TerrainAlbedo.m.basis
-Assets/Textures/Terrain/TerrainNormal.m.basis
-Assets/Textures/Terrain/TerrainARMH.m.basis
+Assets/Textures/Terrain/TerrainAlbedo12.m.basis
+Assets/Textures/Terrain/TerrainNormal12.m.basis
+Assets/Textures/Terrain/TerrainARMH12.m.basis
 Assets/Fonts/maple-mono-latin-400-normal.ttf
 Assets/Fonts/JetBrainsMono-Regular.ttf
 Assets/Fonts/NotoEmoji-Regular.ttf
@@ -30,5 +30,6 @@ Source/Game/Assets/Textures/Building
 Assets/Meshes/Animals
 Source/Game/Assets/Meshes/Survivor
 Source/Game/Assets/Meshes/Armour
+Source/Game/Assets/Meshes/Items
 Source/Game/Assets/Meshes/Skeleton
 Source/Game/Assets/Audio

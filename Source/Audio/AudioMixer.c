@@ -14,6 +14,8 @@
 #define MIX_INV_S16 (1.0f / 32768.0f)
 #define MIX_MIN_FADE 0.005f             // seconds, shortest fade, avoids clicks on hard stops
 #define MIX_LIMITER_RELEASE 0.9965f     // per block, ~0.3 s back to unity
+#define MIX_PEAK_RELEASE 0.97f          // per block, of the bus meters
+#define MIX_PEAK_SCALE 65536.0f
 #define MIX_ITD_MAX 31.7f               // samples, 0.66 ms interaural delay at 48 khz
 #define MIX_TWO_PI_OVER_RATE (6.28318530718f / (f32)AUDIO_SAMPLE_RATE)
 
@@ -66,6 +68,9 @@ typedef struct MixBus_
     f32 volume;
     f32 target;
     f32 step;  // per block
+    f32 cutoff, cutoffTarget; // hz, AUDIO_LOWPASS_OFF: no filter
+    f32 cutoffScale;          // per block, the cutoff moves evenly in octaves
+    f32 low[2][2];            // [channel][stage]
 } MixBus;
 
 AudioCmdQueue  g_AudioCmds;
@@ -76,6 +81,7 @@ static struct
     SDL_AudioStream* stream;
     SDL_AtomicInt    loadPermille;    // last block mix time relative to its playback length
     SDL_AtomicInt    reflectionVoices;
+    SDL_AtomicInt    busPeak[AudioBus_Count]; // * MIX_PEAK_SCALE
 #if AX_STEAM_AUDIO
     IPLContext                context;
     IPLHRTF                   hrtf;
@@ -463,6 +469,15 @@ static void ApplyCommand(const AudioCmd* cmd)
             bus->step   = (bus->target - bus->volume) / blocks;
             break;
         }
+        case AudioCmd_BusLowpass:
+        {
+            if (cmd->bus >= AudioBus_Count) break;
+            MixBus* bus = &gMix.buses[cmd->bus];
+            f32 blocks  = Maxf32(cmd->fade * AUDIO_SAMPLE_RATE / (f32)AUDIO_FRAME_SIZE, 1.0f);
+            bus->cutoffTarget = cmd->pitch;
+            bus->cutoffScale  = Expf(Logf(bus->cutoffTarget / bus->cutoff) / blocks);
+            break;
+        }
         case AudioCmd_Settings:
         {
             AudioSpatialMode mode = Minu32(cmd->flags, AudioSpatialMode_Builtin);
@@ -564,6 +579,69 @@ static bool MixVoiceBlock(u32 slot)
     return reflected;
 }
 
+// two one pole filters in a row, the coefficient is ramped over the block
+static void FilterChannel(f32* RESTRICT x, f32 low[2], f32 k0, f32 k1)
+{
+    f32 a = low[0], b = low[1], k = k0;
+    f32 step = (k1 - k0) * (1.0f / (f32)AUDIO_FRAME_SIZE);
+    for (u32 i = 0; i < AUDIO_FRAME_SIZE; i++)
+    {
+        a += k * (x[i] - a);
+        b += k * (a - b);
+        x[i] = b;
+        k += step;
+    }
+    low[0] = a;
+    low[1] = b;
+}
+
+static void FilterBus(u32 index)
+{
+    MixBus* bus = &gMix.buses[index];
+    f32* channels[2] = { gMix.busL[index], gMix.busR[index] };
+    f32 c0 = bus->cutoff, c1 = c0 * bus->cutoffScale;
+    bool reached = (bus->cutoffScale >= 1.0f) == (c1 >= bus->cutoffTarget);
+    if (reached) { c1 = bus->cutoffTarget; bus->cutoffScale = 1.0f; }
+    bus->cutoff = c1;
+
+    bool off = Minf32(c0, c1) >= AUDIO_LOWPASS_OFF;
+    f32 k0 = off ? 1.0f : OnePoleCoefficient(c0);
+    f32 k1 = off ? 1.0f : OnePoleCoefficient(c1);
+    for (u32 c = 0; c < 2; c++)
+    {
+        // off: follow the signal, so switching on does not click
+        if (off) bus->low[c][0] = bus->low[c][1] = channels[c][AUDIO_FRAME_SIZE - 1];
+        else FilterChannel(channels[c], bus->low[c], k0, k1);
+    }
+}
+
+static f32 StepBusVolume(MixBus* bus)
+{
+    f32 g1 = bus->volume + bus->step;
+    bool reached = (bus->step >= 0.0f) == (g1 >= bus->target);
+    if (reached) { g1 = bus->target; bus->step = 0.0f; }
+    bus->volume = g1;
+    return g1;
+}
+
+static void MeterBus(u32 index, f32 gain)
+{
+    f32 held = (f32)SDL_GetAtomicInt(&gMix.busPeak[index]) * (1.0f / MIX_PEAK_SCALE);
+    f32 peak = Maxf32(MixPeak(gMix.busL[index], gMix.busR[index]) * gain, held * MIX_PEAK_RELEASE);
+    SDL_SetAtomicInt(&gMix.busPeak[index], (int)(Minf32(peak, 1000.0f) * MIX_PEAK_SCALE));
+}
+
+static void MixBusInto(u32 index, u32 parent)
+{
+    MixBus* bus = &gMix.buses[index];
+    f32 g0 = bus->volume;
+    f32 g1 = StepBusVolume(bus);
+    FilterBus(index);
+    MeterBus(index, g1);
+    MixAddRamp(gMix.busL[parent], gMix.busL[index], g0, g1);
+    MixAddRamp(gMix.busR[parent], gMix.busR[index], g0, g1);
+}
+
 static void MixBlock(void)
 {
     DrainCommands();
@@ -582,21 +660,15 @@ static void MixBlock(void)
     // sub buses into master
     f32* masterL = gMix.busL[AudioBus_Master];
     f32* masterR = gMix.busR[AudioBus_Master];
+    MixBusInto(AudioBus_Outdoor, AudioBus_Ambient); // before its parent
     for (u32 b = 0; b < AudioBus_Count; b++)
-    {
-        MixBus* bus = &gMix.buses[b];
-        f32 g0 = bus->volume;
-        f32 g1 = bus->volume + bus->step;
-        bool reached = (bus->step >= 0.0f) == (g1 >= bus->target);
-        if (reached) { g1 = bus->target; bus->step = 0.0f; }
-        bus->volume = g1;
-        if (b == AudioBus_Master) continue;
-        MixAddRamp(masterL, gMix.busL[b], g0, g1);
-        MixAddRamp(masterR, gMix.busR[b], g0, g1);
-    }
+        if (b != AudioBus_Master && b != AudioBus_Outdoor) MixBusInto(b, AudioBus_Master);
 
     // master volume and a simple peak limiter, instant attack, slow release
     MixBus* master = &gMix.buses[AudioBus_Master];
+    StepBusVolume(master);
+    FilterBus(AudioBus_Master);
+    MeterBus(AudioBus_Master, master->volume);
     f32 peak = MixPeak(masterL, masterR) * master->volume;
     f32 limitStart = gMix.limiterGain;
     f32 limitEnd = Minf32(1.0f, limitStart / MIX_LIMITER_RELEASE);
@@ -728,7 +800,7 @@ bool AudioMixer_Init(void)
     gMix.limiterGain = 1.0f;
     gMix.spatialMode = AudioSpatialMode_Builtin;
     for (u32 b = 0; b < AudioBus_Count; b++)
-        gMix.buses[b] = (MixBus){ 1.0f, 1.0f, 0.0f };
+        gMix.buses[b] = (MixBus){ .volume = 1.0f, .target = 1.0f, .cutoff = AUDIO_LOWPASS_OFF, .cutoffTarget = AUDIO_LOWPASS_OFF, .cutoffScale = 1.0f };
 
 #if AX_STEAM_AUDIO
     gMix.steam = InitSteamAudio();
@@ -776,6 +848,11 @@ bool AudioMixer_HasSteamAudio(void)
 u32 AudioMixer_ReflectionVoices(void)
 {
     return (u32)SDL_GetAtomicInt(&gMix.reflectionVoices);
+}
+
+f32 AudioMixer_BusPeak(u32 bus)
+{
+    return (f32)SDL_GetAtomicInt(&gMix.busPeak[bus]) * (1.0f / MIX_PEAK_SCALE);
 }
 
 f32 AudioMixerLoad(void)

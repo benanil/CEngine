@@ -145,6 +145,10 @@ typedef struct tFoliageState_
     u64   changedGroups;
     u32   numBroken;
     u32   broken[T_BROKEN_CAPACITY]; // keys of harvested objects, session only
+    u32   numPicked;
+    u32   picked[FOLIAGE_MAX_PICKED]; // keys of bushes without their berries
+    u32   numPlanted;
+    FoliagePlanted planted[FOLIAGE_MAX_PLANTED];
 
     FoliageType types[T_MAX_FOLIAGE_SCENE];
     u32          firstTreeType; // 0 when trees are not registered
@@ -477,11 +481,11 @@ static bool BuildTreeType(u32 index, u32 tree)
     type->numEntities = CountNumEntities(&gFoliage.scene.surfaceSet, type->renderIdx, 1, NULL, false);
     type->params.colliderType   = desc.createTrunk ? b3_capsuleShape : b3_shapeTypeCount;
     type->params.colliderRadius = desc.trunk.radiusBottom * desc.scale;
-    type->harvestTarget         = desc.createTrunk ? HarvestTarget_Wood : HarvestTarget_Pickup;
+    type->harvestTarget         = desc.createTrunk ? HarvestTarget_Wood : HarvestTarget_Bush;
     bool bush = treeSpecies[tree / T_TREE_VARIANTS] == TreePreset_Bush;
     type->berry                 = bush ? bushBerry[tree % T_TREE_VARIANTS] : FoliageBerry_None;
     type->pickup                = desc.createTrunk ? FoliagePickup_None
-                                : (type->berry ? FoliagePickup_Berry : FoliagePickup_Plant);
+                                : (type->berry ? FoliagePickup_Berry : FoliagePickup_Bush);
     SetGrassFootprint(type);
     return true;
 }
@@ -728,8 +732,11 @@ u32 Foliage_GatherPickups(float3 center, f32 radius, FoliagePickable* out, u32 c
             if (F3Dot(d, d) > radius * radius) continue;
 
             FoliagePickable* pick = &out[count++];
+            bool picked = type->pickup == FoliagePickup_Berry && Foliage_IsPicked(foliage->key);
             pick->position = position;
-            pick->pickup = type->pickup;
+            pick->pickup = picked ? FoliagePickup_Bush : type->pickup;
+            // the footprint is 0.7 of the bounds (SetGrassFootprint)
+            pick->radius = type->harvestTarget == HarvestTarget_Bush ? type->clearHalfX * EntityGetScale(entity).x : 0.0f;
             pick->instance = (FoliageInstance){
                 .entity    = *entity,
                 .key       = foliage->key,
@@ -739,7 +746,7 @@ u32 Foliage_GatherPickups(float3 center, f32 radius, FoliagePickable* out, u32 c
                 .typeIndex = foliage->typeIndex,
                 .chunkMin  = chunk->min,
                 .sparseIdx = foliage->range.start,
-                .berry     = type->berry,
+                .berry     = picked ? FoliageBerry_None : type->berry,
                 .ore       = type->ore
             };
         }
@@ -1313,28 +1320,109 @@ static v128f CornerWeights(f32 localX, f32 localZ)
 }
 
 // which rocks hold metal: the part of the rocks that are not coal, per biome. the weights of the biomes mix the rows.
-// copper is found everywhere but little of it in the green land, tin is a desert ore, iron a mountain one
+// copper is found everywhere but little of it in the green land, tin is a desert ore, iron is in the mountains only
 static u32 CellOre(const FoliageType* type, u32 key, f32 desert, f32 mountain)
 {
     if (type->harvestTarget != HarvestTarget_Rock || type->ore != RockOre_None) return type->ore;
     //                                                      copper  tin    iron
-    static const f32 green[RockOre_Count]    = { 0.0f, 0.0f, 0.12f, 0.01f, 0.01f };
-    static const f32 dry[RockOre_Count]      = { 0.0f, 0.0f, 0.18f, 0.22f, 0.04f };
+    static const f32 green[RockOre_Count]    = { 0.0f, 0.0f, 0.12f, 0.01f, 0.0f };
+    static const f32 dry[RockOre_Count]      = { 0.0f, 0.0f, 0.18f, 0.22f, 0.0f };
     static const f32 high[RockOre_Count]     = { 0.0f, 0.0f, 0.18f, 0.04f, 0.24f };
     f32 rest = Maxf32(1.0f - desert - mountain, 0.0f);
     f32 roll = NextFloat01(WangHash(key ^ WangHash(gFoliage.seed ^ 0x03E5u)));
     for (u32 ore = RockOre_Copper; ore < RockOre_Count; ore++)
     {
         roll -= green[ore] * rest + dry[ore] * desert + high[ore] * mountain;
-        if (roll < 0.0f) return ore;
+        if (roll < 0.0f) return ore == RockOre_Iron && mountain < 0.5f ? RockOre_None : ore;
     }
     return RockOre_None;
+}
+
+// the rocks that show where a deposit is: a few large ones of its ore standing over it
+typedef struct MineRock_ { f32 x, z, yaw, scale; u32 key; } MineRock;
+
+static MineRock MineRockAt(s32 cellX, s32 cellZ, const TerrainMine* mine, u32 index)
+{
+    u32 hash = WangHash(gFoliage.seed ^ 0x3112u);
+    hash = WangHash(hash ^ (u32)cellX * 73856093u);
+    hash = WangHash(hash ^ (u32)cellZ * 19349663u);
+    u32 key = WangHash(hash ^ (index * 83492791u + 1u));
+    // around the middle, evenly turned so they don't pile up
+    f32 angle = 2.0f * MATH_PI * ((f32)index + NextFloat01(WangHash(key ^ 1u)) * 0.7f) / (f32)TERRAIN_MINE_ROCKS;
+    f32 reach = mine->radius * (0.15f + 0.45f * NextFloat01(WangHash(key ^ 2u)));
+    return (MineRock){
+        .x     = mine->x + Cos(angle) * reach,
+        .z     = mine->z + Sin(angle) * reach,
+        .yaw   = NextFloat01(WangHash(key ^ 3u)) * 2.0f * MATH_PI,
+        .scale = 1.3f + NextFloat01(WangHash(key ^ 4u)) * 0.8f,
+        .key   = key ? key : 1u
+    };
+}
+
+// rock type that shows an ore, UINT32_MAX when it was not made. coal has no model of its own set, it is a plain variant
+static u32 OreRockType(u32 ore)
+{
+    if (ore == RockOre_Coal) return gFoliage.firstRockType + 2u;
+    return gFoliage.oreTypes[ore] ? gFoliage.oreTypes[ore] : UINT32_MAX;
+}
+
+static void PlaceMineRocks(tFoliageJob* job)
+{
+    if (!gFoliage.firstRockType || gFoliage.numTypes < gFoliage.firstRockType + T_ROCK_VARIANTS) return;
+    u32 group = (u32)gFoliage.types[gFoliage.firstRockType].params.groupIndex;
+    if (!job->placeAllEnabled && !BitsetGet(&job->changedGroups, group)) return;
+
+    f32 minX = (f32)job->chunkMin.x, minZ = (f32)job->chunkMin.z;
+    s32 cellX = (s32)Floorf32(minX / TERRAIN_MINE_CELL), lastX = (s32)Floorf32((minX + T_CHUNK_CELLS) / TERRAIN_MINE_CELL);
+    s32 firstZ = (s32)Floorf32(minZ / TERRAIN_MINE_CELL), lastZ = (s32)Floorf32((minZ + T_CHUNK_CELLS) / TERRAIN_MINE_CELL);
+    for (; cellX <= lastX; cellX++)
+    for (s32 cellZ = firstZ; cellZ <= lastZ; cellZ++)
+    {
+        TerrainMine mine;
+        if (!Terrain_MineOfCell(cellX, cellZ, &mine)) continue;
+        u32 typeIndex = OreRockType(mine.ore);
+        if (typeIndex == UINT32_MAX) continue;
+        const FoliageType* type = &gFoliage.types[typeIndex];
+        if (!type->params.enabled || type->renderIdx == INVALID_BUNDLE) continue;
+        for (u32 i = 0; i < TERRAIN_MINE_ROCKS && job->count < T_FOLIAGE_MAX_PER_CHUNK; i++)
+        {
+            MineRock rock = MineRockAt(cellX, cellZ, &mine, i);
+            f32 localX = rock.x - minX, localZ = rock.z - minZ;
+            if (localX < 0.0f || localX >= T_CHUNK_CELLS || localZ < 0.0f || localZ >= T_CHUNK_CELLS) continue;
+            f32 localY; float3 normal;
+            if (!tFoliageFindSurfaceY(job->density, localX, localZ, &localY, &normal)) continue;
+            float3 localPos = F3Sub((float3){ localX, localY, localZ }, F3MulF(normal, T_FOLIAGE_GROUND_SNAP_OFFSET));
+            tFoliagePlacement* placement = &job->placements[job->count++];
+            placement->localPos  = Pack16x4Fixed(Vec3Load(&localPos.x), (f32)T_CHUNK_CELLS);
+            placement->rotation  = PackQuaternionS16NormRet(CreateFoliageRotation(normal, rock.yaw, type->normalAlign));
+            placement->scale     = rock.scale;
+            placement->typeIndex = typeIndex;
+            placement->key       = rock.key;
+        }
+    }
+}
+
+// RockOre_Count: not a rock of a deposit
+static u32 MineRockOre(u32 key, f32 x, f32 z)
+{
+    s32 baseX = (s32)Floorf32(x / TERRAIN_MINE_CELL), baseZ = (s32)Floorf32(z / TERRAIN_MINE_CELL);
+    for (s32 n = 0; n < 9; n++)
+    {
+        s32 cellX = baseX + n % 3 - 1, cellZ = baseZ + n / 3 - 1;
+        TerrainMine mine;
+        if (!Terrain_MineOfCell(cellX, cellZ, &mine)) continue;
+        for (u32 i = 0; i < TERRAIN_MINE_ROCKS; i++)
+            if (MineRockAt(cellX, cellZ, &mine, i).key == key) return mine.ore;
+    }
+    return RockOre_Count;
 }
 
 u32 Foliage_RockOreAt(u32 key, f32 x, f32 z)
 {
     static FoliageGrid grid; // too big for the web stack
     if (!sFoliageTypesLoaded || gFoliage.numTypes <= gFoliage.firstRockType) return RockOre_Count;
+    u32 mineOre = MineRockOre(key, x, z);
+    if (mineOre != RockOre_Count) return mineOre;
     const FoliageParams* params = &gFoliage.types[gFoliage.firstRockType].params;
     u32 group = (u32)params->groupIndex;
     s32 axis = GridAxis(Maxf32(params->density, T_MIN_DENSITY));
@@ -1383,7 +1471,7 @@ static void RunFoliageJob(void* userData)
             for (f32 z = grid.density * 0.5f; z < T_CHUNK_CELLS && iz < grid.axis; z += grid.densityZ[iz], iz++)
             {
                 u32 noiseIdx = ix * grid.axis + iz;
-                if (job->count >= T_FOLIAGE_MAX_PER_CHUNK) return;
+                if (job->count >= T_FOLIAGE_MAX_PER_CHUNK) break;
                 FoliageCell cell;
                 if (!GridCell(&grid, noiseIdx, x, z, &cell)) continue;
                 u32 foliageIndex = cell.typeIndex;
@@ -1431,6 +1519,7 @@ static void RunFoliageJob(void* userData)
             }
         }
     }
+    PlaceMineRocks(job);
 }
 
 // Safe because group entries remain contiguous and never reorder.
@@ -1689,7 +1778,7 @@ bool Foliage_FindInstance(u32 sparseIdx, FoliageInstance* out)
     out->typeIndex = foliage->typeIndex;
     out->chunkMin  = chunk->min;
     out->sparseIdx = sparseIdx;
-    out->berry     = type->berry;
+    out->berry     = Foliage_IsPicked(foliage->key) ? FoliageBerry_None : type->berry;
     out->ore       = type->ore;
     return true;
 }
@@ -1953,6 +2042,152 @@ void Foliage_SetBroken(const u32* keys, u32 count)
 }
 
 //------------------------------------------------------------------------
+// berries that were picked, and what the player planted
+
+#define T_BERRY_PART 1u // of a bush mesh: leaves, berries, impostor (GenerateTree)
+
+static void ShowBerriesOf(Range range, const FoliageType* type, bool show)
+{
+    if (!type->berry || type->renderIdx == INVALID_BUNDLE) return;
+    RenderSet* set = &gFoliage.scene.surfaceSet;
+    u32 berries = set->bundlePrimRange[type->renderIdx].start + T_BERRY_PART;
+    for (u32 i = 0; i < range.count; i++)
+    {
+        Entity* entity = &set->entities[set->sparseData[range.start + i].id];
+        if (EntityGetPrimitiveID(entity) != berries) continue;
+        u32 flags = EntityGetFlags(entity);
+        EntitySetFlags(entity, (EntityFlags)(show ? flags & ~(u32)EntityFlags_Hidden : flags | EntityFlags_Hidden));
+    }
+    gFoliage.scene.renderDataDirty = 1;
+}
+
+bool Foliage_IsPicked(u32 key)
+{
+    for (u32 i = 0; i < gFoliage.numPicked; i++)
+        if (gFoliage.picked[i] == key) return true;
+    return false;
+}
+
+void Foliage_SetPicked(u32 key, bool picked)
+{
+    if (!key || Foliage_IsPicked(key) == picked) return;
+    if (picked)
+    {
+        if (gFoliage.numPicked == FOLIAGE_MAX_PICKED) { AX_WARN("picked bush list full"); return; }
+        gFoliage.picked[gFoliage.numPicked++] = key;
+    }
+    else for (u32 i = 0; i < gFoliage.numPicked; i++)
+    {
+        if (gFoliage.picked[i] != key) continue;
+        gFoliage.picked[i] = gFoliage.picked[--gFoliage.numPicked];
+        break;
+    }
+    FoliageInstance instance; // not loaded: the chunk looks at the list when it places its foliage
+    tChunk* chunk;
+    if (!Foliage_FindKey(key, &instance)) return;
+    const FoliageEntity* foliage = FindChunkEntry(instance.chunkMin, instance.sparseIdx, &chunk);
+    if (foliage) ShowBerriesOf(foliage->range, &gFoliage.types[foliage->typeIndex], !picked);
+}
+
+void Foliage_ClearPicked(void)
+{
+    while (gFoliage.numPicked) Foliage_SetPicked(gFoliage.picked[gFoliage.numPicked - 1u], false);
+}
+
+// foliage type of a plant, UINT32_MAX until the types are loaded
+static u32 PlantType(u32 plant, u32 key)
+{
+    static const TreePreset presets[FoliagePlant_Count] = {
+        TreePreset_Bush, TreePreset_Bush, TreePreset_Oak, TreePreset_Ash, TreePreset_Spruce
+    };
+    if (!sFoliageTypesLoaded || !gFoliage.firstTreeType || plant >= FoliagePlant_Count) return UINT32_MAX;
+    u32 variant = key % T_TREE_VARIANTS;
+    if (plant == FoliagePlant_BushRed || plant == FoliagePlant_BushBlue)
+    {
+        u32 berry = plant == FoliagePlant_BushRed ? FoliageBerry_Red : FoliageBerry_Blue;
+        for (variant = 0u; variant < T_TREE_VARIANTS - 1u && bushBerry[variant] != berry;) variant++;
+    }
+    for (u32 species = 0; species < T_TREE_SPECIES; species++)
+        if (treeSpecies[species] == presets[plant]) return gFoliage.firstTreeType + species * T_TREE_VARIANTS + variant;
+    return UINT32_MAX;
+}
+
+u32 Foliage_PlantBundle(u32 plant, u32 key)
+{
+    u32 type = PlantType(plant, key);
+    return type == UINT32_MAX ? INVALID_BUNDLE : gFoliage.types[type].bundleSlot;
+}
+
+void Foliage_ShowBerries(u32 firstSparse, u32 count, u32 plant, u32 key, bool show)
+{
+    u32 type = PlantType(plant, key);
+    if (type != UINT32_MAX) ShowBerriesOf((Range){ firstSparse, count }, &gFoliage.types[type], show);
+}
+
+static int3 PlantedChunk(const FoliagePlanted* p)
+{
+    return (int3){ (s32)Floorf32(p->position.x / (f32)T_CHUNK_CELLS) * T_CHUNK_CELLS,
+                   (s32)Floorf32(p->position.y / (f32)T_CHUNK_CELLS) * T_CHUNK_CELLS,
+                   (s32)Floorf32(p->position.z / (f32)T_CHUNK_CELLS) * T_CHUNK_CELLS };
+}
+
+static void DirtyPlantedChunk(const FoliagePlanted* p)
+{
+    u32 type = PlantType(p->plant, p->key);
+    tChunk* chunk = tFindChunkByMin(PlantedChunk(p));
+    if (type == UINT32_MAX || !chunk || !chunk->foliageBuilt) return; // a new chunk places everything
+    chunk->foliageDirtyGroups |= 1ull << (u32)gFoliage.types[type].params.groupIndex;
+}
+
+static bool PlantedHas(const FoliagePlanted* list, u32 count, u32 key)
+{
+    for (u32 i = 0; i < count; i++)
+        if (list[i].key == key) return true;
+    return false;
+}
+
+void Foliage_SetPlanted(const FoliagePlanted* list, u32 count)
+{
+    if (count > FOLIAGE_MAX_PLANTED) { AX_WARN("too many plants: %u", count); count = FOLIAGE_MAX_PLANTED; }
+    for (u32 i = 0; i < gFoliage.numPlanted; i++) // a broken one is already gone from the world
+        if (!PlantedHas(list, count, gFoliage.planted[i].key) && !Foliage_IsBroken(gFoliage.planted[i].key))
+            DirtyPlantedChunk(&gFoliage.planted[i]);
+    for (u32 i = 0; i < count; i++)
+        if (!PlantedHas(gFoliage.planted, gFoliage.numPlanted, list[i].key)) DirtyPlantedChunk(&list[i]);
+    if (count) MemCopy(gFoliage.planted, list, count * sizeof(FoliagePlanted));
+    gFoliage.numPlanted = count;
+}
+
+// the plants of a finished job's chunk join what the job placed. main thread, before the placements are added
+static void AppendPlanted(tFoliageJob* job)
+{
+    for (u32 i = 0; i < gFoliage.numPlanted; i++)
+    {
+        const FoliagePlanted* p = &gFoliage.planted[i];
+        int3 min = PlantedChunk(p);
+        if (min.x != job->chunkMin.x || min.y != job->chunkMin.y || min.z != job->chunkMin.z) continue;
+        u32 typeIndex = PlantType(p->plant, p->key);
+        if (typeIndex == UINT32_MAX) continue;
+        const FoliageType* type = &gFoliage.types[typeIndex];
+        bool placed = job->placeAllEnabled || BitsetGet(&job->changedGroups, (u32)type->params.groupIndex);
+        if (!placed || !type->params.enabled || type->renderIdx == INVALID_BUNDLE) continue;
+        if (job->count >= T_FOLIAGE_MAX_PER_CHUNK) { AX_WARN("no room for a plant in its chunk"); return; }
+
+        f32 ground = p->position.y; // it may have been dug since
+        TD_GroundHeight(p->position.x, p->position.z, p->position.y + 2.0f, 10.0f, &ground);
+        float3 local = { p->position.x - (f32)min.x,
+                         Clampf32(ground - T_FOLIAGE_GROUND_SNAP_OFFSET - (f32)min.y, 0.0f, (f32)T_CHUNK_CELLS),
+                         p->position.z - (f32)min.z };
+        tFoliagePlacement* placement = &job->placements[job->count++];
+        placement->localPos  = Pack16x4Fixed(Vec3Load(&local.x), (f32)T_CHUNK_CELLS);
+        placement->rotation  = PackQuaternionS16NormRet(CreateFoliageRotation(F3Up(), p->yaw, type->normalAlign));
+        placement->scale     = 1.0f;
+        placement->typeIndex = typeIndex;
+        placement->key       = p->key;
+    }
+}
+
+//------------------------------------------------------------------------
 // objects follow the ground while it is sculpted
 
 #define T_SNAP_MAX 64u
@@ -2048,6 +2283,7 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
         if (chunk && !chunk->foliageBuilt) chunk = NULL;
         resolvedChunks[i] = chunk;
         if (!chunk) continue;
+        AppendPlanted(job);
         chunk->foliagePlaced = true; // grass runs after this function, and also goes on when the add below fails
         // remove invalidated foliages only
         for (s32 j = 0; j < chunk->foliageCount; j++)
@@ -2122,6 +2358,8 @@ static void IntegrateFinishedFoliage(u32 scheduledCount)
                 placement->typeIndex,
                 placement->key
             };
+            if (type->berry && Foliage_IsPicked(placement->key))
+                ShowBerriesOf((Range){ sparseCursor, numEntityAdded }, type, false);
 
             ProfilerBegin(CpuZone_FoliageCollider);
             SetFolliageCollider(type, numEntityAdded, set, sparseCursor, rise);

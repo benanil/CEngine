@@ -364,6 +364,60 @@ static f32 RawAt(f32 x, f32 y, f32 z)
     return VecGetX(sdf);
 }
 
+//------------------------------------------------------------------------
+// ore deposits
+
+#define TD_MINE_DEPTH      0.35f // meters of plain ground over the ore
+#define TD_MINE_DEPTH_FADE 0.45f
+
+bool Terrain_MineOfCell(s32 cellX, s32 cellZ, TerrainMine* out)
+{
+    u32 hash = WangHash(td_Params.seed ^ 0x3114E5u);
+    hash = WangHash(hash ^ (u32)cellX * 73856093u);
+    hash = WangHash(hash ^ (u32)cellZ * 19349663u);
+    f32 radius = 8.0f + NextFloat01(WangHash(hash ^ 1u)) * (TERRAIN_MINE_RADIUS - 8.0f);
+    f32 room = TERRAIN_MINE_CELL - 2.0f * TERRAIN_MINE_RADIUS;
+    f32 x = (f32)cellX * TERRAIN_MINE_CELL + TERRAIN_MINE_RADIUS + NextFloat01(WangHash(hash ^ 2u)) * room;
+    f32 z = (f32)cellZ * TERRAIN_MINE_CELL + TERRAIN_MINE_RADIUS + NextFloat01(WangHash(hash ^ 3u)) * room;
+    TDBiome biome = TD_BiomeV(VecSet1(x), VecSet1(z));
+    f32 desert = VecGetX(biome.desert), mountain = VecGetX(biome.mountain);
+    bool high = mountain >= 0.5f, dry = desert >= 0.5f;
+    if (NextFloat01(WangHash(hash ^ 4u)) >= (high ? 0.75f : 0.45f)) return false;
+
+    // chance of coal, copper, tin, the rest is iron
+    static const f32 chances[3][3] = {
+        { 0.55f, 0.35f, 0.10f }, // green
+        { 0.00f, 0.40f, 0.60f }, // desert
+        { 0.20f, 0.20f, 0.00f }  // mountain
+    };
+    u32 region = high ? 2u : (u32)dry;
+    f32 roll = NextFloat01(WangHash(hash ^ 5u));
+    u32 ore = RockOre_Coal;
+    while (ore < RockOre_Iron && roll >= chances[region][ore - RockOre_Coal]) roll -= chances[region][ore++ - RockOre_Coal];
+    if (ore == RockOre_Iron && !high) ore = RockOre_Copper; // rounding of the sums
+    *out = (TerrainMine){ x, z, radius, ore };
+    return true;
+}
+
+f32 Terrain_OreAt(float3 point, u32* ore)
+{
+    *ore = RockOre_None;
+    TerrainMine mine;
+    if (!Terrain_MineOfCell((s32)Floorf32(point.x / TERRAIN_MINE_CELL), (s32)Floorf32(point.z / TERRAIN_MINE_CELL), &mine)) return 0.0f;
+    f32 dx = point.x - mine.x, dz = point.z - mine.z;
+    f32 distance = Sqrtf(dx * dx + dz * dz);
+    // a ragged outline
+    f32 ragged = VecGetX(Value2((Vec2W){ VecSet1(point.x * 0.22f), VecSet1(point.z * 0.22f) }, VeciSet1(td_Params.seed ^ 0x0E5u)));
+    f32 reach = mine.radius * (0.7f + 0.3f * ragged);
+    if (distance >= reach) return 0.0f;
+    *ore = mine.ore;
+
+    f32 depth = -RawAt(point.x, point.y, point.z);
+    if (depth <= TD_MINE_DEPTH) return 0.0f;
+    f32 side = Saturatef32((reach - distance) / (reach * 0.35f));
+    return side * Saturatef32((depth - TD_MINE_DEPTH) / TD_MINE_DEPTH_FADE);
+}
+
 f32 TD_At(f32 x, f32 y, f32 z)
 {
     f32 density = RawAt(x, y, z);

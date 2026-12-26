@@ -1,6 +1,7 @@
 @echo off
 rem Headless audio tests, physics geometry events are stubbed. needs a Release build (SDL3, box3d libs)
 rem and Extern/steamaudio (downloaded by CMake). run from anywhere: RunAudioTests.bat [test name]
+rem   AudioBusTest    outdoor bus routing, low pass filter, peak meters
 rem   AudioSteamTest  room + wall occlusion through physics events, reflections, burst
 rem   AudioMapTest    runtime events, 30000 body geometry tables, op coalescing, mesh free / clear
 rem   AudioShapeTest  hull/sphere/capsule shapes, dedupe, churn, loader stall, forest benchmark
@@ -22,7 +23,7 @@ set INC=/I"%ROOT%" /I"%ROOT%\Release\Extern\SDL3\include-revision" /I"%ROOT%\Ext
 set LIBS="%ROOT%\Release\Extern\SDL3\SDL3.lib" "%ROOT%\Release\Extern\box3d\src\box3d.lib" "%ROOT%\Extern\steamaudio\lib\windows-x64\phonon.lib" Dbghelp.lib dwmapi.lib
 set FLAGS=/nologo /W3 /DWIN32 /D_WINDOWS /DNDEBUG /DAX_ENABLE_LOGGING /DAX_STEAM_AUDIO=1 /DAX_AUDIO_BAKE=1 /O2 -MD /arch:AVX2
 
-set TESTS=AudioSteamTest AudioMapTest AudioShapeTest
+set TESTS=AudioBusTest AudioSteamTest AudioMapTest AudioShapeTest
 if not "%~1"=="" set TESTS=%~1
 set FAILED=0
 rem the tests load Assets/Audio relative to the working directory

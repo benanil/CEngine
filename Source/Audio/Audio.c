@@ -115,7 +115,7 @@ static struct
 static const f32 kAirAbsorption[AUDIO_NUM_BANDS] = { 0.0002f, 0.0017f, 0.0182f }; // per meter, low mid high
 static const f32 kTransmission[AUDIO_NUM_BANDS]  = { 0.35f, 0.12f, 0.04f };      // through solid geometry
 
-static const char* const kBusNames[AudioBus_Count] = { "master", "sfx", "music", "ambient", "voice", "ui" };
+static const char* const kBusNames[AudioBus_Count] = { "master", "sfx", "music", "ambient", "voice", "ui", "outdoor" };
 static const char* const kSpatialModeNames[AudioSpatialMode_Count] = { "Binaural (Steam Audio)", "Panning (Steam Audio)", "Built-in" };
 
 //------------------------------------------------------------------------
@@ -325,6 +325,13 @@ static void ComputeSpatial(const AudioVoice* v, const AudioEventDef* e, AudioSpa
     sp->occlusion    = v->occlusion;
     sp->spatialBlend = Saturatef32(distance / AUDIO_HEAD_RADIUS);
     *outAttenuation  = sp->distanceAttenuation;
+}
+
+// volume of a bus with the buses it is mixed into
+static f32 BusGain(u32 bus)
+{
+    f32 gain = gAudio.busVolume[bus] * gAudio.busVolume[AudioBus_Master];
+    return bus == AudioBus_Outdoor ? gain * gAudio.busVolume[AudioBus_Ambient] : gain;
 }
 
 static u8 VoiceCmdFlags(const AudioVoice* v)
@@ -762,6 +769,13 @@ f32 AudioGetBusVolume(AudioBus bus)
     return bus < AudioBus_Count ? gAudio.busVolume[bus] : 0.0f;
 }
 
+void AudioSetBusLowpass(AudioBus bus, f32 cutoffHz, f32 fadeSeconds)
+{
+    if (bus >= AudioBus_Count) { AX_WARN("audio invalid bus %u", bus); return; }
+    AudioCmd cmd = { .type = AudioCmd_BusLowpass, .bus = bus, .pitch = Clampf32(cutoffHz, 20.0f, AUDIO_LOWPASS_OFF), .fade = fadeSeconds };
+    AudioMixer_Push(&cmd);
+}
+
 void AudioSetSpatialMode(AudioSpatialMode mode)
 {
     gAudio.settings.spatialMode = mode;
@@ -824,7 +838,7 @@ void AudioUpdate(f32 dt)
 
         // occlusion stays out of the ranking: it is only simulated for mixing voices, a blocked voice that
         // went virtual would never learn the wall is gone
-        v->audibility = v->volume * gAudio.busVolume[v->bus] * gAudio.busVolume[AudioBus_Master] * attenuation;
+        v->audibility = v->volume * BusGain(v->bus) * attenuation;
         if (v->flags & AudioVoiceFlag_Stopping) continue; // fading out in its slot
         if (v->audibility < AUDIO_MIN_AUDIBILITY) continue;
 
@@ -933,6 +947,7 @@ void AudioGetStats(AudioStats* out)
     out->mixerLoad        = AudioMixerLoad();
     out->reflectionVoices = AudioMixer_ReflectionVoices();
     out->steamAudio       = AudioMixer_HasSteamAudio();
+    for (u32 b = 0; b < AudioBus_Count; b++) out->busPeak[b] = AudioMixer_BusPeak(b);
 #if AX_STEAM_AUDIO
     if (out->steamAudio) AudioSteam_Stats(out);
 #endif

@@ -55,6 +55,7 @@ enum AudioCmdType_
     AudioCmd_Update,
     AudioCmd_Stop,
     AudioCmd_BusVolume,
+    AudioCmd_BusLowpass,
     AudioCmd_Settings,
     AudioCmd_Listener
 };
@@ -76,7 +77,7 @@ typedef struct AudioCmd_
     u32 clip;
     u32 startSample;
     f32 volume;     // voice volume, bus volume, settings: reverb gain
-    f32 pitch;
+    f32 pitch;      // voice pitch, bus low pass: cutoff in hz
     f32 fade;       // seconds, start fade in / stop fade out / bus fade
     AudioSpatialParams spatial; // listener command: direction = ahead, transmission = up
 } AudioCmd;
@@ -114,6 +115,7 @@ void AudioMixer_Destroy(void);
 bool AudioMixer_Push(const AudioCmd* cmd);
 bool AudioMixer_HasSteamAudio(void);
 u32  AudioMixer_ReflectionVoices(void);
+f32  AudioMixer_BusPeak(u32 bus);
 
 // AudioSteam.c, game thread unless noted
 #if AX_STEAM_AUDIO

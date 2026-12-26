@@ -257,7 +257,7 @@ static u32 GrassPackSlope(f32 rise)
 // 0..1 share of dry blades from the mud under them: none up to a quarter mud, all from three quarters
 static f32 GrassMudAmount(u32 material)
 {
-    u32 primary = material & 0xFFu, secondary = (material >> 8) & 0xFFu;
+    u32 primary = material & T_LAYER_MASK, secondary = (material >> 8) & T_LAYER_MASK;
     f32 weight = (f32)((material >> 16) & 0xFFu) / 255.0f;
     f32 mud = 0.0f;
     if (primary == T_DIRT_LAYER) mud = weight;
@@ -288,7 +288,7 @@ static void TerrainGrassFlushBatch(GrassBatch* batch, GrassOutput* out)
 
     for (u32 i = 0; i < batch->num; i++)
     {
-        u32 primaryLayer = VeciGetN(materials, i) & 0xFFu;
+        u32 primaryLayer = VeciGetN(materials, i) & T_LAYER_MASK;
         bool alpine = mountain[i] >= 0.5f;
         bool grassy = alpine ? batch->ny[i] >= T_MOUNTAIN_FLAT : primaryLayer == T_GRASS_LAYER || primaryLayer == T_DIRT_LAYER;
         if (!grassy || island[i] > GRASS_ISLAND_MAX) continue;

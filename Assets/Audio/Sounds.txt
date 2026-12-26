@@ -2,7 +2,7 @@ sounds 1
 # Sound events. one key per line, 'event' starts a new definition.
 # clips: .wav/.ogg/.mp3 are baked to .qoa (48khz) next to the source on first load or when the source changes.
 # keys (defaults):
-#   bus sfx                  master sfx music ambient voice ui
+#   bus sfx                  master sfx music ambient voice ui outdoor (nature, part of ambient, muffled inside)
 #   clip path                up to 8, a random one plays, never the same twice in a row
 #   volume 1
 #   pitch 1 1                random range
@@ -672,12 +672,12 @@ clip Source/Game/Assets/Audio/footsteps/footstep_wood_4.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_wood_5.ogg
 
 event amb_night
-bus ambient
-volume 0.6
+bus outdoor
+volume 0.5
 distance 1 60
 loop 1
 spatial 0
-priority 60
+priority 200
 maxInstances 1
 fadeIn 1.5
 clip Source/Game/Assets/Audio/ambience/amb_night_1.ogg
@@ -1343,25 +1343,26 @@ fadeIn 1.5
 clip Source/Game/Assets/Audio/ambience/rain_heavy_1.ogg
 
 event wind_gust
-bus ambient
-volume 0.6
+pitch 0.9 1.1
+bus outdoor
+volume 0.4
 distance 1 60
-loop 1
+loop 0
 spatial 0
 priority 60
-maxInstances 1
+maxInstances 2
 fadeIn 1.5
 clip Source/Game/Assets/Audio/ambience/wind_gust_1.ogg
 clip Source/Game/Assets/Audio/ambience/wind_gust_2.ogg
 clip Source/Game/Assets/Audio/ambience/wind_gust_3.ogg
 
 event amb_beach
-bus ambient
-volume 0.6
+bus outdoor
+volume 0.55
 distance 1 60
 loop 1
 spatial 0
-priority 60
+priority 200
 maxInstances 1
 fadeIn 1.5
 clip Source/Game/Assets/Audio/ambience/amb_beach_1.ogg
@@ -1372,7 +1373,7 @@ volume 0.6
 distance 1 60
 loop 1
 spatial 0
-priority 60
+priority 200
 maxInstances 1
 fadeIn 1.5
 clip Source/Game/Assets/Audio/ambience/amb_cave_1.ogg
@@ -1587,3 +1588,250 @@ priority 255
 maxInstances 1
 fadeIn 2
 clip Source/Game/Assets/Audio/music/music_night_tense_1.ogg
+
+#---------------------------------------------------------------- generated (Stable Audio Open)
+
+event music_piano
+bus music
+volume 0.55
+spatial 0
+loop 0
+priority 255
+maxInstances 1
+fadeIn 0
+clip Source/Game/Assets/Audio/music/music_piano_1.ogg
+clip Source/Game/Assets/Audio/music/music_piano_2.ogg
+clip Source/Game/Assets/Audio/music/music_piano_3.ogg
+clip Source/Game/Assets/Audio/music/music_piano_4.ogg
+clip Source/Game/Assets/Audio/music/music_piano_5.ogg
+clip Source/Game/Assets/Audio/music/music_piano_6.ogg
+
+event music_title
+bus music
+volume 0.6
+spatial 0
+loop 0
+priority 255
+maxInstances 1
+fadeIn 0
+clip Source/Game/Assets/Audio/music/music_title_1.ogg
+clip Source/Game/Assets/Audio/music/music_title_2.ogg
+clip Source/Game/Assets/Audio/music/music_title_3.ogg
+
+event amb_wind
+bus outdoor
+volume 0.55
+distance 1 60
+loop 1
+spatial 0
+priority 200
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/amb_wind_1.ogg
+
+event amb_meadow
+bus outdoor
+volume 0.6
+distance 1 60
+loop 1
+spatial 0
+priority 200
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/amb_meadow_1.ogg
+
+event amb_desert
+bus outdoor
+volume 0.55
+distance 1 60
+loop 1
+spatial 0
+priority 200
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/amb_desert_1.ogg
+
+event amb_mountain
+bus outdoor
+volume 0.55
+distance 1 60
+loop 1
+spatial 0
+priority 200
+maxInstances 1
+fadeIn 1.5
+clip Source/Game/Assets/Audio/ambience/amb_mountain_1.ogg
+
+event bird_song
+bus outdoor
+volume 0.6
+pitch 0.94 1.06
+distance 14 110
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_song_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_song_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_song_3.ogg
+clip Source/Game/Assets/Audio/nature/bird_song_4.ogg
+clip Source/Game/Assets/Audio/nature/bird_song_5.ogg
+clip Source/Game/Assets/Audio/nature/bird_song_6.ogg
+
+event bird_chirp
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 10 90
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_chirp_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_chirp_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_chirp_3.ogg
+clip Source/Game/Assets/Audio/nature/bird_chirp_4.ogg
+
+event bird_cuckoo
+bus outdoor
+volume 0.5
+pitch 1 1
+distance 25 140
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_cuckoo_1.ogg
+
+event bird_woodpecker
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 18 120
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_woodpecker_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_woodpecker_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_woodpecker_3.ogg
+
+event insect_bee
+bus outdoor
+volume 0.45
+pitch 0.94 1.06
+distance 3 25
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/insect_bee_1.ogg
+clip Source/Game/Assets/Audio/nature/insect_bee_2.ogg
+clip Source/Game/Assets/Audio/nature/insect_bee_3.ogg
+
+event insect_grasshopper
+bus outdoor
+volume 0.35
+pitch 0.94 1.06
+distance 6 50
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/insect_grasshopper_1.ogg
+clip Source/Game/Assets/Audio/nature/insect_grasshopper_2.ogg
+clip Source/Game/Assets/Audio/nature/insect_grasshopper_3.ogg
+
+event bird_hawk
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 25 150
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_hawk_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_hawk_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_hawk_3.ogg
+
+event bird_raven
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 20 130
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_raven_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_raven_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_raven_3.ogg
+
+event bird_gull
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 20 130
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_gull_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_gull_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_gull_3.ogg
+clip Source/Game/Assets/Audio/nature/bird_gull_4.ogg
+
+event bird_owl
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 25 140
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/bird_owl_1.ogg
+clip Source/Game/Assets/Audio/nature/bird_owl_2.ogg
+clip Source/Game/Assets/Audio/nature/bird_owl_3.ogg
+
+event sand_blow
+bus outdoor
+volume 0.5
+pitch 0.94 1.06
+distance 8 60
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/sand_blow_1.ogg
+clip Source/Game/Assets/Audio/nature/sand_blow_2.ogg
+clip Source/Game/Assets/Audio/nature/sand_blow_3.ogg
+
+event cave_drip
+bus ambient
+volume 0.6
+pitch 0.94 1.06
+distance 5 60
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
+clip Source/Game/Assets/Audio/nature/cave_drip_1.ogg
+clip Source/Game/Assets/Audio/nature/cave_drip_2.ogg
+clip Source/Game/Assets/Audio/nature/cave_drip_3.ogg
+clip Source/Game/Assets/Audio/nature/cave_drip_4.ogg
+
+# the gusts of Ambience.c in the trees, the clips of leaves_rustle outside
+event leaves_wind
+bus outdoor
+clip Source/Game/Assets/Audio/tools/leaves_rustle_1.ogg
+clip Source/Game/Assets/Audio/tools/leaves_rustle_2.ogg
+clip Source/Game/Assets/Audio/tools/leaves_rustle_3.ogg
+volume 0.3
+pitch 0.55 0.75
+distance 12 80
+priority 70
+maxInstances 3
+occlusion 0
+reflections 0
