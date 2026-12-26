@@ -980,3 +980,59 @@ priority 150
 maxInstances 6
 clip Source/Game/Assets/Audio/creatures/skeleton_death_1.ogg
 clip Source/Game/Assets/Audio/creatures/skeleton_death_2.ogg
+
+event lighthouse_deliver
+bus sfx
+clip Assets/Audio/Kenney/impactWood_heavy_000.ogg
+volume 0.8
+pitch 0.8 0.9
+spatial 0
+
+event lighthouse_stage
+bus ui
+clip Assets/Audio/pluck_001.ogg
+volume 0.7
+pitch 0.6 0.6
+spatial 0
+
+event lighthouse_light
+bus sfx
+clip Assets/Audio/Ambient/Fire.ogg
+volume 0.9
+pitch 1.0 1.0
+spatial 0
+
+event lighthouse_wave
+bus sfx
+clip Assets/Audio/Kenney/metalPot1.ogg
+volume 0.7
+pitch 0.45 0.5
+spatial 0
+
+event lighthouse_hit
+bus sfx
+clip Assets/Audio/Kenney/impactMining_000.ogg
+volume 1.0
+pitch 0.6 0.75
+distance 8 250
+
+event lighthouse_out
+bus sfx
+clip Assets/Audio/Kenney/impactSoft_heavy_000.ogg
+volume 1.0
+pitch 0.4 0.4
+spatial 0
+
+event ship_horn
+bus sfx
+clip Assets/Audio/Kenney/metalPot1.ogg
+volume 1.0
+pitch 0.3 0.3
+spatial 0
+
+event lighthouse_win
+bus ui
+clip Assets/Audio/pluck_001.ogg
+volume 0.8
+pitch 0.8 0.8
+spatial 0
