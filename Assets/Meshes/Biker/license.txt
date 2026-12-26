@@ -1,0 +1,3 @@
+This work is based on "Biker" (https://sketchfab.com/3d-models/biker-4f4409e8093f48b599416881b44cdab6) by artrobot (https://sketchfab.com/artrobot) licensed under CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/): author must be credited, no commercial use.
+
+Changed: new rig and clips, tinted as the zombie.
