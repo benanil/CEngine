@@ -364,6 +364,22 @@ static f32 RawAt(f32 x, f32 y, f32 z)
     return VecGetX(sdf);
 }
 
+// RawAt of four points at once
+static v128f RawAtV(v128f x, v128f y, v128f z)
+{
+    TDBiome biome;
+    v128f height = ElevationV(x, z, &biome);
+    v128f sdf = VecFmadd(CarveV(x, y, z), Vec1Minus(TD_IslandFadeV(x, z)), VecSub(y, height));
+    v128f crags = VecCmpLt(VecFabs(VecSub(y, height)), VecSet1(TD_ROCK_REACH + TERRAIN_SDF_CLAMP));
+    if (!VecMovemask(crags)) return sdf;
+
+    // heights 1 m to either side give the slope
+    v128f dx = VecMulf(VecSub(TD_HeightV(VecAddf(x, 1.0f), z), TD_HeightV(VecSubf(x, 1.0f), z)), 0.5f);
+    v128f dz = VecMulf(VecSub(TD_HeightV(x, VecAddf(z, 1.0f)), TD_HeightV(x, VecSubf(z, 1.0f))), 0.5f);
+    v128f amount = RockAmountV(VecSub(height, TD_RockLineV(x, z)), dx, dz, &biome);
+    return VecAdd(sdf, VecSelect(VecZero(), RockNoiseV(x, y, z, amount), crags));
+}
+
 //------------------------------------------------------------------------
 // ore deposits
 
@@ -399,23 +415,49 @@ bool Terrain_MineOfCell(s32 cellX, s32 cellZ, TerrainMine* out)
     return true;
 }
 
-f32 Terrain_OreAt(float3 point, u32* ore)
+v128f VCALL Terrain_OreAt(v128f x, v128f y, v128f z, v128u* ores)
 {
-    *ore = RockOre_None;
-    TerrainMine mine;
-    if (!Terrain_MineOfCell((s32)Floorf32(point.x / TERRAIN_MINE_CELL), (s32)Floorf32(point.z / TERRAIN_MINE_CELL), &mine)) return 0.0f;
-    f32 dx = point.x - mine.x, dz = point.z - mine.z;
-    f32 distance = Sqrtf(dx * dx + dz * dz);
-    // a ragged outline
-    f32 ragged = VecGetX(Value2((Vec2W){ VecSet1(point.x * 0.22f), VecSet1(point.z * 0.22f) }, VeciSet1(td_Params.seed ^ 0x0E5u)));
-    f32 reach = mine.radius * (0.7f + 0.3f * ragged);
-    if (distance >= reach) return 0.0f;
-    *ore = mine.ore;
+    ALIGNSIMD f32 px[4], pz[4];
+    VecStore(px, x);
+    VecStore(pz, z);
 
-    f32 depth = -RawAt(point.x, point.y, point.z);
-    if (depth <= TD_MINE_DEPTH) return 0.0f;
-    f32 side = Saturatef32((reach - distance) / (reach * 0.35f));
-    return side * Saturatef32((depth - TD_MINE_DEPTH) / TD_MINE_DEPTH_FADE);
+    // the deposit of each point's square, points that share one look it up once
+    ALIGNSIMD f32 mineX[4] = { 0 }, mineZ[4] = { 0 }, radius[4] = { 0 };
+    ALIGNSIMD u32 kind[4] = { 0 };
+    TerrainMine mine = { 0 };
+    s32 lastX = INT32_MIN, lastZ = INT32_MIN;
+    bool has = false;
+    for (u32 i = 0; i < 4u; i++)
+    {
+        s32 cellX = (s32)Floorf32(px[i] / TERRAIN_MINE_CELL), cellZ = (s32)Floorf32(pz[i] / TERRAIN_MINE_CELL);
+        if (cellX != lastX || cellZ != lastZ) has = Terrain_MineOfCell(cellX, cellZ, &mine);
+        lastX = cellX; lastZ = cellZ;
+        if (!has) continue;
+        mineX[i] = mine.x; mineZ[i] = mine.z; radius[i] = mine.radius; kind[i] = mine.ore;
+    }
+
+    *ores = VeciZero();
+    v128f dx = VecSub(x, VecLoad(mineX));
+    v128f dz = VecSub(z, VecLoad(mineZ));
+    v128f distance = VecSqrt(VecFmadd(dx, dx, VecMul(dz, dz)));
+    v128f largest = VecLoad(radius); // 0 where there is no deposit
+    if (!VecMovemask(VecCmpLt(distance, largest))) return VecZero();
+
+    // a ragged outline
+    v128f ragged = Value2((Vec2W){ VecMulf(x, 0.22f), VecMulf(z, 0.22f) }, VeciSet1(td_Params.seed ^ 0x0E5u));
+    v128f reach = VecMul(largest, VecFmadd(ragged, VecSet1(0.3f), VecSet1(0.7f)));
+    v128f inside = VecCmpLt(distance, reach);
+    u32 mask = (u32)VecMovemask(inside);
+    if (!mask) return VecZero();
+
+    for (u32 i = 0; i < 4u; i++)
+        if (!(mask & (1u << i))) kind[i] = RockOre_None;
+    *ores = VeciLoad(kind);
+
+    v128f depth = VecNeg(RawAtV(x, y, z));
+    v128f deep = VecClamp01(VecMulf(VecSubf(depth, TD_MINE_DEPTH), 1.0f / TD_MINE_DEPTH_FADE));
+    v128f side = VecClamp01(VecDiv(VecSub(reach, distance), VecMulf(reach, 0.35f)));
+    return VecSelect(VecZero(), VecMul(side, deep), inside);
 }
 
 f32 TD_At(f32 x, f32 y, f32 z)

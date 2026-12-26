@@ -98,9 +98,9 @@ typedef enum RockOre_
 #define TERRAIN_MINE_ROCKS  5u    // standing over every deposit
 typedef struct TerrainMine_ { f32 x, z, radius; u32 ore; } TerrainMine; // ore: RockOre
 bool Terrain_MineOfCell(s32 cellX, s32 cellZ, TerrainMine* out); // false: the square has none
-// 0..1 how much ore the ground at point has, from its depth below the generated surface (digs do not count).
-// ore: what it is, set wherever a deposit is under or over the point, RockOre_None elsewhere
-f32 Terrain_OreAt(float3 point, u32* ore);
+// 0..1 how much ore the ground has at four points, from their depth below the generated surface (digs do not count).
+// ores: what it is, set wherever a deposit is under or over the point, RockOre_None elsewhere
+v128f VCALL Terrain_OreAt(v128f x, v128f y, v128f z, v128u* ores);
 
 // snapshot of one placed foliage object, invalid after the next foliage change
 #define DEBRIS_INVALID_SET (~0u) // FoliageInstance.debrisSet of a type that cannot shatter

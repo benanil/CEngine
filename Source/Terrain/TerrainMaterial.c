@@ -66,7 +66,7 @@ static v128u ApplyMaterialOverrides(Vec3W worldPosSoa, v128f seaLevel, MaterialB
     v128f sandBlend = VecSub(VecAddf(seaLevel, T_SAND_TOP), worldPosSoa.y);
     sandBlend = VecClamp01(VecMulf(sandBlend, (1.0f / T_SAND_FADE)));
     // mat4x4 worldPos = M44TransposeV(worldPosSoa.x, worldPosSoa.y, worldPosSoa.z, VecZero());
-    v128u isSand     = VecF32ToU32(VecCmpGt(sandBlend, VecSet1(0.002f)));
+    v128u isSand     = VecBitcastU32(VecCmpGt(sandBlend, VecSet1(0.002f))); // the mask bits, not the number
     blend->primary   = VeciBlend(blend->primary  , VeciSet1(T_SAND_LAYER), isSand); 
     blend->secondary = VeciBlend(blend->secondary, VeciSet1(T_DIRT_LAYER), isSand);
     blend->primaryWeight = VeciBlend(blend->primaryWeight, VecF32ToU32(VecMulf(sandBlend, 255.0f)), isSand);
@@ -93,32 +93,13 @@ static v128u ApplyBiomes(Vec3W worldPos, v128u materials)
     return materials;
 }
 
-// ore of the deposits: what it is goes into the high bits of layer a's byte, how much into those of layer b's. only the
-// vertices inside a deposit's circle pay for the depth
+// ore of the deposits: what it is goes into the high bits of layer a's byte, how much into those of layer b's
 static v128u ApplyOre(Vec3W worldPos, v128u materials)
 {
-    ALIGNSIMD f32 x[4];
-    ALIGNSIMD f32 y[4];
-    ALIGNSIMD f32 z[4];
-    VecStore(x, worldPos.x);
-    VecStore(y, worldPos.y);
-    VecStore(z, worldPos.z);
-    TerrainMine mine = { 0 };
-    s32 lastX = INT32_MIN, lastZ = INT32_MIN;
-    bool has = false;
-    for (s32 i = 0; i < 4; i++)
-    {
-        s32 cellX = (s32)Floorf32(x[i] / TERRAIN_MINE_CELL), cellZ = (s32)Floorf32(z[i] / TERRAIN_MINE_CELL);
-        if (cellX != lastX || cellZ != lastZ) has = Terrain_MineOfCell(cellX, cellZ, &mine);
-        lastX = cellX; lastZ = cellZ;
-        f32 dx = x[i] - mine.x, dz = z[i] - mine.z;
-        if (!has || dx * dx + dz * dz >= mine.radius * mine.radius) continue;
-        u32 ore;
-        f32 amount = Terrain_OreAt((float3){ x[i], y[i], z[i] }, &ore);
-        u32 bits = (ore << 4) | ((u32)(amount * 15.0f + 0.5f) << 12);
-        VeciSetN(&materials, i, VeciGetN(materials, i) | bits);
-    }
-    return materials;
+    v128u ores;
+    v128f amount = Terrain_OreAt(worldPos.x, worldPos.y, worldPos.z, &ores);
+    v128u level = VecF32ToU32(VecFmadd(amount, VecSet1(15.0f), VecSet1(0.5f)));
+    return VeciOr(materials, VeciOr(VeciSll32(ores, 4), VeciSll32(level, 12)));
 }
 
 v128f VCALL tTerrainSeaLevelNoise(v128f x, v128f z)
