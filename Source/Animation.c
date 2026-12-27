@@ -290,7 +290,8 @@ s32 SceneBundleInitAnimations(const SceneBundle* gltfScene, Pose result[MAX_BONE
     }
     
     ASSERT(gltfScene->rootNode < MAX_BONES);
-    ASSERT(gltfScene->nodes[gltfScene->rootNode].numChildren > 0); // root node has to have children nodes
+    if (gltfScene->nodes[gltfScene->rootNode].numChildren <= 0) // an old .abm of a flat skeleton: delete it, it bakes again
+        AX_WARN("animation root node %d has no children: %s", gltfScene->rootNode, gltfScene->nodes[gltfScene->rootNode].name);
 
     for (s32 i = 0; i < gltfScene->numNodes; i++)
     {

@@ -1478,7 +1478,8 @@ int Prefab_FindAnimRootNodeIndex(const SceneBundle* prefab)
         return 0;
 
     ASkin skin = prefab->skins[0];
-    if (skin.skeleton != -1) 
+    // a flat skeleton (every joint a child of the armature) can name one of its joints here, that is no root
+    if (skin.skeleton >= 0 && skin.skeleton < prefab->numNodes && prefab->nodes[skin.skeleton].numChildren > 0)
         return skin.skeleton;
     
     // search for Armature name, and also record the node that has most children
