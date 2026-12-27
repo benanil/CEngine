@@ -1321,7 +1321,7 @@ maxInstances 4
 clip Source/Game/Assets/Audio/fire/campfire_extinguish_1.ogg
 
 event rain_light
-bus ambient
+bus outdoor
 volume 0.6
 distance 1 60
 loop 1
@@ -1332,7 +1332,7 @@ fadeIn 1.5
 clip Source/Game/Assets/Audio/ambience/rain_light_1.ogg
 
 event rain_heavy
-bus ambient
+bus outdoor
 volume 0.6
 distance 1 60
 loop 1
