@@ -221,6 +221,7 @@ float4 ComputeSkyNoBodies(float3 rd)
     float3 rimColor = sunElev < 0.0f ? float3(0.08f, 0.11f, 0.18f) : float3(1.0f, 0.8f, 0.55f) * cloudDay;
     cloudColor = cloudColor * cloudDay + rimColor * towardBody * (1.0f - cloud.thick) * (1.0f - overcast);
     skyCol = lerp(skyCol, cloudColor, cloud.alpha);
+    skyCol *= 1.0f - 0.45f * weather.z; // rain: a dark overcast
     return float4(max(skyCol, 0.0f), cloud.alpha);
 }
 

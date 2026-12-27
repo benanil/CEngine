@@ -171,6 +171,10 @@ RenderSettings* Renderer_Settings(void);
 f32  Renderer_GetTimeOfDay(void);
 void Renderer_SetTimeOfDay(f32 hours);
 f32  Renderer_GetDayLength(void); // real seconds per 24h, 0: the clock stands still
+// rain falling at the camera, 0 .. 1. none over the desert
+f32  Renderer_GetRain(void);
+// jumps the weather cycle to a state: 3 overcast, 4 rain, 6 foggy (WeatherManager.c)
+void Renderer_SetWeather(u32 state);
 
 // post processed scene texture of the current frame, displayed by the editor scene view
 SDL_GPUTexture* RenderGetFinalTexture(void);

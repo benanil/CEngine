@@ -1,4 +1,5 @@
 #include "Include/Platform.h"
+#include "Include/Terrain.h"
 #include "RenderingInternal.h"
 
 #define NIGHT_VOLUMETRIC_SUN_SCALE 0.25f // share of volumetricSunScale left for the moon shafts
@@ -8,6 +9,14 @@
 static const f32 kTwilightFogColor[3] = { 0.95f, 0.74f, 0.42f };
 
 f32 g_Wind[8] = { 0.958f, 0.287f, 0.0f, 0.0f };
+
+#define FOG_THICK   0.15f // density of the height layer in foggy weather
+#define DRY_SECONDS 4.0f  // the fog and the rain follow the desert border this slowly
+
+static f32 gRain; // of the weather cycle, 0 .. 1
+static f32 gDry;  // how much desert the camera is over
+
+f32 Renderer_GetRain(void) { return gRain * (1.0f - gDry); }
 
 f32 GetSkyHourAngle(void)
 {
@@ -75,7 +84,8 @@ static f32 GetTwilightFactor(void)
 static f32 GetWeatherTransmittance(void)
 {
     f32 overcast = SmoothStep(0.5f, 1.0f, g_RenderSettings.cloudCoverage);
-    return (1.0f - 0.75f * overcast) * (1.0f - 0.5f * Saturatef32(g_RenderSettings.fogginess));
+    f32 fogginess = Saturatef32(g_RenderSettings.fogginess) * (1.0f - gDry);
+    return (1.0f - 0.75f * overcast) * (1.0f - 0.5f * fogginess) * (1.0f - 0.4f * Renderer_GetRain());
 }
 
 void GetRenderSunLight(f32 outColor[4])
@@ -96,7 +106,7 @@ void GetRenderSunLight(f32 outColor[4])
     };
     for (u32 i = 0; i < 3u; i++)
         outColor[i] = bodyColor[moon][i] * strength;
-    outColor[3] = Lerpf32(0.08f, 1.0f, GetDayFactor());
+    outColor[3] = Lerpf32(0.08f, 1.0f, GetDayFactor()) * (1.0f - 0.3f * Renderer_GetRain());
 }
 
 f32 GetVolumetricSunScale(void)
@@ -110,11 +120,13 @@ void GetFogParams(f32 colorDensity[4], f32 params[4], f32 weather[4])
     const RenderSettings* settings = &g_RenderSettings;
     f32 day = GetDayFactor();
     f32 twilight = GetTwilightFactor();
-    f32 fogginess = Saturatef32(settings->fogginess);
+    f32 fogginess = Saturatef32(settings->fogginess) * (1.0f - gDry);
     f32 coverage = Saturatef32(settings->cloudCoverage);
+    f32 rain = Renderer_GetRain();
+    coverage = Lerpf32(coverage, Minf32(coverage, 0.4f), gDry * gRain); // no rain clouds over the sand
     f32 dayLight = Lerpf32(0.025f, 1.0f, day);
     dayLight = Lerpf32(dayLight, Maxf32(dayLight, TWILIGHT_MIN_FOG_LIGHT), twilight);
-    f32 light = dayLight * Lerpf32(1.0f, 0.75f, SmoothStep(0.5f, 1.0f, coverage));
+    f32 light = dayLight * Lerpf32(1.0f, 0.75f, SmoothStep(0.5f, 1.0f, coverage)) * (1.0f - 0.35f * rain);
 
     // fogColor at noon and at night, yellowish at sunrise and sunset
     f32 color[3];
@@ -127,14 +139,15 @@ void GetFogParams(f32 colorDensity[4], f32 params[4], f32 weather[4])
     for (u32 i = 0; i < 3u; i++)
         colorDensity[i] = Lerpf32(color[i], luminance, gray * 0.7f) * light;
     // foggy weather thickens the height layer and lifts it up from the valleys
-    colorDensity[3] = Lerpf32(settings->fogDensity, Maxf32(settings->fogDensity, 0.6f), fogginess);
-    params[0] = settings->fogHeight + 15.0f * fogginess;
+    // none in the desert
+    colorDensity[3] = Lerpf32(settings->fogDensity, Maxf32(settings->fogDensity, FOG_THICK), fogginess) * (1.0f - gDry);
+    params[0] = settings->fogHeight + 10.0f * fogginess;
     params[1] = Lerpf32(settings->fogFalloff, settings->fogFalloff * 0.8f, fogginess);
     params[2] = settings->fogSunScatter * day * (1.0f - gray);
     params[3] = settings->enableHeightFog ? 1.0f : 0.0f;
     weather[0] = coverage;
     weather[1] = fogginess;
-    weather[2] = 0.0f;
+    weather[2] = rain;
     weather[3] = 0.0f;
 }
 
@@ -162,35 +175,51 @@ static void UpdateWind(f32 deltaTime)
     if (g_Wind[3] > MATH_PI * 200.0f) g_Wind[3] -= MATH_PI * 200.0f;
 }
 
+// x cloud coverage, y fogginess, z rain
+static const f32 kWeatherStates[][3] = {
+    { 0.40f, 0.00f, 0.0f }, // fair
+    { 0.65f, 0.00f, 0.0f }, // cloudy
+    { 0.20f, 0.00f, 0.0f }, // clear
+    { 0.95f, 0.10f, 0.0f }, // overcast
+    { 1.00f, 0.15f, 1.0f }, // rain
+    { 0.65f, 0.05f, 0.0f }, // cloudy
+    { 0.60f, 0.60f, 0.0f }, // foggy
+    { 0.45f, 0.10f, 0.0f }  // hazy
+};
+static f32 gWeatherClock; // in states
+
+void Renderer_SetWeather(u32 state)
+{
+    gWeatherClock = (f32)(state % (u32)SDL_arraysize(kWeatherStates));
+}
+
+static void UpdateDesert(f32 deltaTime)
+{
+    f32 desert = tGetEnabled() ? Terrain_BiomeAt(g_Camera.position.x, g_Camera.position.z).desert : 0.0f;
+    gDry += (Saturatef32(desert) - gDry) * Saturatef32(deltaTime / DRY_SECONDS);
+}
+
 static void UpdateWeatherCycle(f32 deltaTime)
 {
-    // x cloud coverage, y fogginess
-    static const f32 states[][2] = {
-        { 0.40f, 0.00f }, // fair
-        { 0.65f, 0.00f }, // cloudy
-        { 0.20f, 0.00f }, // clear
-        { 0.95f, 0.15f }, // overcast
-        { 0.60f, 1.00f }, // foggy
-        { 0.45f, 0.20f }  // hazy
-    };
-    static f32 clock = 0.0f; // in states
     RenderSettings* settings = &g_RenderSettings;
     if (!settings->enableWeather || settings->weatherSeconds <= 0.0f || g_TimePaused) return;
 
-    const u32 count = (u32)SDL_arraysize(states);
-    clock += Clampf32(deltaTime, 0.0f, 0.1f) / settings->weatherSeconds;
-    if (clock >= (f32)count) clock -= (f32)count;
-    u32 index = (u32)clock % count;
+    const u32 count = (u32)SDL_arraysize(kWeatherStates);
+    gWeatherClock += Clampf32(deltaTime, 0.0f, 0.1f) / settings->weatherSeconds;
+    if (gWeatherClock >= (f32)count) gWeatherClock -= (f32)count;
+    u32 index = (u32)gWeatherClock % count;
     u32 next = (index + 1u) % count;
     // hold the state, then blend into the next one
-    f32 blend = SmoothStep(0.6f, 1.0f, clock - (f32)(u32)clock);
-    settings->cloudCoverage = Lerpf32(states[index][0], states[next][0], blend);
-    settings->fogginess = Lerpf32(states[index][1], states[next][1], blend);
+    f32 blend = SmoothStep(0.6f, 1.0f, gWeatherClock - (f32)(u32)gWeatherClock);
+    settings->cloudCoverage = Lerpf32(kWeatherStates[index][0], kWeatherStates[next][0], blend);
+    settings->fogginess = Lerpf32(kWeatherStates[index][1], kWeatherStates[next][1], blend);
+    gRain = Lerpf32(kWeatherStates[index][2], kWeatherStates[next][2], blend);
 }
 
 void UpdateWeatherManager(f32 deltaTime)
 {
     UpdateTimeOfDay(deltaTime);
     UpdateWind(deltaTime);
+    UpdateDesert(deltaTime);
     UpdateWeatherCycle(deltaTime);
 }
