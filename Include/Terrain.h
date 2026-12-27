@@ -136,7 +136,8 @@ typedef enum FoliagePickup_
     FoliagePickup_Branch,
     FoliagePickup_Plant,
     FoliagePickup_Berry,
-    FoliagePickup_Bush // nothing to take by hand: a bush without berries, or one that was picked
+    FoliagePickup_Bush, // nothing to take by hand: a bush without berries, or one that was picked
+    FoliagePickup_Driftwood // an axe breaks it too
 } FoliagePickup;
 
 typedef struct FoliagePickable_

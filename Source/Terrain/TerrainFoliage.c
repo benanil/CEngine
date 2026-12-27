@@ -564,6 +564,7 @@ static void PrepareDeadwood(void)
             points[c] = (b3Vec3){ (c & 1u) ? hi.x : lo.x, (c & 2u) ? hi.y * 0.8f : lo.y, (c & 4u) ? hi.z * 0.6f : lo.z * 0.6f };
         type->hull = b3CreateHull(points, 8, T_ROCK_HULL_VERTS);
         type->harvestTarget = HarvestTarget_Deadwood;
+        type->pickup        = kind == Deadwood_Driftwood ? FoliagePickup_Driftwood : FoliagePickup_None;
         type->biome         = kind == Deadwood_Driftwood ? FoliageBiome_Any : FoliageBiome_Green;
         type->params = (FoliageParams){
             .density        = 9.0f,
@@ -1342,6 +1343,12 @@ static u32 CellOre(const FoliageType* type, u32 key, f32 desert, f32 mountain)
     return RockOre_None;
 }
 
+// every second scattered rock is left out. by its key and not by the grid params, so the others keep their keys
+static bool RockLeftOut(u32 key)
+{
+    return WangHash(key ^ 0x7A11u) & 1u;
+}
+
 // the rocks that show where a deposit is: a few large ones of its ore standing over it
 typedef struct MineRock_ { f32 x, z, yaw, scale; u32 key; } MineRock;
 
@@ -1480,6 +1487,7 @@ static void RunFoliageJob(void* userData)
                 if (!GridCell(&grid, noiseIdx, x, z, &cell)) continue;
                 u32 foliageIndex = cell.typeIndex;
                 const FoliageType* type = &gFoliage.types[foliageIndex];
+                if (type->harvestTarget == HarvestTarget_Rock && RockLeftOut(CellKey(job->chunkMin.x, job->chunkMin.z, g, noiseIdx))) continue;
 
                 f32 localX = cell.x, localZ = cell.z;
                 v128f bilinear = CornerWeights(localX, localZ);
