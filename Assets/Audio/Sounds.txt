@@ -1998,3 +1998,85 @@ clip Source/Game/Assets/Audio/creatures/giant_step_1.ogg
 clip Source/Game/Assets/Audio/creatures/giant_step_2.ogg
 clip Source/Game/Assets/Audio/creatures/giant_step_3.ogg
 clip Source/Game/Assets/Audio/creatures/giant_step_4.ogg
+
+#---------------------------------------------------------------- generated (Stable Audio Open)
+
+event armor_equip_leather
+bus ui
+volume 0.8
+pitch 0.95 1.05
+spatial 0
+maxInstances 3
+clip Source/Game/Assets/Audio/armor/armor_equip_leather_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_leather_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_leather_3.ogg
+
+event armor_equip_bone
+bus ui
+volume 0.8
+pitch 0.95 1.05
+spatial 0
+maxInstances 3
+clip Source/Game/Assets/Audio/armor/armor_equip_bone_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_bone_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_bone_3.ogg
+
+event armor_equip_bronze
+bus ui
+volume 0.8
+pitch 0.95 1.05
+spatial 0
+maxInstances 3
+clip Source/Game/Assets/Audio/armor/armor_equip_bronze_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_bronze_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_bronze_3.ogg
+
+event armor_equip_iron
+bus ui
+volume 0.8
+pitch 0.95 1.05
+spatial 0
+maxInstances 3
+clip Source/Game/Assets/Audio/armor/armor_equip_iron_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_iron_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_iron_3.ogg
+
+event armor_step_leather
+bus sfx
+volume 0.35
+pitch 0.92 1.08
+distance 2 30
+maxInstances 4
+clip Source/Game/Assets/Audio/armor/armor_step_leather_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_leather_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_leather_3.ogg
+
+event armor_step_bone
+bus sfx
+volume 0.35
+pitch 0.92 1.08
+distance 2 30
+maxInstances 4
+clip Source/Game/Assets/Audio/armor/armor_step_bone_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_bone_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_bone_3.ogg
+
+event armor_step_bronze
+bus sfx
+volume 0.35
+pitch 0.92 1.08
+distance 2 30
+maxInstances 4
+clip Source/Game/Assets/Audio/armor/armor_step_bronze_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_bronze_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_bronze_3.ogg
+
+event armor_step_iron
+bus sfx
+volume 0.35
+pitch 0.92 1.08
+distance 2 30
+maxInstances 4
+clip Source/Game/Assets/Audio/armor/armor_step_iron_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_iron_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_iron_3.ogg
