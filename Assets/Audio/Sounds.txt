@@ -1614,9 +1614,9 @@ loop 0
 priority 255
 maxInstances 1
 fadeIn 0
-clip Source/Game/Assets/Audio/music/music_title_1.ogg
-clip Source/Game/Assets/Audio/music/music_title_2.ogg
-clip Source/Game/Assets/Audio/music/music_title_3.ogg
+clip Source/Game/Assets/Audio/music/music_title_4.ogg
+clip Source/Game/Assets/Audio/music/music_title_5.ogg
+clip Source/Game/Assets/Audio/music/music_title_6.ogg
 
 event amb_wind
 bus outdoor
