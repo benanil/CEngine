@@ -40,6 +40,7 @@ typedef struct Camera_
     float3 target; // for TPS camera 
     float2 mouseDiff;
     float distance; // for TPS camera
+    float maxDistance; // for TPS camera, something is behind it: not further than this. 0: free
     f32 pitch, yaw, sensitivity;
     f32 speed;
     CameraMode mode;
@@ -245,6 +246,7 @@ static inline void CameraUpdateTPS(Camera* camera, f32 dt, float2 mousePos)
     // below the horizon the camera swings under the target and slides in toward the feet
     f32 pitchUp = MMAX(camera->pitch, 0.0f) / TPS_MAX_UP_PITCH;
     f32 distance = camera->distance * (1.0f - TPS_UP_DISTANCE_CUT * pitchUp);
+    if (camera->maxDistance > 0.0f) distance = MMIN(distance, camera->maxDistance);
     camera->position = F3Sub(camera->target, F3MulF(camera->front, distance));
     camera->mouseOld = mousePos; // Tof2(MoveMouseToCenter(camera->monitorSize));
 }

@@ -261,6 +261,14 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
             poses[i].rotation = QNlerp(poses[i].rotation, pose.rotation, weight);
         }
     }
+
+    if (anim.gripJoints[0] | anim.gripJoints[1] | anim.gripJoints[2])
+    {
+        GPUAnimClip grip = animData[anim.gripClip & 0xFFu];
+        for (uint i = 0; i < min(min(data.numNodes, grip.numNodes), 96u); i++)
+            if ((anim.gripJoints[i >> 5u] >> (i & 31u)) & 1u)
+                poses[i] = SampleLocal(i, grip, uint2(0, 0), f16(0.0f));
+    }
     
     for (int i = 0; i < data.numNodes; i++) // normalize only once
         poses[i].rotation = normalize(poses[i].rotation);
