@@ -73,6 +73,9 @@ typedef struct ScenePassContext_
     mat4x4 viewProj;
 } ScenePassContext;
 
+extern Scene* g_ExtraScenes[MAX_EXTRA_SCENES]; // RendererAddExtraScene
+extern u32    g_NumExtraScenes;
+
 extern LightGPU       g_RenderLights[MAX_LIGHT_COUNT];
 extern ShadowData pointShadows;
 extern ShadowData spotShadows;
@@ -267,8 +270,13 @@ void RenderTerrainTrianglesDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* p
 
 SDL_GPUDepthStencilTargetInfo MakeDepthTarget(SDL_GPUTexture* texture, SDL_GPULoadOp loadOp);
 void UploadShadowCascadeBuffer(const ShadowCascadeData* cascades);
+// the draw list of RendererSetTerrainChunkDraws for the passes recorded after this. Render calls it once a frame
+void UploadTerrainChunkDraws(void);
 void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_MATRIX_COUNT], const bool updateCascades[SHADOW_MATRIX_COUNT]);
 void UpdateLightShadows(void);
 void CullScene(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags flags);
+// the surface sets of the extra scenes, CullScene leaves them out. cullSphere may be NULL
+void CullExtraScenes(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags flags,
+                     u32 instanceMultiplier, const f32 cullSphere[4]);
 
 #endif

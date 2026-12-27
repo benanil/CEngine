@@ -3,16 +3,14 @@
 #include "Include/JobSystem.h"
 #include "Include/Platform.h"
 
-#include <SDL3/SDL_cpuinfo.h>
-#include <SDL3/SDL_init.h>
 #ifdef IS_WEB
 #include <SDL3/SDL_timer.h>
 #include <emscripten/emscripten.h>
 #include <emscripten/threading.h>
 #endif
 
-// one pool for every ParallelFor call, made on first use: a thread per range per call cost a thread create and
-// join each time. waiting runs other queued ranges (JobSystem_WaitJob), so nested ParallelFor calls can't stall
+// ranges run on the shared job system. waiting runs other queued ranges (JobSystem_WaitJob), so nested
+// ParallelFor calls can't stall
 #define PARALLEL_FOR_MAX_WORKERS 64u
 
 typedef struct ParallelForTask_
@@ -52,21 +50,6 @@ void WebLoadYield(void)
 }
 #endif
 
-static JobSystem*   sPool;
-static SDL_InitState sPoolInit;
-
-static JobSystem* ParallelForPool(void)
-{
-    if (SDL_ShouldInit(&sPoolInit))
-    {
-        s32 cores = SDL_GetNumLogicalCPUCores();
-        sPool = JobSystem_Create(cores > 1 ? (u32)(cores - 1) : 1u, 0u); // the caller runs a range too
-        if (!sPool) AX_WARN("ParallelFor pool creation failed, ranges run on the caller");
-        SDL_SetInitialized(&sPoolInit, true);
-    }
-    return sPool;
-}
-
 static void ParallelForRun(void* userData)
 {
     ParallelForTask* task = (ParallelForTask*)userData;
@@ -91,8 +74,8 @@ void ParallelFor(u32 itemCount, u32 minItemsPerWorker, ParallelForFn fn, void* u
     return;
 #endif
 
-    JobSystem* pool = ParallelForPool();
-    u32 workerCount = pool ? JobSystem_GetThreadCount(pool) + 1u : 1u;
+    JobSystem* pool = JobSystem_Shared();
+    u32 workerCount = JobSystem_GetThreadCount(pool) + 1u; // the caller runs a range too
     workerCount = Minu32(workerCount, itemCount / minItemsPerWorker);
     workerCount = Minu32(workerCount, PARALLEL_FOR_MAX_WORKERS);
     if (workerCount < 2u)
@@ -111,7 +94,7 @@ void ParallelFor(u32 itemCount, u32 minItemsPerWorker, ParallelForFn fn, void* u
 
     for (u32 i = 1u; i < taskCount; i++)
     {
-        handles[i] = JobSystem_Execute(pool, ParallelForRun, &tasks[i]);
+        handles[i] = JobSystem_Execute(pool, JobPriority_Normal, ParallelForRun, &tasks[i]);
         if (handles[i] == 0) ParallelForRun(&tasks[i]); // queues full
     }
     ParallelForRun(&tasks[0]);

@@ -69,6 +69,7 @@ typedef struct RenderSet_
     // dense entities or group ranges moved since the last upload. the gpu copy has to be
     // refreshed before it is culled with the new counts, the renderer clears this
     u32 layoutDirty;
+    f32 lodDistanceScale; // multiplies the lod distance setting, below 1 a dense set switches to cheaper lods sooner
     struct Scene_* hookScene;
 } RenderSet;
 

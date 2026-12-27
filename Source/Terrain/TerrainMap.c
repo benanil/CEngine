@@ -88,7 +88,7 @@ static bool GatherChunks(s32 tileX, s32 tileZ, const tChunk** out, u32* outCount
             const tChunk* chunk = tFindChunkByMin(min);
             if (!chunk) continue; // above or below the streamed sphere
             resident++;
-            if (chunk->dirty || chunk->pendingState != PENDING_NONE || chunk->buildState != CHUNK_READY) return false;
+            if (tChunkIsDirty(chunk) || chunk->pendingState != PENDING_NONE || chunk->buildState != CHUNK_READY) return false;
             if (!chunk->mesh.indices.count || !chunk->mesh.vertices.heapPtr || !chunk->mesh.indices.heapPtr) continue;
             if (foliage && chunk->density && !chunk->foliagePlaced) return false; // trees are still on their way
             if (count >= MAP_MAX_CHUNKS) { AX_WARN("map tile has too many chunks"); return false; }
@@ -140,7 +140,7 @@ static void StartGrass(const tChunk* const* chunks, u32 count)
         MemCopy(grass->density, chunks[i]->density, T_SAMPLES_TOTAL);
     }
     if (!gMap.numGrass) return;
-    gMap.grassJob = JobSystem_Execute(tGetTerrainJobSystem(), RunGrassJob, NULL);
+    gMap.grassJob = JobSystem_Execute(tGetTerrainJobSystem(), JobPriority_Low, RunGrassJob, NULL);
     if (!gMap.grassJob) { AX_WARN("map grass job submit failed"); gMap.numGrass = 0u; }
 }
 
@@ -287,10 +287,7 @@ static void DrawTile(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj)
                                 CullDrawFlag_Transparent, 1u, NULL);
     DispatchCullDrawArgsCompute(cmd, &scene->surfaceSet, &scene->surfaceBuffers, &scene->surfaceBuffers.draw, frustum, viewProj,
                                 CullDrawFlag_None, 1u, NULL);
-    Scene* foliageScene = Foliage_GetScene();
-    if (foliageScene && foliageScene->surfaceSet.numGroups > 0)
-        DispatchCullDrawArgsCompute(cmd, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
-                                    frustum, viewProj, CullDrawFlag_None, 1u, NULL);
+    CullExtraScenes(cmd, frustum, viewProj, CullDrawFlag_None, 1u, NULL);
 
     SDL_GPUColorTargetInfo white = { .texture = g_RenderState.neutralWhite, .load_op = SDL_GPU_LOADOP_CLEAR,
                                      .store_op = SDL_GPU_STOREOP_STORE, .clear_color = { 1.0f, 1.0f, 1.0f, 1.0f } };
@@ -368,6 +365,7 @@ void TerrainMap_Render(void)
         };
     }
     RendererSetTerrainChunkDraws(draws, count, count);
+    UploadTerrainChunkDraws();
     UploadGrass(cmd);
 
     Camera savedCamera = g_Camera;
@@ -382,6 +380,7 @@ void TerrainMap_Render(void)
     g_TerrainBrushPosRadius[3] = savedBrush;
     g_Camera = savedCamera;
     RendererSetTerrainChunkDraws(saved, savedVisible, savedCount);
+    UploadTerrainChunkDraws();
 
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
     SDL_DownloadFromGPUTexture(copy,
@@ -391,6 +390,7 @@ void TerrainMap_Render(void)
         &(SDL_GPUTextureRegion){ .texture = gMap.prepass, .w = MAP_RENDER, .h = MAP_RENDER, .d = 1 },
         &(SDL_GPUTextureTransferInfo){ .transfer_buffer = gMap.download, .offset = MAP_BYTES });
     SDL_EndGPUCopyPass(copy);
+    GPUFlushUploads(); // the tile's draw list. the restored one goes along
     gMap.fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
     if (!gMap.fence) AX_WARN("map capture not submitted: %s", SDL_GetError());
 }

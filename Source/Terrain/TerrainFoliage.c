@@ -6,6 +6,7 @@
 #include "Include/Platform.h"
 #include "Include/Graphics.h"
 #include "Include/JobSystem.h"
+#include "Include/Rendering.h"
 #include "Include/ParallelFor.h"
 #include "Include/TextureSystem.h"
 #include "Include/Memory.h"
@@ -810,6 +811,8 @@ void Foliage_Init()
     gFoliage.scene.leafShading = true;
     // foliage objects needs more light for faking outdoor GI
     gFoliage.scene.ambientBoost = 4.0f;
+    gFoliage.scene.surfaceSet.lodDistanceScale = 0.5f; // dense, it switches to the cheaper lods sooner
+    RendererAddExtraScene(&gFoliage.scene);
 
 #ifdef IS_WEB
     if (!FileExist(FOLIAGE_STREAM_MARKER))
@@ -906,6 +909,7 @@ void Foliage_Destroy()
     for (u32 i = 0; i < gFoliage.numTypes; i++)
         if (gFoliage.types[i].hull) b3DestroyHull(gFoliage.types[i].hull);
     Gameplay_DestroyDebris();
+    RendererRemoveExtraScene(&gFoliage.scene);
     Scene_Destroy(&gFoliage.scene);
     MemSet(&gFoliage, 0, sizeof(gFoliage));
 }
@@ -1531,7 +1535,7 @@ static bool ScheduleFoliageJob(JobSystem* js, tFoliageJob* job, tChunk* chunk)
     job->placeAllEnabled = !chunk->foliageBuilt;
     job->changedGroups = chunk->foliageDirtyGroups;
     job->count = 0u;
-    job->handle = JobSystem_Execute(js, RunFoliageJob, job);
+    job->handle = JobSystem_Execute(js, JobPriority_Low, RunFoliageJob, job);
     if (job->handle == 0) return false;
 
     chunk->foliageBuilt = true; // decided (even a zero-placement result counts)
@@ -2403,7 +2407,7 @@ void Foliage_Update(void)
         gFoliage.changedGroups = 0ull;
     }
 
-    // JobSystem_Wait would also wait for every terrain and grass job, so only poll
+    // JobSystem_WaitPriority would also wait for every terrain and grass job, so only poll
     for (u32 i = 0; i < gFoliage.numPending; i++)
         if (!JobSystem_IsJobDone(js, gFoliage.jobs[i].handle)) return;
 

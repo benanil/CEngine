@@ -11,7 +11,6 @@
 #include "Include/BasisBinding.h"
 #include "Include/Random.h"
 #include "Include/DDSTexture.h"
-#include "Source/Terrain/TerrainInternal.h"
 
 void ReflectionProbes_CreateDevice(void);  // ReflectionProbes.c
 void ReflectionProbes_DestroyDevice(void);
@@ -652,8 +651,72 @@ SDL_GPUBuffer* CreateBuffer(
     return gpu_buffer;
 }
 
+#define UPLOAD_STAGING_SIZE (4u << 20) // larger updates or what does not fit any more submit on their own
+
+static struct
+{
+    SDL_GPUTransferBuffer* staging;
+    SDL_GPUCommandBuffer*  cmd;  // NULL while nothing is recorded
+    SDL_GPUCopyPass*       pass;
+    u32  used;
+    bool active;
+} gUploads;
+
+void GPUBeginUploads(void)
+{
+#ifndef IS_WEB
+    gUploads.active = true;
+    gUploads.used   = 0u;
+#endif
+}
+
+void GPUFlushUploads(void)
+{
+    if (!gUploads.cmd) return;
+    SDL_EndGPUCopyPass(gUploads.pass);
+    if (!SDL_SubmitGPUCommandBuffer(gUploads.cmd)) AX_WARN("upload submit failed: %s", SDL_GetError());
+    gUploads.cmd  = NULL;
+    gUploads.pass = NULL;
+}
+
+void GPUEndUploads(void)
+{
+    GPUFlushUploads();
+    gUploads.active = false;
+}
+
+// false: the caller uploads on its own
+static bool BatchUpload(SDL_GPUBuffer* buffer, const void* data, u32 size, u32 offset)
+{
+    if (!gUploads.active || size > UPLOAD_STAGING_SIZE - gUploads.used) return false;
+    if (!gUploads.staging)
+        gUploads.staging = SDL_CreateGPUTransferBuffer(g_GPUDevice, &(SDL_GPUTransferBufferCreateInfo){
+            .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = UPLOAD_STAGING_SIZE });
+    if (!gUploads.staging) { AX_WARN("upload staging buffer: %s", SDL_GetError()); return false; }
+
+    // the first map of a frame takes a copy the gpu is done with, later ones append behind the recorded uploads
+    u8* mapped = (u8*)SDL_MapGPUTransferBuffer(g_GPUDevice, gUploads.staging, gUploads.used == 0u);
+    if (!mapped) { AX_WARN("upload staging map: %s", SDL_GetError()); return false; }
+    MemCopy(mapped + gUploads.used, data, size);
+    SDL_UnmapGPUTransferBuffer(g_GPUDevice, gUploads.staging);
+
+    if (!gUploads.cmd)
+    {
+        gUploads.cmd = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
+        if (!gUploads.cmd) { AX_WARN("upload command buffer: %s", SDL_GetError()); return false; }
+        gUploads.pass = SDL_BeginGPUCopyPass(gUploads.cmd);
+    }
+    // recorded now, not at the flush: cycling decides which copy of the buffer the passes after this call bind
+    SDL_UploadToGPUBuffer(gUploads.pass, &(SDL_GPUTransferBufferLocation){ .transfer_buffer = gUploads.staging, .offset = gUploads.used },
+                          &(SDL_GPUBufferRegion){ .buffer = buffer, .offset = offset, .size = size }, true);
+    gUploads.used = Minu32((gUploads.used + size + 255u) & ~255u, UPLOAD_STAGING_SIZE);
+    return true;
+}
+
 void UpdateGPUBufferCycle(SDL_GPUBuffer* buffer, const void* data, size_t bufferSize, size_t offset, bool cycle)
 {
+    if (cycle && bufferSize <= UPLOAD_STAGING_SIZE && BatchUpload(buffer, data, (u32)bufferSize, (u32)offset)) return;
+
     SDL_GPUTransferBufferCreateInfo transferBufferCreateInfo;
     transferBufferCreateInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
     transferBufferCreateInfo.size  = bufferSize;
@@ -1198,6 +1261,8 @@ void GraphicsDestroy()
     SDL_ReleaseWindowFromGPUDevice(g_GPUDevice, g_SDLWindow);
 
     ShaderPackDestroy();
+    if (gUploads.staging) SDL_ReleaseGPUTransferBuffer(g_GPUDevice, gUploads.staging);
+    gUploads.staging = NULL;
     SDL_DestroyGPUDevice(g_GPUDevice);
     DestroyGeometryHeaps();
     OSFreeAligned(gGFX.SkinnedVertexBuffer, sizeof(ASkinedVertex) * MAX_SKINNED_SOURCE_VERTEX);

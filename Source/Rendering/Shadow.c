@@ -11,18 +11,6 @@ typedef struct ShadowCandidate_
 ShadowData pointShadows;
 ShadowData spotShadows;
 
-static void CullFoliageShadowCasters(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj,
-                                     CullDrawFlags flags, u32 instanceMultiplier,
-                                     const f32 cullSphere[4])
-{
-    Scene* foliageScene = Foliage_GetScene();
-    if (!foliageScene || foliageScene->surfaceSet.numGroups == 0u)
-        return;
-
-    DispatchCullDrawArgsCompute(cmd, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
-                                planes, viewProj, flags, instanceMultiplier, cullSphere);
-}
-
 static inline v128f VCALL TransformPoint(mat4x4 m, v128f p)
 {
     return Vec3Transform(p, m.r);
@@ -257,7 +245,7 @@ ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
         // planes.planes[4] = planes.planes[5] = VecZero(); // disable near, far plane frustum check
         // we don't want to draw transparent objects so light passes trough them so they don't cast shadow
         CullScene(cmd, shadowFrustum, shadowViewProj, CullDrawFlag_Shadow | CullDrawFlag_ExcludeTransparent);
-        CullFoliageShadowCasters(cmd, shadowFrustum, shadowViewProj, CullDrawFlag_Shadow, 1u, NULL);
+        CullExtraScenes(cmd, shadowFrustum, shadowViewProj, CullDrawFlag_Shadow, 1u, NULL);
 
         WindowState* winstate = &g_WindowState;
         SDL_GPUColorTargetInfo shadow_color_target = MakeShadowColorTarget(winstate, cascade);
@@ -280,7 +268,7 @@ ShadowCascadeData CascadedShadowmaps(SDL_GPUCommandBuffer* cmd)
         mat4x4 distantViewProj = cachedShadowCascades.lightViewProj[SHADOW_DISTANT_INDEX];
         FrustumPlanes distantFrustum = CreateFrustumPlanes(distantViewProj);
         CullScene(cmd, distantFrustum, distantViewProj, CullDrawFlag_Shadow | CullDrawFlag_ExcludeTransparent);
-        CullFoliageShadowCasters(cmd, distantFrustum, distantViewProj, CullDrawFlag_Shadow, 1u, NULL);
+        CullExtraScenes(cmd, distantFrustum, distantViewProj, CullDrawFlag_Shadow, 1u, NULL);
 
         SDL_GPUColorTargetInfo distantColor;
         SDL_zero(distantColor);
@@ -324,8 +312,8 @@ static void PointLightShadowMaps(SDL_GPUCommandBuffer* cmd)
         DispatchCullDrawArgsCompute(cmd, &scene->surfaceSet, &scene->surfaceBuffers, &scene->surfaceBuffers.draw,
                                     (FrustumPlanes){0}, pointShadows.lightViewProj[baseLayer], CullDrawFlag_CullSphere,
                                     POINT_SHADOW_FACE_COUNT, cullSphere);
-        CullFoliageShadowCasters(cmd, (FrustumPlanes){0}, pointShadows.lightViewProj[baseLayer],
-                                 CullDrawFlag_CullSphere, POINT_SHADOW_FACE_COUNT, cullSphere);
+        CullExtraScenes(cmd, (FrustumPlanes){0}, pointShadows.lightViewProj[baseLayer],
+                        CullDrawFlag_CullSphere, POINT_SHADOW_FACE_COUNT, cullSphere);
 
         SDL_GPUColorTargetInfo shadow_color_target = MakeLocalShadowColorTarget(winstate->tex_point_shadow_color, light->shadowIndex);
         SDL_GPUDepthStencilTargetInfo shadow_depth_target = MakeLocalShadowDepthTarget(winstate->tex_point_shadow_depth);
@@ -355,7 +343,7 @@ static void SpotLightShadowMaps(SDL_GPUCommandBuffer* cmd)
         mat4x4 shadowViewProj = spotShadows.lightViewProj[layer];
         const CullDrawFlags flags = CullDrawFlag_Shadow | CullDrawFlag_ExcludeTransparent;
         CullScene(cmd, CreateFrustumPlanes(shadowViewProj), shadowViewProj, flags);
-        CullFoliageShadowCasters(cmd, CreateFrustumPlanes(shadowViewProj), shadowViewProj, flags, 1u, NULL);
+        CullExtraScenes(cmd, CreateFrustumPlanes(shadowViewProj), shadowViewProj, flags, 1u, NULL);
 
         SDL_GPUColorTargetInfo shadow_color_target = MakeLocalShadowColorTarget(winstate->tex_spot_shadow_color, layer);
         SDL_GPUDepthStencilTargetInfo shadow_depth_target = MakeLocalShadowDepthTarget(winstate->tex_spot_shadow_depth);

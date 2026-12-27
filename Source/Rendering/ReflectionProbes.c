@@ -228,10 +228,7 @@ static void CaptureFace(SDL_GPUCommandBuffer** cmdInOut, u32 face, ShadowCascade
     // the main camera's cull runs after this and rewrites the same draw buffers
     g_LateDrawsActive = false;
     CullScene(cmd, frustum, viewProj, CullDrawFlag_None);
-    Scene* foliageScene = Foliage_GetScene();
-    if (foliageScene && foliageScene->surfaceSet.numGroups > 0)
-        DispatchCullDrawArgsCompute(cmd, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
-                                    frustum, viewProj, CullDrawFlag_None, 1u, NULL);
+    CullExtraScenes(cmd, frustum, viewProj, CullDrawFlag_None, 1u, NULL);
 
     bool msaa = g_RenderState.probeFaceMSAA != NULL;
     SDL_GPUDepthStencilTargetInfo depth = MakeDepthTarget(g_RenderState.probeFaceDepth, SDL_GPU_LOADOP_CLEAR);

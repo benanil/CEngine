@@ -15,6 +15,13 @@ AX_ENGINE_DATA SDL_GPUDevice* g_GPUDevice;
 // not for downloads: those need their own fence before the transfer buffer is mapped
 void GPUSubmitUpload(SDL_GPUCommandBuffer* cmd);
 
+// between Begin and End the cycled UpdateGPUBufferCycle calls share one staging buffer and one command buffer, a submit
+// of their own costs ~60 us each. main thread. Flush submits what is recorded so far: call it before submitting a
+// command buffer that reads updated buffers. on web they do nothing, mapping is a round trip there
+void GPUBeginUploads(void);
+void GPUFlushUploads(void);
+void GPUEndUploads(void);
+
 #if defined(__cplusplus)
 }
 #endif

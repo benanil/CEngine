@@ -896,6 +896,7 @@ void AudioUpdate(f32 dt)
         bool spatial = v && (v->flags & AudioVoiceFlag_Spatial);
         frame->slots[slot].active      = spatial;
         frame->slots[slot].reflections = spatial && (v->flags & AudioVoiceFlag_Reflect);
+        frame->slots[slot].gen         = v ? v->mixGen : 0u;
         frame->slots[slot].audibility  = spatial ? v->audibility : 0.0f;
         if (spatial) frame->slots[slot].position = v->position;
     }

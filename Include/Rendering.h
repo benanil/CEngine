@@ -220,6 +220,11 @@ u32 RendererGetLightCount(void);
 RenderLightDebugInfo RendererGetLightDebugInfo(void);
 struct Scene_;
 struct SparseData_;
+// scenes drawn with the active one every frame: only their surface sets, with their own textures and ambient boost.
+// they share the lights and shadows of the active scene. remove a scene before it is destroyed
+#define MAX_EXTRA_SCENES 4u
+void RendererAddExtraScene(struct Scene_* scene);
+void RendererRemoveExtraScene(const struct Scene_* scene);
 // animation compute for the scene without a bone readback, for the editor when no game runs it
 void RendererDispatchAnimations(struct Scene_* scene);
 SDL_GPUFence* RendererUploadAnimations(struct Scene_* scene, struct SparseData_* readEntitySparse, SDL_GPUTransferBuffer* boneTransfer);

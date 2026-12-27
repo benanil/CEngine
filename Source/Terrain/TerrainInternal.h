@@ -5,6 +5,7 @@
 #include "Include/Memory.h"
 #include "Include/JobSystem.h"
 #include "Include/Scene.h"
+#include "Include/Terrain.h"
 #include "Math/Vec3Wide.h"
 
 #define GRASS_PER_METER        4
@@ -34,7 +35,6 @@
 
 // chunk grid: 16^3 cells, 17^3 cell corners, one extra sample on every side for
 // central difference gradients -> 19^3 samples. sample (x,y,z) maps to corner (x-1,y-1,z-1)
-#define T_CHUNK_CELLS    16
 #define T_SAMPLES_AXIS   19
 #define T_VOXEL_SIZE     1.0f   // meters per cell at lod 0
 #define T_SAMPLES_TOTAL  (T_SAMPLES_AXIS * T_SAMPLES_AXIS * T_SAMPLES_AXIS)
@@ -81,22 +81,6 @@
 // this many can be in-flight); too small causes bursty main-thread integration -> stutter
 #define T_MAX_BUILD_JOBS 32u
 #define T_ENABLE_STATS 0
-
-// these back both the CPU mirrors (Graphics.c) and the GPU mirror (Rendering.c) - keep sane.
-// bigger T_CHUNK_CELLS means fewer resident chunks short-circuit as fully empty
-// (each spans more height), so real occupancy per view volume goes up - rescale
-// this budget when T_CHUNK_CELLS changes, don't just watch the eviction warning.
-#if defined(IS_MOBILE) && !defined(IS_WEB)
-#define T_MAX_VERTICES        (3u << 20)  // android: 12 MB of 72 were used at the default draw distance, ~3x headroom
-#elif defined(IS_WEB) || defined(IS_MOBILE)
-#define T_MAX_VERTICES        (6u << 20)  // wasm32 address space and phone memory, see RenderLimits.h
-#else
-#define T_MAX_VERTICES        (21u << 20) // 252MB at 12B/vertex
-#endif
-// indices are chunk-relative u16 (per-chunk vertex count is capped at
-// T_MARCHING_VERTEX_CAP == 65536); sized ~5x T_MAX_VERTICES for the real indices:vertices
-// ratio of an indexed mesh, or the index heap exhausts first and silently caps vertex use
-#define T_MAX_INDICES          (T_MAX_VERTICES * 5u) // 210MB at 2B/index on desktop
 
 // densities are clamped signed distance in meters, negative inside the solid, scaled so
 // that +-TERRAIN_SDF_CLAMP maps to +-127. the scale is world fixed (NOT per lod): the
@@ -198,12 +182,6 @@ typedef struct MaterialBlendW_
     v128u primaryWeight;
 } MaterialBlendW;
 
-typedef struct tVertexData_
-{
-    u32 position;  // u16 fixed x/y/z local to chunk, w unused
-    u32 normal;    // packed normal/tangent (PackNormalTangent)
-    u32 materials; 
-} tVertex;
 
 // 20 oct, 8 material index, 4 weight
 typedef struct tMeshData_
@@ -327,7 +305,6 @@ typedef struct tChunk_
     struct b3MeshData* physicsMesh;
     ChunkBuildState  buildState;
     PendingMeshState pendingState;
-    bool  dirty;
     bool  physicsDirty;
 } tChunk;
 
@@ -342,6 +319,7 @@ JobSystem* tGetTerrainJobSystem(void);
 // same bitset). Lets callers walk residents by scanning set bits instead of trusting
 // chunkCount to stay a dense [0, count) prefix.
 const u64* tGetOccupiedChunksBitset(void);
+bool tChunkIsDirty(const tChunk* chunk); // its mesh is out of date and waits for a build
 
 // called by MarchingTerrain.c before a chunk slot is wiped/reused (eviction, cache
 // clear, shutdown): frees the chunk's render entities, colliders and instance array
@@ -525,6 +503,5 @@ void TerrainGrass_Clear(TerrainGrassState* tf);
 void TerrainGrass_Destroy(TerrainGrassState* tf);
 // most marching terrain chunks resident at once since startup, of T_MAX_CHUNKS
 u32  tPeakChunkCount(void);
-void TerrainGrass_ReloadShaders(void); // creates the pipelines again after a shader hot reload
 
 #endif // TERRAIN_INTERNAL_H

@@ -50,7 +50,7 @@ Threads are pthreads from a fixed pool (`CENGINE_WEB_THREADS`, 16). They need `S
 
 WebGPU objects belong to the thread that created the device. Work that uploads to the GPU therefore runs on the main thread:
 - `ParallelFor` and `AsyncRun` run inline on web;
-- the physics and terrain job systems stay threaded, capped at 3 workers each.
+- physics and terrain jobs stay threaded, on one shared job system capped at 6 workers.
 
 Asyncify is on, which the SDL backend needs anyway. While the scene loads, `WebLoadYield` hands control back to the browser about every 16 ms, so the page keeps painting "Loading scene...".
 

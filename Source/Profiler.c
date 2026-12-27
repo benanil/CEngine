@@ -80,22 +80,27 @@ static void ProfilerStart(u32 mode)
     SDL_Log("profiler: %s capture started", mode == ProfilerMode_Cpu ? "cpu" : "gpu");
 }
 
-static u32  s_RequestFrames; // frames left before a requested gpu capture, 0 = none pending
+static u32  s_RequestFrames; // frames left before a requested capture, 0 = none pending
+static u32  s_RequestMode;
 static bool s_RequestActive;
 static bool s_RequestDone;
 
 static void ProfilerStop(void)
 {
     if (s_NumFrames > 0u) ProfilerWrite();
-    if (s_RequestActive && s_Mode == ProfilerMode_Gpu) s_RequestDone = true;
+    if (s_RequestActive && s_Mode == s_RequestMode) s_RequestDone = true;
     s_Mode = ProfilerMode_Off;
 }
 
-void ProfilerRequestGpuCapture(u32 afterFrames)
+static void ProfilerRequest(u32 mode, u32 afterFrames)
 {
+    s_RequestMode   = mode;
     s_RequestFrames = afterFrames + 1u;
     s_RequestActive = true;
 }
+
+void ProfilerRequestGpuCapture(u32 afterFrames) { ProfilerRequest(ProfilerMode_Gpu, afterFrames); }
+void ProfilerRequestCpuCapture(u32 afterFrames) { ProfilerRequest(ProfilerMode_Cpu, afterFrames); }
 
 bool ProfilerRequestedCaptureDone(void)
 {
@@ -154,7 +159,7 @@ void ProfilerFrame(void)
         else if (s_Mode == ProfilerMode_Off) ProfilerStart(ProfilerMode_Cpu);
     }
     if (GetKeyPressed(SDLK_F10) && s_Mode == ProfilerMode_Off) ProfilerStart(ProfilerMode_Gpu);
-    if (s_RequestFrames > 0u && --s_RequestFrames == 0u && s_Mode == ProfilerMode_Off) ProfilerStart(ProfilerMode_Gpu);
+    if (s_RequestFrames > 0u && --s_RequestFrames == 0u && s_Mode == ProfilerMode_Off) ProfilerStart(s_RequestMode);
     if (GetKeyPressed(SDLK_F8) && s_Mode == ProfilerMode_Off) ProfilerRunBenchmarks();
 
     if (s_Mode == ProfilerMode_Gpu)
@@ -202,6 +207,7 @@ void ProfilerGpuSplit(SDL_GPUCommandBuffer** cmd, u32 gpuZone)
     if (s_Mode != ProfilerMode_Gpu) return;
     SDL_GPUCommandBuffer* next = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
     if (!next) { AX_WARN("profiler: no command buffer: %s", SDL_GetError()); return; }
+    GPUFlushUploads(); // the passes in cmd read them
     u64 begin = ProfilerGpuBegin();
     SDL_SubmitGPUCommandBuffer(*cmd);
     ProfilerGpuEnd(gpuZone, begin);

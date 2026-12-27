@@ -24,6 +24,7 @@ void RenderSet_InitSet(RenderSet* set, u32 maxEntities, u32 maxGroups, u32 maxBu
     set->skinned     = skinned ? 1u : 0u;
     set->numGroups   = 1; // nomesh 
     set->firstHole   = UINT32_MAX;
+    set->lodDistanceScale = 1.0f;
 
     set->entities         = AllocAligned(sizeof(Entity) * maxEntities, sizeof(v128f));
     set->sparseData       = CAllocTLSFArray(SparseData, maxEntities);

@@ -24,7 +24,6 @@
 // single global box3d world, independent of any Scene's lifetime. bodies from every
 // scene (including gFoliage's private one) live here so they can physically interact.
 static b3WorldId gPhysicsWorld = { 0 };
-static JobSystem* gPhysicsJobSystem = NULL;
 static Event gPhysicsOnAfterUpdate = { .numAction = 0 };
 
 static void PhysicsDestroyMeshStorage(Scene* scene);
@@ -194,7 +193,7 @@ static void* PhysicsEnqueueTask(b3TaskCallback* task, void* taskContext,
                                 void* userContext, b3TaskType taskType)
 {
     JobSystem* jobSystem = (JobSystem*)userContext;
-    JobHandle handle = JobSystem_Execute(jobSystem, (JobSystemFn)task, taskContext);
+    JobHandle handle = JobSystem_Execute(jobSystem, JobPriority_High, (JobSystemFn)task, taskContext);
     if (handle == 0) {
         task(taskContext);
         return NULL;
@@ -243,12 +242,12 @@ void Physics_Init(void)
     AX_LOG("Box3D version %d.%d.%d\n", version.major, version.minor, version.revision);
     Physics_Settings_Load();
 
-    gPhysicsJobSystem = JobSystem_Create(0, 0);
+    JobSystem* jobs = JobSystem_Shared();
     b3WorldDef worldDef      = b3DefaultWorldDef();
-    worldDef.workerCount     = JobSystem_GetThreadCount(gPhysicsJobSystem);
+    worldDef.workerCount     = Minu32(JobSystem_GetThreadCount(jobs) + 1u, B3_MAX_WORKERS); // the stepping thread works too
     worldDef.enqueueTask     = PhysicsEnqueueTask;
     worldDef.finishTask      = PhysicsFinishTask;
-    worldDef.userTaskContext = gPhysicsJobSystem;
+    worldDef.userTaskContext = jobs;
     gPhysicsWorld = b3CreateWorld(&worldDef);
     Physics_ApplyWorldSettings();
 }
@@ -259,9 +258,6 @@ void Physics_Destroy(void)
     if (B3_IS_NON_NULL(gPhysicsWorld))
         b3DestroyWorld(gPhysicsWorld);
     gPhysicsWorld = b3_nullWorldId;
-    if (gPhysicsJobSystem)
-        JobSystem_Destroy(gPhysicsJobSystem);
-    gPhysicsJobSystem = NULL;
 }
 
 void Scene_InitPhysics(Scene* scene)
