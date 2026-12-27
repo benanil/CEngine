@@ -1599,12 +1599,6 @@ loop 0
 priority 255
 maxInstances 1
 fadeIn 0
-clip Source/Game/Assets/Audio/music/music_piano_1.ogg
-clip Source/Game/Assets/Audio/music/music_piano_2.ogg
-clip Source/Game/Assets/Audio/music/music_piano_3.ogg
-clip Source/Game/Assets/Audio/music/music_piano_4.ogg
-clip Source/Game/Assets/Audio/music/music_piano_5.ogg
-clip Source/Game/Assets/Audio/music/music_piano_6.ogg
 clip Source/Game/Assets/Audio/music/music_piano_7.ogg
 clip Source/Game/Assets/Audio/music/music_piano_8.ogg
 
