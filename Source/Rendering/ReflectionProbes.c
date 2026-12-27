@@ -1,6 +1,6 @@
 // Box reflection probes. The scene authors them (Scene.probes, placed with the editor gizmo), the
 // renderer captures each one from its box center with the regular depth prepass + forward pass into
-// six 128x128 cube faces, one face a frame so a capture costs no spike, then filters the faces into
+// six 128x128 cube faces, at most one face a frame and PROBE_FACE_INTERVAL apart, then filters the faces into
 // the probe's layer of an equirect array with the sky environment's layout and mips
 // (ReflectionProbeFilterCompute.hlsl) plus a diffuse irradiance layer. The forward shaders blend
 // the probes over the sky ambient inside their boxes (ReflectionProbes.hlsl).
@@ -11,17 +11,28 @@
 #include "Include/Camera.h"
 #include "Include/Scene.h"
 #include "Include/Terrain.h"
+#include "Include/Profiler.h"
 
 
 #define PROBE_CAPTURE_NEAR 0.05f
+#define PROBE_FACE_INTERVAL    (1.0f / 75.0f) // seconds, a high frame rate does not capture more
+#define PROBE_REFRESH_INTERVAL (1.0f / 20.0f) // between faces that only follow the light, nobody waits for them
+// a capture is out of date when the sun turned this far or its light changed by this share since
+#define PROBE_LIGHT_ANGLE_COS  0.99756f // 4 degrees
+#define PROBE_LIGHT_CHANGE     0.08f
+
 // terrain probe grid: TERRAIN_PROBE_GRID x TERRAIN_PROBE_GRID probes on world aligned cells around the
-// camera, each sitting TERRAIN_PROBE_HEIGHT over the terrain of its cell center. a cell keeps its
-// probe slot (cell index mod grid), so walking one cell over only recaptures the row that wrapped
-#define TERRAIN_PROBE_GRID        3u
+// camera, each sitting TERRAIN_PROBE_HEIGHT over the terrain of its cell center. they use the layers the scene's
+// probes leave. a capture always goes to a free layer and then fades in, over the older capture of the cell when
+// it has one, so no visible layer ever changes its content or place
+#define TERRAIN_PROBE_GRID        3
 #define TERRAIN_PROBE_HEIGHT      3.0f   // meters above the terrain
-#define TERRAIN_PROBE_BLEND       8.0f   // meters, neighbors cross fade over it at the shared border
+#define TERRAIN_PROBE_HALF_SIZE   0.75f  // of the spacing: neighbors cross fade over half a cell
+#define TERRAIN_PROBE_BLEND       0.5f   // of the spacing
 #define TERRAIN_PROBE_HALF_HEIGHT 40.0f  // vertical half size: outdoors the box only bounds the parallax loosely
 #define TERRAIN_PROBE_RAY_UP      300.0f // the height ray starts this far above the camera
+#define TERRAIN_PROBE_FADE_TIME   1.0f   // seconds
+#define TERRAIN_PROBE_GROUND_WAIT 3.0f   // seconds a cell waits for its terrain to stream in
 
 typedef struct ProbeFace_ { float3 forward, up; } ProbeFace;
 
@@ -37,88 +48,222 @@ static const ProbeFace kProbeFaces[6] = {
 
 bool g_ReflectionProbeCapture;
 
+typedef struct ProbeLight_
+{
+    float3 direction;
+    f32    sun, ambient;
+} ProbeLight;
+
 static struct
 {
-    ReflectionProbeGPU probes[MAX_REFLECTION_PROBES]; // this frame's, from the scene
-    u32    numProbes;
+    ReflectionProbeGPU probes[MAX_REFLECTION_PROBES]; // the scene's, then the terrain grid's. index = layer
+    u32    numProbes;                                  // of the scene
+    ProbeLight light[MAX_REFLECTION_PROBES];           // what each layer was captured under
     f32    capturedPosition[MAX_REFLECTION_PROBES][3]; // where each layer was captured from
     bool   captured[MAX_REFLECTION_PROBES];            // the layer holds a finished capture
     bool   upToDate[MAX_REFLECTION_PROBES];            // ...from the probe's current position
     const Scene* scene;                                // a new scene recaptures everything
     s32    capturing;                                  // probe whose faces are being rendered, -1 idle
     u32    face;                                       // next face of it
+    f32    faceInterval;                               // PROBE_FACE_INTERVAL or PROBE_REFRESH_INTERVAL
+    f32    faceTimer;                                  // seconds since the last face
     f32    capturePosition[3];                         // snapshot, the probe may move mid capture
     SDL_GPUSampleCount faceSampleCount;                // what the msaa capture targets were made for
     bool   neutralCleared;
 } gProbes = { .capturing = -1 };
 
-// one slot of the terrain grid: the cell it covers and its terrain height, the ray runs once per cell
-typedef struct TerrainProbeSlot_
+typedef enum TerrainProbeState_
 {
-    s32  cellX, cellZ;
-    f32  height;
-    bool valid;
-} TerrainProbeSlot;
+    TerrainProbe_Free,
+    TerrainProbe_Capturing,
+    TerrainProbe_Live
+} TerrainProbeState;
 
-static TerrainProbeSlot gTerrainProbeSlots[TERRAIN_PROBE_GRID * TERRAIN_PROBE_GRID];
-
-static f32 TerrainProbeHeight(f32 x, f32 z)
+typedef struct TerrainProbe_
 {
-    f32 y;
-    // the resident chunks' cached density first, the field march only where none is streamed in
-    if (tColumnHeight(x, z, g_Camera.position.y + TERRAIN_PROBE_RAY_UP, &y)) return y;
-    float3 origin = { x, g_Camera.position.y + TERRAIN_PROBE_RAY_UP, z };
-    BVHHit hit;
-    if (tRaycastField(origin, (float3){ 0.0f, -1.0f, 0.0f }, TERRAIN_PROBE_RAY_UP * 4.0f, &hit))
-        return origin.y - hit.hit.t;
-    return g_Camera.position.y - TERRAIN_PROBE_HEIGHT; // no ground under it: at the camera
+    s32 cellX, cellZ;
+    f32 spacing; // cells of another spacing are other cells
+    f32 fade;
+    u32 serial;  // the newest capture of a cell is the one that fades in
+    u32 state;
+} TerrainProbe;
+
+static TerrainProbe gTerrainProbes[MAX_REFLECTION_PROBES]; // by layer, unused below gProbes.numProbes
+static u32          gTerrainProbeSerial;
+static f32          gTerrainGroundWait;
+static bool         gTerrainProbesOn;
+
+static ProbeLight CurrentProbeLight(void)
+{
+    f32 color[4];
+    GetRenderSunLight(color);
+    return (ProbeLight){ GetRenderSunDirection(), color[0] + color[1] + color[2], color[3] };
 }
 
-// appends the grid after the authored probes, out: the new probe count
-static u32 AppendTerrainProbes(ReflectionProbeGPU* probes, u32 count)
+static bool ProbeLightChanged(const ProbeLight* old, const ProbeLight* now)
 {
-    const u32 numSlots = TERRAIN_PROBE_GRID * TERRAIN_PROBE_GRID;
-    if (!g_RenderSettings.enableTerrainProbes || !SkyLightingActive() || !tGetEnabled() || count + numSlots > MAX_REFLECTION_PROBES)
+    // a sun without strength has no direction to follow
+    bool turned = now->sun > 0.05f && F3Dot(old->direction, now->direction) < PROBE_LIGHT_ANGLE_COS;
+    return turned || Absf32(old->sun - now->sun) > Maxf32(PROBE_LIGHT_CHANGE * now->sun, 0.02f) ||
+           Absf32(old->ambient - now->ambient) > Maxf32(PROBE_LIGHT_CHANGE * now->ambient, 0.01f);
+}
+
+static f32 TerrainProbeSpacing(void) { return Maxf32(g_RenderSettings.terrainProbeSpacing, 4.0f); }
+
+static bool TerrainProbeInGrid(const TerrainProbe* probe)
+{
+    f32 spacing = TerrainProbeSpacing();
+    s32 dx = probe->cellX - (s32)Floorf32(g_Camera.position.x / spacing);
+    s32 dz = probe->cellZ - (s32)Floorf32(g_Camera.position.z / spacing);
+    return probe->spacing == spacing && Maxs32(Abss32(dx), Abss32(dz)) <= TERRAIN_PROBE_GRID / 2;
+}
+
+static void FreeTerrainProbes(void)
+{
+    MemsetZero(gTerrainProbes, sizeof(gTerrainProbes));
+    if (gProbes.capturing >= (s32)gProbes.numProbes) gProbes.capturing = -1;
+}
+
+// layer of the newest capture of the cell, the one in progress included. -1 without one
+static s32 FindTerrainProbe(s32 cellX, s32 cellZ, f32 spacing)
+{
+    s32 newest = -1;
+    for (u32 i = gProbes.numProbes; i < MAX_REFLECTION_PROBES; i++)
     {
-        for (u32 i = 0; i < numSlots; i++) gTerrainProbeSlots[i].valid = false;
-        return count;
+        const TerrainProbe* probe = &gTerrainProbes[i];
+        if (probe->state == TerrainProbe_Free || probe->cellX != cellX || probe->cellZ != cellZ || probe->spacing != spacing) continue;
+        if (newest < 0 || probe->serial > gTerrainProbes[newest].serial) newest = (s32)i;
     }
-    f32 spacing = Maxf32(g_RenderSettings.terrainProbeSpacing, 4.0f);
+    return newest;
+}
+
+static s32 FreeTerrainLayer(void)
+{
+    for (u32 i = gProbes.numProbes; i < MAX_REFLECTION_PROBES; i++)
+        if (gTerrainProbes[i].state == TerrainProbe_Free) return (s32)i;
+    return -1;
+}
+
+static void UpdateTerrainProbes(f32 dt)
+{
+    const u32 numCells = TERRAIN_PROBE_GRID * TERRAIN_PROBE_GRID;
+    gTerrainProbesOn = g_RenderSettings.enableTerrainProbes && SkyLightingActive() && tGetEnabled() &&
+                       gProbes.numProbes + numCells <= MAX_REFLECTION_PROBES;
+    if (!gTerrainProbesOn) { FreeTerrainProbes(); return; }
+
+    // the capture in progress does not count as the newest yet, the old one stays until it is done
+    f32 step = Minf32(dt, 1.0f / 30.0f) / TERRAIN_PROBE_FADE_TIME; // a hitch must not skip the fade
+    for (u32 i = gProbes.numProbes; i < MAX_REFLECTION_PROBES; i++)
+    {
+        TerrainProbe* probe = &gTerrainProbes[i];
+        if (probe->state == TerrainProbe_Free) continue;
+        bool wanted = TerrainProbeInGrid(probe);
+        if (probe->state == TerrainProbe_Capturing)
+        {
+            if (wanted) continue;
+            probe->state = TerrainProbe_Free; // the camera left
+            gProbes.capturing = -1;
+            continue;
+        }
+        for (u32 n = gProbes.numProbes; n < MAX_REFLECTION_PROBES && wanted; n++)
+        {
+            const TerrainProbe* other = &gTerrainProbes[n];
+            wanted = other->state != TerrainProbe_Live || other->serial <= probe->serial || other->spacing != probe->spacing ||
+                     other->cellX != probe->cellX || other->cellZ != probe->cellZ;
+        }
+        probe->fade = Clampf32(probe->fade + (wanted ? step : -step), 0.0f, 1.0f);
+        if (!wanted && probe->fade == 0.0f) probe->state = TerrainProbe_Free;
+    }
+}
+
+// out: false while the terrain of the cell streams in, a capture would see the sky from below
+static bool TerrainProbeHeight(f32 x, f32 z, f32* height)
+{
+    if (tColumnHeight(x, z, g_Camera.position.y + TERRAIN_PROBE_RAY_UP, height)) { gTerrainGroundWait = 0.0f; return true; }
+    if (gTerrainGroundWait < TERRAIN_PROBE_GROUND_WAIT) return false;
+    float3 origin = { x, g_Camera.position.y + TERRAIN_PROBE_RAY_UP, z };
+    BVHHit hit;
+    *height = g_Camera.position.y - TERRAIN_PROBE_HEIGHT; // no ground under it: at the camera
+    if (tRaycastField(origin, (float3){ 0.0f, -1.0f, 0.0f }, TERRAIN_PROBE_RAY_UP * 4.0f, &hit))
+        *height = origin.y - hit.hit.t;
+    return true;
+}
+
+static bool BeginTerrainCapture(s32 cellX, s32 cellZ, f32 height)
+{
+    s32 layer = FreeTerrainLayer();
+    if (layer < 0) return false; // expected: older captures are still fading out
+    f32 spacing = TerrainProbeSpacing();
+    gTerrainProbes[layer] = (TerrainProbe){ cellX, cellZ, spacing, 0.0f, ++gTerrainProbeSerial, TerrainProbe_Capturing };
+    gProbes.probes[layer] = (ReflectionProbeGPU){
+        .positionBlend = { ((f32)cellX + 0.5f) * spacing, height, ((f32)cellZ + 0.5f) * spacing, spacing * TERRAIN_PROBE_BLEND },
+        .halfExtentsIntensity = { spacing * TERRAIN_PROBE_HALF_SIZE, TERRAIN_PROBE_HALF_HEIGHT, spacing * TERRAIN_PROBE_HALF_SIZE, 1.0f }
+    };
+    gProbes.capturing = layer;
+    return true;
+}
+
+// the cell closest to the camera that has no capture
+static bool CaptureMissingCell(void)
+{
+    f32 spacing = TerrainProbeSpacing();
     s32 centerX = (s32)Floorf32(g_Camera.position.x / spacing);
     s32 centerZ = (s32)Floorf32(g_Camera.position.z / spacing);
-    const s32 half = (s32)TERRAIN_PROBE_GRID / 2;
-    for (s32 dz = -half; dz <= half; dz++)
+    const s32 half = TERRAIN_PROBE_GRID / 2;
+    f32 bestDistance = 0.0f, bestHeight = 0.0f;
+    s32 bestX = 0, bestZ = 0;
+    bool found = false, waiting = false;
+    for (s32 cellZ = centerZ - half; cellZ <= centerZ + half; cellZ++)
+    for (s32 cellX = centerX - half; cellX <= centerX + half; cellX++)
     {
-        for (s32 dx = -half; dx <= half; dx++)
-        {
-            s32 cellX = centerX + dx, cellZ = centerZ + dz;
-            u32 slotX = (u32)(((cellX % (s32)TERRAIN_PROBE_GRID) + (s32)TERRAIN_PROBE_GRID) % (s32)TERRAIN_PROBE_GRID);
-            u32 slotZ = (u32)(((cellZ % (s32)TERRAIN_PROBE_GRID) + (s32)TERRAIN_PROBE_GRID) % (s32)TERRAIN_PROBE_GRID);
-            u32 slot = slotZ * TERRAIN_PROBE_GRID + slotX;
-            TerrainProbeSlot* s = &gTerrainProbeSlots[slot];
-            f32 x = ((f32)cellX + 0.5f) * spacing;
-            f32 z = ((f32)cellZ + 0.5f) * spacing;
-            if (!s->valid || s->cellX != cellX || s->cellZ != cellZ)
-            {
-                s->cellX = cellX;
-                s->cellZ = cellZ;
-                s->height = TerrainProbeHeight(x, z);
-                s->valid = true;
-            }
-            // half the spacing plus half the blend: two neighbors weigh 0.5 each on their shared border
-            f32 halfSize = spacing * 0.5f + TERRAIN_PROBE_BLEND * 0.5f;
-            ReflectionProbeGPU* probe = &probes[count + slot];
-            probe->positionBlend[0] = x;
-            probe->positionBlend[1] = s->height + TERRAIN_PROBE_HEIGHT;
-            probe->positionBlend[2] = z;
-            probe->positionBlend[3] = TERRAIN_PROBE_BLEND;
-            probe->halfExtentsIntensity[0] = halfSize;
-            probe->halfExtentsIntensity[1] = TERRAIN_PROBE_HALF_HEIGHT;
-            probe->halfExtentsIntensity[2] = halfSize;
-            probe->halfExtentsIntensity[3] = 1.0f;
-        }
+        if (FindTerrainProbe(cellX, cellZ, spacing) >= 0) continue;
+        f32 x = ((f32)cellX + 0.5f) * spacing, z = ((f32)cellZ + 0.5f) * spacing;
+        f32 dx = x - g_Camera.position.x, dz = z - g_Camera.position.z;
+        f32 distance = dx * dx + dz * dz, height;
+        if (found && distance >= bestDistance) continue;
+        if (!TerrainProbeHeight(x, z, &height)) { waiting = true; continue; }
+        found = true;
+        bestDistance = distance; bestHeight = height + TERRAIN_PROBE_HEIGHT;
+        bestX = cellX; bestZ = cellZ;
     }
-    return count + numSlots;
+    if (waiting && !found) gTerrainGroundWait += GetDeltaTime();
+    return found && BeginTerrainCapture(bestX, bestZ, bestHeight);
+}
+
+// a terrain probe captured under another light. one at a time, the oldest first
+static bool RefreshTerrainProbe(const ProbeLight* light)
+{
+    s32 oldest = -1;
+    for (u32 i = gProbes.numProbes; i < MAX_REFLECTION_PROBES; i++)
+    {
+        const TerrainProbe* probe = &gTerrainProbes[i];
+        if (probe->state != TerrainProbe_Live || probe->fade < 1.0f || !TerrainProbeInGrid(probe)) continue;
+        if (!ProbeLightChanged(&gProbes.light[i], light)) continue;
+        if (oldest < 0 || probe->serial < gTerrainProbes[oldest].serial) oldest = (s32)i;
+    }
+    if (oldest < 0) return false;
+    return BeginTerrainCapture(gTerrainProbes[oldest].cellX, gTerrainProbes[oldest].cellZ, gProbes.probes[oldest].positionBlend[1]);
+}
+
+// picks the next probe to capture into gProbes.capturing: what was never seen first, then what the light left behind
+static void BeginNextCapture(void)
+{
+    gProbes.faceInterval = PROBE_FACE_INTERVAL;
+    for (u32 i = 0; i < gProbes.numProbes && gProbes.capturing < 0; i++)
+        if (!gProbes.upToDate[i]) gProbes.capturing = (s32)i;
+    if (gProbes.capturing < 0 && gTerrainProbesOn) CaptureMissingCell();
+    if (gProbes.capturing < 0)
+    {
+        gProbes.faceInterval = PROBE_REFRESH_INTERVAL;
+        ProbeLight light = CurrentProbeLight();
+        for (u32 i = 0; i < gProbes.numProbes && gProbes.capturing < 0; i++)
+            if (ProbeLightChanged(&gProbes.light[i], &light)) gProbes.capturing = (s32)i;
+        if (gProbes.capturing < 0 && gTerrainProbesOn) RefreshTerrainProbe(&light);
+    }
+    if (gProbes.capturing < 0) return; // expected: every probe is captured
+    gProbes.light[gProbes.capturing] = CurrentProbeLight();
+    MemCopy(gProbes.capturePosition, gProbes.probes[gProbes.capturing].positionBlend, sizeof(gProbes.capturePosition));
+    gProbes.face = 0u;
 }
 
 void RendererSetReflectionProbes(const ReflectionProbeGPU* probes, u32 count)
@@ -127,10 +272,14 @@ void RendererSetReflectionProbes(const ReflectionProbeGPU* probes, u32 count)
     const Scene* scene = GetActiveScene();
     if (scene != gProbes.scene) RendererInvalidateReflectionProbes();
     gProbes.scene = scene;
+    if (count != gProbes.numProbes)
+    {
+        FreeTerrainProbes(); // their layers start after the scene's
+        for (u32 i = count; i < gProbes.numProbes; i++) gProbes.captured[i] = gProbes.upToDate[i] = false;
+        if (gProbes.capturing >= (s32)count) gProbes.capturing = -1;
+        gProbes.numProbes = count;
+    }
     if (count) MemCopy(gProbes.probes, probes, count * sizeof(ReflectionProbeGPU));
-    count = AppendTerrainProbes(gProbes.probes, count); // terrain scenes: the grid that follows the camera
-    for (u32 i = count; i < gProbes.numProbes; i++) gProbes.captured[i] = gProbes.upToDate[i] = false;
-    gProbes.numProbes = count;
     // only the capture point matters for the capture, box size, blend and intensity are read live
     for (u32 i = 0; i < count; i++)
     {
@@ -138,27 +287,32 @@ void RendererSetReflectionProbes(const ReflectionProbeGPU* probes, u32 count)
         const f32* c = gProbes.capturedPosition[i];
         if (p[0] != c[0] || p[1] != c[1] || p[2] != c[2]) gProbes.upToDate[i] = false;
     }
+    UpdateTerrainProbes(GetDeltaTime());
 }
 
 void RendererInvalidateReflectionProbes(void)
 {
     for (u32 i = 0; i < MAX_REFLECTION_PROBES; i++) gProbes.upToDate[i] = false;
+    FreeTerrainProbes();
     gProbes.capturing = -1;
 }
 
 void GetReflectionProbeUniform(ReflectionProbeUniform* out)
 {
     MemsetZero(out, sizeof(*out));
-    // a probe without a finished capture keeps an empty box, its weight is zero everywhere
-    out->count[0] = (f32)gProbes.numProbes;
-    for (u32 i = 0; i < gProbes.numProbes; i++)
+    u32 used = gProbes.numProbes;
+    for (u32 i = 0; i < gProbes.numProbes; i++) out->fade[i] = gProbes.captured[i] ? 1.0f : 0.0f;
+    for (u32 i = gProbes.numProbes; i < MAX_REFLECTION_PROBES; i++)
     {
-        out->probes[i] = gProbes.probes[i];
-        if (gProbes.captured[i]) continue;
-        out->probes[i].halfExtentsIntensity[0] = 0.0f;
-        out->probes[i].halfExtentsIntensity[1] = 0.0f;
-        out->probes[i].halfExtentsIntensity[2] = 0.0f;
+        if (gTerrainProbes[i].state != TerrainProbe_Live) continue;
+        out->fade[i] = gTerrainProbes[i].fade;
+        used = i + 1u;
     }
+    out->count[0] = (f32)used;
+    out->count[1] = (f32)gProbes.numProbes;
+    out->count[2] = TerrainProbeSpacing() * 0.5f;
+    out->count[3] = TerrainProbeSpacing();
+    MemCopy(out->probes, gProbes.probes, used * sizeof(ReflectionProbeGPU));
 }
 
 static SDL_GPUTexture* CreateProbeTexture(SDL_GPUTextureType type, u32 width, u32 height, u32 layers, u32 levels,
@@ -313,7 +467,7 @@ static void FilterProbe(SDL_GPUCommandBuffer* cmd, u32 layer)
 
 void RenderReflectionProbeCaptures(SDL_GPUCommandBuffer** cmdInOut, ShadowCascadeData shadowCascades)
 {
-    if (gProbes.numProbes == 0u) return;
+    if (gProbes.numProbes == 0u && !gTerrainProbesOn) return;
     if (!g_RenderState.probeEnvironment || !g_RenderState.probeIrradiance || !g_RenderState.probeFaces ||
         !g_RenderState.probeFacePrepass || !g_RenderState.neutralWhite || !g_RenderState.envFilterSource || !EnsureCaptureTargets())
     {
@@ -327,26 +481,27 @@ void RenderReflectionProbeCaptures(SDL_GPUCommandBuffer** cmdInOut, ShadowCascad
     }
     ClearNeutralTextures(*cmdInOut);
 
-    if (gProbes.capturing >= (s32)gProbes.numProbes) gProbes.capturing = -1; // deleted mid capture
-    if (gProbes.capturing < 0)
-    {
-        for (u32 i = 0; i < gProbes.numProbes && gProbes.capturing < 0; i++)
-            if (!gProbes.upToDate[i]) gProbes.capturing = (s32)i;
-        if (gProbes.capturing < 0) return; // expected: every probe is captured
-        MemCopy(gProbes.capturePosition, gProbes.probes[gProbes.capturing].positionBlend, sizeof(gProbes.capturePosition));
-        gProbes.face = 0u;
-    }
+    gProbes.faceTimer += GetDeltaTime();
+    if (gProbes.capturing < 0) BeginNextCapture();
+    if (gProbes.capturing < 0 || gProbes.faceTimer < gProbes.faceInterval) return;
+    gProbes.faceTimer = 0.0f;
 
     SDL_PushGPUDebugGroup(*cmdInOut, "reflection_probe_capture");
     CaptureFace(cmdInOut, gProbes.face, shadowCascades);
+    ProfilerGpuSplit(cmdInOut, GpuZone_ProbeFaces);
     if (++gProbes.face == 6u)
     {
         u32 probe = (u32)gProbes.capturing;
         FilterProbe(*cmdInOut, probe);
-        MemCopy(gProbes.capturedPosition[probe], gProbes.capturePosition, sizeof(gProbes.capturePosition));
-        gProbes.captured[probe] = true;
-        // moved while its faces were rendering: RendererSetReflectionProbes sees the new position next frame
-        gProbes.upToDate[probe] = true;
+        ProfilerGpuSplit(cmdInOut, GpuZone_ProbeFilter);
+        if (probe < gProbes.numProbes)
+        {
+            MemCopy(gProbes.capturedPosition[probe], gProbes.capturePosition, sizeof(gProbes.capturePosition));
+            gProbes.captured[probe] = true;
+            // moved while its faces were rendering: RendererSetReflectionProbes sees the new position next frame
+            gProbes.upToDate[probe] = true;
+        }
+        else gTerrainProbes[probe].state = TerrainProbe_Live;
         gProbes.capturing = -1;
     }
     SDL_PopGPUDebugGroup(*cmdInOut);
@@ -377,6 +532,7 @@ void ReflectionProbes_CreateDevice(void)
     gProbes.neutralCleared = false;
     gProbes.faceSampleCount = SDL_GPU_SAMPLECOUNT_1;
     for (u32 i = 0; i < MAX_REFLECTION_PROBES; i++) gProbes.captured[i] = gProbes.upToDate[i] = false;
+    FreeTerrainProbes();
     gProbes.capturing = -1;
 #endif
 }

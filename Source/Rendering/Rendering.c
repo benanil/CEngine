@@ -1310,8 +1310,11 @@ void Render(void)
         if (SkyLightingActive())
         {
             DispatchSkyEnvironmentCompute(passCmd);
+            ProfilerGpuSplit(&passCmd, GpuZone_Sky);
         // one face of an out of date probe, before the main cull: it reuses the scene's draw buffers
+            ProfilerBegin(CpuZone_Probes);
             RenderReflectionProbeCaptures(&passCmd, shadowCascades);
+            ProfilerEnd(CpuZone_Probes);
         }
 #endif
         TerrainMap_Render(); // same place as the probes, the main cull rewrites the draw buffers after it

@@ -208,8 +208,9 @@ extern bool g_ReflectionProbeCapture;
 // the forward shaders' probe_params uniform (b1, space3)
 typedef struct ReflectionProbeUniform_
 {
-    f32 count[4];
-    ReflectionProbeGPU probes[MAX_REFLECTION_PROBES];
+    f32 count[4]; // x layers in use, y first terrain probe, z and w camera distance where the terrain probes fade to the sky
+    f32 fade[MAX_REFLECTION_PROBES]; // float4[4] in the shaders. 0 while the layer holds no finished capture
+    ReflectionProbeGPU probes[MAX_REFLECTION_PROBES]; // index = texture layer
 } ReflectionProbeUniform;
 void GetReflectionProbeUniform(ReflectionProbeUniform* out);
 // TerrainMap.c. true while a world map tile renders (g_ReflectionProbeCapture is set too): no shadow maps or skinned

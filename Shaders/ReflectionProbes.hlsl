@@ -2,7 +2,11 @@
 // box the ambient comes from its capture instead of the sky: the box projected (parallax corrected)
 // reflection for the specular, its irradiance for the diffuse. Boxes fade into each other and into
 // the sky over their blend distance. The including shader declares, before including this file:
-//   cbuffer with  float4 uProbeCount (x count) and ReflectionProbeGPU uProbes[MAX_REFLECTION_PROBES]
+//   cbuffer with  float4 uProbeCount: x probes, y first one of the terrain grid, z and w the horizontal camera distance
+//                 where the grid starts to fade into the sky and is gone. it ends before the edge of the grid, where
+//                 probes come and go as the camera moves
+//                 float4 uProbeFade[MAX_REFLECTION_PROBES / 4]: weight of each probe over time, 0 without a capture
+//                 ReflectionProbeGPU uProbes[MAX_REFLECTION_PROBES]
 //   Texture2DArray<float4> ProbeEnvironment, ProbeIrradiance; SamplerState SkyEnvSampler
 #ifndef REFLECTION_PROBES_HLSL
 #define REFLECTION_PROBES_HLSL
@@ -30,7 +34,7 @@ float3 ProbeBoxProject(ReflectionProbeGPU probe, float3 p, float3 dir)
 
 // replaces the sky values with the probes' where they cover p. specular and irradiance come in with
 // the sky's (SampleSkySpecular, SampleSkyIrradiance) and leave blended
-void ApplyReflectionProbes(float3 p, SkyLookup sky, inout float3 specular, inout float3 irradiance)
+void ApplyReflectionProbes(float3 p, float cameraDistance, SkyLookup sky, inout float3 specular, inout float3 irradiance)
 {
     uint count = min((uint)uProbeCount.x, MAX_REFLECTION_PROBES);
     if (count == 0u) return;
@@ -38,11 +42,15 @@ void ApplyReflectionProbes(float3 p, SkyLookup sky, inout float3 specular, inout
     float3 probeSpecular = float3(0.0f, 0.0f, 0.0f);
     float3 probeIrradiance = float3(0.0f, 0.0f, 0.0f);
     float weightSum = 0.0f;
+    float gridFade = saturate((uProbeCount.w - cameraDistance) / max(uProbeCount.w - uProbeCount.z, 0.001f));
     [loop]
     for (uint i = 0u; i < count; i++)
     {
+        float fade = uProbeFade[i >> 2u][i & 3u];
+        if (i >= (uint)uProbeCount.y) fade *= gridFade;
+        if (fade <= 0.0f) continue;
         ReflectionProbeGPU probe = uProbes[i];
-        float w = ProbeWeight(probe, p);
+        float w = ProbeWeight(probe, p) * fade;
         if (w <= 0.0f) continue;
         float scale = w * probe.halfExtentsIntensity.w;
         // the box projected reflection differs per probe, the irradiance uv is the shared normal one

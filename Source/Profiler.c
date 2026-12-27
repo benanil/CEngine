@@ -19,12 +19,12 @@ enum { ProfilerMode_Off, ProfilerMode_Cpu, ProfilerMode_Gpu, ProfilerMode_Count 
 static const char* s_CpuNames[CpuZone_Count] = {
     "frame", "editor", "gameplay", "physics", "animation", "editor_ui",
     "terrain_integrate", "foliage", "terrain_residency", "terrain_submit", "grass", "terrain_physics",
-    "audio", "gizmo_lights", "swapchain_wait", "render_upload", "render_record", "render_submit",
+    "audio", "gizmo_lights", "swapchain_wait", "render_upload", "render_record", "render_submit", "probes",
     "foliage_remove", "foliage_make_space", "foliage_add", "foliage_collider", "foliage_validate"
 };
 
 static const char* s_GpuNames[GpuZone_Count] = {
-    "animation", "local_shadows", "cascade_shadows", "cull_depth", "normals", "screen_space",
+    "animation", "local_shadows", "cascade_shadows", "probe_faces", "probe_filter", "cull_depth", "normals", "screen_space",
     "terrain", "grass", "skinned", "meshes", "foliage", "transparent", "particles", "hiz", "fog", "sky", "post_spd", "postfx", "overlays", "blit_ui", "empty_submit"
 };
 

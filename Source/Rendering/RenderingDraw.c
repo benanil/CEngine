@@ -254,11 +254,14 @@ static void DrawRenderBufferForward(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass
     SDL_DrawGPUIndexedPrimitivesIndirect(pass, drawBuffers->args, 0, renderSet->numGroups * MESH_LOD_COUNT);
 }
 
+// a probe face is timed as a whole (GpuZone_ProbeFaces)
+static bool SplitsForwardPass(void) { return ProfilerGpuCapturing() && !g_ReflectionProbeCapture; }
+
 // gpu capture only: times what the pass drew so far and reopens it on the same targets
 static void SplitForwardPass(SDL_GPUCommandBuffer** cmd, SDL_GPURenderPass** pass, SDL_GPUColorTargetInfo* color,
                              SDL_GPUDepthStencilTargetInfo* depth, u32 gpuZone)
 {
-    if (!ProfilerGpuCapturing()) return;
+    if (!SplitsForwardPass()) return;
     SDL_EndGPURenderPass(*pass);
     ProfilerGpuSplit(cmd, gpuZone);
     color->load_op = SDL_GPU_LOADOP_LOAD;
@@ -350,7 +353,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
 
     SDL_GPUColorTargetInfo        color = ctx->colorTargets[0]; // the forward pass has a single color target
     SDL_GPUDepthStencilTargetInfo depth = *ctx->depthTarget;
-    if (ProfilerGpuCapturing()) // keep the contents between the pieces, resolve only in the last one
+    if (SplitsForwardPass()) // keep the contents between the pieces, resolve only in the last one
     {
         color.store_op = SDL_GPU_STOREOP_STORE;
         // SDL's vulkan framebuffer cache keys on the resolve view but not the store op: leaving it set
@@ -457,7 +460,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
 
     SDL_PopGPUDebugGroup(cmd);
 
-    if (ProfilerGpuCapturing())
+    if (SplitsForwardPass())
     {
         color.store_op = ctx->colorTargets[0].store_op; // the last piece resolves like the normal pass
         color.resolve_texture = ctx->colorTargets[0].resolve_texture;

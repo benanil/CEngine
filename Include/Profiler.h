@@ -27,6 +27,7 @@ enum {
     CpuZone_RenderUpload,
     CpuZone_RenderRecord,
     CpuZone_RenderSubmit,
+    CpuZone_Probes, // reflection probe captures, also counted inside record
     // parts of CpuZone_Foliage. colliders are also counted inside add
     CpuZone_FoliageRemove,
     CpuZone_FoliageMakeSpace,
@@ -40,6 +41,8 @@ enum {
     GpuZone_Animation,
     GpuZone_LocalShadows,
     GpuZone_CascadeShadows,
+    GpuZone_ProbeFaces,  // one cube face of a reflection probe, zero while every probe is up to date
+    GpuZone_ProbeFilter, // after the last face
     GpuZone_CullDepth,
     GpuZone_Normals,     // reconstruct normals
     GpuZone_ScreenSpace, // particles, HBAO, contact shadows, light grid
