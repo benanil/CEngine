@@ -27,7 +27,7 @@ clip Source/Game/Assets/Audio/tools/tool_swing_2.ogg
 clip Source/Game/Assets/Audio/tools/tool_swing_3.ogg
 volume 0.5
 pitch 0.9 1.15
-distance 1 25
+distance 5 25
 maxInstances 2
 occlusion 0
 
@@ -39,7 +39,7 @@ clip Source/Game/Assets/Audio/tools/rock_hit_3.ogg
 clip Source/Game/Assets/Audio/tools/rock_hit_4.ogg
 volume 1
 pitch 0.85 1.05
-distance 2 60
+distance 5 60
 priority 160
 maxInstances 6
 cooldown 0.03
@@ -76,7 +76,7 @@ clip Source/Game/Assets/Audio/tools/rock_debris_4.ogg
 clip Source/Game/Assets/Audio/tools/rock_debris_5.ogg
 volume 0.45
 pitch 0.8 1.6
-distance 2 50
+distance 5 50
 priority 120
 maxInstances 8
 
@@ -88,7 +88,7 @@ clip Source/Game/Assets/Audio/tools/wood_hit_3.ogg
 clip Source/Game/Assets/Audio/tools/wood_hit_4.ogg
 volume 0.9
 pitch 0.9 1.1
-distance 2 60
+distance 5 60
 priority 160
 maxInstances 4
 
@@ -124,7 +124,7 @@ clip Source/Game/Assets/Audio/tools/axe_chop_tree_3.ogg
 clip Source/Game/Assets/Audio/tools/axe_chop_tree_4.ogg
 volume 0.9
 pitch 0.85 1.0
-distance 2 60
+distance 5 60
 priority 160
 maxInstances 4
 
@@ -178,7 +178,7 @@ clip Source/Game/Assets/Audio/tools/log_hit_2.ogg
 clip Source/Game/Assets/Audio/tools/log_hit_3.ogg
 volume 0.7
 pitch 0.92 1.08
-distance 3 70
+distance 5 70
 priority 140
 maxInstances 4
 
@@ -191,7 +191,7 @@ clip Source/Game/Assets/Audio/tools/tool_clank_2.ogg
 clip Source/Game/Assets/Audio/tools/tool_clank_3.ogg
 volume 0.75
 pitch 0.92 1.08
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 3
 cooldown 0.05
@@ -204,7 +204,7 @@ clip Source/Game/Assets/Audio/tools/dirt_hit_3.ogg
 clip Source/Game/Assets/Audio/tools/dirt_hit_4.ogg
 volume 0.8
 pitch 0.92 1.08
-distance 1 30
+distance 5 30
 maxInstances 4
 
 #---------------------------------------------------------------- footsteps
@@ -531,7 +531,7 @@ clip Source/Game/Assets/Audio/building/build_hit_wood_3.ogg
 clip Source/Game/Assets/Audio/building/build_hit_wood_4.ogg
 volume 0.85
 pitch 0.8 0.95
-distance 2 50
+distance 5 50
 priority 150
 maxInstances 4
 cooldown 0.05
@@ -544,7 +544,7 @@ clip Source/Game/Assets/Audio/building/build_hit_stone_3.ogg
 clip Source/Game/Assets/Audio/building/build_hit_stone_4.ogg
 volume 0.85
 pitch 1.05 1.3
-distance 2 50
+distance 5 50
 priority 150
 maxInstances 4
 cooldown 0.05
@@ -556,7 +556,7 @@ clip Source/Game/Assets/Audio/building/build_hit_metal_2.ogg
 clip Source/Game/Assets/Audio/building/build_hit_metal_3.ogg
 volume 0.8
 pitch 0.9 1.2
-distance 2 50
+distance 5 50
 priority 150
 maxInstances 4
 cooldown 0.05
@@ -568,7 +568,7 @@ clip Source/Game/Assets/Audio/building/build_hit_cloth_2.ogg
 clip Source/Game/Assets/Audio/building/build_hit_cloth_3.ogg
 volume 0.7
 pitch 0.92 1.08
-distance 2 40
+distance 5 40
 priority 140
 maxInstances 3
 cooldown 0.05
@@ -917,7 +917,7 @@ clip Source/Game/Assets/Audio/tools/bow_draw_2.ogg
 clip Source/Game/Assets/Audio/tools/bow_draw_3.ogg
 volume 0.6
 pitch 0.95 1.05
-distance 1 15
+distance 5 15
 priority 140
 maxInstances 3
 
@@ -928,7 +928,7 @@ clip Source/Game/Assets/Audio/tools/bow_release_2.ogg
 clip Source/Game/Assets/Audio/tools/bow_release_3.ogg
 volume 0.8
 pitch 0.95 1.06
-distance 2 45
+distance 5 45
 priority 170
 maxInstances 4
 
@@ -940,7 +940,7 @@ clip Source/Game/Assets/Audio/tools/arrow_land_3.ogg
 clip Source/Game/Assets/Audio/tools/arrow_land_4.ogg
 volume 0.75
 pitch 0.92 1.08
-distance 2 40
+distance 5 40
 priority 140
 maxInstances 4
 
@@ -951,7 +951,7 @@ clip Source/Game/Assets/Audio/tools/arrow_hit_flesh_2.ogg
 clip Source/Game/Assets/Audio/tools/arrow_hit_flesh_3.ogg
 volume 0.85
 pitch 0.92 1.08
-distance 2 45
+distance 5 45
 priority 175
 maxInstances 4
 
@@ -1193,7 +1193,7 @@ event hoe_hit
 bus sfx
 volume 1
 pitch 0.9 1.1
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 4
 clip Source/Game/Assets/Audio/tools/hoe_hit_1.ogg
@@ -1204,7 +1204,7 @@ event spear_throw
 bus sfx
 volume 1
 pitch 0.9 1.1
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 4
 clip Source/Game/Assets/Audio/tools/spear_throw_1.ogg
@@ -1215,7 +1215,7 @@ event sword_swing
 bus sfx
 volume 1
 pitch 0.9 1.1
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 4
 clip Source/Game/Assets/Audio/tools/sword_swing_1.ogg
@@ -1226,7 +1226,7 @@ event pick_on_ore
 bus sfx
 volume 1
 pitch 0.9 1.1
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 4
 clip Source/Game/Assets/Audio/tools/pick_on_ore_1.ogg
@@ -1237,7 +1237,7 @@ event tool_break
 bus sfx
 volume 1
 pitch 0.9 1.1
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 4
 clip Source/Game/Assets/Audio/tools/tool_break_1.ogg
@@ -1382,7 +1382,7 @@ event water_splash
 bus sfx
 volume 1
 pitch 0.9 1.1
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 4
 clip Source/Game/Assets/Audio/tools/water_splash_1.ogg
