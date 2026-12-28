@@ -218,7 +218,7 @@ clip Source/Game/Assets/Audio/footsteps/footstep_grass_4.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_grass_5.ogg
 volume 1.2
 pitch 0.92 1.08
-distance 1 25
+distance 4 25
 maxInstances 6
 occlusion 0
 
@@ -231,7 +231,7 @@ clip Source/Game/Assets/Audio/footsteps/footstep_concrete_4.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_concrete_5.ogg
 volume 1.2
 pitch 0.92 1.08
-distance 1 25
+distance 4 25
 maxInstances 6
 occlusion 0
 
@@ -633,7 +633,7 @@ event footstep_dirt
 bus sfx
 volume 1.2
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -647,7 +647,7 @@ event footstep_sand
 bus sfx
 volume 1.2
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -661,7 +661,7 @@ event footstep_wood
 bus sfx
 volume 1.2
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -1247,7 +1247,7 @@ event footstep_water
 bus sfx
 volume 0.6
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -1260,7 +1260,7 @@ event jump
 bus sfx
 volume 0.6
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -1272,7 +1272,7 @@ event land_soft
 bus sfx
 volume 0.6
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -1284,7 +1284,7 @@ event land_hard
 bus sfx
 volume 0.6
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -1599,6 +1599,8 @@ loop 0
 priority 255
 maxInstances 1
 fadeIn 0
+clip Source/Game/Assets/Audio/music/music_piano_1.ogg
+clip Source/Game/Assets/Audio/music/music_piano_4.ogg
 clip Source/Game/Assets/Audio/music/music_piano_7.ogg
 clip Source/Game/Assets/Audio/music/music_piano_8.ogg
 
@@ -2039,7 +2041,7 @@ event armor_step_leather
 bus sfx
 volume 0.35
 pitch 0.92 1.08
-distance 2 30
+distance 4 30
 maxInstances 4
 clip Source/Game/Assets/Audio/armor/armor_step_leather_1.ogg
 clip Source/Game/Assets/Audio/armor/armor_step_leather_2.ogg
@@ -2049,7 +2051,7 @@ event armor_step_bone
 bus sfx
 volume 0.35
 pitch 0.92 1.08
-distance 2 30
+distance 4 30
 maxInstances 4
 clip Source/Game/Assets/Audio/armor/armor_step_bone_1.ogg
 clip Source/Game/Assets/Audio/armor/armor_step_bone_2.ogg
@@ -2059,7 +2061,7 @@ event armor_step_bronze
 bus sfx
 volume 0.35
 pitch 0.92 1.08
-distance 2 30
+distance 4 30
 maxInstances 4
 clip Source/Game/Assets/Audio/armor/armor_step_bronze_1.ogg
 clip Source/Game/Assets/Audio/armor/armor_step_bronze_2.ogg
@@ -2069,7 +2071,7 @@ event armor_step_iron
 bus sfx
 volume 0.35
 pitch 0.92 1.08
-distance 2 30
+distance 4 30
 maxInstances 4
 clip Source/Game/Assets/Audio/armor/armor_step_iron_1.ogg
 clip Source/Game/Assets/Audio/armor/armor_step_iron_2.ogg
