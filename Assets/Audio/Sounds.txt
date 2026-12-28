@@ -1613,6 +1613,7 @@ priority 255
 maxInstances 1
 fadeIn 0
 clip Source/Game/Assets/Audio/music/music_title_4.ogg
+clip Source/Game/Assets/Audio/music/music_piano_9.ogg
 
 event amb_wind
 bus outdoor
