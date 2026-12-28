@@ -17,6 +17,7 @@ The last line of a successful run is "[Publish] done <folder>".
 import argparse
 import functools
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -65,12 +66,35 @@ def ManifestFiles(desktop=False):
             print("[Publish] warning: manifest entry is missing, not packed: " + entry)
 
 
+def SoundClips() -> set:
+    """the clips Sounds.txt names, without extension and in lower case: the game loads <clip>.qoa"""
+    text = (ROOT / "Assets" / "Audio" / "Sounds.txt").read_text(encoding="utf-8")
+    return {(ROOT / clip).with_suffix("").as_posix().lower() for clip in re.findall(r"^clip\s+(\S+)", text, re.MULTILINE)}
+
+
+def DesktopSkips(src: Path, clips: set) -> bool:
+    """true for a manifest file a desktop game never opens. it is a BAKE_ASSETS build: textures come from .basis
+    (next to the .abm or in Cache/RuntimeImages/Basis), meshes from .abm, sounds from the .qoa of a Sounds.txt clip"""
+    ext = src.suffix.lower()
+    if src.name.lower().endswith(".m.basis"): # the android and web variant
+        return True
+    if ext in IMAGE_EXTENSIONS or ext in MESH_SOURCE_EXTENSIONS:
+        return True
+    return ext == ".qoa" and src.with_suffix("").as_posix().lower() not in clips
+
+
 def StageManifest(dest: Path, desktop=False) -> None:
     """copies the manifest assets to dest at the same relative paths. a png/jpg next to a .basis and a wav/ogg next
-    to a .qoa stay behind, the game loads the baked file"""
+    to a .qoa stay behind, the game loads the baked file. desktop: see DesktopSkips, no source format is shipped"""
     count, total = 0, 0
+    clips = SoundClips() if desktop else set()
+    for clip in sorted(clips):
+        if not Path(clip + ".qoa").exists():
+            print("[Publish] warning: sound is not baked, open the editor once: " + clip)
     for src in ManifestFiles(desktop):
         ext = src.suffix.lower()
+        if desktop and (ext in AUDIO_SOURCE_EXTENSIONS or DesktopSkips(src, clips)):
+            continue
         if ext in MESH_SOURCE_EXTENSIONS and src.with_suffix(".abm").exists():
             continue # the game loads the baked .abm, it imports nothing
         if ext in IMAGE_EXTENSIONS and src.with_suffix(".basis").exists():
