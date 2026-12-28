@@ -276,6 +276,16 @@ priority 140
 maxInstances 8
 fadeIn 0.6
 
+# standing in a fire: the hiss of a burn, one per tick of damage. the clip is the one of lighting the furnace
+event fire_burn
+bus sfx
+clip Source/Game/Assets/Audio/crafting/craft_furnace_fire_1.ogg
+clip Source/Game/Assets/Audio/crafting/craft_furnace_fire_2.ogg
+volume 0.55
+pitch 1.25 1.5
+distance 1 20
+maxInstances 3
+
 # a torch on a wall: the same fire loop, quiet and with a short reach
 event torch_fire
 bus ambient
