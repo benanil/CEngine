@@ -8,7 +8,7 @@
 // milliseconds) and no game. NetSocket.c is the UDP transport of the desktop and android, web has none.
 // every received byte is untrusted: sizes are checked before they are read, unknown peers are ignored
 
-#define NET_PROTOCOL_VERSION 11u
+#define NET_PROTOCOL_VERSION 12u
 #define NET_DEFAULT_PORT     27960u
 #define NET_MAX_PEERS        4u
 #define NET_MAX_PACKET       1200u

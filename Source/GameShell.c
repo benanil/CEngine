@@ -4,6 +4,7 @@
 #include "Include/Platform.h"
 #include "Include/Scene.h"
 #include "Include/TouchControls.h"
+#include "Include/StatsOverlay.h"
 #include "Include/Editor.h"
 
 bool TerrainEditorUpdate(Camera* camera)     { (void)camera; return false; }
@@ -33,6 +34,7 @@ void GizmoCube(v128f position, v128f halfExtend, u32 color)            { (void)p
 void EditorDrawUI(void)
 {
     TouchControlsDraw(); // no-op until a finger touched the screen
+    StatsOverlay_Update(12.0f);
 }
 
 bool EditorInit(void)

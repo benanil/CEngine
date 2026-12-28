@@ -47,7 +47,8 @@ def Run(args, cwd=ROOT, env=None) -> None:
 
 def ManifestFiles(desktop=False):
     """every file of Web/assets.txt, folders expanded, "stream" entries included (a game on disk has no download size).
-    desktop: a listed name.m.basis (android and web) stands for name.basis, the file a desktop game loads"""
+    desktop: a listed name.m.basis (android and web) stands for name.basis, the file a desktop game loads, and the
+    ones inside listed folders are left out"""
     for line in MANIFEST.read_text(encoding="utf-8").splitlines():
         entry = line.strip()
         if not entry or entry.startswith("#"):
@@ -58,7 +59,7 @@ def ManifestFiles(desktop=False):
             entry = entry[:-len(".m.basis")] + ".basis"
         path = ROOT / entry
         if path.is_dir():
-            yield from (p for p in sorted(path.rglob("*")) if p.is_file())
+            yield from (p for p in sorted(path.rglob("*")) if p.is_file() and not (desktop and p.name.endswith(".m.basis")))
         elif path.is_file():
             yield path
         else:

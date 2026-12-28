@@ -13,6 +13,7 @@
 #include "Include/Algorithm.h"
 #include "Include/Scene.h"
 #include "Include/SceneSerializer.h"
+#include "Include/StatsOverlay.h"
 #include "Include/Terrain.h"
 #include "Include/ImageBake.h"
 #include "Math/Color.h"
@@ -69,7 +70,6 @@ STATIC_ASSERT(EDITOR_WINDOW_COUNT <= 32u, "open mask is a u32");
 
 typedef struct Editor_
 {
-    bool ShowFps;
     bool WindowOpen[EDITOR_WINDOW_COUNT];
 
     UIImageData LogoImage;
@@ -94,54 +94,6 @@ typedef struct Editor_
 } Editor;
 
 static Editor gEditor;
-
-static void DrawFpsOverlay(void)
-{
-    static char fpsText[32] = "fps:0";
-    static char msText[128] = "ms:0";
-    static f32 accumulatedTime = 0.0f;
-    static u32 accumulatedFrames = 0u;
-    static bool initialized = false;
-    static int fpsLen = 1, msLen = 1;
-    f32 dt = GetDeltaTime();
-
-    if (dt > 0.0f)
-    {
-        accumulatedTime += dt;
-        accumulatedFrames++;
-    }
-
-    if (!initialized || accumulatedTime >= 0.25f)
-    {
-        f32 averageDt = (accumulatedFrames > 0u) ? accumulatedTime / (f32)accumulatedFrames : dt;
-        int fps = (averageDt > 1.0e-6f) ? (int)((1.0f / averageDt) + 0.5f) : 0;
-        f32 ms = averageDt * 1000.0f;
-        fpsLen = IntToString(fpsText + 4, (int64_t)fps, 0);
-        fpsText[4 + fpsLen] = '\0';
-        msLen = FloatToString(msText + 3, ms, 2);
-        msText[3 + msLen] = '\0';
-    #ifdef __ANDROID__
-        static f32 logTime = 0.0f;
-        logTime += accumulatedTime;
-        if (logTime >= 2.0f)
-        {
-            logTime = 0.0f;
-            u64 terrainIndices = 0u;
-            for (u32 i = 0; i < g_NumTerrainChunkDraws; i++) terrainIndices += g_TerrainChunkDraws[i].indexCount;
-            SDL_Log("perf: %d fps %.2f ms, terrain draws %u triangles %llu", fps, ms, g_NumTerrainChunkDraws, terrainIndices / 3u); // adb logcat -s SDL/APP
-        }
-    #endif
-        accumulatedTime = 0.0f;
-        accumulatedFrames = 0u;
-        initialized = true;
-    }
-
-    f32 w = UIScreenW();
-    float2 fpsSize = SlugCalcTextSizeN(NULL, fpsText, fpsLen + 4, 32.0f);
-    float2 msSize = SlugCalcTextSizeN(NULL, msText, msLen + 3, 32.0f);
-    SlugAppendText2DN(NULL, fpsText, fpsLen + 4, (float2){ w - fpsSize.x - 12.0f, 52.0f }, 32.0f, 0xFFCCCCFF);
-    SlugAppendText2DN(NULL, msText, msLen + 3, (float2){ w - msSize.x - 12.0f, 88.0f }, 32.0f, 0xFFCCCCFF);
-}
 
 static u32 EditorOpenWindowMask(void)
 {
@@ -464,10 +416,9 @@ void EditorDrawUI(void)
     // UIText("SDF + Slug Immediate UI", (float2){ 56.0f, 56.0f });
     // UITextArea("Text Area", (float2){ 56.0f, 292.0f }, textArea, (u32)sizeof(textArea), (float2){ 520.0f, 160.0f });
       
-    if (GetKeyPressed(SDLK_F7)) gEditor.ShowFps = !gEditor.ShowFps;
 #ifdef __ANDROID__
     static bool fpsDefaultApplied = false;
-    if (!fpsDefaultApplied) { gEditor.ShowFps = true; fpsDefaultApplied = true; } // no F7 on a phone
+    if (!fpsDefaultApplied) { StatsOverlay_Show(true); fpsDefaultApplied = true; } // no F7 on a phone
 #endif
 
     int screenWidth = (int)UIScreenW(); // ui units, not window pixels
@@ -596,7 +547,7 @@ void EditorDrawUI(void)
     EditorCacheTabBarButtonBox(CLAY_ID("TabBarLogo"));
 
     UIPopFloat(UIFloat_BorderWidth);
-    if (gEditor.ShowFps) DrawFpsOverlay();
+    StatsOverlay_Update(tabBarHeight + 12.0f);
     if (!EditorSceneViewActive() && !Gameplay_Playing()) DrawSceneLightGizmos(&g_Camera);
     for (u32 i = 0u; i < EDITOR_WINDOW_COUNT; i++) kEditorWindows[i].draw(&gEditor.WindowOpen[i]);
     MaterialEditorUpdate();
