@@ -89,6 +89,8 @@ StructuredBuffer<ShadowCascadeBuffer> sShadowCascades    : register(t21, space2)
 
 #include "LocalLights.hlsl"
 #include "ReflectionProbes.hlsl"
+#define WET_REGISTER b2
+#include "Wetness.hlsl"
 
 struct VSInput
 {
@@ -247,6 +249,9 @@ float4 frag(VSOutput input) : SV_Target0
                                            backLit ? -N : N, L, input.position.xy, !detailMaps);
     }
     roughness = SpecularAntiAliasing(roughness, ddx(N), ddy(N));
+    float3 wetColor = float3(baseColor);
+    ApplyWetness(worldPos, N, saturate(metallic), wetColor, roughness);
+    baseColor = f16_3(wetColor);
 
     float2 uv = (input.position.xy) / float2(uOutputSize);
     float ao = AmbientOcclusion.SampleLevel(Sampler, uv, 0.0f);

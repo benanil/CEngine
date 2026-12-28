@@ -145,6 +145,10 @@
 // compute particles: one ring pool, emits past the pool size or the per frame request limit are dropped
 #define PARTICLE_MAX       131072u
 #define PARTICLE_MAX_EMITS 256u
+
+// the roof grid of the wet surfaces (WeatherManager.c, Wetness.hlsl), around the camera
+#define WET_CELLS     24
+#define WET_CELL_SIZE 1.5f
 // one r8 mask atlas shared by every particle, textures are packed with 1 px gutters
 #define PARTICLE_ATLAS_SIZE   1024u
 #define PARTICLE_MAX_TEXTURES 255u

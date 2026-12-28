@@ -7,6 +7,8 @@
 #include "Bitpack.hlsl"
 #include "TextureSampling.hlsl"
 #include "PBR.hlsl"
+#define WET_REGISTER b1
+#include "Wetness.hlsl"
 #include "Shadow/Shadow.hlsl"
 #include "CommonStructs.hlsl"
 #include "NoiseHash.hlsl"
@@ -359,6 +361,7 @@ float4 frag(VSOutput i) : SV_Target0
     shadingN *= facing;
     float metallic = saturate(armSample.b);
     float roughness = SpecularAntiAliasing(saturate(armSample.g), ddx(shadingN), ddy(shadingN));
+    ApplyWetness(i.worldPos, N * facing, metallic, baseColor, roughness);
 
     float shadow = SampleCascadedShadow(ShadowMap, ShadowSampler, DistantShadowMap,
                                         i.shadowPos0, i.shadowPos1, i.shadowPos2, i.distantShadowPos,

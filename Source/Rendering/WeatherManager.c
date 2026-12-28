@@ -1,3 +1,6 @@
+#include <box3d/box3d.h>
+
+#include "Include/Physics.h"
 #include "Include/Platform.h"
 #include "Include/Terrain.h"
 #include "RenderingInternal.h"
@@ -12,6 +15,17 @@ f32 g_Wind[8] = { 0.958f, 0.287f, 0.0f, 0.0f };
 
 #define FOG_THICK   0.15f // density of the height layer in foggy weather
 #define DRY_SECONDS 4.0f  // the fog and the rain follow the desert border this slowly
+#define SOAK_SECONDS   12.0f // dry to wet in full rain
+#define DRYOUT_SECONDS 40.0f // wet to dry after it
+#define COVER_SKY      60.0f // the rays down start this far over the camera
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+    #define COVER_RAYS 24u // cells of the roof grid looked at per frame
+#else
+    #define COVER_RAYS 48u
+#endif
+
+static WetUniform gWet;
+static u32 gCoverCursor;
 
 static f32 gRain; // of the weather cycle, 0 .. 1
 static f32 gDry;  // how much desert the camera is over
@@ -216,10 +230,55 @@ static void UpdateWeatherCycle(f32 deltaTime)
     gRain = Lerpf32(kWeatherStates[index][2], kWeatherStates[next][2], blend);
 }
 
+// below this height the spot is under cover: the top of what stands there, else a bit under the natural ground, so
+// caves and mines stay dry
+static f32 CoverHeight(f32 x, f32 z)
+{
+    b3WorldId world = Physics_GetWorld();
+    if (b3World_IsValid(world))
+    {
+        b3QueryFilter filter = b3DefaultQueryFilter();
+        filter.maskBits = PhysBit_Surface;
+        float3 from = { x, g_Camera.position.y + COVER_SKY, z };
+        b3RayResult hit = b3World_CastRayClosest(world, Float3ToB3Vec3(from), Float3ToB3Vec3((float3){ 0.0f, -2.0f * COVER_SKY, 0.0f }), filter);
+        // bodies that move are no roof
+        if (hit.hit && b3Body_GetType(b3Shape_GetBody(hit.shapeId)) == b3_staticBody) return B3VecToFloat3(hit.point).y;
+    }
+    return tGetEnabled() ? Terrain_FieldHeight(x, z) - 1.5f : -10000.0f;
+}
+
+static void UpdateWetness(f32 deltaTime)
+{
+    f32 target = Saturatef32(Renderer_GetRain() * 1.5f);
+    f32 seconds = target > gWet.wet[0] ? SOAK_SECONDS : DRYOUT_SECONDS;
+    gWet.wet[0] = MoveTowards(gWet.wet[0], target, Clampf32(deltaTime, 0.0f, 0.1f) / seconds);
+    if (gWet.wet[0] <= 0.0f) return;
+    gWet.wet[1] = g_Camera.position.x;
+    gWet.wet[2] = g_Camera.position.z;
+    s32 baseX = (s32)Floorf32(g_Camera.position.x / WET_CELL_SIZE) - WET_CELLS / 2;
+    s32 baseZ = (s32)Floorf32(g_Camera.position.z / WET_CELL_SIZE) - WET_CELLS / 2;
+    for (u32 i = 0; i < COVER_RAYS; i++)
+    {
+        u32 index = gCoverCursor;
+        gCoverCursor = (gCoverCursor + 1u) % (WET_CELLS * WET_CELLS);
+        // the cell of the window around the camera that wraps to this place
+        s32 x = baseX + (((s32)(index % WET_CELLS) - baseX) % WET_CELLS + WET_CELLS) % WET_CELLS;
+        s32 z = baseZ + (((s32)(index / WET_CELLS) - baseZ) % WET_CELLS + WET_CELLS) % WET_CELLS;
+        gWet.cover[index] = CoverHeight(((f32)x + 0.5f) * WET_CELL_SIZE, ((f32)z + 0.5f) * WET_CELL_SIZE);
+    }
+}
+
+const WetUniform* GetWetUniform(void)
+{
+    static const WetUniform dry;
+    return g_ReflectionProbeCapture ? &dry : &gWet;
+}
+
 void UpdateWeatherManager(f32 deltaTime)
 {
     UpdateTimeOfDay(deltaTime);
     UpdateWind(deltaTime);
     UpdateDesert(deltaTime);
     UpdateWeatherCycle(deltaTime);
+    UpdateWetness(deltaTime);
 }

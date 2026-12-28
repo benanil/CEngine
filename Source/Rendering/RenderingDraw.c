@@ -251,6 +251,7 @@ static void DrawRenderBufferForward(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass
     SDL_PushGPUVertexUniformData(cmd, 1, g_Wind, sizeof(g_Wind));
     SDL_PushGPUFragmentUniformData(cmd, 0, fragmentParams, fragmentParamsSize);
     SDL_PushGPUFragmentUniformData(cmd, 1, &gForwardProbes, sizeof(gForwardProbes));
+    SDL_PushGPUFragmentUniformData(cmd, 2, GetWetUniform(), sizeof(WetUniform));
     SDL_DrawGPUIndexedPrimitivesIndirect(pass, drawBuffers->args, 0, renderSet->numGroups * MESH_LOD_COUNT);
 }
 
@@ -607,6 +608,7 @@ void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 vi
     fragmentParams.tilesX = tilesX;
     fragmentParams.tileSize = tileSize;
     SDL_PushGPUFragmentUniformData(cmd, 0, &fragmentParams, sizeof(fragmentParams));
+    SDL_PushGPUFragmentUniformData(cmd, 1, GetWetUniform(), sizeof(WetUniform));
     RenderTerrainChunkRanges(pass, g_RenderState.terrainDrawArgsBuffer, 0, g_NumTerrainChunkDraws);
 }
 

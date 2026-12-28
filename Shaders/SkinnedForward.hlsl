@@ -74,6 +74,8 @@ StructuredBuffer<PointShadowMatrix>  SpotShadowMatrices  : register(t20, space2)
 
 #include "LocalLights.hlsl"
 #include "ReflectionProbes.hlsl"
+#define WET_REGISTER b2
+#include "Wetness.hlsl"
 
 struct VSInput
 {
@@ -187,6 +189,9 @@ float4 frag(VSOutput input) : SV_Target0
                                         input.viewDepth, input.cascadeSplits, N, uSunDirection.xyz, input.position.xy);
 
     roughness = SpecularAntiAliasing(roughness, ddx(N), ddy(N));
+    float3 wetColor = float3(baseColor);
+    ApplyWetness(input.worldPos, N, saturate(metallic), wetColor, roughness);
+    baseColor = f16_3(wetColor);
 
     float3 worldPos = input.worldPos;
     float3 viewDir = uCameraPositionPS.xyz - worldPos;
