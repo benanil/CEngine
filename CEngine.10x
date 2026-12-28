@@ -860,6 +860,9 @@
 					<File>
 						<Path>Shaders/TerrainMap.hlsl</Path>
 					</File>
+					<File>
+						<Path>Shaders/Wetness.hlsl</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>
@@ -1276,6 +1279,84 @@
 							<File>
 								<Path>Source/Game/EquipUI.h</Path>
 							</File>
+							<File>
+								<Path>Source/Game/Ambience.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Ambience.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Birds.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Birds.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/BirdView.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Combat.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Combat.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Credits.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Credits.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Lighthouse.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Lighthouse.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/LighthouseMesh.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Music.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Music.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Night.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Night.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Planting.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Planting.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Tutorial.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Tutorial.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Dev.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Dev.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/AmbientFx.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/AmbientFx.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/StationQueue.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/StationQueue.h</Path>
+							</File>
 						</Children>
 					</Folder>
 					<Folder>
@@ -1537,6 +1618,9 @@
 					<File>
 						<Path>Tests/RunNetTest.bat</Path>
 					</File>
+					<File>
+						<Path>Tests/JobSystemTests.c</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>
@@ -1630,9 +1714,6 @@
 				<Children></Children>
 			</Folder>
 			<File>
-				<Path>crash.txt</Path>
-			</File>
-			<File>
 				<Path>PhysicsSettings.txt</Path>
 			</File>
 			<File>
@@ -1701,6 +1782,12 @@
 				<IncludeFilesWithoutExt>false</IncludeFilesWithoutExt>
 				<Children></Children>
 			</Folder>
+			<File>
+				<Path>profile_cpu.csv</Path>
+			</File>
+			<File>
+				<Path>crash.txt</Path>
+			</File>
 		</Children>
 	</Workspace>
 </N10X>

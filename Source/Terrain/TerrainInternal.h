@@ -63,8 +63,8 @@
 #define T_MARCHING_VERTEX_CAP (T_CHUNK_INDEX_CAP * 2u / 3u)
 // lod 1: meshopt simplify of the lod 0 index set over the same vertices (none added or moved),
 // chunk border locked so every neighbor matches without cracks
-#define T_LOD_TARGET_RATIO   0.25f // wanted index count relative to lod 0
-#define T_LOD_MAX_ERROR      0.75f // meters, simplify stops here even above the target
+#define T_LOD_TARGET_RATIO   0.20f // wanted index count relative to lod 0
+#define T_LOD_MAX_ERROR      1.0f // meters, simplify stops here even above the target
 #define T_LOD_MAX_KEEP_RATIO 0.8f  // no lod when simplify keeps more than this of lod 0
 #define T_LOD_MIN_INDICES    192u  // smaller meshes are mostly locked border
 // lod 1 is picked from the projected chunk size in pixels. RenderSettings.terrainLodDistance
@@ -112,7 +112,7 @@
 #define T_BIOME_BLEND       130.0f // meters of the mix between two cells
 #define T_BIOME_WARP        45.0f  // how far noise bends the borders
 #define T_BIOME_AMP_MAX     1.25f  // largest height multiplier of a cell
-#define TD_ROCK_REACH       7.0f   // meters the rock crags can move the surface
+#define TD_ROCK_REACH       5.0f   // meters the rock erosion can move the surface
 // meters the 3D carve can move the surface at most: its first octave is 1, carveAmplitude scales the second
 purefn f32 TD_CarveReach(f32 carveAmplitude) { return 1.0f + carveAmplitude; }
 #define T_MOUNTAIN_FLAT     0.82f  // mountain ground at least this level (normal y) grows grass blades

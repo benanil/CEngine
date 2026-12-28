@@ -21,6 +21,9 @@
 #ifdef IS_MOBILE
 // phones share ram with the gpu: these fixed size buffers are all committed at startup (the gameplay scene stays far below)
 #define MAX_ENTITY              (65535)
+#elif defined(IS_WEB)
+// every render set reserves its arrays for this many, they have to fit the 512 MB web heap (TLSF_MEMORY_SIZE)
+#define MAX_ENTITY              (65535*2)
 #else
 #define MAX_ENTITY              (65535*8) /* 65k*2 */
 #endif
@@ -105,7 +108,7 @@
 #define ANIMATION_MAX_METERS    (4095.0f * ANIMATION_PRECISION)
 
 
-#ifdef IS_MOBILE
+#if defined(IS_MOBILE) || defined(IS_WEB)
 #define MAX_LINE_COUNT (65536 * 8) /* 8 MB */
 #else
 #define MAX_LINE_COUNT (MAX_ENTITY * 100)

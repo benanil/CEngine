@@ -141,7 +141,7 @@ RenderSettings RenderSettingsDefaults()
         .bloomClamp                  = 64.0f,
         .bloomIntensity              = 0.2f,
         .dofFocusDistance            = 10.0f,
-        .dofFocalLength              = 50.0f,
+        .dofFocalLength              = 30.0f,
         .dofFStop                    = 6.4f,
         .dofMaxRadius                = 2.0f,
         .dofFocusSpeed               = 4.0f,
@@ -162,7 +162,7 @@ RenderSettings RenderSettingsDefaults()
         .fogSunScatter               = 0.6f,
         .volumetricAnisotropy        = 0.6f,
         .volumetricSunScale          = 3.5f,
-        .volumetricLightScale        = 4.0f,
+        .volumetricLightScale        = 1.0f,
         .volumetricNoiseAmount       = 0.5f,
         .volumetricNoiseSize         = 8.0f,
         .volumetricNoiseSpeed        = 0.8f,
@@ -272,7 +272,7 @@ void ApplyQualityPreset(u32 quality)
             settings->enableBloom           = true;
             settings->enableLocalLights     = true;
             settings->enableDOF             = true;
-            settings->msaaSamples           = 4u;
+            settings->msaaSamples           = 0u;
             settings->lodDistanceModifier   = 1.0f;
             settings->terrainLodDistance    = 2.0f;
             settings->godRaySamples         = 48.0f;
@@ -293,7 +293,7 @@ void ApplyQualityPreset(u32 quality)
             settings->enableSSR             = !IsMobilePlatform();
             settings->enableMLAA            = true;
             settings->enableBloom           = true;
-            settings->msaaSamples           = 4u;
+            settings->msaaSamples           = 2u;
             settings->enableLocalLights     = true;
             settings->lodDistanceModifier   = 0.5f;
             settings->terrainLodDistance    = 1.5f;

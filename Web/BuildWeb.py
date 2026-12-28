@@ -162,6 +162,9 @@ def StageAssets() -> None:
             continue # the engine loads the .m.basis, the source image would only cost download
         if ext in AUDIO_SOURCE_EXTENSIONS and src.with_suffix(".qoa").exists():
             continue # BAKE_ASSETS: the web build loads the .qoa only
+        if ext in AUDIO_SOURCE_EXTENSIONS:
+            print("[BuildWeb] warning: no .qoa, silent on web (the desktop engine writes it when it loads the sound): " + rel)
+            continue
         dst = WEB_ASSETS / rel
         staged.add(dst)
         if dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime:

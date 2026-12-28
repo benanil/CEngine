@@ -292,12 +292,13 @@ v128f TD_HeightV(v128f x, v128f z)
     return ElevationV(x, z, &biome);
 }
 
-// bare rock is broken up with 3D noise, the other ground stays smooth
-#define TD_ROCK_BUMP   0.8f  // meters, strength of the crags
-#define TD_ROCK_FREQ   1.4f  // noise frequency: bigger = smaller and denser crags
-#define TD_ROCK_LEDGE  1.4f  // vertical frequency against horizontal, above 1 makes ledges
+// bare rock is eroded: beds of rock that stick out over recessed ones, and gullies running down the faces. the
+// other ground stays smooth. no 3D noise: the beds are a saw wave of the height, the gullies are per column
+#define TD_ROCK_BUMP   1.4f  // meters, depth of the beds and gullies on rock of slope 0, steep faces double it
+#define TD_ROCK_BED    6.0f  // meters, thickness of a bed
+#define TD_ROCK_GULLY  9.0f  // meters between gullies
 #define TD_ROCK_HIGH_Y 33.0f // temperate ground turns to rock from this world y, as in TerrainChunk.hlsl
-#define TD_ROCK_WALK   0.25f // part of the crags left on rock that is flat enough to walk on
+#define TD_ROCK_WALK   0.25f // part of the erosion left on rock that is flat enough to walk on
 
 // meters the temperate rock line moves up or down, so it is not a level contour. value noise with fixed seeds,
 // RockLineOffset in TerrainChunk.hlsl is the same function
@@ -325,13 +326,53 @@ static v128f RockAmountV(v128f lineHeight, v128f dx, v128f dz, const TDBiome* bi
     return VecMulf(VecMul(VecMul(amount, stretch), steep), TD_ROCK_BUMP);
 }
 
-// signed distance added to the field, positive carves. folded noise: sharp crests outward, round hollows
-static v128f RockNoiseV(v128f x, v128f y, v128f z, v128f amount)
+// what the erosion of a column is made of, everything that does not change with y
+typedef struct TDRock_
 {
+    v128f amount; // meters, 0 where there is no rock
+    v128f line;   // TD_RockLineV, it also bends the beds so they are not level
+    v128f gully;  // signed distance the gullies add to the column
+} TDRock;
+
+// 1 on the winding lines where the noise crosses zero, narrow, 0 away from them
+static v128f GullyV(v128f x, v128f z, f32 spacing, u32 seed)
+{
+    Vec2W p = (Vec2W){ VecMulf(x, 1.0f / spacing), VecMulf(z, 1.0f / spacing) };
+    v128f ridge = Vec1Minus(VecMin(VecMulf(VecFabs(Perlin2(p, VeciSet1(seed))), 2.0f), VecOne()));
+    v128f sq = VecMul(ridge, ridge);
+    return VecMul(sq, sq);
+}
+
+static TDRock RockColumnV(v128f x, v128f z, v128f height, v128f dx, v128f dz, const TDBiome* biome)
+{
+    TDRock rock;
+    rock.line = TD_RockLineV(x, z);
+    rock.amount = RockAmountV(VecSub(height, rock.line), dx, dz, biome);
+    rock.gully = VecZero();
+    if (!VecMovemask(VecCmpGt(rock.amount, VecZero()))) return rock;
+
     const u32 seed = td_Params.seed ^ 0x60C4u;
-    Vec3W p = Vec3WFromV(VecMulf(x, TD_ROCK_FREQ), VecMulf(y, TD_ROCK_FREQ * TD_ROCK_LEDGE), VecMulf(z, TD_ROCK_FREQ));
-    v128f n = VecMin(VecMulf(VecFabs(Perlin3(p, VeciSet1(seed))), 1.5f), VecSet1(1.2f));
-    return VecMul(VecSubf(n, 0.36f), amount); // 0.36: about the mean, the rock keeps its size
+    v128f wide = GullyV(x, z, TD_ROCK_GULLY, seed);
+    v128f thin = GullyV(x, z, TD_ROCK_GULLY * 0.41f, seed + 1u);
+    v128f cut = VecFmadd(thin, VecSet1(0.4f), wide);
+    rock.gully = VecMul(VecSubf(cut, 0.3f), rock.amount); // 0.3: about the mean, the rock keeps its size
+    return rock;
+}
+
+// one bed every `thickness` meters of t, -0.5 (sticks out) to 0.5 (recessed): wears in slowly, then a sharp lip
+static v128f BedV(v128f t, f32 thickness)
+{
+    v128f u = VecMulf(t, 1.0f / thickness);
+    v128f f = VecSub(u, VecFloor(u));
+    return VecMax(VecFmadd(f, VecSet1(-1.25f), VecSet1(0.5f)), VecFmadd(f, VecSet1(5.0f), VecSet1(-4.5f)));
+}
+
+// signed distance added to the field, positive carves. the thinner second set of beds breaks up the first
+static v128f RockShapeV(v128f y, const TDRock* rock)
+{
+    v128f t = VecSub(y, rock->line);
+    v128f beds = VecFmadd(BedV(t, TD_ROCK_BED * 0.43f), VecSet1(0.25f), BedV(t, TD_ROCK_BED));
+    return VecFmadd(beds, rock->amount, rock->gully);
 }
 
 // carveAmplitude is the gain of the second octave (the persistence), the first one is always full
@@ -344,7 +385,7 @@ static v128f CarveV(v128f x, v128f y, v128f z)
     return Perlin3FBM(Vec3WFromV(nx, ny, nz), 2, td_Params.carveAmplitude, 2.0f, td_Params.seed * 4u);
 }
 
-// raw analytic field: terrain heightfield + rock crags + 3D carve, no bedrock floor, no sculpt. the
+// raw analytic field: terrain heightfield + rock erosion + 3D carve, no bedrock floor, no sculpt. the
 // floor is a min applied by the callers as their final step so sculpt can never defeat it.
 static f32 RawAt(f32 x, f32 y, f32 z)
 {
@@ -358,8 +399,8 @@ static f32 RawAt(f32 x, f32 y, f32 z)
         // heights 1 m to either side give the slope
         ALIGNSIMD f32 h[4];
         VecStore(h, TD_HeightV(VecSetR(x - 1.0f, x + 1.0f, x, x), VecSetR(z, z, z - 1.0f, z + 1.0f)));
-        v128f amount = RockAmountV(VecSub(height, TD_RockLineV(wx, wz)), VecSet1((h[1] - h[0]) * 0.5f), VecSet1((h[3] - h[2]) * 0.5f), &biome);
-        sdf = VecAdd(sdf, RockNoiseV(wx, wy, wz, amount));
+        TDRock rock = RockColumnV(wx, wz, height, VecSet1((h[1] - h[0]) * 0.5f), VecSet1((h[3] - h[2]) * 0.5f), &biome);
+        sdf = VecAdd(sdf, RockShapeV(wy, &rock));
     }
     return VecGetX(sdf);
 }
@@ -370,14 +411,14 @@ static v128f RawAtV(v128f x, v128f y, v128f z)
     TDBiome biome;
     v128f height = ElevationV(x, z, &biome);
     v128f sdf = VecFmadd(CarveV(x, y, z), Vec1Minus(TD_IslandFadeV(x, z)), VecSub(y, height));
-    v128f crags = VecCmpLt(VecFabs(VecSub(y, height)), VecSet1(TD_ROCK_REACH + TERRAIN_SDF_CLAMP));
-    if (!VecMovemask(crags)) return sdf;
+    v128f eroded = VecCmpLt(VecFabs(VecSub(y, height)), VecSet1(TD_ROCK_REACH + TERRAIN_SDF_CLAMP));
+    if (!VecMovemask(eroded)) return sdf;
 
     // heights 1 m to either side give the slope
     v128f dx = VecMulf(VecSub(TD_HeightV(VecAddf(x, 1.0f), z), TD_HeightV(VecSubf(x, 1.0f), z)), 0.5f);
     v128f dz = VecMulf(VecSub(TD_HeightV(x, VecAddf(z, 1.0f)), TD_HeightV(x, VecSubf(z, 1.0f))), 0.5f);
-    v128f amount = RockAmountV(VecSub(height, TD_RockLineV(x, z)), dx, dz, &biome);
-    return VecAdd(sdf, VecSelect(VecZero(), RockNoiseV(x, y, z, amount), crags));
+    TDRock rock = RockColumnV(x, z, height, dx, dz, &biome);
+    return VecAdd(sdf, VecSelect(VecZero(), RockShapeV(y, &rock), eroded));
 }
 
 //------------------------------------------------------------------------
@@ -475,7 +516,8 @@ f32 TD_At(f32 x, f32 y, f32 z)
 // does not change with y is made once
 typedef struct TDColumn_
 {
-    v128f x, z, height, land, rock;
+    v128f x, z, height, land;
+    TDRock rock;
     s32 ix, iz;
 } TDColumn;
 
@@ -493,7 +535,7 @@ static TDColumn ColumnBegin(f32 x, f32 z)
     // heights 1 m to either side give the slope
     v128f dx = VecMulf(VecSub(TD_HeightV(VecAddf(c.x, 1.0f), c.z), TD_HeightV(VecSubf(c.x, 1.0f), c.z)), 0.5f);
     v128f dz = VecMulf(VecSub(TD_HeightV(c.x, VecAddf(c.z, 1.0f)), TD_HeightV(c.x, VecSubf(c.z, 1.0f))), 0.5f);
-    c.rock = RockAmountV(VecSub(c.height, TD_RockLineV(c.x, c.z)), dx, dz, &biome);
+    c.rock = RockColumnV(c.x, c.z, c.height, dx, dz, &biome);
     return c;
 }
 
@@ -504,16 +546,9 @@ static f32 ColumnAt(const TDColumn* c, s32 y, f32 fx, f32 fz, f32* clamped)
     v128f wy = VecSet1((f32)y);
     v128f sdf = VecFmadd(CarveV(c->x, wy, c->z), c->land, VecSub(wy, c->height));
 
-    ALIGNSIMD f32 height[4], rock[4], v[4];
-    VecStore(height, c->height);
-    VecStore(rock, c->rock);
-    bool rocky = false;
-    for (u32 i = 0; i < 4u; i++)
-    {
-        if (Absf32((f32)y - height[i]) >= TD_ROCK_REACH + TERRAIN_SDF_CLAMP) rock[i] = 0.0f;
-        rocky |= rock[i] != 0.0f;
-    }
-    if (rocky) sdf = VecAdd(sdf, RockNoiseV(c->x, wy, c->z, VecLoad(rock)));
+    v128f eroded = VecCmpLt(VecFabs(VecSub(wy, c->height)), VecSet1(TD_ROCK_REACH + TERRAIN_SDF_CLAMP));
+    sdf = VecAdd(sdf, VecSelect(VecZero(), RockShapeV(wy, &c->rock), eroded));
+    ALIGNSIMD f32 v[4];
     VecStore(v, sdf);
 
     f32 raw[4], cut[4];
@@ -679,17 +714,39 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
     }
 
     f32 heights[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
-    f32 rock[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
+    f32 amount[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
+    f32 line[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
+    f32 gully[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
     for (s32 z = 0; z < T_SAMPLES_AXIS; z++)
-    for (s32 x = 0; x < T_SAMPLES_AXIS; x++)
+    for (s32 x = 0; x < T_SAMPLES_AXIS; x += 4)
     {
-        s32 i = (z + 1) * Pad + x + 1;
-        TDBiome biome = { VecSet1(desert[i]), VecSet1(mountain[i]), VecZero() };
-        v128f dx = VecSet1((padded[i + 1] - padded[i - 1]) * (0.5f / voxel));
-        v128f dz = VecSet1((padded[i + Pad] - padded[i - Pad]) * (0.5f / voxel));
-        heights[z * T_SAMPLES_AXIS + x] = padded[i];
-        v128f line = TD_RockLineV(VecSet1(ox + (f32)(x - 1) * voxel), VecSet1(oz + (f32)(z - 1) * voxel));
-        rock[z * T_SAMPLES_AXIS + x] = VecGetX(RockAmountV(VecSub(VecSet1(padded[i]), line), dx, dz, &biome));
+        u32 n = Minu32(4u, (u32)(T_SAMPLES_AXIS - x));
+        ALIGNSIMD f32 h[4] = {0}, dx[4] = {0}, dz[4] = {0}, d[4] = {0}, m[4] = {0};
+        for (u32 k = 0; k < n; k++)
+        {
+            s32 i = (z + 1) * Pad + x + (s32)k + 1;
+            h[k] = padded[i];
+            dx[k] = (padded[i + 1] - padded[i - 1]) * (0.5f / voxel);
+            dz[k] = (padded[i + Pad] - padded[i - Pad]) * (0.5f / voxel);
+            d[k] = desert[i];
+            m[k] = mountain[i];
+        }
+        TDBiome biome = { VecLoad(d), VecLoad(m), VecZero() };
+        v128f wx = VecAdd(VecSet1(ox + (f32)(x - 1) * voxel), VecMulf(Vec0123(), voxel));
+        v128f wz = VecSet1(oz + (f32)(z - 1) * voxel);
+        TDRock rock = RockColumnV(wx, wz, VecLoad(h), VecLoad(dx), VecLoad(dz), &biome);
+        ALIGNSIMD f32 a[4], l[4], g[4];
+        VecStore(a, rock.amount);
+        VecStore(l, rock.line);
+        VecStore(g, rock.gully);
+        for (u32 k = 0; k < n; k++)
+        {
+            u32 column = (u32)(z * T_SAMPLES_AXIS + x) + k;
+            heights[column] = h[k];
+            amount[column] = a[k];
+            line[column] = l[k];
+            gully[column] = g[k];
+        }
     }
 
     s8* dst = out;
@@ -700,12 +757,14 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
         v128f wx = VecAdd(VecSet1(ox + (f32)(x - 1) * voxel), VecMulf(Vec0123(), voxel));
         v128f wy = VecSet1(oy + (f32)(y - 1) * voxel);
         v128f wz = VecSet1(oz + (f32)(z - 1) * voxel);
-        f32 h[4] = {0}, r[4] = {0};
+        ALIGNSIMD f32 h[4] = {0}, a[4] = {0}, l[4] = {0}, g[4] = {0};
         u32 n = Minu32(4u, (u32)(T_SAMPLES_AXIS - x));
         for (u32 i = 0; i < n; i++)
         {
             h[i] = heights[z * T_SAMPLES_AXIS + x + i];
-            r[i] = rock[z * T_SAMPLES_AXIS + x + i];
+            a[i] = amount[z * T_SAMPLES_AXIS + x + i];
+            l[i] = line[z * T_SAMPLES_AXIS + x + i];
+            g[i] = gully[z * T_SAMPLES_AXIS + x + i];
         }
         v128f sdf = VecSub(wy, VecLoad(h));
         // the carve term only matters near the surface, skip the 3D noise when the
@@ -714,9 +773,8 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
         if (VecMovemask(carveMask))
         {
             v128f carve = VecMul(CarveV(wx, wy, wz), VecSub(VecOne(), TD_IslandFadeV(wx, wz)));
-            v128f amount = VecLoad(r);
-            if (VecMovemask(VecCmpGt(amount, VecZero())))
-                carve = VecAdd(carve, RockNoiseV(wx, wy, wz, amount));
+            TDRock rock = { VecLoad(a), VecLoad(l), VecLoad(g) };
+            carve = VecAdd(carve, RockShapeV(wy, &rock));
             sdf = VecAdd(sdf, VecSelect(VecZero(), carve, carveMask));
         }
         f32 s[4];
