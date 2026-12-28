@@ -64,7 +64,12 @@ int basis_compress_file(const char* input_filename,
                         int mip_smallest_dim,
                         int quality_level,
                         int effort_level,
-                        bool multithreaded);
+                        bool multithreaded,
+                        int max_size); // longer side of the baked image, 0: as the source. never enlarges
+
+// longer side in pixels of a source image (png, jpg...) and of a baked .basis, 0 when it cannot be read
+int basis_source_longest_side(const char* path);
+int basis_file_longest_side(const char* path);
 
 /**
  * Compresses in-memory RGBA32 layers (with caller supplied mip chains) into a
