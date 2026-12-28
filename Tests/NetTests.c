@@ -458,7 +458,7 @@ static void TestPunch(bool blockedFirst)
     {
         memory[i] = SDL_aligned_alloc(16, NetRelay_MemorySize());
         NetTransport udp = { PunchSend, PunchRecv, NULL, i + 1u };
-        NetTransport relay = NetRelay_Wrap(memory[i], udp, PunchAddr(P_RELAY), i == 0u, "punch room");
+        NetTransport relay = NetRelay_Wrap(memory[i], udp, PunchAddr(P_RELAY), i == 0u, "punch room", NULL);
         sides[i].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), relay, i == 0u, i ? 1u : 3u);
     }
     const NetRelay* host = (const NetRelay*)memory[0];
@@ -499,6 +499,83 @@ static void TestPunch(bool blockedFirst)
     for (u32 i = 0; i < 2u; i++) SDL_aligned_free(memory[i]);
 }
 
+// a locked host and the room list, with hand made relay answers
+static u8  gSent[128];
+static u32 gSentSize;
+static u8  gReply[NET_MAX_PACKET];
+static u32 gReplySize, gReplyFrom;
+
+static bool OneSend(u64 handle, NetAddr to, const void* data, u32 size)
+{
+    (void)handle; (void)to;
+    gSentSize = Minu32(size, sizeof(gSent));
+    SDL_memcpy(gSent, data, gSentSize);
+    return true;
+}
+
+static s32 OneRecv(u64 handle, NetAddr* from, void* data, u32 capacity)
+{
+    (void)handle;
+    u32 size = Minu32(gReplySize, capacity);
+    if (!size) return 0;
+    *from = PunchAddr(gReplyFrom);
+    SDL_memcpy(data, gReply, size);
+    gReplySize = 0u;
+    return (s32)size;
+}
+
+static void Answer(u32 from, u8 type, const void* body, u32 size)
+{
+    SDL_memcpy(gReply, "CRL1", 4u);
+    gReply[4] = type;
+    SDL_memcpy(gReply + 5, body, size);
+    gReplySize = size + 5u;
+    gReplyFrom = from;
+}
+
+static void TestLocked(void)
+{
+    NetTransport udp = { OneSend, OneRecv, NULL, 0u };
+    NetAddr from;
+    u8 data[NET_MAX_PACKET];
+    void* memory = SDL_aligned_alloc(16, NetRelay_MemorySize());
+
+    // a relay that knows no passwords answers as to an open room: the host must not take that
+    NetTransport host = NetRelay_Wrap(memory, udp, PunchAddr(P_RELAY), true, "den", "secret");
+    Answer(P_RELAY, 3u, "DEN", 3u);
+    host.recv(host.handle, &from, data, sizeof(data));
+    CHECK(NetRelay_State((const NetRelay*)memory) == NetRelay_OldServer && gSent[4] == 10u); // and leaves
+
+    host = NetRelay_Wrap(memory, udp, PunchAddr(P_RELAY), true, "DEN", "secret");
+    Answer(P_RELAY, 17u, "DEN", 3u);
+    host.recv(host.handle, &from, data, sizeof(data));
+    CHECK(NetRelay_State((const NetRelay*)memory) == NetRelay_Ready);
+    // nothing gets to a locked host past the relay
+    gReplySize = 20u;
+    gReplyFrom = 2u;
+    SDL_memset(gReply, 7, gReplySize);
+    CHECK(host.recv(host.handle, &from, data, sizeof(data)) == 0);
+    for (u32 i = 0; i + 6u <= gSentSize; i++) CHECK(SDL_memcmp(gSent + i, "secret", 6u) != 0);
+    SDL_aligned_free(memory);
+
+    // the room list: names and sizes from the network are checked
+    NetRoomQuery query = { 0 };
+    static NetRoom rooms[NET_ROOMS_MAX];
+    u32 count = 99u, total = 0u;
+    u8 list[3u + 3u * 29u] = { 0, 3, 3 };
+    SDL_memcpy(list + 3, "DEN", 3u);
+    list[3 + 24] = 2; list[3 + 25] = 4; list[3 + 26] = 1; list[3 + 28] = 11;
+    SDL_memcpy(list + 3 + 29, "\n\nbad", 5u);                    // no name: left out
+    SDL_memset(list + 3 + 58, 'A', 24u);                           // not terminated: too long, left out
+    Answer(P_RELAY, 16u, list, sizeof(list));
+    CHECK(NetRelay_PollRooms(&udp, PunchAddr(P_RELAY), &query, rooms, &count, &total));
+    CHECK(count == 1u && total == 3u && rooms[0].locked && rooms[0].players == 2u && rooms[0].version == 11u);
+    Answer(P_RELAY, 16u, list, sizeof(list) - 1u);                 // cut short
+    CHECK(!NetRelay_PollRooms(&udp, PunchAddr(P_RELAY), &query, rooms, &count, &total));
+    Answer(2u, 16u, list, sizeof(list));                           // not from the relay
+    CHECK(!NetRelay_PollRooms(&udp, PunchAddr(P_RELAY), &query, rooms, &count, &total));
+}
+
 // a host and a player that only know the relay and a code. only with the argument "relay": it starts
 // Server/relay.py on this machine for the length of the test
 static void TestRelay(void)
@@ -518,7 +595,7 @@ static void TestRelay(void)
         memory[i] = SDL_aligned_alloc(16, NetRelay_MemorySize());
     }
     Side sides[3] = { 0 };
-    sides[0].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[0], udp[0], relay, true, "TEST ROOM"), true, 3);
+    sides[0].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[0], udp[0], relay, true, "TEST ROOM", "secret"), true, 3);
     const NetRelay* host = (const NetRelay*)memory[0];
     for (u64 start = SDL_GetTicks(); SDL_GetTicks() - start < 4000u && NetRelay_State(host) != NetRelay_Ready; SDL_Delay(4))
         Net_Update(sides[0].net, SDL_GetTicks(), OnEvent, &sides[0]);
@@ -528,8 +605,8 @@ static void TestRelay(void)
     CHECK(!NetRelay_ParseRoom("ab", room) && !NetRelay_ParseRoom("a name that is far too long for it", room));
     CHECK(NetRelay_ParseRoom("test room", room));
 
-    sides[1].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[1], udp[1], relay, false, room), false, 1);
-    sides[2].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[2], udp[2], relay, false, "NOBODY HERE"), false, 1);
+    sides[1].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[1], udp[1], relay, false, room, "secret"), false, 1);
+    sides[2].net = Net_Create(SDL_aligned_alloc(16, Net_MemorySize()), NetRelay_Wrap(memory[2], udp[2], relay, false, room, "wrong"), false, 1);
     Net_SetBlobBuffer(sides[1].net, gBlobTarget, BLOB_BYTES);
     Net_Connect(sides[1].net, NetRelay_HostAddress(), "relayed", SDL_GetTicks());
     Net_Connect(sides[2].net, NetRelay_HostAddress(), "lost", SDL_GetTicks());
@@ -543,7 +620,20 @@ static void TestRelay(void)
         SDL_Delay(4);
     }
     CHECK(sides[0].connects == 1u && sides[1].blobs == 1u && !sides[1].broken);
-    CHECK(NetRelay_State((const NetRelay*)memory[2]) == NetRelay_NoGame);
+    CHECK(NetRelay_State((const NetRelay*)memory[2]) == NetRelay_Password);
+
+    // the room is listed as locked
+    NetTransport list;
+    CHECK(NetSocket_Open(&list, 0u));
+    NetRoomQuery query = { 0 };
+    NetRoom rooms[NET_ROOMS_MAX];
+    u32 count = 0u, total = 0u;
+    NetRelay_AskRooms(&list, relay, &query);
+    bool listed = false;
+    for (u32 i = 0; i < 500u && !listed; i++, SDL_Delay(4)) listed = NetRelay_PollRooms(&list, relay, &query, rooms, &count, &total);
+    CHECK(listed && count == 1u && total == 1u && rooms[0].locked && rooms[0].version == NET_PROTOCOL_VERSION);
+    CHECK(SDL_strcmp(rooms[0].name, "TEST ROOM") == 0);
+    list.close(list.handle);
     SDL_Log("relay: %u KB in %llu ms", BLOB_BYTES / 1024u, (unsigned long long)(SDL_GetTicks() - start));
     FreeSides(sides, 3);
     for (u32 i = 0; i < 3u; i++) SDL_aligned_free(memory[i]);
@@ -562,6 +652,7 @@ int main(int argc, char** argv)
     TestSockets();
     TestPunch(false);
     TestPunch(true);
+    TestLocked();
     if (argc > 1 && SDL_strcmp(argv[1], "relay") == 0) TestRelay();
     SDL_Log("%d checks, %d failures", gChecks, gFailures);
     return gFailures ? 1 : 0;
