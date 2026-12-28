@@ -196,7 +196,7 @@ static void BuildAssetBundle(const MaterialAsset* asset, AssetBundle* out)
     {
         textureOf[i] = MATERIAL_NO_TEXTURE;
         if (!paths[i][0]) continue;
-        if (!FileExist(paths[i])) { AX_WARN("material texture missing: %s", paths[i]); continue; }
+        if (!SceneBundle_HasImage(paths[i], (int)i)) { AX_WARN("material texture missing: %s", paths[i]); continue; }
         out->images[numImages].path = (char*)paths[i];
         out->images[numImages].bufferViewIndex = -1;
         out->textures[numImages].source = (s32)numImages;

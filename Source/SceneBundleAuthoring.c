@@ -91,6 +91,14 @@ static void InitGLTFTexture(GLTFTexture* texture, u16 index)
     texture->texCoord = 0;
 }
 
+bool SceneBundle_HasImage(const char* path, int type)
+{
+    if (!path || !path[0]) return false;
+    if (FileExist(path)) return true;
+    char baked[2048];
+    return SharedBasisImagePath(path, type, RUNTIME_BASIS_DIR, baked) && FileExist(baked);
+}
+
 TextureRef SceneBundle_AddImageFile(SceneBundle* bundle, const char* path)
 {
     if (!path || !bundle->images || !bundle->textures) return TEXTURE_REF_NONE;
