@@ -24,7 +24,7 @@ static UIImageCommand       g_UIImageStorage[UI_MAX_IMAGES];
 static UIOrderedTextCommand g_UITextStorage[UI_MAX_TEXTS];
 static UIBatch              g_UIBatchStorage[UI_MAX_BATCHES];
 static u8                   g_UILayoutMemory[16u * 1024u * 1024u];
-static char                 g_UIFrameStringMemory[128u * 1024u];
+static char                 g_UIFrameStringMemory[256u * 1024u];
 static Arena                g_UIFrameStringArena;
 static s16                  g_UIFadeMinZ, g_UIFadeMaxZ;
 static f32                  g_UIFadeAlpha = 1.0f; // UISetLayerFade

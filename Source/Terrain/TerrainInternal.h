@@ -112,18 +112,19 @@
 #define T_BIOME_BLEND       130.0f // meters of the mix between two cells
 #define T_BIOME_WARP        45.0f  // how far noise bends the borders
 #define T_BIOME_AMP_MAX     1.25f  // largest height multiplier of a cell
+#define T_GROVE_CELL        220.0f // meters between the centers of the tree cells of the green land
+#define T_GROVE_BLEND       40.0f  // meters where oak and ash mix
+#define T_GROVE_WARP        25.0f  // how far noise bends the grove borders
 #define TD_ROCK_REACH       5.0f   // meters the rock erosion can move the surface
 // meters the 3D carve can move the surface at most: its first octave is 1, carveAmplitude scales the second
 purefn f32 TD_CarveReach(f32 carveAmplitude) { return 1.0f + carveAmplitude; }
 #define T_MOUNTAIN_FLAT     0.82f  // mountain ground at least this level (normal y) grows grass blades
 
-// biome weights of four points, temperate is what desert and mountain leave. ash is the part of the
-// temperate weight that comes from cells growing ash, the others grow oak
+// biome weights of four points, temperate is what desert and mountain leave
 typedef struct TDBiome_
 {
     v128f desert;
     v128f mountain;
-    v128f ash;
 } TDBiome;
 
 #define T_FOLIAGE_MAX_PER_CHUNK 256u
@@ -418,11 +419,18 @@ v128f TD_HeightV(v128f x, v128f z);
 v128f TD_RockLineV(v128f x, v128f z);
 // biome weights at x, z. pure and thread safe
 TDBiome TD_BiomeV(v128f x, v128f z);
+// 0 where the green land grows oak, 1 where it grows ash
+v128f TD_AshV(v128f x, v128f z);
 // island falloff mask 0..1: 0 on the island proper, ramping to 1 out on the open sea
 // plane (always 0 when island mode is off). lets grass stay on the island, off the beach.
 v128f TD_IslandFadeV(v128f x, v128f z);
 f32   TD_SampleDensity(const s8* density, float3 localPos);
 bool  TD_ColumnSurface(const s8* density, f32 x, f32 z, f32* outY, float3* outNormal);
+// 0..1 how much a surface point belongs to a cave: walls, ceiling and floor under the ground line. pure and thread safe
+v128f TD_UndergroundV(v128f x, v128f y, v128f z);
+f32   TD_Underground(f32 x, f32 y, f32 z);
+// the highest cave floor of a column with room for a player over it, sculpt edits included
+bool  TD_CaveFloor(f32 x, f32 z, float3* outFloor);
 // signed field at a world point, sculpt edits included: > 0 air, < 0 solid, 0 = surface.
 f32  TD_At(f32 x, f32 y, f32 z);
 // highest ground at or below startY in the column at x, z, where the mesh of the field has it: bilinear over the 1m

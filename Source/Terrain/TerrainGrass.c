@@ -382,6 +382,7 @@ u32 Terrain_BuildChunkGrass(int3 chunkMin, const s8* density, const GrassClear* 
             f32 surfaceHeight = TerrainGrassSampleNoise(height, GRASS_HEIGHT_STRIDE,
                                                         localX / GRASS_HEIGHT_SPACING, localZ / GRASS_HEIGHT_SPACING);
             if (worldY < surfaceHeight - maxDepth) continue;
+            if (worldY < surfaceHeight - 2.0f && TD_Underground(out.origin.x + localX, worldY, out.origin.z + localZ) > 0.0f) continue;
 
             u32 lane = batch.num++;
             batch.x[lane] = out.origin.x + localX;

@@ -118,7 +118,7 @@ v128f TD_IslandFadeV(v128f x, v128f z)
 typedef struct BiomeCell_
 {
     v128f weight; // of this cell at the point, all cells of a point add up to 1
-    v128f desert, mountain, ash; // 0 or 1
+    v128f desert, mountain;      // 0 or 1
     v128f frequency, height;     // terrain multipliers of the cell
 } BiomeCell;
 
@@ -172,8 +172,6 @@ static s32 BiomeCellsV(v128f x, v128f z, BiomeCell cells[TD_CELLS])
         total = VecAdd(total, cell->weight);
         cell->mountain = VecSelect(VecZero(), VecOne(), VecCmpGt(kind, VecSet1(TD_CHANCE_MOUNT)));
         cell->desert = VecMul(VecSelect(VecZero(), VecOne(), VecCmpGt(kind, VecSet1(TD_CHANCE_DESERT))), Vec1Minus(cell->mountain));
-        v128f temperate = VecMul(Vec1Minus(cell->desert), Vec1Minus(cell->mountain));
-        cell->ash = VecMul(temperate, VecSelect(VecZero(), VecOne(), VecCmpGt(HashToF01(HashKey(VeciAddi(h0, 3))), VecSet1(0.5f))));
         cell->frequency = VecFmadd(HashToF01(HashKey(VeciAddi(h0, 4))), VecSet1(0.6f), VecSet1(0.75f));
         cell->height = VecFmadd(HashToF01(HashKey(VeciAddi(h0, 5))), VecSet1(T_BIOME_AMP_MAX - 0.7f), VecSet1(0.7f));
     }
@@ -186,14 +184,44 @@ TDBiome TD_BiomeV(v128f x, v128f z)
 {
     BiomeCell cells[TD_CELLS];
     s32 count = BiomeCellsV(x, z, cells);
-    TDBiome biome = { VecZero(), VecZero(), VecZero() };
+    TDBiome biome = { VecZero(), VecZero() };
     for (s32 k = 0; k < count; k++)
     {
         biome.desert   = VecFmadd(cells[k].weight, cells[k].desert, biome.desert);
         biome.mountain = VecFmadd(cells[k].weight, cells[k].mountain, biome.mountain);
-        biome.ash      = VecFmadd(cells[k].weight, cells[k].ash, biome.ash);
     }
     return biome;
+}
+
+// the trees of the green land grow in groves: cells like the biome ones but smaller, oak or ash each
+v128f TD_AshV(v128f x, v128f z)
+{
+    const u32 seed = td_Params.seed ^ 0x6A0E5u;
+    Vec2W wp = (Vec2W){ VecMulf(x, 1.0f / 40.0f), VecMulf(z, 1.0f / 40.0f) };
+    v128f gx = VecFmadd(Perlin2(wp, VeciSet1(seed)), VecSet1(T_GROVE_WARP), x);
+    v128f gz = VecFmadd(Perlin2(wp, VeciSet1(seed + 1u)), VecSet1(T_GROVE_WARP), z);
+    gx = VecMulf(gx, 1.0f / T_GROVE_CELL);
+    gz = VecMulf(gz, 1.0f / T_GROVE_CELL);
+    Vec2W base = Floor2W((Vec2W){ VecAddf(gx, 0.5f), VecAddf(gz, 0.5f) });
+
+    v128f nearestAsh = VecSet1(1.0e9f), nearestOak = VecSet1(1.0e9f);
+    for (s32 k = 0; k < TD_CELLS; k++)
+    {
+        v128f cx = VecAddf(base.x, (f32)(k % 3 - 1));
+        v128f cz = VecAddf(base.y, (f32)(k / 3 - 1));
+        iVec2W c = ToiVec2W((Vec2W){ cx, cz });
+        v128u h0 = HashFinish(HashPartial(HashKey(c.x), VeciSet1(seed)), HashKey(c.y));
+        v128u h1 = HashKey(VeciAddi(h0, 1));
+        v128f dx = VecSub(VecFmadd(VecSubf(HashToF01(h0), 0.5f), VecSet1(TD_CELL_JITTER), cx), gx);
+        v128f dz = VecSub(VecFmadd(VecSubf(HashToF01(h1), 0.5f), VecSet1(TD_CELL_JITTER), cz), gz);
+        v128f distance = VecSqrt(VecAdd(VecMul(dx, dx), VecMul(dz, dz)));
+        v128f ash = VecCmpGt(HashToF01(HashKey(VeciAddi(h0, 2))), VecSet1(0.5f));
+        nearestAsh = VecMin(nearestAsh, VecSelect(nearestAsh, distance, ash));
+        nearestOak = VecMin(nearestOak, VecSelect(distance, nearestOak, ash));
+    }
+    // mixed over T_GROVE_BLEND meters where an oak cell meets an ash one
+    v128f lead = VecMulf(VecSub(nearestOak, nearestAsh), T_GROVE_CELL / T_GROVE_BLEND);
+    return VecClamp01(VecAddf(lead, 0.5f));
 }
 
 // height function of the "Desert Sand" shadertoy (surfFunc and map), in its own units: 1 unit = 1 meter.
@@ -253,10 +281,10 @@ static v128f MountainElevationV(v128f x, v128f z, v128f frequency, v128f height)
     return VecFmadd(shape, VecMulf(height, TD_MOUNTAIN_RISE), VecSet1(TD_MOUNTAIN_MIN));
 }
 
-// height and the biome weights it was mixed with (ash is not filled)
+// height and the biome weights it was mixed with
 static v128f ElevationV(v128f x, v128f z, TDBiome* biome)
 {
-    *biome = (TDBiome){ VecZero(), VecZero(), VecZero() };
+    *biome = (TDBiome){ VecZero(), VecZero() };
     BiomeCell cells[TD_CELLS];
     s32 count = BiomeCellsV(x, z, cells);
     v128f elev = VecZero();
@@ -385,7 +413,75 @@ static v128f CarveV(v128f x, v128f y, v128f z)
     return Perlin3FBM(Vec3WFromV(nx, ny, nz), 2, td_Params.carveAmplitude, 2.0f, td_Params.seed * 4u);
 }
 
-// raw analytic field: terrain heightfield + rock erosion + 3D carve, no bedrock floor, no sculpt. the
+// caves: tunnels along the lines where two 3D fbm fields are both near zero. they are joined to the air of the ground
+// with a max, so they can be as wide as they like without moving the surface over them
+#define TD_CAVE_FREQ       0.012f // of the noise, one over the size of the bends in meters
+#define TD_CAVE_FLAT       1.7f   // tunnels are this much lower than wide, which also keeps them walkable
+#define TD_CAVE_METERS     (0.57f / TD_CAVE_FREQ) // noise value to meters, from the mean slope of the noise
+#define TD_CAVE_COVER      12.0f  // meters of ground from which on a tunnel has its full width, it closes above that
+#define TD_CAVE_START_NEAR 60.0f  // none around the origin, where a new game starts
+#define TD_CAVE_START_FAR  110.0f
+
+// what the caves of a column are made of, everything that does not change with y
+typedef struct TDCave_
+{
+    v128f radius; // meters, -TERRAIN_SDF_CLAMP where the region has no caves
+    v128f cover;  // TD_CAVE_COVER, 0 where tunnels may open to the surface
+} TDCave;
+
+static TDCave CaveColumnV(v128f x, v128f z)
+{
+    TDCave cave = { VecSet1(-TERRAIN_SDF_CLAMP), VecZero() };
+    if (td_Params.caveRadius <= 0.0f) return cave;
+
+    const u32 seed = td_Params.seed ^ 0xCA7Eu;
+    v128f region = Perlin2((Vec2W){ VecMulf(x, 1.0f / 210.0f), VecMulf(z, 1.0f / 210.0f) }, VeciSet1(seed));
+    v128f amount = SmoothstepV(region, 0.0f, 0.2f);
+    amount = VecMul(amount, SmoothstepV(VecSqrt(VecFmadd(x, x, VecMul(z, z))), TD_CAVE_START_NEAR, TD_CAVE_START_FAR));
+    amount = VecMul(amount, Vec1Minus(TD_IslandFadeV(x, z)));
+    cave.radius = VecFmadd(amount, VecSet1(td_Params.caveRadius + TERRAIN_SDF_CLAMP), cave.radius);
+
+    v128f mouth = Perlin2((Vec2W){ VecMulf(x, 1.0f / 47.0f), VecMulf(z, 1.0f / 47.0f) }, VeciSet1(seed + 1u));
+    cave.cover = VecMulf(Vec1Minus(SmoothstepV(mouth, -0.2f, 0.0f)), TD_CAVE_COVER);
+    return cave;
+}
+
+// signed distance to the cave walls, positive in the cave
+static v128f CaveV(v128f x, v128f y, v128f z, v128f height, const TDCave* cave)
+{
+    const v128f none = VecSet1(-TERRAIN_SDF_CLAMP);
+    if (!VecMovemask(VecCmpGt(cave->radius, none))) return none;
+    // narrower near the surface and near the bedrock
+    v128f thin = VecMax(VecSub(cave->cover, VecSub(height, y)), VecZero());
+    v128f low  = VecMax(VecSub(VecSet1(TERRAIN_BEDROCK_SURFACE_Y + 6.0f), y), VecZero());
+    v128f radius = VecSub(VecSub(cave->radius, VecMulf(thin, 0.6f)), low);
+    if (!VecMovemask(VecCmpGt(radius, none))) return none;
+
+    const u32 seed = td_Params.seed ^ 0x7C4Eu;
+    Vec3W p = Vec3WFromV(VecMulf(x, TD_CAVE_FREQ), VecMulf(y, TD_CAVE_FREQ * TD_CAVE_FLAT), VecMulf(z, TD_CAVE_FREQ));
+    v128f a = VecMulf(Perlin3FBM(p, 2, 0.35f, 2.0f, seed), TD_CAVE_METERS);
+    if (!VecMovemask(VecCmpGt(VecSub(radius, VecFabs(a)), none))) return none; // the second noise only takes away
+    v128f b = VecMulf(Perlin3FBM(p, 2, 0.35f, 2.0f, seed + 1u), TD_CAVE_METERS);
+    return VecMax(VecSub(radius, VecSqrt(VecFmadd(a, a, VecMul(b, b)))), none);
+}
+
+f32 TD_Underground(f32 x, f32 y, f32 z)
+{
+    if (td_Params.caveRadius <= 0.0f) return 0.0f;
+    return VecGetX(TD_UndergroundV(VecSet1(x), VecSet1(y), VecSet1(z)));
+}
+
+v128f TD_UndergroundV(v128f x, v128f y, v128f z)
+{
+    if (td_Params.caveRadius <= 0.0f) return VecZero();
+    TDCave column = CaveColumnV(x, z);
+    if (!VecMovemask(VecCmpGt(column.radius, VecSet1(-TERRAIN_SDF_CLAMP)))) return VecZero();
+    v128f height = TD_HeightV(x, z);
+    v128f wall = SmoothstepV(CaveV(x, y, z, height, &column), -2.0f, -1.0f); // the ground right at a cave
+    return VecMul(wall, SmoothstepV(VecSub(height, y), 1.5f, 4.0f));
+}
+
+// raw analytic field: terrain heightfield + rock erosion + 3D carve + caves, no bedrock floor, no sculpt. the
 // floor is a min applied by the callers as their final step so sculpt can never defeat it.
 static f32 RawAt(f32 x, f32 y, f32 z)
 {
@@ -402,7 +498,8 @@ static f32 RawAt(f32 x, f32 y, f32 z)
         TDRock rock = RockColumnV(wx, wz, height, VecSet1((h[1] - h[0]) * 0.5f), VecSet1((h[3] - h[2]) * 0.5f), &biome);
         sdf = VecAdd(sdf, RockShapeV(wy, &rock));
     }
-    return VecGetX(sdf);
+    TDCave cave = CaveColumnV(wx, wz);
+    return VecGetX(VecMax(sdf, CaveV(wx, wy, wz, height, &cave)));
 }
 
 // RawAt of four points at once
@@ -412,13 +509,15 @@ static v128f RawAtV(v128f x, v128f y, v128f z)
     v128f height = ElevationV(x, z, &biome);
     v128f sdf = VecFmadd(CarveV(x, y, z), Vec1Minus(TD_IslandFadeV(x, z)), VecSub(y, height));
     v128f eroded = VecCmpLt(VecFabs(VecSub(y, height)), VecSet1(TD_ROCK_REACH + TERRAIN_SDF_CLAMP));
-    if (!VecMovemask(eroded)) return sdf;
+    TDCave column = CaveColumnV(x, z);
+    v128f cave = CaveV(x, y, z, height, &column);
+    if (!VecMovemask(eroded)) return VecMax(sdf, cave);
 
     // heights 1 m to either side give the slope
     v128f dx = VecMulf(VecSub(TD_HeightV(VecAddf(x, 1.0f), z), TD_HeightV(VecSubf(x, 1.0f), z)), 0.5f);
     v128f dz = VecMulf(VecSub(TD_HeightV(x, VecAddf(z, 1.0f)), TD_HeightV(x, VecSubf(z, 1.0f))), 0.5f);
     TDRock rock = RockColumnV(x, z, height, dx, dz, &biome);
-    return VecAdd(sdf, VecSelect(VecZero(), RockShapeV(y, &rock), eroded));
+    return VecMax(VecAdd(sdf, VecSelect(VecZero(), RockShapeV(y, &rock), eroded)), cave);
 }
 
 //------------------------------------------------------------------------
@@ -512,12 +611,32 @@ f32 TD_At(f32 x, f32 y, f32 z)
     return Minf32(density, y - TERRAIN_BEDROCK_SURFACE_Y);
 }
 
+bool TD_CaveFloor(f32 x, f32 z, float3* outFloor)
+{
+    if (td_Params.caveRadius <= 0.0f) return false;
+    v128f wx = VecSet1(x), wz = VecSet1(z);
+    TDCave column = CaveColumnV(wx, wz);
+    if (VecGetX(column.radius) < 2.0f) return false; // too narrow at its best
+    v128f height = TD_HeightV(wx, wz);
+    for (f32 y = VecGetX(height) - 8.0f; y > TERRAIN_BEDROCK_SURFACE_Y; y -= 1.0f)
+    {
+        if (VecGetX(CaveV(wx, VecSet1(y), wz, height, &column)) < 1.8f) continue;
+        f32 floor;
+        if (TD_At(x, y, z) <= 0.0f || !TD_GroundHeight(x, z, y, 20.0f, &floor)) continue;
+        if (TD_At(x, floor + 1.0f, z) <= 0.0f || TD_At(x, floor + 2.6f, z) <= 0.0f) continue;
+        *outFloor = (float3){ x, floor, z };
+        return true;
+    }
+    return false;
+}
+
 // TD_At of the four lattice corners around a column in one SIMD pass, lanes x0z0, x1z0, x0z1, x1z1. everything that
 // does not change with y is made once
 typedef struct TDColumn_
 {
     v128f x, z, height, land;
     TDRock rock;
+    TDCave cave;
     s32 ix, iz;
 } TDColumn;
 
@@ -536,6 +655,7 @@ static TDColumn ColumnBegin(f32 x, f32 z)
     v128f dx = VecMulf(VecSub(TD_HeightV(VecAddf(c.x, 1.0f), c.z), TD_HeightV(VecSubf(c.x, 1.0f), c.z)), 0.5f);
     v128f dz = VecMulf(VecSub(TD_HeightV(c.x, VecAddf(c.z, 1.0f)), TD_HeightV(c.x, VecSubf(c.z, 1.0f))), 0.5f);
     c.rock = RockColumnV(c.x, c.z, c.height, dx, dz, &biome);
+    c.cave = CaveColumnV(c.x, c.z);
     return c;
 }
 
@@ -548,6 +668,7 @@ static f32 ColumnAt(const TDColumn* c, s32 y, f32 fx, f32 fz, f32* clamped)
 
     v128f eroded = VecCmpLt(VecFabs(VecSub(wy, c->height)), VecSet1(TD_ROCK_REACH + TERRAIN_SDF_CLAMP));
     sdf = VecAdd(sdf, VecSelect(VecZero(), RockShapeV(wy, &c->rock), eroded));
+    sdf = VecMax(sdf, CaveV(c->x, wy, c->z, c->height, &c->cave));
     ALIGNSIMD f32 v[4];
     VecStore(v, sdf);
 
@@ -717,6 +838,8 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
     f32 amount[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
     f32 line[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
     f32 gully[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
+    f32 caveRadius[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
+    f32 caveCover[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
     for (s32 z = 0; z < T_SAMPLES_AXIS; z++)
     for (s32 x = 0; x < T_SAMPLES_AXIS; x += 4)
     {
@@ -731,11 +854,14 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
             d[k] = desert[i];
             m[k] = mountain[i];
         }
-        TDBiome biome = { VecLoad(d), VecLoad(m), VecZero() };
+        TDBiome biome = { VecLoad(d), VecLoad(m) };
         v128f wx = VecAdd(VecSet1(ox + (f32)(x - 1) * voxel), VecMulf(Vec0123(), voxel));
         v128f wz = VecSet1(oz + (f32)(z - 1) * voxel);
         TDRock rock = RockColumnV(wx, wz, VecLoad(h), VecLoad(dx), VecLoad(dz), &biome);
-        ALIGNSIMD f32 a[4], l[4], g[4];
+        TDCave cave = CaveColumnV(wx, wz);
+        ALIGNSIMD f32 a[4], l[4], g[4], r[4], c[4];
+        VecStore(r, cave.radius);
+        VecStore(c, cave.cover);
         VecStore(a, rock.amount);
         VecStore(l, rock.line);
         VecStore(g, rock.gully);
@@ -746,6 +872,8 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
             amount[column] = a[k];
             line[column] = l[k];
             gully[column] = g[k];
+            caveRadius[column] = r[k];
+            caveCover[column] = c[k];
         }
     }
 
@@ -757,7 +885,8 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
         v128f wx = VecAdd(VecSet1(ox + (f32)(x - 1) * voxel), VecMulf(Vec0123(), voxel));
         v128f wy = VecSet1(oy + (f32)(y - 1) * voxel);
         v128f wz = VecSet1(oz + (f32)(z - 1) * voxel);
-        ALIGNSIMD f32 h[4] = {0}, a[4] = {0}, l[4] = {0}, g[4] = {0};
+        ALIGNSIMD f32 h[4] = {0}, a[4] = {0}, l[4] = {0}, g[4] = {0}, c[4] = {0};
+        ALIGNSIMD f32 r[4] = { -TERRAIN_SDF_CLAMP, -TERRAIN_SDF_CLAMP, -TERRAIN_SDF_CLAMP, -TERRAIN_SDF_CLAMP };
         u32 n = Minu32(4u, (u32)(T_SAMPLES_AXIS - x));
         for (u32 i = 0; i < n; i++)
         {
@@ -765,6 +894,8 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
             a[i] = amount[z * T_SAMPLES_AXIS + x + i];
             l[i] = line[z * T_SAMPLES_AXIS + x + i];
             g[i] = gully[z * T_SAMPLES_AXIS + x + i];
+            r[i] = caveRadius[z * T_SAMPLES_AXIS + x + i];
+            c[i] = caveCover[z * T_SAMPLES_AXIS + x + i];
         }
         v128f sdf = VecSub(wy, VecLoad(h));
         // the carve term only matters near the surface, skip the 3D noise when the
@@ -776,6 +907,11 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
             TDRock rock = { VecLoad(a), VecLoad(l), VecLoad(g) };
             carve = VecAdd(carve, RockShapeV(wy, &rock));
             sdf = VecAdd(sdf, VecSelect(VecZero(), carve, carveMask));
+        }
+        if (VecMovemask(VecCmpLt(sdf, VecSet1(TERRAIN_SDF_CLAMP)))) // not only air
+        {
+            TDCave cave = { VecLoad(r), VecLoad(c) };
+            sdf = VecMax(sdf, CaveV(wx, wy, wz, VecLoad(h), &cave));
         }
         f32 s[4];
         VecStore(s, sdf);

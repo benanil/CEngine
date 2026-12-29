@@ -30,13 +30,16 @@ typedef struct TerrainGenParams_
     f32  baseHeight;
     f32  landFreq;
     f32  carveAmplitude;
-    f32  carveFreq;  // 3d term, gives overhangs and caves
+    f32  carveFreq;  // 3d term, gives overhangs
     bool island;         // fade terrain to a flat sea-level plane outside the island radius
     f32  islandRadius;
     f32  islandFalloff;
     bool fixedArea;      // freeze the chunk rings where they were created, no streaming
     f32  offsetX, offsetZ;
+    f32  caveRadius;     // meters, half the width of the cave tunnels. 0: no caves, as in worlds from before them
 } TerrainGenParams;
+
+#define TERRAIN_CAVE_RADIUS 4.0f // of a new game's caves
 
 typedef struct TerrainStats_
 {
@@ -206,7 +209,7 @@ const TerrainGenParams* Terrain_GetGenParams(void);
 f32 Terrain_FieldHeight(f32 x, f32 z);
 
 // how much of each biome is at world x, z, the four add up to 1. a pure function of the seed and thread safe.
-// the temperate green land is green (oaks grow) + ash (ash trees grow), the start is either of them
+// the temperate green land is green (oak groves) + ash (ash groves)
 typedef struct TerrainBiome_ { f32 green, desert, mountain, ash; } TerrainBiome;
 TerrainBiome Terrain_BiomeAt(f32 x, f32 z);
 
@@ -225,6 +228,10 @@ void Terrain_SculptSphere(float3 center, f32 radius, f32 strength, f32 softness)
 // foliage and grass follow the ground
 void Terrain_Dig(float3 center, f32 radius, f32 depth, f32 softness);
 void Terrain_UpdateDigs(void); // tUpdate calls it
+// opens the ground in a ball at once, however deep it is. the bedrock stays
+void Terrain_Blast(float3 center, f32 radius);
+// a place to stand in the nearest cave at most distance meters away sideways, feet on its floor. false: there is none
+bool Terrain_FindCave(float3 from, f32 distance, float3* outFloor);
 // levels the ground inside radius toward the world height, strength 0..1 of the gap per call
 void Terrain_Flatten(float3 center, f32 radius, f32 height, f32 strength, f32 softness);
 // paint accumulates pressure into the voxels' two-slot blend weight, strength is

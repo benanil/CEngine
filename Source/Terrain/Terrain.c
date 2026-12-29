@@ -350,6 +350,27 @@ void Terrain_SculptSphere(float3 center, f32 radius, f32 strength, f32 softness)
     tInvalidateRegion(mn, mx);
 }
 
+void Terrain_Blast(float3 center, f32 radius) {
+    // twice the clamp of the field turns the most solid ground into the emptiest air
+    Terrain_SculptSphere(center, radius, -2.0f * TERRAIN_SDF_CLAMP, 0.25f);
+}
+
+bool Terrain_FindCave(float3 from, f32 distance, float3* outFloor)
+{
+    if (!tGetEnabled()) return false;
+    const f32 step = 4.0f; // narrower than a tunnel
+    for (f32 radius = 0.0f; radius <= distance; radius += step)
+    {
+        u32 count = Maxu32((u32)(MATH_TwoPI * radius / step), 1u);
+        for (u32 i = 0; i < count; i++)
+        {
+            f32 angle = MATH_TwoPI * (f32)i / (f32)count;
+            if (TD_CaveFloor(from.x + Cos(angle) * radius, from.z + Sin(angle) * radius, outFloor)) return true;
+        }
+    }
+    return false;
+}
+
 static void ApplyDigStep(PendingDig* dig)
 {
     dig->left--;
@@ -529,6 +550,7 @@ bool Terrain_SaveWorld(const char* path) {
     CTexPushKey(&w, "land_freq");      CTexPushF32(&w, params->landFreq);
     CTexPushKey(&w, "cave_amplitude"); CTexPushF32(&w, params->carveAmplitude);
     CTexPushKey(&w, "cave_frequency"); CTexPushF32(&w, params->carveFreq);
+    CTexPushKey(&w, "cave_radius");    CTexPushF32(&w, params->caveRadius);
     CTexPushKey(&w, "island_radius");  CTexPushF32(&w, params->islandRadius);
     CTexPushKey(&w, "island_falloff"); CTexPushF32(&w, params->islandFalloff);
     for (u32 i = 0; i < T_LAYER_COUNT; i++)
@@ -575,6 +597,7 @@ void Terrain_LoadWorld(const char* path) {
         else if (CTexKeyIs(&r, "land_freq"))      params.landFreq       = CTexReadF32(&r);
         else if (CTexKeyIs(&r, "cave_amplitude")) params.carveAmplitude = CTexReadF32(&r);
         else if (CTexKeyIs(&r, "cave_frequency")) params.carveFreq      = CTexReadF32(&r);
+        else if (CTexKeyIs(&r, "cave_radius"))    params.caveRadius     = CTexReadF32(&r);
         else if (CTexKeyIs(&r, "island_radius"))  params.islandRadius   = CTexReadF32(&r);
         else if (CTexKeyIs(&r, "island_falloff")) params.islandFalloff  = CTexReadF32(&r);
         else if (CTexKeyIs(&r, "layer_albedo") || CTexKeyIs(&r, "layer_normal") || CTexKeyIs(&r, "layer_arm") ||

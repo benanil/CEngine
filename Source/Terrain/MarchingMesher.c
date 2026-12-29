@@ -128,6 +128,13 @@ static bool tMarchingVertexForEdge(tMarchingMesher* mesher, tMeshData* meshData,
         return true;
     }
 
+    // always from the lower corner to the upper one: the chunks and cells that share this edge walk it in different
+    // directions, and the rounding of the two put the vertex on neighboring steps now and then, a crack between chunks
+    if (p1i.x < p0i.x || p1i.y < p0i.y || p1i.z < p0i.z)
+    {
+        int3 corner = p0i; p0i = p1i; p1i = corner;
+        f32 density = density0; density0 = density1; density1 = density;
+    }
     float3 p0 = ToFloat3(p0i);
     float3 p1 = ToFloat3(p1i);
 

@@ -55,7 +55,7 @@
 // where a type grows, bits. zeroed types are green: everywhere but the desert
 enum FoliageBiome_
 {
-    FoliageBiome_Oak      = 1, // temperate cells growing oak
+    FoliageBiome_Oak      = 1, // groves of the green land growing oak
     FoliageBiome_Ash      = 2,
     FoliageBiome_Mountain = 4,
     FoliageBiome_Desert   = 8,
@@ -184,8 +184,10 @@ Scene* GetFoliageScene() {
 TerrainBiome Terrain_BiomeAt(f32 x, f32 z)
 {
     TDBiome biome = TD_BiomeV(VecSet1(x), VecSet1(z));
-    f32 desert = VecGetX(biome.desert), mountain = VecGetX(biome.mountain), ash = VecGetX(biome.ash);
-    return (TerrainBiome){ Maxf32(1.0f - desert - mountain - ash, 0.0f), desert, mountain, ash };
+    f32 desert = VecGetX(biome.desert), mountain = VecGetX(biome.mountain);
+    f32 temperate = Maxf32(1.0f - desert - mountain, 0.0f);
+    f32 ash = temperate * VecGetX(TD_AshV(VecSet1(x), VecSet1(z)));
+    return (TerrainBiome){ temperate - ash, desert, mountain, ash };
 }
 
 static void VisitFile(const char* path, void* data)
@@ -506,7 +508,7 @@ static void PrepareTrees()
         FoliageType* type = &gFoliage.types[index];
         bool bush = treeSpecies[tree / T_TREE_VARIANTS] == TreePreset_Bush;
         MemSet(type, 0, sizeof(*type));
-        // oak and ash keep to their own temperate cells, spruce is the only mountain tree
+        // oak and ash keep to their own groves, spruce is the only mountain tree
         static const u8 speciesBiome[T_TREE_SPECIES] = { FoliageBiome_Oak, FoliageBiome_Ash, FoliageBiome_Mountain, FoliageBiome_Green };
         type->biome       = speciesBiome[tree / T_TREE_VARIANTS];
         type->debrisSet   = DEBRIS_INVALID_SET;
@@ -1469,6 +1471,8 @@ static void RunFoliageJob(void* userData)
     job->count = 0u;
     FoliageGrid grid;
     const TDBiome corners = ColumnBiome(job->chunkMin.x, job->chunkMin.z);
+    f32 minX = (f32)job->chunkMin.x, minZ = (f32)job->chunkMin.z, maxX = minX + (f32)T_CHUNK_CELLS, maxZ = minZ + (f32)T_CHUNK_CELLS;
+    const v128f cornerAsh = TD_AshV(VecSetR(minX, maxX, minX, maxX), VecSetR(minZ, minZ, maxZ, maxZ));
 
     for (u8 g = 0; g < T_MAX_FOLIAGE_GROUPS; g++)
     {
@@ -1496,7 +1500,7 @@ static void RunFoliageJob(void* userData)
                 // each biome keeps its own types. in a blend band the chance crosses over
                 if (type->biome != FoliageBiome_Any)
                 {
-                    f32 ash = VecDotf(corners.ash, bilinear);
+                    f32 ash = VecDotf(cornerAsh, bilinear) * Maxf32(1.0f - desert - mountain, 0.0f);
                     f32 chance = NextFloat01(WangHash(grid.seed ^ (noiseIdx * 2654435761u)));
                     u32 region = FoliageBiome_Oak;
                     if (chance < desert) region = FoliageBiome_Desert;
@@ -1520,6 +1524,7 @@ static void RunFoliageJob(void* userData)
                 if (!tFoliageFindSurfaceY(job->density, localX, localZ, &localY, &normal)) continue;
                 float3 worldPos = F3Add(ToFloat3(job->chunkMin), (float3){ localX, localY, localZ });
                 if (!type->placableOnRock && tTerrainIsRock(worldPos, normal, desert, mountain)) continue;
+                if (!type->placableOnRock && TD_Underground(worldPos.x, worldPos.y, worldPos.z) > 0.0f) continue; // caves have rocks only
                 
                 float3 localPos = F3Sub((float3){ localX, localY, localZ }, F3MulF(normal, T_FOLIAGE_GROUND_SNAP_OFFSET));
                 tFoliagePlacement* placement = &job->placements[job->count++];

@@ -22,6 +22,7 @@ static void CalculateProceduralMaterial(Vec3W worldPos, Vec3W normal, v128f weig
     v128f rockBlend = VecMax(steepRock, highBlend);
     v128f grassHeight = VecClamp01(VecMulf(VecSubf(VecSub(worldPos.y, seaLevel), T_GRASS_START), 1.0f / T_GRASS_FADE));
     v128f grassAmount = VecMul(Vec1Minus(rockBlend), grassHeight);
+    grassAmount = VecMul(grassAmount, Vec1Minus(TD_UndergroundV(worldPos.x, worldPos.y, worldPos.z))); // dirt in caves
     
     M44TransposeV(
         VecMul(grassAmount, Vec1Minus(rockBlend)),

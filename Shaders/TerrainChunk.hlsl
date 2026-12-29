@@ -137,8 +137,12 @@ float3 DecodeTerrainPosition(uint packedPosition, uint drawID)
 {
     uint2 chunkLocation = ChunkLocations[drawID];
     int3 chunkCoord = int3(DecodeS16(chunkLocation.x), int(chunkLocation.x) >> 16, DecodeS16(chunkLocation.y));
-    float3 local = UnpackVec3XY11Z10Unorm(packedPosition) * (f32)T_CHUNK_CELLS;
-    return float3(chunkCoord) * (f32)T_CHUNK_CELLS + local;
+    // 32 bit and the last code is exactly the chunk size: half floats put it 8 mm past the neighbor's first vertex,
+    // which opened cracks between the chunks
+    const uint3 last = uint3(0x7FFu, 0x7FFu, 0x3FFu);
+    uint3 code = uint3(packedPosition, packedPosition >> 11, packedPosition >> 22) & last;
+    float3 local = select(code == last, T_CHUNK_CELLS, float3(code) * (T_CHUNK_CELLS / float3(last)));
+    return float3(chunkCoord * (int)T_CHUNK_CELLS) + local;
 }
 
 #include "DrawInstance.hlsl"

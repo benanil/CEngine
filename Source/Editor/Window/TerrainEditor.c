@@ -39,6 +39,7 @@ typedef struct TerrainEditorState_
     f32 hillFrequency;
     f32 caveAmplitude;
     f32 caveFrequency;
+    f32 caveRadius;
     f32 islandRadius;
     f32 islandFalloff;
     f32 brushRadius;
@@ -100,6 +101,7 @@ static TerrainGenParams TerrainEditorBuildParams(void)
     params.landFreq  = Clampf32(terrainUI.lowlandScale, 0.01f, 4.0f);
     params.carveAmplitude = Clampf32(terrainUI.caveAmplitude, 0.0f, 32.0f);
     params.carveFreq = Clampf32(terrainUI.caveFrequency, 0.0001f, 0.2f);
+    params.caveRadius = Clampf32(terrainUI.caveRadius, 0.0f, 12.0f);
     params.island         = terrainUI.island;
     params.islandRadius   = terrainUI.islandRadius;
     params.islandFalloff  = terrainUI.islandFalloff;
@@ -114,6 +116,7 @@ static void TerrainEditorApplyParams(const TerrainGenParams* params)
     terrainUI.lowlandScale  = params->landFreq;
     terrainUI.caveAmplitude  = params->carveAmplitude;
     terrainUI.caveFrequency  = params->carveFreq;
+    terrainUI.caveRadius     = params->caveRadius;
     terrainUI.island         = params->island;
     terrainUI.islandRadius   = params->islandRadius;
     terrainUI.islandFalloff  = params->islandFalloff;
@@ -292,6 +295,7 @@ static void TerrainNoiseUI(void)
     edited |= UIEditFloat("land scale", &terrainUI.lowlandScale, 0.015f, 10.0f, 0.1f, 2);
     edited |= UIEditFloat("Carve amplitude", &terrainUI.caveAmplitude, 0.0f, 32.0f, 0.5f, 2);
     edited |= UIEditFloat("Carve frequency", &terrainUI.caveFrequency, 0.0001f, 0.2f, 0.001f, 5);
+    edited |= UIEditFloat("Cave radius, 0 is no caves", &terrainUI.caveRadius, 0.0f, 12.0f, 0.25f, 2);
     if (edited)
     {
         AX_LOG("terrain edited");
