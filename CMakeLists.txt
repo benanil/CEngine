@@ -197,9 +197,12 @@ endforeach()
 if(MSVC)
     foreach(src ${BASIS_ENCODER_SOURCES})
         set_source_files_properties(${src} PROPERTIES
-            COMPILE_OPTIONS "/wd4244;/wd4267;/wd4018;/wd4005"
+            COMPILE_OPTIONS "/wd4244;/wd4267;/wd4018;/wd4005;$<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:CXX>>:/O2>"
         )
     endforeach()
+    # the encoder (C++) is optimized in Debug too, unoptimized it takes minutes to bake textures.
+    # /O2 can't be combined with /RTC1, the engine is C and keeps it
+    string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
 endif()
 
 set_source_files_properties(
