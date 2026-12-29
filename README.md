@@ -27,6 +27,9 @@
 - HBAO, MLAA, MSAA, tonemapping, god rays, procedural sky, volumetric fog, Screen Space Shadows, Depth Of Field.
 - Precompiled shader outputs for SPIR-V and Metal (`spv/`, `msl/`).
 
+## License
+The terrain system and procedural world generation are free for non-commercial use. **Selling a product that uses them needs a paid license**: contact the author first. See [LICENSE.md](LICENSE.md).
+
 ## Project Layout
 - `Source/Rendering/`: renderer, pipelines, compute passes, shadows, draw submission.
 - `Source/AssetManagement/`: glTF/FBX import, mesh baking, texture processing, asset caching.
