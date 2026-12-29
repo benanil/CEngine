@@ -817,6 +817,32 @@ static void T_DuplicateEntity(void)
     FreeBundle(tree);
 }
 
+static void T_AddEntity(void)
+{
+    SceneBundle* tree = MakeTree();
+    RenderSet s;
+    InitTestSet(&s, false, TREE_ENTITIES + 1u, 8, 2);
+    u32 b = RenderSet_AddSceneBundle(&s, tree, 0);
+    AddSceneAt(&s, b, 1.0f, false);
+    Entity e = MakeRoot(2.0f);
+    u32 id = RenderSet_AllocateSparseID(&s);
+    EntitySetSparseID(&e, id);
+    s.sparseBundle[id] = (u16)b;
+    SparseData* added = RenderSet_AddEntity(&s, s.bundlePrimRange[b].start + 1u, &e);
+    CHECK(added == &s.sparseData[id]);
+    CHECK_EQ(EntityGetPrimitiveID(&s.entities[added->id]), s.bundlePrimRange[b].start + 1u);
+    CHECK_EQ(CountAtX(&s, 2.0f), 1);
+    CHECK_INV(s);
+    // full: the sparse id goes back
+    RenderSet_RemoveEntityStaged(&s, id); // the hole still counts as an entity
+    id = RenderSet_AllocateSparseID(&s);
+    EntitySetSparseID(&e, id);
+    CHECK(RenderSet_AddEntity(&s, 1, &e) == NULL);
+    CHECK(!BitsetGet(s.sparseSlots, (s32)id));
+    RenderSet_Destroy(&s);
+    FreeBundle(tree);
+}
+
 static void T_SkinnedHasNoStaticBodies(void)
 {
     SceneBundle* flat = MakeFlat(2, true);
@@ -1109,6 +1135,7 @@ int main(void)
         TEST(T_ClearEntities),
         TEST(T_ClearReservesGroupZero),
         TEST(T_LimitsAreExact),
+        TEST(T_AddEntity),
         TEST(T_DuplicateEntity),
         TEST(T_SkinnedHasNoStaticBodies),
         TEST(T_InvalidBundleArguments),

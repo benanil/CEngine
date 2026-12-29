@@ -164,6 +164,10 @@ SparseData* RenderSet_AddScene(RenderSet* set, u32 bundleIdx, v128f position, v1
 
 SparseData* RenderSet_AddSceneArray(RenderSet* set, u32 bundleIdx, const Entity* transforms, u32 numScenes, bool wantSkinned);
 
+// adds one entity to a primitive group, Source/Game builds its parts with it. data carries a sparse id from
+// RenderSet_AllocateSparseID, the caller sets sparseBundle. out: NULL when the set is full, the sparse id is freed then
+SparseData* RenderSet_AddEntity(RenderSet* set, u32 groupIdx, const Entity* data);
+
 // copies one entity of the set into the same primitive group, without its parent and children.
 // out: NULL when the set is full
 SparseData* RenderSet_DuplicateEntity(RenderSet* set, const Entity* source, v128f position);

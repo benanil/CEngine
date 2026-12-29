@@ -522,36 +522,44 @@ SparseData* RenderSet_AddSceneArray(RenderSet* set, u32 bundleIdx, const Entity*
     return set->sparseData + sparseStart;
 }
 
-SparseData* RenderSet_DuplicateEntity(RenderSet* set, const Entity* source, v128f position)
+SparseData* RenderSet_AddEntity(RenderSet* set, u32 groupIdx, const Entity* data)
 {
-    const u32 groupIdx = EntityGetPrimitiveID(source);
-    const u32 bundleIdx = EntityGetBundleId(set, source);
-    PrimitiveGroup* group = &set->primitiveGroups[groupIdx];
-    if (set->numEntities >= set->maxEntities || group->numEntities >= UINT16_MAX) {
-        AX_WARN("cannot duplicate entity, set: %d/%d group: %d", set->numEntities, set->maxEntities, group->numEntities);
+    const Entity entity = *data; // making space can move data when it is in the set
+    const u32 sparseIdx = EntityGetSparseID(&entity);
+    if (sparseIdx >= set->maxEntities) {
+        AX_WARN("cannot add entity, invalid sparse id: %d", sparseIdx);
+        return NULL;
+    }
+    if (groupIdx >= set->numGroups || set->numEntities >= set->maxEntities || set->primitiveGroups[groupIdx].numEntities >= UINT16_MAX) {
+        AX_WARN("cannot add entity to group %d, entities: %d/%d", groupIdx, set->numEntities, set->maxEntities);
+        RenderSet_FreeSparseID(set, sparseIdx);
         return NULL;
     }
 
+    for (u32 g = set->numGroups - 1u; g > groupIdx; g--)
+        ShiftGroupUp(set, g, 1u);
+
+    PrimitiveGroup* group = &set->primitiveGroups[groupIdx];
+    u32 dense = group->entityOffset + group->numEntities++;
+    set->numEntities++;
+    set->layoutDirty = 1;
+    set->entities[dense] = entity;
+    EntitySetPrimitiveID(&set->entities[dense], groupIdx);
+    set->sparseData[sparseIdx].id = dense;
+    CreateEntityBodies(set, sparseIdx, 1u);
+    return &set->sparseData[sparseIdx];
+}
+
+SparseData* RenderSet_DuplicateEntity(RenderSet* set, const Entity* source, v128f position)
+{
     u32 sparseIdx = RenderSet_AllocateSparseID(set);
     if (sparseIdx == INVALID_ENTITY) return NULL;
 
-    Entity copy = *source; // making space can move the source
+    Entity copy = *source;
     EntitySetPositionV(&copy, position);
     EntitySetSparseID(&copy, sparseIdx);
-
-    u32 countsBytes = set->numGroups * sizeof(u32);
-    u32* primitiveCounts = ArenaAllocGlobal(countsBytes);
-    MemSet(primitiveCounts, 0, countsBytes);
-    primitiveCounts[groupIdx] = 1u;
-    BatchLeaveSpacePrimitives(set, groupIdx, set->numGroups, primitiveCounts, 1u);
-    ArenaPopGlobal(countsBytes);
-
-    u32 dense = group->entityOffset + group->numEntities++;
-    set->entities[dense] = copy;
-    set->sparseData[sparseIdx].id = dense;
-    set->sparseBundle[sparseIdx] = (u16)bundleIdx;
-    CreateEntityBodies(set, sparseIdx, 1u);
-    return &set->sparseData[sparseIdx];
+    set->sparseBundle[sparseIdx] = (u16)EntityGetBundleId(set, source);
+    return RenderSet_AddEntity(set, EntityGetPrimitiveID(source), &copy);
 }
 
 static void ResetHoles(RenderSet* set)
