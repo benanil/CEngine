@@ -24,8 +24,8 @@
 - GPU compute draw call recording with HI-Z oclussion culling + frustum culling + lod selection
 - Directional cascaded + point and spot light shadows.
 - Animation compute shader
-- HBAO, MLAA, MSAA, tonemapping, god rays, procedural sky, height fog, Screen Space Shadows.
-- Shaders ship as one pack file per format (`Shaders/shaders.spv.pack`), loaded at startup.
+- HBAO, MLAA, MSAA, tonemapping, god rays, procedural sky, volumetric fog, Screen Space Shadows, Depth Of Field.
+- Precompiled shader outputs for SPIR-V and Metal (`spv/`, `msl/`).
 
 ## Project Layout
 - `Source/Rendering/`: renderer, pipelines, compute passes, shadows, draw submission.
@@ -83,17 +83,13 @@ Install a C/C++ toolchain and CMake 3.16+.
 Recomended way is using blender:
 we need one mesh with skin and mesh, the other animations don't have to have skin. first import skinned mesh to blender, import first animation to blender rename the animation from mixamo.com to whatever click to main skin armature node then open action editor click 3 dots at the left of the "+ new" then click to newly added animation then "Action" "Push Down Action" you have to see that animation below NLA Tracks export the animation Transform.+yUp : uncheck
 
-## Gameplay
-`Source/Gameplay` is a small template module, see its [README](Source/Gameplay/README.md). To build your own
-gameplay, clone your repository to `Source/Game` (git ignored), CMake picks it up.
-
 ## How to Compile
 python 3.9 and above
 ```bash
 python Build/Compile.py
 ```
 
-The engine loads its shaders from a pack file. If you build without the python script, create the pack like below
+If you compile without python script you might get missing shader compile errors to fix that compile shaders like below
 ```bash
 python Shaders/CompileShaders.py
 ```
