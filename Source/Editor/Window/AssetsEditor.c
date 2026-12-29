@@ -14,6 +14,9 @@
 
 
 #define ASSET_ROOT          "Assets"
+#define ASSET_GAME_ROOT     "Source/Game" // the gameplay repository when one is cloned there, listed beside the assets
+#define ASSET_PARENT_ROOT   (-1)          // entry parents and AssetFindEntry: directly under a root folder
+#define ASSET_PARENT_GAME   (-3)
 #define ASSET_BOX_WIDTH     92.0f
 #define ASSET_BOX_HEIGHT    116.0f
 #define ASSET_BOX_GAP       10.0f
@@ -26,7 +29,7 @@ typedef struct AssetEntry_
 {
     u16  pathLen;
     u16  nameOffset; // file name start inside path
-    s16  parent;     // entry index, -1 when directly under the assets root
+    s16  parent;     // entry index, ASSET_PARENT_ROOT or ASSET_PARENT_GAME under a root
     u8   isDir;
     char path[ASSET_MAX_PATH];
 } AssetEntry;
@@ -84,21 +87,35 @@ static void AssetCollectFn(const char* path, void* data)
     MemCopy(e->path, path, len + 1u);
     e->pathLen = (u16)len;
     e->isDir = IsFolder(path) ? 1u : 0u;
-    e->parent = -1;
+    e->parent = ASSET_PARENT_ROOT;
     e->nameOffset = 0u;
     for (u32 i = 0u; i < len; i++)
         if (path[i] == '/' || path[i] == '\\') e->nameOffset = (u16)(i + 1u);
+}
+
+// out: true when path is root or inside it
+static bool AssetUnder(const char* path, const char* root)
+{
+    size_t length = SDL_strlen(root);
+    return SDL_strncasecmp(path, root, length) == 0 && (path[length] == '\0' || path[length] == '/' || path[length] == '\\');
+}
+
+static bool AssetIsRoot(const char* path)
+{
+    return SDL_strcmp(path, ASSET_ROOT) == 0 || SDL_strcmp(path, ASSET_GAME_ROOT) == 0;
 }
 
 static void AssetRefresh(void)
 {
     assetNumEntries = 0u;
     VisitFolder(ASSET_ROOT, AssetCollectFn, NULL, true);
+    if (IsFolder(ASSET_GAME_ROOT)) VisitFolder(ASSET_GAME_ROOT, AssetCollectFn, NULL, true); // hidden files (.git) are skipped
 
     for (u32 i = 0u; i < assetNumEntries; i++)
     {
         AssetEntry* e = &assetEntries[i];
         u32 dirLen = e->nameOffset > 0u ? e->nameOffset - 1u : 0u;
+        if (AssetUnder(e->path, ASSET_GAME_ROOT)) e->parent = ASSET_PARENT_GAME; // until a folder entry matches
         for (u32 j = 0u; j < assetNumEntries; j++)
         {
             const AssetEntry* dir = &assetEntries[j];
@@ -127,10 +144,11 @@ static void AssetSetCurrentFolder(AssetBrowser* browser, const char* path)
     browser->numSelected = 0u;
 }
 
-// out: entry index, -1 for the assets root, -2 when the path no longer exists
+// out: entry index, ASSET_PARENT_ROOT or ASSET_PARENT_GAME for a root, -2 when the path no longer exists
 static s32 AssetFindEntry(const char* path)
 {
-    if (StringEqual(path, ASSET_ROOT, sizeof(ASSET_ROOT))) return -1;
+    if (SDL_strcmp(path, ASSET_ROOT) == 0) return ASSET_PARENT_ROOT;
+    if (SDL_strcmp(path, ASSET_GAME_ROOT) == 0 && IsFolder(ASSET_GAME_ROOT)) return ASSET_PARENT_GAME;
     for (u32 i = 0u; i < assetNumEntries; i++)
         if (StringEqual(assetEntries[i].path, path, StringLength(path) + 1)) return (s32)i;
     return -2;
@@ -179,7 +197,7 @@ static void AssetPaste(AssetBrowser* browser)
 
 static bool AssetInProject(const char* path)
 {
-    return SDL_strncasecmp(path, ASSET_ROOT, sizeof(ASSET_ROOT) - 1u) == 0;
+    return AssetUnder(path, ASSET_ROOT) || AssetUnder(path, ASSET_GAME_ROOT);
 }
 
 // files dropped on a folder: ones from outside the assets are copied in, ones inside move after a confirmation
@@ -363,7 +381,7 @@ static void AssetBuildGridList(AssetBrowser* browser)
     if (current == -2)
     {
         AssetSetCurrentFolder(browser, ASSET_ROOT);
-        current = -1;
+        current = ASSET_PARENT_ROOT;
     }
     if (browser->listView && !searching)
     {
@@ -685,7 +703,7 @@ static void AssetNavBar(AssetBrowser* browser, bool hovered)
             browser->selected[0] = '\0';
         }
         UIPopFloat(UIFloat_TextScale);
-        if ((back || (hovered && GetMouseReleased(MouseButton_Backward))) && StringLength(browser->folder) > (int)sizeof(ASSET_ROOT) - 1)
+        if ((back || (hovered && GetMouseReleased(MouseButton_Backward))) && !AssetIsRoot(browser->folder))
         {
             PathGoBackwards(browser->folder, StringLength(browser->folder), true);
             browser->selected[0] = '\0';
@@ -993,7 +1011,20 @@ bool AssetBrowserDraw(AssetBrowser* browser, bool* open, float2 position, float2
                     browser->treeRootOpen ^= UITreeNode(AssetId(browser, CLAY_STRING("AssetTreeRoot")), CLAY_STRING(ASSET_ROOT), 0u,
                                                         rootFlags, browser->treeRootOpen, &rootClicked);
                     if (rootClicked) AssetSetCurrentFolder(browser, ASSET_ROOT);
-                    if (browser->treeRootOpen) AssetFolderTree(browser, -1, 1u);
+                    if (browser->treeRootOpen) AssetFolderTree(browser, ASSET_PARENT_ROOT, 1u);
+                    if (IsFolder(ASSET_GAME_ROOT))
+                    {
+                        // closed at first, the slot of the folder states holds it
+                        u8* gameOpen = AssetFolderOpenSlot(browser, StringToHash(ASSET_GAME_ROOT, 5381u));
+                        bool gameClicked = false;
+                        u32 gameFlags = SDL_strcmp(browser->folder, ASSET_GAME_ROOT) == 0 ? UITreeNodeFlags_Selected : 0u;
+                        Clay_ElementId gameId = AssetId(browser, CLAY_STRING("AssetTreeGameRoot"));
+                        if (UITreeNode(gameId, CLAY_STRING(ASSET_GAME_ROOT), 0u, gameFlags, *gameOpen != 0u, &gameClicked))
+                            *gameOpen ^= 1u;
+                        if (gameClicked) AssetSetCurrentFolder(browser, ASSET_GAME_ROOT);
+                        if (DragDrop_Accept(gameId, NULL)) AssetDropOnFolder(browser, ASSET_GAME_ROOT);
+                        if (*gameOpen) AssetFolderTree(browser, ASSET_PARENT_GAME, 1u);
+                    }
                 }
             }
             CLAY(AssetId(browser, CLAY_STRING("AssetsSplitDivider")), {
