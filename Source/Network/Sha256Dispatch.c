@@ -29,6 +29,16 @@ void sha256_process_x86(u32 state[8], const u8 data[], u32 length);
 void sha256_process_arm(u32 state[8], const u8 data[], u32 length);
 #endif
 
+// CMake adds no hardware file on apple, the compiler knows which CPU each pass is for. arm64 there needs no flags
+#if defined(__APPLE__) && defined(SHA256_X86)
+    #include <x86intrin.h>
+    #pragma clang attribute push(__attribute__((target("sha,sse4.1"))), apply_to = function)
+    #include "Extern/SHA-Intrinsics/sha256-x86.c"
+    #pragma clang attribute pop
+#elif defined(__APPLE__) && defined(SHA256_ARM)
+    #include "Extern/SHA-Intrinsics/sha256-arm.c"
+#endif
+
 static bool DetectSha(void)
 {
 #if defined(SHA256_X86)
