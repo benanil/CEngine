@@ -41,6 +41,8 @@ typedef struct Camera_
     float2 mouseDiff;
     float distance; // for TPS camera
     float maxDistance; // for TPS camera, something is behind it: not further than this. 0: free
+    float yawCenter, yawRange; // the look stays within yawRange degrees of yawCenter, range 0: free
+    float minPitch;    // degrees, the look goes no further down. 0: the usual limit
     f32 pitch, yaw, sensitivity;
     f32 speed;
     CameraMode mode;
@@ -184,6 +186,12 @@ static inline void CameraHandleYawPitch(Camera* camera)
         camera->yaw   = FModf(camera->yaw + 180.0f, 360.0f) - 180.0f;
         camera->pitch = MCLAMP(camera->pitch, -85.0f, 85.0f);
     }
+    if (camera->yawRange > 0.0f)
+    {
+        float off = FModf(camera->yaw - camera->yawCenter + 540.0f, 360.0f) - 180.0f;
+        camera->yaw = FModf(camera->yawCenter + MCLAMP(off, -camera->yawRange, camera->yawRange) + 540.0f, 360.0f) - 180.0f;
+    }
+    if (camera->minPitch < 0.0f) camera->pitch = MMAX(camera->pitch, camera->minPitch);
 }
 
 static inline void CameraUpdateFly(Camera* camera, f32 dt, float2 mousePos)
