@@ -14,7 +14,6 @@
 #include "Include/Algorithm.h"
 #include "Include/Random.h"
 #include "Include/GLTFParser.h"
-#include "Include/BVH.h"
 #include "Include/ImageBake.h"
 #include "Include/SceneBundleAuthoring.h"
 #include "Include/DataStructures/HashMap.h"
@@ -30,9 +29,6 @@ typedef struct BundleCacheEntry_
     // NULL when the geometry doesn't live in the mega buffers (fbx path)
     void*        vertexHeapPtr;
     void*        indexHeapPtr;
-    // blas arrays of every primitive, built after load (BVH.c). gpu shareable layout,
-    // primitives point into them through APrimitive.bvhNodeIndex
-    BundleBVH    bvh;
 } BundleCacheEntry;
 
 // Persists a freshly baked bundle's .abm mesh cache to disk on a worker thread. data is the cache
@@ -202,46 +198,6 @@ static void BundleCacheQueueSave(const char* path, u64 key)
     AsyncRun("Save Bundle Cache", SaveBundleCacheTask, SaveBundleCacheDone, task);
 }
 
-static void BVHCallback(void* data, s32 result)
-{
-    (void)data;
-    if (result) AX_LOG("bvh creation success");
-    else AX_LOG("bvh creation skipped/failed");
-}
-
-// Builds the picking BVH off the main thread. data is an SDL_malloc'd copy of the 64 bit cache key
-// (a pointer can't carry it on 32 bit targets): entries move in the map, so we re-find by key under
-// the lock to read the bundle and to publish the result.
-static s32 CreateBVH(void* data)
-{
-    u64 key = *(const u64*)data;
-    SDL_free(data); // BVHCallback ignores its data
-
-    SceneBundle* bundle = BundleCacheFindBundle(key);
-    if (!bundle) return 0;
-    // Build using the stable bundle pointer (the SceneBundle is allocated separately, it never moves).
-    // Results land in a local entry; nodes/tris are SDL_malloc'd and stable once built. A second
-    // build is prevented by the !entry->bvh.nodes check when publishing below (only one task is spawned
-    // per bundle anyway, on the fresh insert).
-    BundleBVH built;
-    MemsetZero(&built, sizeof(built));
-    if (!BVH_BuildBundleCached(bundle, &built, bundle->numSkins > 0))
-        return 0;
-
-    SDL_LockSpinlock(&g_SceneManager.BundleCacheLock);
-    BundleCacheEntry* entry = (BundleCacheEntry*)HMFind(&g_SceneManager.BundleCache, key);
-    if (entry && !entry->bvh.nodes)
-    {
-        entry->bvh = built;
-        SDL_UnlockSpinlock(&g_SceneManager.BundleCacheLock);
-        return 1;
-    }
-    // entry was released while we built (or another build won the race): drop our copy
-    SDL_UnlockSpinlock(&g_SceneManager.BundleCacheLock);
-    BVH_FreeBundle(&built);
-    return 0;
-}
-
 static void AddBundleCacheEntry(SceneBundle* bundle, void* vertexHeapPtr, void* indexHeapPtr, bool baked, u64 key)
 {
     BundleCacheEntry value = { bundle, 1u };
@@ -317,10 +273,6 @@ static bool BundleCacheAcquireBundle(SceneBundleStage* stage)
 
     if (baked)
         BundleCacheQueueSave(stage->path, stage->cacheKey);
-
-    u64* key = (u64*)SDL_malloc(sizeof(u64));
-    *key = stage->cacheKey;
-    AsyncRun("Create BVH", CreateBVH, BVHCallback, key);
     return true;
 }
 
@@ -332,29 +284,14 @@ void BundleCacheReleaseKey(u64 key)
     if (--entry->refCount > 0) { SDL_UnlockSpinlock(&g_SceneManager.BundleCacheLock); return; }
 
     // Snapshot what we need to free, erase the entry, then free outside the lock. Freeing through the
-    // snapshot is safe: bvh arrays and geometry heap blocks are stable heap allocations, not in the map.
+    // snapshot is safe: geometry heap blocks are stable heap allocations, not in the map.
     BundleCacheEntry freed = *entry;
     HMErase(&g_SceneManager.BundleCache, key);
     SDL_UnlockSpinlock(&g_SceneManager.BundleCacheLock);
 
     // geometry returns to the mega buffers. the rest of the bundle cpu data stays
     // allocated, consistent with the engine teardown ownership model
-    BVH_FreeBundle(&freed.bvh);
     Scene_FreeBundleGeometry(freed.bundle, &freed);
-}
-
-bool BundleCache_GetBVH(const Scene* scene, u32 bundleIdx, BundleBVH* out)
-{
-    const SceneBundleRef* ref = Scene_Bundle(scene, bundleIdx);
-    if (!ref) return false;
-
-    // Copy out under the lock, addressed by key: the map relocates entries on grow and on
-    // swap-with-last erase. The copied arrays are stable heap allocations.
-    SDL_LockSpinlock(&g_SceneManager.BundleCacheLock);
-    const BundleCacheEntry* entry = (const BundleCacheEntry*)HMFind(&g_SceneManager.BundleCache, ref->cacheKey);
-    if (entry) *out = entry->bvh;
-    SDL_UnlockSpinlock(&g_SceneManager.BundleCacheLock);
-    return entry != NULL;
 }
 
 /*//////////////////////////////////////////////////////////////////////////*/

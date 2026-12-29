@@ -5,7 +5,7 @@
 #include "Include/JobSystem.h"
 #include "Include/Graphics.h"
 #include "Include/Memory.h"
-#include "Include/BVH.h"
+#include "Include/Raycast.h"
 #include "Include/Algorithm.h"
 #include "Include/FileSystem.h"
 #include "Include/CTex.h"
@@ -301,8 +301,10 @@ void Scene_DestroyPhysics(Scene* scene)
 
 // Resolves the body slot for an entity, or NULL when the entity/slot is out of
 // range. The slot's body may still be null (no body created yet).
+// Slots belong to the surface set, a skinned entity's sparse id would hit an unrelated body.
 static b3BodyId* PhysicsEntitySlot(Scene* scene, const Entity* entity) {
     if (!scene || !entity || EntityGetSparseID(entity) == INVALID_ENTITY) return NULL;
+    if (Scene_EntityIsSkinned(scene, entity)) return NULL;
     return &scene->physics.bodies[EntityGetSparseID(entity)];
 }
 
@@ -579,22 +581,20 @@ bool Entity_IsPhysicsEnabled(Scene* scene, Entity* entity)
 
 void Entity_TogglePhysics(Scene* scene, Entity* entity, bool enabled)
 {
-    u32 sparseId = EntityGetSparseID(entity);
-    if (!scene->physics.bodies || sparseId >= scene->surfaceSet.maxEntities) return;
-    b3BodyId body = scene->physics.bodies[sparseId];
-    bool isEnabled = !B3_IS_NULL(body) && b3Body_IsEnabled(body);
-    if (B3_IS_NULL(body))
+    b3BodyId* slot = PhysicsEntitySlot(scene, entity);
+    if (!slot || !scene->physics.bodies) return;
+
+    EntityFlags entityFlags = EntityGetFlags(entity) & ~EntityFlags_ColliderEnabled;
+    if (enabled) entityFlags |= EntityFlags_ColliderEnabled;
+    EntitySetFlags(entity, entityFlags); // body creation reads the flag
+
+    if (B3_IS_NULL(slot[0]))
     {
-        PhysicsCreateEntityBody(scene, entity, NULL, b3_meshShape);
-        body = scene->physics.bodies[sparseId];
+        if (enabled) PhysicsCreateEntityBody(scene, entity, NULL, b3_meshShape);
+        return;
     }
-    if (B3_IS_NULL(body)) return;
-    if (isEnabled) b3Body_Enable(body); else b3Body_Disable(body);
-    PhysicsEmitBody(PhysicsGeometry_Add, body);
-    EntityFlags entityFlags = EntityGetFlags(entity);
-    entityFlags &= ~EntityFlags_ColliderEnabled;
-    entityFlags |= isEnabled * EntityFlags_ColliderEnabled;
-    EntitySetFlags(entity, entityFlags);
+    if (enabled) b3Body_Enable(slot[0]); else b3Body_Disable(slot[0]);
+    PhysicsEmitBody(PhysicsGeometry_Add, slot[0]);
 }
 
 void Entity_SyncPhysicsBody(Scene* scene, const Entity* entity)
@@ -928,14 +928,6 @@ static void Physics_RemoveGroupMeshes(Scene* scene, u32 firstGroup, u32 groupCou
         meshes[i] = NULL;
 }
 
-void RenderSet_AddEntitiesCallback(RenderSet* set, u32 groupIdx, u32 localStartIdx, u32 count)
-{
-    PrimitiveGroup* group = &set->primitiveGroups[groupIdx];
-    u32 cnt = group->numEntities - localStartIdx;
-    for (u32 i = 0; i < cnt; i++)
-        PhysicsCreateEntityBody(set->hookScene, &set->entities[group->entityOffset + localStartIdx + i], NULL, b3_meshShape);
-}
-
 void RenderSet_RemoveRangeCallback(RenderSet* set, u32 groupIdx, u32 localStartIdx, u32 count)
 {
     PrimitiveGroup* group = &set->primitiveGroups[groupIdx];
@@ -1039,10 +1031,10 @@ void Physics_BuildStaticCollidersAsync(Scene* scene, AsyncCallback callback)
     scene->physics.buildTask = AsyncRun("create colliders task", BuildStaticColliderMeshesTask, NULL, scene);
 }
 
-// box3d picking against the static surface colliders. mirrors the BVHHit contract of the cpu-BVH
-// path so BVH_RaycastScene can keep whichever of (static physics, skinned cpu-BVH) hit is nearer.
+// box3d picking against the static surface colliders. Scene_Raycast keeps whichever of this
+// and the skinned mesh hit is nearer.
 // only writes *hit when the physics hit is closer than the current hit->hit.t. out: 1 when written.
-s32 Physics_PhysicsRaycastPick(v128f origin, v128f dir, float rayLen, BVHHit* hit, u64 mask)
+s32 Physics_PhysicsRaycastPick(v128f origin, v128f dir, float rayLen, SceneHit* hit, u64 mask)
 {
     b3QueryFilter filter = b3DefaultQueryFilter();
     filter.maskBits = mask;
@@ -1054,7 +1046,7 @@ s32 Physics_PhysicsRaycastPick(v128f origin, v128f dir, float rayLen, BVHHit* hi
     f32 t = r.fraction * rayLen; // dir is unit length, so this is world distance
     if (t >= hit->hit.t) return 0;
 
-    // body userData is the entity id, the shape category says which render set; resolve it to (group, local entity)
+    // body userData is the entity id, the shape category says which scene it is in
     void* userData = b3Body_GetUserData(b3Shape_GetBody(r.shapeId));
     u64 category = PhysicsShapeCategory(r.shapeId);
     if ((category & PhysBit_Debris) != 0u) return 0;
@@ -1063,11 +1055,8 @@ s32 Physics_PhysicsRaycastPick(v128f origin, v128f dir, float rayLen, BVHHit* hi
         hit->hit.t      = t;
         hit->hit.u      = 0.0f;
         hit->hit.v      = 0.0f;
-        hit->skinnedSet = 0xFFFFFFFFu;
-        hit->bundleIdx  = 0xFFFFFFFFu;
-        hit->groupIdx   = 0u;
-        hit->groupLocalID  = 0u; // terrain bodies carry no chunk id
-        hit->triIndex   = (u32)r.triangleIndex;
+        hit->entityID   = INVALID_ENTITY;
+        hit->scene      = NULL;
         return 1;
     }
 
@@ -1075,27 +1064,16 @@ s32 Physics_PhysicsRaycastPick(v128f origin, v128f dir, float rayLen, BVHHit* hi
     u32 sparse = entityID & 0x00FFFFFFu;
     bool isFoliage = (category & PhysBit_Foliage) != 0u;
     Scene* scene = isFoliage ? Foliage_GetScene() : GetActiveScene();
-    hit->scene = scene;
     const RenderSet* set = &scene->surfaceSet;
     if (sparse >= set->maxEntities) return 0;
     u32 dense = set->sparseData[sparse].id;
     if (dense == INVALID_ENTITY || dense >= set->numEntities) return 0;
 
-    u32 groupIdx = EntityGetPrimitiveID(&set->entities[dense]);
-    if (groupIdx >= set->numGroups) return 0;
-
-    hit->hit.t        = t;
-    hit->hit.u        = 0.0f;
-    hit->hit.v        = 0.0f;
-    hit->skinnedSet   = 0;
-    hit->groupIdx     = groupIdx;
-    hit->groupLocalID = dense - set->primitiveGroups[groupIdx].entityOffset;
-    hit->entityID     = entityID;
-    hit->triIndex     = (u32)r.triangleIndex;
-    // resolve the render group back to the scene bundle for reporting. the group carries its
-    // owning render bundle slot and the scene keeps a reverse map, so this is O(1).
-    if (hit->skinnedSet != 0xFFFFFFFFu || hit->bundleIdx != 0xFFFFFFFFu)
-        hit->bundleIdx = Scene_FindBundleForRenderGroup(scene, hit->skinnedSet != 0, hit->groupIdx);
+    hit->hit.t    = t;
+    hit->hit.u    = 0.0f;
+    hit->hit.v    = 0.0f;
+    hit->entityID = entityID;
+    hit->scene    = scene;
     return 1;
 }
 

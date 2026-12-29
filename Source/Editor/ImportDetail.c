@@ -242,7 +242,6 @@ static bool EditorImportNeedsDetailWarning(const char* normalizedPath)
     return info.animBoundsWarning;
 }
 
-// todo(anil): remove this
 void EditorOpenImportDetail(const char* path)
 {
     char normalized[512];

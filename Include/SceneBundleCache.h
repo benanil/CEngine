@@ -2,7 +2,7 @@
 #define SCENE_BUNDLE_CACHE_H
 
 #include "Scene.h"
-#include "BVH.h"
+#include "Scene.h"
 
 #if defined(__cplusplus)
 extern "C" {
@@ -74,7 +74,7 @@ struct SceneAsyncRequest_
 // underlying HashMap relocates values on grow and on swap-with-last erase.
 //
 // The cache also owns the async scene/mesh import pipeline (SceneAsyncBegin/SceneAsyncUpdate) and the
-// worker-thread .abm/.bdc bake-persist and picking-BVH builds. See SceneBundleCache.c.
+// worker-thread .abm/.bdc bake-persist. See SceneBundleCache.c.
 void BundleCache_Init(void);
 
 // drops one reference to the cached bundle. When the last reference goes away the geometry is
@@ -82,10 +82,6 @@ void BundleCache_Init(void);
 void BundleCacheReleaseKey(u64 key);
 
 s32 BundleCache_LoadImages(const char* path, bool runtime, SceneBundle* bundle, Texture* staging);
-
-// Copies the bvh of a scene bundle into *out (looked up by key under the cache lock). out: false when
-// the bundle is not resident. The copied pointers stay valid while the bundle is referenced.
-bool BundleCache_GetBVH(const Scene* scene, u32 bundleIdx, BundleBVH* out);
 
 u64 Bundle_KeyFromPath(const char* path);
 u64 Bundle_KeyFromRuntime(const SceneBundle* bundle);

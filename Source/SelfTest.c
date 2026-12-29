@@ -9,11 +9,13 @@
 #include "Source/Terrain/TerrainInternal.h"
 #include "Include/Script.h"
 #include "Include/Physics.h"
+#include "Include/Raycast.h"
 #include "Include/Particles.h"
 #include "Include/FileSystem.h"
 #include "Include/Algorithm.h"
 #include "Include/Memory.h"
 #include "Math/Quaternion.h"
+#include "Math/Half.h"
 #include "Extern/stb/stb_image.h"
 
 #include <SDL3/SDL_log.h>
@@ -229,6 +231,57 @@ static void TestLightHandles(void)
     CHECK(Scene_GetLight(&gTestScene, handles[2])->positionRadius[0] == 2.0f);
     LightHandle added = Scene_AddLight(&gTestScene, &light);
     CHECK(added != handles[1] && !Scene_GetLight(&gTestScene, handles[1]));
+    Scene_Destroy(&gTestScene);
+}
+
+// picking a skinned mesh: transformed instance, nearest of two, and a miss
+static void TestSkinnedRaycast(void)
+{
+    OpenTestScene();
+    u32 character = Scene_AddBundleFromPath(&gTestScene, SELF_TEST_SKINNED);
+    if (CHECK(character != INVALID_BUNDLE))
+    {
+        v128f rotation = QFromAxisAngle((float3){ 0.0f, 1.0f, 0.0f }, 0.7f);
+        v128f position = VecSetR(50.0f, 3.0f, 50.0f, 0.0f);
+        v128f toCamera = VecSetR(0.0f, 0.0f, 1.0f, 0.0f);
+        SpawnResult farSpawn = Scene_Spawn(&gTestScene, character, position, rotation, VecSet1(2.0f), EntityFlags_ColliderEnabled);
+        SpawnResult nearSpawn = Scene_Spawn(&gTestScene, character, VecAdd(position, VecMulf(toCamera, 10.0f)), rotation, VecSet1(2.0f), EntityFlags_ColliderEnabled);
+        if (CHECK(farSpawn.sparse && nearSpawn.sparse))
+        {
+            const RenderSet* set = &gTestScene.skinnedSet;
+            const u32 firstNear = SparseIDFromSparseData(set, nearSpawn.sparse);
+            // skinned entities own no static body, the slot of the same sparse id belongs to a surface entity
+            CHECK(B3_IS_NULL(gTestScene.physics.bodies[firstNear]));
+
+            // aim at the first triangle of the far character, both are hit by the same line
+            const Entity* entity = &set->entities[farSpawn.sparse->id];
+            const PrimitiveGroup* group = &set->primitiveGroups[EntityGetPrimitiveID(entity)];
+            const u32* indices = gGFX.IndexBuffer + group->lodIndexOffset[0];
+            v128f center = VecZero();
+            for (u32 i = 0; i < 3u; i++)
+                center = VecAdd(center, Half4ToFloat4Vec(&gGFX.SkinnedVertexBuffer[indices[i]].positionXY));
+            center = VecMul(VecMulf(center, 1.0f / 3.0f), EntityGetScaleV(entity));
+            v128f target = VecAdd(QMulVec3V(center, EntityGetRotation(entity)), entity->position);
+            v128f origin = VecAdd(target, VecMulf(toCamera, 30.0f));
+
+            SceneHit hit;
+            u64 start = SDL_GetTicksNS();
+            bool found = Scene_Raycast(&gTestScene, origin, VecNeg(toCamera), &hit) != 0;
+            SDL_Log("SELFTEST skinned raycast %.3f ms", (double)(SDL_GetTicksNS() - start) * 1.0e-6);
+            if (CHECK(found))
+            {
+                CHECK(EntityIDIsSkinned(hit.entityID) && hit.scene == &gTestScene);
+                CHECK(Scene_GetEntity(&gTestScene, hit.entityID) != NULL);
+                CHECK(EntityIDSparse(hit.entityID) >= firstNear && EntityIDSparse(hit.entityID) < firstNear + nearSpawn.numEntityAdded);
+                CHECK(hit.hit.t > 0.0f && hit.hit.t <= 20.01f);
+            }
+            // between the two only the far one is left
+            origin = VecAdd(target, VecMulf(toCamera, 5.0f));
+            CHECK(Scene_Raycast(&gTestScene, origin, VecNeg(toCamera), &hit) && EntityIDSparse(hit.entityID) < firstNear);
+            CHECK(!Scene_Raycast(&gTestScene, VecAdd(origin, VecSetR(500.0f, 0.0f, 0.0f, 0.0f)), VecNeg(toCamera), &hit));
+            CHECK(hit.entityID == INVALID_ENTITY);
+        }
+    }
     Scene_Destroy(&gTestScene);
 }
 
@@ -585,6 +638,8 @@ bool SelfTest_Run(void)
     SDL_Log("SELFTEST bundle lifetime");
     TestLightHandles();
     TestBundleLifetime();
+    SDL_Log("SELFTEST skinned raycast");
+    TestSkinnedRaycast();
     SDL_Log("SELFTEST transient save");
     TestTransientSave();
     SDL_Log("SELFTEST foliage params");

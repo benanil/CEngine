@@ -8,7 +8,7 @@
 ## Features
 - Scene and asset pipeline with glTF/glb/fbx/obj import
 - GPU driven rendering
-- BVH data structure over the world, (ray casting + picking support)
+- Ray casting and picking (Box3d for static geometry, triangle test for skinned meshes)
 - Box3d physics
 - Terrain + Foliage system
 - Texture system with 4k texture2d atlass array's instead of bindless textures

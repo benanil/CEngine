@@ -36,10 +36,6 @@ purefn u32 EntityGetFlags(const Entity* e) {
     return VeciGetW(VecBitcastU32(e->position)) >> 24ull;
 }
 
-purefn u32 EntityGetGen(const Entity* e) {
-    return (VeciGetW(VecBitcastU32(e->position)) >> 24ull) & 0xFFu;
-}
-
 purefn EntityID MakeEntityID(u32 sparse, u32 gen, bool skinned) {
     return (sparse & 0xFFFFFFu) | ((gen & 0x7Fu) << 24u) | ((u32)skinned << 31u);
 }

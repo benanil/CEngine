@@ -255,50 +255,18 @@ static void ShiftGroupUp(RenderSet* set, u32 groupIdx, u32 shift)
     }
 }
 
-// todo(anil) will be removed
-static u32 LeaveSpaceForEntities(RenderSet* set, u32 primitiveIdx, u32 numAdded)
+// skinned sets have no static colliders, the physics body slots are indexed by the surface set's sparse ids
+static void CreateEntityBodies(RenderSet* set, u32 sparseStart, u32 count)
 {
-    PrimitiveGroup* group = &set->primitiveGroups[primitiveIdx];
-    const u32 entityStart = group->entityOffset + group->numEntities;
-    if (set->numEntities + numAdded > set->maxEntities) {
-        AX_WARN("maximum entity reached: %d", set->maxEntities);
-        return INVALID_ENTITY;
-    }
-
-    for (u32 g = set->numGroups - 1u; g > primitiveIdx; g--)
-        ShiftGroupUp(set, g, numAdded);
-
-    set->numEntities += numAdded;
-    set->layoutDirty = 1;
-    return entityStart;
-}
-
-// todo(anil) will be removed
-SparseData* RenderSet_AddEntities(RenderSet* set, u32 primitiveIdx, u32 numAdded, const Entity* data)
-{
-    u32 startIdx = LeaveSpaceForEntities(set, primitiveIdx, numAdded);
-    if (startIdx == INVALID_ENTITY) {
-        RenderSet_FreeSparseIDRange(set, EntityGetSparseID(&data[0]), numAdded);
-        return NULL;
-    }
-    PrimitiveGroup* group = &set->primitiveGroups[primitiveIdx];
-    for (u32 i = 0; i < numAdded; i++)
+    if (set->skinned) return;
+    for (u32 i = 0; i < count; i++)
     {
-        u32 denseIdx = startIdx + i;
-        set->entities[denseIdx] = data[i];
-        u32 sparseIdx = EntityGetSparseID(&set->entities[denseIdx]);
-        EntitySetPrimitiveID(&set->entities[denseIdx], primitiveIdx);
-        set->sparseData[sparseIdx].id = denseIdx;
+        u32 dense = set->sparseData[sparseStart + i].id;
+        if (dense == INVALID_ENTITY) continue;
+        const Entity* entity = &set->entities[dense];
+        if (EntityGetFlags(entity) & EntityFlags_NoMesh) continue;
+        PhysicsCreateEntityBody(set->hookScene, entity, NULL, b3_meshShape);
     }
-    group->numEntities += numAdded;
-    RenderSet_AddEntitiesCallback(set, primitiveIdx, group->numEntities - numAdded, numAdded);
-    return set->sparseData + EntityGetSparseID(&set->entities[startIdx]);
-}
-
-// todo(anil) will be removed
-SparseData* RenderSet_AddEntity(RenderSet* set, u32 primitiveIdx, const Entity* data)
-{
-    return RenderSet_AddEntities(set, primitiveIdx, 1, data);
 }
 
 static bool ANodeIsMesh(const ANode* node, bool skinned)
@@ -459,11 +427,9 @@ u32 AddBundleAsScene(RenderSet* set, u32 bundleIdx, u32 sparseStart, const Entit
             SparseData* sparseData = &set->sparseData[sparseId];
             sparseData->id = denseIdx;
             sparseData->hasPrim = p < mesh->numPrimitives - 1;
-            // todo(anil) move this outside of loop (optimization)
-            PhysicsCreateEntityBody(set->hookScene, &set->entities[denseIdx], NULL, b3_meshShape);
-            // RenderSet_AddEntitiesCallback(set, firstGroupIdx + p, localIdx, 1u);
         }
     }
+    CreateEntityBodies(set, sparseStart, sparseCursor);
 
     u32 sparseCursor2 = 0;
     for (u32 n = 0; n < (u32)numNodes && !wantSkinned; n++)
@@ -553,6 +519,38 @@ SparseData* RenderSet_AddSceneArray(RenderSet* set, u32 bundleIdx, const Entity*
 
     ArenaPopGlobal(countsBytes);
     return set->sparseData + sparseStart;
+}
+
+SparseData* RenderSet_DuplicateEntity(RenderSet* set, const Entity* source, v128f position)
+{
+    const u32 groupIdx = EntityGetPrimitiveID(source);
+    const u32 bundleIdx = EntityGetBundleId(set, source);
+    PrimitiveGroup* group = &set->primitiveGroups[groupIdx];
+    if (set->numEntities >= set->maxEntities || group->numEntities >= UINT16_MAX) {
+        AX_WARN("cannot duplicate entity, set: %d/%d group: %d", set->numEntities, set->maxEntities, group->numEntities);
+        return NULL;
+    }
+
+    u32 sparseIdx = RenderSet_AllocateSparseID(set);
+    if (sparseIdx == INVALID_ENTITY) return NULL;
+
+    Entity copy = *source; // making space can move the source
+    EntitySetPositionV(&copy, position);
+    EntitySetSparseID(&copy, sparseIdx);
+
+    u32 countsBytes = set->numGroups * sizeof(u32);
+    u32* primitiveCounts = ArenaAllocGlobal(countsBytes);
+    MemSet(primitiveCounts, 0, countsBytes);
+    primitiveCounts[groupIdx] = 1u;
+    BatchLeaveSpacePrimitives(set, groupIdx, set->numGroups, primitiveCounts, 1u);
+    ArenaPopGlobal(countsBytes);
+
+    u32 dense = group->entityOffset + group->numEntities++;
+    set->entities[dense] = copy;
+    set->sparseData[sparseIdx].id = dense;
+    set->sparseBundle[sparseIdx] = (u16)bundleIdx;
+    CreateEntityBodies(set, sparseIdx, 1u);
+    return &set->sparseData[sparseIdx];
 }
 
 static void ResetHoles(RenderSet* set)

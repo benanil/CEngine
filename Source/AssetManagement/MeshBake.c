@@ -204,7 +204,7 @@ static u16 PackVertexColorRGBA4444(const APrimitive* primitive, s32 vertexIndex)
 }
 
 // Requires primitive->min/max to be set first (BoundsForPrimitive). Positions are quantized
-// to xyz unorm16 relative to the primitive AABB; the vertex/depth/shadow shaders and the BVH
+// to xyz unorm16 relative to the primitive AABB; the vertex/depth/shadow shaders and the physics colliders
 // de-quantize with the same AABB (PrimitiveGroup.aabbMin/aabbMax == primitive->min/max).
 static void SurfaceVerticesForPrimitive(APrimitive* primitive, AVertex* currVertex, const u32* bakedIndices, u32 vertexBase)
 {
@@ -360,7 +360,7 @@ static void GenerateConvexHullLODForPrimitive(APrimitive* primitive, u32 vertexB
 
 // Reorder a primitive's base (LOD0) triangles for the post-transform vertex cache. This only
 // permutes triangles within the primitive's own index range, so vertex order, offsets, bounds,
-// generated LODs and the BVH triangle set are all unaffected. Indices in the mega-buffer are
+// and generated LODs are all unaffected. Indices in the mega-buffer are
 // global (vertexBase-relative), so localize before meshopt and re-add the base afterwards.
 static void OptimizePrimitiveVertexCache(u32* indices, s32 numIndices, s32 numVertices, u32 vertexBase)
 {

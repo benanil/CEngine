@@ -186,14 +186,13 @@ bool EditorGizmoDuplicateSelected(void)
                                  EntityGetScaleV(target), (EntityFlags)(EntityGetFlags(target) & ~EntityFlags_Transient)).sparse;
         }
         else {
-            Entity copy = *target;
-            EntitySetPositionV(&copy, pos);
-            EntitySetSparseID(&copy, RenderSet_AllocateSparseID(set));
-            sparse = RenderSet_AddEntity(set, EntityGetPrimitiveID(target), &copy);
+            sparse = RenderSet_DuplicateEntity(set, target, pos);
         }
+        if (!sparse) { AX_WARN("duplicate failed, entity set is full"); break; }
         newTargets[numNewTargets++] = EntityIDFromSparseData(scene, sparse);
     }
 
+    if (numNewTargets == 0u) return false;
     MemCopy(gizmoTargets, newTargets, numNewTargets * sizeof(EntityID));
     gizmoNumTargets = numNewTargets;
     gizmo.hotAxis = GizmoAxis_None;

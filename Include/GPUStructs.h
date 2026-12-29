@@ -61,7 +61,6 @@ GPU_STRIDE(LineVertex, 16)
 
 typedef struct Entity_
 {
-    // todo(anil) generation has to be in sparseID array
     v128f position;           // w 24bit sparse, 8bit flags
     GPU_U32X2(rotation);
     GPU_U32X2(scale);         // xyz16 last 16 primitive idx

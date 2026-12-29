@@ -165,8 +165,6 @@ typedef struct APrimitive_
     int lodVertexOffset[4];
     int lodNumVertices[4];
     
-    unsigned bvhNodeIndex;
-
     unsigned attributes; // AAttribType Position, Normal, TexCoord, Tangent, masks
     int indexType; // GraphicType_UnsignedInt, GraphicType_UnsignedShort.. 
     int numIndices;
@@ -369,6 +367,8 @@ int FindANodeFromName(const SceneBundle* prefab, const char* name);
 
 /* Scene normalization */
 void SceneBundle_BuildParentIndices(SceneBundle* scene);
+// true when both are the same node too
+bool SceneBundle_NodeIsDescendantOf(const SceneBundle* scene, s32 nodeIdx, s32 parentIdx);
 void SceneBundle_FlattenNodes(SceneBundle* scene);
 void SceneBundle_ValidateNodeHierarchy(const SceneBundle* scene);
 void SceneBundle_Normalize(SceneBundle* scene);

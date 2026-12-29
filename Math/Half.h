@@ -9,8 +9,6 @@
     *    Anilcan Gulkaya 2024 anilcangulkaya7@gmail.com github @benanil                       *
     *******************************************************************************************/
 
-// todo better check for arm neon fp16
-
 #pragma once
 
 #include "../Include/SIMD.h"
@@ -42,7 +40,6 @@
 
 typedef uint16_t f16; // raw half bits on every platform, neon converts through vreinterpret
 
-// todo better check for half support
 purefn float HalfToFloat(f16 x) 
 {
     #if defined(AX_SUPPORT_AVX2) 
@@ -191,7 +188,7 @@ static inline void Float4ToHalf4(void* result, const f32* f4)
     _mm_storel_pi((__m64*)result, _mm_castsi128_ps(_mm_cvtps_ph(_mm_loadu_ps(f4), _MM_FROUND_TO_NEAREST_INT)));
     #elif defined(AX_SUPPORT_NEON)
     vst1_f16((float16_t*)result, vcvt_f16_f32(vld1q_f32(f4)));
-    #elif defined(AX_SUPPORT_SSE) || defined(AX_SUPPORT_NEON)
+    #elif defined(AX_SUPPORT_SSE)
 
     v128u IValue = VeciLoad((const unsigned int*)f4);
     v128u Sign = VeciSrl32(VeciAnd(IValue, VeciSet1(0x80000000u)), 16);
@@ -210,19 +207,11 @@ static inline void Float4ToHalf4(void* result, const f32* f4)
     Result = VeciAnd(Result, VeciSet1(0x7FFFu));
     Result = VeciOr(Result, Sign);
 
-    #ifdef AX_SUPPORT_SSE
     // the mask has to be an integer constant expression, wasm shuffles take immediates only
     __m128i lo = _mm_shufflelo_epi16(Result, MakeShuffleMask(0, 2, 1, 3));
     __m128i hi = _mm_shufflehi_epi16(lo, MakeShuffleMask(0, 2, 1, 3));
     Result = _mm_shuffle_epi32(hi, MakeShuffleMask(0, 2, 1, 3));
     *((long long*)result) = _mm_extract_epi64(Result, 0);
-    #else
-    // todo test
-    // Narrow the 32-bit to 16-bit, effectively extracting the lower 16 bits of each element
-    uint16x4_t low16_bits = vmovn_u32(Result);  // Narrow to 16 bits per element
-    // Directly cast the `uint16x4_t` to `uint64_t`
-    vst1_u64((uint64_t*)result, vreinterpret_u64_u16(low16_bits));
-    #endif
 
     #else // no intrinsics
     *(u32*)result = Float2ToHalf2(f4);

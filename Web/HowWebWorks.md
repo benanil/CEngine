@@ -73,7 +73,6 @@ Touch controls are native and shared with Android: the engine draws them (`Sourc
 wasm32 has 4-byte pointers. These broke silently:
 - **`PTR_VALID`:** compared pointers against a 64-bit debug fill pattern.
 - **Box3D body user data:** packed kind flags above bit 31 of a `void*`. The player then moved entity 0, and harvest overlaps never found foliage or terrain. The kind now comes from the shape's `categoryBits`.
-- **A 64-bit cache key passed through `void*`** (the BVH build task).
 - **`AX_ASSUME` in `BitsetFindFirstEmpty`:** the assumption was false (undefined behavior), and clang's wasm build dropped the scan loop.
 - **GCC vector operators on `__m128i`:** two 64-bit lanes on x86, four 32-bit lanes in Emscripten's SSE headers.
 

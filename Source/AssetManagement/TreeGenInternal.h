@@ -67,7 +67,7 @@ Arena* TreeArena(void);
 
 void AllocPartSized(TreePart* part, bool colored, u32 maxVertices, u32 maxIndices);
 void AllocPart(TreePart* part, bool colored);
-// stands in for an empty lod, zero index counts upset the bvh and the validation
+// stands in for an empty lod, zero index counts upset the validation
 void AppendDegenerate(TreePart* part);
 void AppendQuadIndices(TreePart* part, u32 first);
 void GrowSkeleton(TreeSkeleton* skeleton, const TreeDesc* desc);

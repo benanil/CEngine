@@ -68,7 +68,7 @@ static f32 TerrainProbeHeight(f32 x, f32 z)
     // the resident chunks' cached density first, the field march only where none is streamed in
     if (tColumnHeight(x, z, g_Camera.position.y + TERRAIN_PROBE_RAY_UP, &y)) return y;
     float3 origin = { x, g_Camera.position.y + TERRAIN_PROBE_RAY_UP, z };
-    BVHHit hit;
+    SceneHit hit;
     if (tRaycastField(origin, (float3){ 0.0f, -1.0f, 0.0f }, TERRAIN_PROBE_RAY_UP * 4.0f, &hit))
         return origin.y - hit.hit.t;
     return g_Camera.position.y - TERRAIN_PROBE_HEIGHT; // no ground under it: at the camera

@@ -134,17 +134,14 @@ bool TerrainEditorUpdate(Camera* camera)
     RayV ray = ScreenPointToRay(camera, EditorSceneMouse());
     float3 origin = Vec3Get(ray.origin);
     float3 dir = F3Norm(Vec3Get(ray.dir));
-    BVHHit hit;
-    // the mesh raycast only covers the near lod rings (cpu copies), distant terrain
-    // falls back to tracing the analytic density field so everywhere stays editable
-    if (!tRaycast(origin, dir, 600.0f, 1u, &hit) &&
-        !tRaycastField(origin, dir, 600.0f, &hit))
+    SceneHit hit;
+    if (!tRaycastField(origin, dir, 600.0f, &hit))
     {
         Terrain_SetBrushCursor(F3Zero(), 0.0f, false);
         return false;
     }
 
-    float3 hitPos = Vec3Get(BVH_HitPositionV(ray.origin, ray.dir, &hit));
+    float3 hitPos = Vec3Get(SceneHit_Position(ray.origin, ray.dir, &hit));
     Terrain_SetBrushCursor(hitPos, terrainUI.brushRadius, true);
 
     if (GetMouseDown(MouseButton_Left))

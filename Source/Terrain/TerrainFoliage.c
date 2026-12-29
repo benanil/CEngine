@@ -109,7 +109,7 @@ typedef struct tFoliageJob_
     tFoliagePlacement placements[T_FOLIAGE_MAX_PER_CHUNK];
 } tFoliageJob;
 
-// A resolved placement awaiting batching into RenderSet_AddEntities.
+// A resolved placement awaiting batching into AddBundleAsScene.
 // Transform is computed once per placement; physicsBody attaches only to render group 0.
 typedef struct tFoliageBatchItem_
 {
@@ -2262,7 +2262,7 @@ void Foliage_SnapEnd(void)
 }
 
 // Runs once per batch, after all of its jobs are done.
-// Bulk-adds dirty placements via RenderSet_AddEntities per (type, render group).
+// Bulk-adds dirty placements via BatchLeaveSpacePrimitives + AddBundleAsScene.
 static void IntegrateFinishedFoliage(u32 scheduledCount)
 {
     if (scheduledCount == 0u) return;

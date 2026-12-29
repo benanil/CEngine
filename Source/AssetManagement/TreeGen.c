@@ -48,7 +48,7 @@ void TreeGen_SetThreadArena(Arena* arena)
     tTreeArena = arena;
 }
 
-// stands in for an empty lod, zero index counts upset the bvh and the validation
+// stands in for an empty lod, zero index counts upset the validation
 void AppendDegenerate(TreePart* part)
 {
     for (u32 i = 0; i < 3u && part->numIndices < TREE_MAX_PART_INDICES; i++)

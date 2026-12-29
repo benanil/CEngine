@@ -17,8 +17,7 @@
 #define PHYS_PICK_MAX_DIST   1.0e5f
 // body userData tag of debris pieces, their owner writes transforms back and picking skips them
 
-// collision categories for static geometry. scene picking filters to surface only, matching the
-// old cpu-BVH picking 
+// collision categories for static geometry. scene picking filters to surface only
 enum PhysBit_
 {
     PhysBit_Surface  = 1ull,

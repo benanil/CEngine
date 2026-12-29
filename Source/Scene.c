@@ -16,7 +16,7 @@
 #include "Include/Algorithm.h"
 #include "Include/Bitset.h"
 #include "Include/GLTFParser.h"
-#include "Include/BVH.h"
+#include "Include/Raycast.h"
 #include "Include/Camera.h"
 #include "Include/ImageBake.h"
 #include "Include/DataStructures/HashMap.h"

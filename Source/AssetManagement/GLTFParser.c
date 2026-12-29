@@ -1429,6 +1429,7 @@ int ParseGLTF(const char* path, SceneBundle* result, float scale)
     
     if (result->numSkins > 0)
     {
+        SceneBundle_BuildParentIndices(result);
         result->rootNode = Prefab_FindAnimRootNodeIndex(result);
     }
     else if (result->scenes && result->numScenes > 0 && result->defaultSceneIndex >= 0 && result->defaultSceneIndex < result->numScenes &&
@@ -1472,39 +1473,45 @@ void FreeSceneBundle(SceneBundle* gltf)
 
 // <<<<<<<        prefab         >>>>>>>>>>>>
 
+// the skin's skeleton node when the file has one, else the closest node above every joint. an "Armature" or
+// "_rootJoint" node is preferred when it contains the joints. needs parent indices
 int Prefab_FindAnimRootNodeIndex(const SceneBundle* prefab)
 {
     if (prefab->skins == NULL)
         return 0;
 
-    ASkin skin = prefab->skins[0];
-    if (skin.skeleton != -1) 
-        return skin.skeleton;
-    
-    // search for Armature name, and also record the node that has most children
-    int armatureIdx = -1;
-    int maxChilds   = 0;
-    int maxChildIdx = 0;
-    
-    // todo recurse to find max children
-    for (int i = 0; i < prefab->numNodes; i++)
+    const ASkin* skin = &prefab->skins[0];
+    if (skin->skeleton != -1)
+        return skin->skeleton;
+
+    if (skin->numJoints <= 0 || skin->joints == NULL || skin->joints[0] < 0 || skin->joints[0] >= prefab->numNodes)
     {
-        if (StrCMP16(prefab->nodes[i].name, "Armature") ||
-            StrCMP16(prefab->nodes[i].name, "_rootJoint"))
-        {
-            armatureIdx = i;
-            break;
-        }
-    
-        int numChildren = prefab->nodes[i].numChildren;
-        if (numChildren > maxChilds) {
-            maxChilds = numChildren;
-            maxChildIdx = i;
-        }
+        AX_WARN("skin has no valid joints, node 0 is used as animation root");
+        return 0;
     }
-    
-    int skeletonNode = armatureIdx != -1 ? armatureIdx : maxChildIdx;
-    return skeletonNode;
+
+    s32 root = skin->joints[0];
+    for (s32 i = 1; i < skin->numJoints && root >= 0; i++)
+        while (root >= 0 && !SceneBundle_NodeIsDescendantOf(prefab, skin->joints[i], root))
+            root = prefab->nodes[root].parent;
+
+    if (root < 0)
+    {
+        AX_WARN("skin joints have no common ancestor, first joint is used as animation root");
+        root = skin->joints[0];
+    }
+
+    for (s32 i = root; i >= 0; i = prefab->nodes[i].parent)
+    {
+        const char* name = prefab->nodes[i].name;
+        if (name && (StrCMP16(name, "Armature") || StrCMP16(name, "_rootJoint")))
+            return i;
+    }
+
+    // a skin with a single joint, the animation root has to have children
+    if (prefab->nodes[root].numChildren == 0 && prefab->nodes[root].parent >= 0)
+        root = prefab->nodes[root].parent;
+    return root;
 }
 
 int FindANodeFromName(const SceneBundle* prefab, const char* name)

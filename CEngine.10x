@@ -381,7 +381,7 @@
 						<Path>Include/Async.h</Path>
 					</File>
 					<File>
-						<Path>Include/BVH.h</Path>
+						<Path>Include/Raycast.h</Path>
 					</File>
 					<File>
 						<Path>Include/Terrain.h</Path>
@@ -1425,7 +1425,7 @@
 						<Path>Source/ParallelFor.c</Path>
 					</File>
 					<File>
-						<Path>Source/BVH.c</Path>
+						<Path>Source/Raycast.c</Path>
 					</File>
 					<File>
 						<Path>Source/SceneSerializer.c</Path>

@@ -219,7 +219,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/CTex.c
     Source/Platform.c
     Source/AnimationBake.c
-    Source/BVH.c
+    Source/Raycast.c
     Source/Scene.c
     Source/SceneBundleCache.c
     Source/SceneBundleAuthoring.c

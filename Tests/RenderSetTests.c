@@ -6,9 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static u32 gAddCb, gRemoveRangeCb, gRemoveGroupsCb, gClearCb, gBodiesCreated, gBodiesDestroyed;
+static u32 gRemoveRangeCb, gRemoveGroupsCb, gClearCb, gBodiesCreated, gBodiesDestroyed;
 
-void RenderSet_AddEntitiesCallback(RenderSet* set, u32 groupIdx, u32 localStartIdx, u32 count) { gAddCb++; }
 void RenderSet_RemoveRangeCallback(RenderSet* set, u32 groupIdx, u32 localStartIdx, u32 count) { gRemoveRangeCb++; }
 void RenderSet_RemoveGroupsCallback(RenderSet* set, u32 firstGroup, u32 groupCount) { gRemoveGroupsCb++; }
 void RenderSet_ClearEntitiesCallback(RenderSet* set) { gClearCb++; }
@@ -795,6 +794,42 @@ static void T_LimitsAreExact(void)
     FreeBundle(flat);
 }
 
+static void T_DuplicateEntity(void)
+{
+    SceneBundle* tree = MakeTree();
+    RenderSet s;
+    InitTestSet(&s, false, TREE_ENTITIES + 1u, 8, 2);
+    u32 b = RenderSet_AddSceneBundle(&s, tree, 0);
+    AddSceneAt(&s, b, 1.0f, false);
+    u32 dense = s.primitiveGroups[1].entityOffset;
+    gBodiesCreated = 0;
+    SparseData* copy = RenderSet_DuplicateEntity(&s, &s.entities[dense], VecSetR(2.0f, 0.0f, 0.0f, 0.0f));
+    CHECK(copy != NULL);
+    CHECK_EQ(gBodiesCreated, 1);
+    CHECK_EQ(s.primitiveGroups[1].numEntities, 2);
+    CHECK_EQ(s.sparseBundle[SparseIDFromSparseData(&s, copy)], b);
+    CHECK_EQ(CountAtX(&s, 2.0f), 1);
+    CHECK_INV(s);
+    CHECK(RenderSet_DuplicateEntity(&s, &s.entities[dense], VecZero()) == NULL); // full
+    CHECK_EQ(s.numEntities, TREE_ENTITIES + 1u);
+    CHECK_INV(s);
+    RenderSet_Destroy(&s);
+    FreeBundle(tree);
+}
+
+static void T_SkinnedHasNoStaticBodies(void)
+{
+    SceneBundle* flat = MakeFlat(2, true);
+    RenderSet s;
+    InitTestSet(&s, true, 16, 8, 2);
+    u32 b = RenderSet_AddSceneBundle(&s, flat, 0);
+    gBodiesCreated = 0;
+    CHECK(AddSceneAt(&s, b, 1.0f, true) != NULL);
+    CHECK_EQ(gBodiesCreated, 0);
+    RenderSet_Destroy(&s);
+    FreeBundle(flat);
+}
+
 static void T_InvalidBundleArguments(void)
 {
     SceneBundle* flat = MakeFlat(1, false);
@@ -994,18 +1029,17 @@ static void T_FuzzAddRemove(void)
         }
         else if (op < 5)
         {
+            u32 source = Rand(s.maxEntities);
+            if (!sh->alive[source]) continue;
+            u32 group = sh->group[source];
             u32 k = 1 + Rand(4);
-            u32 g = 1 + Rand(s.numGroups - 1);
-            u32 first = RenderSet_AllocateSparseIDRange(&s, (int)k);
-            if (first == INVALID_ENTITY) continue;
-            Entity batch[4];
             for (u32 i = 0; i < k; i++)
             {
-                batch[i] = MakeRoot(tag);
-                EntitySetSparseID(&batch[i], first + i);
+                SparseData* r = RenderSet_DuplicateEntity(&s, &s.entities[s.sparseData[source].id], VecSetR(tag, 0.0f, 0.0f, 0.0f));
+                if (!r) break;
+                ShadowRecord(sh, &s, SparseIDFromSparseData(&s, r));
+                CHECK_EQ(sh->group[SparseIDFromSparseData(&s, r)], group);
             }
-            SparseData* r = k == 1 ? RenderSet_AddEntity(&s, g, batch) : RenderSet_AddEntities(&s, g, k, batch);
-            if (r) for (u32 i = 0; i < k; i++) ShadowRecord(sh, &s, first + i);
         }
         else if (op < 7)
         {
@@ -1075,6 +1109,8 @@ int main(void)
         TEST(T_ClearEntities),
         TEST(T_ClearReservesGroupZero),
         TEST(T_LimitsAreExact),
+        TEST(T_DuplicateEntity),
+        TEST(T_SkinnedHasNoStaticBodies),
         TEST(T_InvalidBundleArguments),
         #ifdef RS_TEST_CRASHERS
         TEST(T_RemoveEntitiesOverTombstone),

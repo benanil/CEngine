@@ -424,13 +424,7 @@ bool Terrain_IsSoil(float3 position)
     return false;
 }
 
-// todo physics raycast
-s32 tRaycast(float3 origin, float3 dir, f32 maxDist, u32 maxLod, BVHHit* hit) {
-    (void)origin; (void)dir; (void)maxDist; (void)maxLod; (void)hit;
-    return 0;
-}
-
-s32 tRaycastField(float3 origin, float3 dir, f32 maxDist, BVHHit* hit)
+s32 tRaycastField(float3 origin, float3 dir, f32 maxDist, SceneHit* hit)
 {
     if (!tGetEnabled()) return 0;
     // straight down is a column query, much cheaper and exactly on the mesh
@@ -438,8 +432,7 @@ s32 tRaycastField(float3 origin, float3 dir, f32 maxDist, BVHHit* hit)
     if (dir.x == 0.0f && dir.z == 0.0f && dir.y < 0.0f && TD_At(origin.x, origin.y, origin.z) >= 0.0f)
     {
         if (!TD_GroundHeight(origin.x, origin.z, origin.y, maxDist, &ground) || origin.y - ground >= maxDist) return 0;
-        *hit = (BVHHit){ .hit.t = Maxf32(origin.y - ground, 0.0f), .skinnedSet = 0xFFFFFFFF, .bundleIdx = 0xFFFFFFFF,
-                         .groupLocalID = 0xFFFFFFFF };
+        *hit = (SceneHit){ .hit.t = Maxf32(origin.y - ground, 0.0f), .entityID = INVALID_ENTITY };
         return 1;
     }
     f32 t = 0.0f;
@@ -465,11 +458,8 @@ s32 tRaycastField(float3 origin, float3 dir, f32 maxDist, BVHHit* hit)
             hit->hit.t = lo;
             hit->hit.u = 0.0f;
             hit->hit.v = 0.0f;
-            hit->triIndex = 0u;
-            hit->groupLocalID = 0xFFFFFFFFu;
-            hit->groupIdx = 0u;
-            hit->skinnedSet = 0xFFFFFFFFu;
-            hit->bundleIdx = 0xFFFFFFFFu;
+            hit->entityID = INVALID_ENTITY;
+            hit->scene = NULL;
             return 1;
         }
         lastT = t;

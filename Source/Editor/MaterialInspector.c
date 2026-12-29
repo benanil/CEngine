@@ -10,7 +10,7 @@
 #include "Include/Material.h"
 #include "Include/Terrain.h"
 #include "Include/Camera.h"
-#include "Include/BVH.h"
+#include "Include/Raycast.h"
 #include "Include/FileSystem.h"
 #include "Include/Platform.h"
 #include "Include/Random.h"
@@ -521,8 +521,8 @@ static void DropOnScene(Scene* scene)
     if (!path) return;
 
     RayV ray = ScreenPointToRay(&g_Camera, EditorSceneMouse());
-    BVHHit hit;
-    if (!BVH_RaycastScene(scene, ray.origin, ray.dir, &hit)) return;
+    SceneHit hit;
+    if (!Scene_Raycast(scene, ray.origin, ray.dir, &hit)) return;
     if (hit.scene && hit.scene == Foliage_GetScene())
     {
         Entity* plant = Scene_GetEntity(hit.scene, hit.entityID);

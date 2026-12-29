@@ -163,7 +163,7 @@ static const char* NodeName(const SceneBundle* scene, s32 nodeIdx)
     return scene->nodes[nodeIdx].name;
 }
 
-static bool NodeIsDescendantOf(const SceneBundle* scene, s32 nodeIdx, s32 parentIdx)
+bool SceneBundle_NodeIsDescendantOf(const SceneBundle* scene, s32 nodeIdx, s32 parentIdx)
 {
     while (nodeIdx >= 0 && nodeIdx < scene->numNodes)
     {
@@ -209,7 +209,7 @@ void SceneBundle_ValidateNodeHierarchy(const SceneBundle* scene)
             {
                 CHECK_CONTINUE(skin->joints[i] < 0 || skin->joints[i] >= scene->numNodes, AX_WARN("skin %d joint %d points to invalid node %d", s, i, skin->joints[i]));
 
-                if (skin->skeleton >= 0 && !NodeIsDescendantOf(scene, skin->joints[i], skin->skeleton))
+                if (skin->skeleton >= 0 && !SceneBundle_NodeIsDescendantOf(scene, skin->joints[i], skin->skeleton))
                     AX_WARN("skin %d joint %d node %d (%s) is outside skeleton root %d (%s)", s, i, skin->joints[i], NodeName(scene, skin->joints[i]), skin->skeleton, NodeName(scene, skin->skeleton));
             }
         }

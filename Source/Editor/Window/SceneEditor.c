@@ -11,7 +11,7 @@
 #include "Include/Rendering.h"
 #include "Include/Graphics.h"
 #include "Include/Camera.h"
-#include "Include/BVH.h"
+#include "Include/Raycast.h"
 #include "Include/Terrain.h"
 
 #define EDITOR_SCENE_FOLDER "Assets/Scenes"
@@ -106,8 +106,8 @@ void EditorPickingUpdate(Camera* camera)
     if (!scene) return;
 
     RayV ray = ScreenPointToRay(camera, EditorSceneMouse());
-    BVHHit hit;
-    if (!BVH_RaycastScene(scene, ray.origin, ray.dir, &hit))
+    SceneHit hit;
+    if (!Scene_Raycast(scene, ray.origin, ray.dir, &hit))
     {
         // clicking empty space clears the selection unless adding with ctrl
         if (!GetKeyDown(SDLK_LCTRL)) EditorGizmoClear();

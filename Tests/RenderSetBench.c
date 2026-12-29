@@ -125,92 +125,6 @@ static void BenchPattern(u32 pattern, const char* name)
     FreeBundle(bundle);
 }
 
-// previous AddEntity: shift every entity behind the group one by one
-static void Add_Old(RenderSet* set, u32 primitiveIdx, const Entity* data)
-{
-    PrimitiveGroup* group = &set->primitiveGroups[primitiveIdx];
-    const u32 entityStart = group->entityOffset + group->numEntities;
-    for (s32 i = (s32)set->numEntities - 1; i >= (s32)entityStart; i--)
-    {
-        u32 dst = (u32)i + 1u;
-        set->entities[dst] = set->entities[i];
-        u32 sparseIdx = EntityGetSparseID(&set->entities[dst]);
-        if (sparseIdx != INVALID_ENTITY && sparseIdx < set->maxEntities && set->sparseData[sparseIdx].id == (u32)i)
-            set->sparseData[sparseIdx].id = dst;
-    }
-    for (u32 i = primitiveIdx + 1u; i < set->numGroups; i++)
-        set->primitiveGroups[i].entityOffset++;
-    set->numEntities++;
-    set->layoutDirty = 1;
-    set->entities[entityStart] = *data;
-    EntitySetPrimitiveID(&set->entities[entityStart], primitiveIdx);
-    set->sparseData[EntityGetSparseID(data)].id = entityStart;
-    group->numEntities++;
-}
-
-typedef struct AddJob_
-{
-    RenderSet* clones;
-    u32 count;
-    u32 firstSparse;
-    u32 group;
-    u32 adds;
-    bool useOld;
-} AddJob;
-
-static void AddRun(void* arg)
-{
-    AddJob* job = (AddJob*)arg;
-    for (u32 c = 0; c < job->count; c++)
-    {
-        for (u32 j = 0; j < job->adds; j++)
-        {
-            Entity e = MakeRoot((f32)j);
-            EntitySetSparseID(&e, job->firstSparse + j);
-            if (job->useOld) Add_Old(&job->clones[c], job->group, &e);
-            else             RenderSet_AddEntity(&job->clones[c], job->group, &e);
-        }
-    }
-}
-
-static void BenchAdd(u32 group, const char* name)
-{
-    SceneBundle* bundle = MakeFlat(BENCH_PRIMS, false);
-    RenderSet base;
-    InitTestSet(&base, false, BENCH_SCENES * (BENCH_PRIMS + 1u) + 64u, 32, 2);
-    u32 b = RenderSet_AddSceneBundle(&base, bundle, 0);
-    Entity* roots = malloc(BENCH_SCENES * sizeof(Entity));
-    for (u32 i = 0; i < BENCH_SCENES; i++) roots[i] = MakeRoot((f32)i);
-    RenderSet_AddSceneArray(&base, b, roots, BENCH_SCENES, false);
-    u32 adds = 8;
-    u32 firstSparse = RenderSet_AllocateSparseIDRange(&base, (int)adds);
-
-    u32 total = base.maxEntities;
-    RenderSet* clones = malloc(BENCH_CLONES * sizeof(RenderSet));
-    Entity* ent = malloc((size_t)BENCH_CLONES * total * sizeof(Entity));
-    SparseData* sp = malloc((size_t)BENCH_CLONES * total * sizeof(SparseData));
-    PrimitiveGroup* grp = malloc((size_t)BENCH_CLONES * base.maxGroups * sizeof(PrimitiveGroup));
-    printf("[add x%u into group %u: %s] entities %u, %u groups\n", adds, group, name, base.numEntities, base.numGroups);
-
-    AddJob job = { clones, BENCH_CLONES, firstSparse, group, adds, false };
-    MiniPerfResult res[2];
-    for (u32 variant = 0; variant < 2; variant++)
-    {
-        for (u32 c = 0; c < BENCH_CLONES; c++)
-            CloneSet(&clones[c], &base, ent + (size_t)c * total, sp + (size_t)c * total, grp + (size_t)c * base.maxGroups);
-        job.useOld = variant == 0;
-        res[variant] = MiniPerf(AddRun, &job);
-    }
-    // old and new must hold the same entities per sparse id after the adds
-    PrintResult("old", res[0], BENCH_CLONES * adds);
-    PrintResult("new", res[1], BENCH_CLONES * adds);
-    printf("  speedup x%.2f (time)\n", res[0].ElapsedTime / res[1].ElapsedTime);
-
-    free(grp); free(sp); free(ent); free(clones); free(roots);
-    RenderSet_Destroy(&base);
-    FreeBundle(bundle);
-}
-
 typedef struct AllocJob_ { RenderSet* set; u32 count; bool useOld; } AllocJob;
 
 static void AllocRun(void* arg)
@@ -256,9 +170,6 @@ int main(void)
     BenchPattern(2, "50% scattered");
     BenchPattern(3, "10% contiguous block");
     BenchPattern(4, "one prim of every other scene (single group)");
-    BenchAdd(1, "first group, everything behind it shifts");
-    BenchAdd(5, "middle group");
-    BenchAdd(8, "last group, nothing to shift");
     BenchAlloc();
     return gFailures != 0;
 }

@@ -26,7 +26,7 @@ static struct
     u32          cube;
     SceneBundle* bundles[TREE_PREVIEW_COUNT];
     u32          bundleIdx[TREE_PREVIEW_COUNT];
-    SceneBundle* retired[TREE_PREVIEW_COUNT]; // freed on the next rebuild, bvh jobs are done by then
+    SceneBundle* retired[TREE_PREVIEW_COUNT]; // freed on the next rebuild, async jobs are done by then
     bool         loaded;
     bool         dirty;
     bool         trunkOpen, rootsOpen, levelOpen[TREE_MAX_LEVELS], leavesOpen;

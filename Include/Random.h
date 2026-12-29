@@ -29,8 +29,8 @@ purefn v128u VCALL WangHashx4(v128u x) {
 // WangHash(x) = 234525;
 // x = InverseWangHash(234525);
 purefn u32 WangHashInverse(u32 x)  {
-    x ^= x >> 16u; x *= 0x7feb352du;
-    x ^= x >> 15u; x *= 0x846ca68bu;
+    x ^= x >> 16u; x *= 0x43021123u;
+    x ^= x >> 15u ^ x >> 30u; x *= 0x1d69e2a5u;
     return x ^ (x >> 16u);
 }
 
@@ -46,7 +46,6 @@ purefn u64 MurmurHashInverse(u64 x) {
     return x ^ (x >> 30ULL ^ x >> 60ULL);
 }
 
-// todo: find way of random seed generation
 #if !defined(_MSCVER) && !defined(__ANDROID__) && (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
 #include <immintrin.h> // intrin.h is included defaultly with msvc
 #endif
@@ -70,7 +69,7 @@ static inline u64 RandomReadCounter(void)
     #endif
 }
 // these random seeds waay more slower than PCG and MTwister but good choice for random seed
-// also seeds are cryptographic 
+// not cryptographic
 static inline u32 Seed32(void)
 {
     u64 t = RandomReadCounter();

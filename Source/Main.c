@@ -34,7 +34,7 @@
 #include "Include/Profiler.h"
 #include "Include/RenderDoc.h"
 #include "Include/ParallelFor.h"
-#include "Include/BVH.h"
+#include "Include/Raycast.h"
 #include "Include/Script.h"
 #include "Math/Quaternion.h"
 
@@ -128,7 +128,7 @@ static void AndroidApplyTuning(void)
 
 static void BenchApplyView(void)
 {
-    BVHHit hit;
+    SceneHit hit;
     float3 origin = { s_BenchView[0], 300.0f, s_BenchView[1] };
     if (!tRaycastField(origin, (float3){ 0.0f, -1.0f, 0.0f }, 600.0f, &hit)) return;
 

@@ -3,7 +3,7 @@
 
 #include "Common.h"
 #include "Camera.h"
-#include "BVH.h"
+#include "Raycast.h"
 #include "Entity.h"
 #include <SDL3/SDL_gpu.h>
 
@@ -369,20 +369,10 @@ void tInvalidatePhysics(void);
 // frame while something waits for the ground to be solid
 void tPrioritizePhysics(float3 position);
 
-// casts a world space ray against the resident terrain meshes (the same set that
-// draws: live, not hidden, retiring included). dir must be normalized, hits beyond
-// maxDist are rejected. only chunks with lod <= maxLod are tested, lower values make
-// cheap queries cheaper. raycast uses the terrain geometry heap cpu mirrors for lod
-// 0..1 only (the near rings, TERRAIN_RAYCAST_KEEP_LOD), coarser chunks never hit.
-// fills the scene BVHHit: t/u/v/position/triIndex are valid, entityIdx holds the
-// terrain chunk slot, groupIdx the chunk lod, and skinnedSet/bundleIdx are 0xFFFFFFFF
-// to mark a terrain hit. out: 1 when hit
-s32 tRaycast(float3 origin, float3 dir, f32 maxDist, u32 maxLod, BVHHit* hit);
-
 // sphere-traces the analytic density field (noise + sculpt edits) instead of the
 // meshes: works at any distance, approximate within ~half a coarse cell of the
-// rendered surface. entityIdx/groupIdx are not meaningful on field hits
-s32 tRaycastField(float3 origin, float3 dir, f32 maxDist, BVHHit* hit);
+// rendered surface. entityID is INVALID_ENTITY and scene is NULL
+s32 tRaycastField(float3 origin, float3 dir, f32 maxDist, SceneHit* hit);
 
 // topmost ground at or below startY in the column at (x, z), read from the resident chunks' cached
 // density (TD_ColumnSurface) instead of marching the field: a few hash lookups. false when no
