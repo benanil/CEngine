@@ -6,10 +6,7 @@ Copyright (c) 2026 Anılcan Gülkaya. All rights reserved.
 
 The "Terrain System" is the streamed voxel terrain and procedural world generation of CEngine:
 
-- `Source/Terrain/`
-- `Include/Terrain.h`
-- `Source/Editor/Window/TerrainEditor.c`
-- `Shaders/TerrainChunk.hlsl`, `Shaders/TerrainDepthOnly.hlsl`, `Shaders/TerrainMap.hlsl`, `Shaders/Grass.hlsl`
+- all files in `Source/Terrain/`
 
 It includes modified versions of those files, code translated or ported from them, and builds that contain them.
 

@@ -93,7 +93,10 @@ def main():
     parser.add_argument("--release", action="store_true", help="assembleRelease (unsigned) instead of assembleDebug")
     parser.add_argument("--skip-shaders", action="store_true", help="keep the current " + SHADER_PACK)
     parser.add_argument("--game", action="store_true", help="game build without the editor (CENGINE_GAME)")
+    parser.add_argument("--dev", action="store_true", help="game build with the developer panel")
     parser.add_argument("--install", action="store_true", help="adb install and start the app")
+    for flag in ("--name", "--version", "--company", "--package", "--scene", "--icon-res"):
+        parser.add_argument(flag, help="published game setting, see Build/Publish.py")
     args = parser.parse_args()
 
     for var in ("ANDROID_HOME", "JAVA_HOME"):
@@ -106,7 +109,10 @@ def main():
 
     gradlew = ANDROID / ("gradlew.bat" if os.name == "nt" else "gradlew")
     task = "assembleRelease" if args.release else "assembleDebug"
-    Run([gradlew, task, *(["-PgameBuild"] if args.game else [])], cwd=ANDROID)
+    props = {"appName": args.name, "appVersion": args.version, "appCompany": args.company, "appId": args.package,
+             "gameScene": args.scene, "iconRes": args.icon_res}
+    Run([gradlew, task, *(["-PgameBuild"] if args.game else []), *(["-PgameDev"] if args.dev else []),
+         *("-P{}={}".format(key, value) for key, value in props.items() if value)], cwd=ANDROID)
 
     flavor = "release" if args.release else "debug"
     apk = next((ANDROID / "app" / "build" / "outputs" / "apk" / flavor).glob("*.apk"), None)
@@ -116,7 +122,8 @@ def main():
 
     if args.install:
         Run([FindAdb(), "install", "-r", apk])
-        Run([FindAdb(), "shell", "am", "start", "-n", ACTIVITY])
+        activity = args.package + "/com.cengine.game.CEngineActivity" if args.package else ACTIVITY
+        Run([FindAdb(), "shell", "am", "start", "-n", activity])
         print("[BuildAndroid] logs: adb logcat -s SDL SDL/APP")
 
 

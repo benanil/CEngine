@@ -329,9 +329,13 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
 # stands in for them and opens CENGINE_GAME_SCENE. what the game loads is the Web/assets.txt manifest, baked by the
 # desktop engine. Build/Publish.py (or the editor Publish window) builds it for every platform
 set(CENGINE_GAME_SCENE "Assets/Scenes/Terrain.scene" CACHE STRING "scene the game build opens")
+option(CENGINE_DEV "game build with the developer panel of the gameplay module" OFF)
 if(CENGINE_GAME)
     target_sources(${EXECUTABLE_NAME} PRIVATE Source/GameShell.c)
     target_compile_definitions(${EXECUTABLE_NAME} PRIVATE GAME_BUILD=1 GAME_START_SCENE="${CENGINE_GAME_SCENE}")
+    if(CENGINE_DEV)
+        target_compile_definitions(${EXECUTABLE_NAME} PRIVATE GAME_DEV=1)
+    endif()
 else()
     target_sources(${EXECUTABLE_NAME} PRIVATE
         Source/Editor/Editor.c
@@ -360,6 +364,34 @@ else()
         Source/Editor/Window/SceneViewWindow.c
     )
 endif()
+
+# name, version and icon of the shipped game, set by Build/Publish.py. AppInfo.h is read by C and info.rc
+set(CENGINE_APP_NAME "" CACHE STRING "game name: exe name, window title, save folder. empty: engine defaults")
+set(CENGINE_APP_VERSION "0.1.0" CACHE STRING "major.minor.patch")
+set(CENGINE_APP_COMPANY "" CACHE STRING "company in the exe properties and the save folder path")
+set(CENGINE_APP_ICON "" CACHE STRING ".ico of the windows exe, empty: Assets/Icons/CLogo.ico")
+set(APP_INFO "// written by CMakeLists.txt\n")
+if(CENGINE_APP_NAME)
+    set(APP_COMPANY "${CENGINE_APP_COMPANY}")
+    if(NOT APP_COMPANY)
+        set(APP_COMPANY "${CENGINE_APP_NAME}")
+    endif()
+    string(APPEND APP_INFO "#define APP_NAME \"${CENGINE_APP_NAME}\"\n#define APP_COMPANY \"${APP_COMPANY}\"\n")
+    # every source sees these, the gameplay module too: window and menu title, save folder name
+    target_compile_definitions(${EXECUTABLE_NAME} PRIVATE
+        GAME_WINDOW_TITLE="${CENGINE_APP_NAME}" APPLICATION_NAME="${CENGINE_APP_NAME}")
+    if(NOT ANDROID AND NOT EMSCRIPTEN) # java loads libCEngine.so and the web scripts expect CEngine.js
+        set_target_properties(${EXECUTABLE_NAME} PROPERTIES OUTPUT_NAME "${CENGINE_APP_NAME}")
+    endif()
+endif()
+string(REPLACE "." "," APP_VERSION_COMMAS "${CENGINE_APP_VERSION}")
+string(APPEND APP_INFO "#define APP_VERSION \"${CENGINE_APP_VERSION}\"\n#define APP_VERSION_COMMAS ${APP_VERSION_COMMAS},0\n")
+if(CENGINE_APP_ICON)
+    get_filename_component(APP_ICON_PATH "${CENGINE_APP_ICON}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+    string(APPEND APP_INFO "#define APP_ICON \"${APP_ICON_PATH}\"\n")
+endif()
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/Generated/AppInfo.h" CONTENT "${APP_INFO}" @ONLY)
+target_include_directories(${EXECUTABLE_NAME} PRIVATE "${CMAKE_BINARY_DIR}/Generated")
 
 if(WIN32)
     target_sources(${EXECUTABLE_NAME} PRIVATE Source/Windows/info.rc)

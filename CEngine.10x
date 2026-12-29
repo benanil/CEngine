@@ -1804,6 +1804,9 @@
 			<File>
 				<Path>crash.txt</Path>
 			</File>
+			<File>
+				<Path>PublishSettings.txt</Path>
+			</File>
 		</Children>
 	</Workspace>
 </N10X>

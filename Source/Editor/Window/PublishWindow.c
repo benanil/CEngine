@@ -1,7 +1,8 @@
 // publish window: runs Build/Publish.py in the background.
 //   game   the CENGINE_GAME build (no editor) with the baked assets of Web/assets.txt, one folder per platform
 //   engine the full editor build with every asset, headers and the gameplay template
-// output lands in Build/Publish/<Game-Platform | Engine-OS>. desktop editor only, the script needs python and the platform sdks
+// game settings (name, version, ...) persist in PublishSettings.txt
+// output lands in <output folder>/<Name-Platform | Engine-OS>. desktop editor only, the script needs python and the platform sdks
 #include "Include/UIRenderer.h"
 #include "Include/UIWindow.h"
 #include "Include/Platform.h"
@@ -11,12 +12,17 @@
 #include <SDL3/SDL_process.h>
 #include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_misc.h>
+#include <SDL3/SDL_dialog.h>
+#include <SDL3/SDL_atomic.h>
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_filesystem.h>
 
 #if !defined(IS_WEB) && !defined(__ANDROID__)
 
 #define PUBLISH_OUTPUT_SIZE 8192u
 #define PUBLISH_SHOWN_LINES 14u
-#define PUBLISH_OUT_FOLDER  "Build/Publish"
+#define PUBLISH_DEFAULT_OUT "Build/Publish"
+#define PUBLISH_SETTINGS_PATH "PublishSettings.txt"
 #define PUBLISH_MAX_MISSING 8u
 #define PYTHON_DOWNLOAD_URL "https://www.python.org/downloads/"
 
@@ -31,6 +37,55 @@ typedef struct PublishMissing_
 // order matches the --platform names of Build/Publish.py
 static const char* const kPublishPlatformArg[PUBLISH_PLATFORM_COUNT]  = { "windows", "web", "web-mobile", "android" };
 static const char* const kPublishPlatformName[PUBLISH_PLATFORM_COUNT] = { "Windows", "Web", "Web Mobile", "Android" };
+
+typedef enum PublishField_
+{
+    PublishField_Name,
+    PublishField_Version,
+    PublishField_Company,
+    PublishField_PackageId,
+    PublishField_Logo,
+    PublishField_Scene,
+    PublishField_Out,
+    PublishField_Count
+} PublishField;
+
+typedef struct PublishSettings_
+{
+    char text[PublishField_Count][200];
+    bool dev; // the game with the developer panel (F1)
+    bool zip;
+    bool openWhenDone;
+} PublishSettings;
+
+typedef struct PublishFieldDesc_
+{
+    const char* key;     // in PublishSettings.txt
+    const char* label;
+    const char* arg;     // of Build/Publish.py, an empty field is not passed
+    const char* allowed; // characters that can be typed, NULL: any
+} PublishFieldDesc;
+
+#define PUBLISH_ALNUM "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+static const PublishFieldDesc kPublishFields[PublishField_Count] = {
+    { "name",    "Game name",   "--name",    PUBLISH_ALNUM " _-"  },
+    { "version", "Version",     "--version", "0123456789."        },
+    { "company", "Company",     "--company", PUBLISH_ALNUM " _-"  },
+    { "package", "Android id",  "--package", PUBLISH_ALNUM "_."   },
+    { "logo",    "Logo image", "--logo",    NULL                 },
+    { "scene",   "Start scene", "--scene",   NULL                 },
+    { "out",     "Output",      "--out",     NULL                 },
+};
+
+static PublishSettings g_Settings;
+static PublishSettings g_SavedSettings;
+static bool g_SettingsLoaded;
+static UITextAreaCustomData g_PublishTextData[PublishField_Count];
+
+// the file dialog answers on any thread: it fills the path, the window takes it over on the next draw
+static char g_PickedLogo[200];
+static SDL_AtomicInt g_LogoPicked;
 
 static SDL_Process* g_Publisher;
 static char   g_PublishOutput[PUBLISH_OUTPUT_SIZE];
@@ -73,6 +128,74 @@ static void PublishReadOutput(void)
     g_PublishOutput[g_PublishOutputSize] = '\0';
 }
 
+static void PublishCopyField(char* dst, u32 cap, const char* src, u32 len)
+{
+    len = Minu32(len, cap - 1u);
+    MemCopy(dst, src, len);
+    dst[len] = '\0';
+}
+
+static const char* PublishOutFolder(void)
+{
+    const char* out = g_Settings.text[PublishField_Out];
+    return out[0] ? out : PUBLISH_DEFAULT_OUT;
+}
+
+static void PublishSaveSettings(void)
+{
+    char file[2048];
+    u32 n = 0u;
+    for (u32 i = 0u; i < PublishField_Count; i++)
+        n += (u32)SDL_snprintf(file + n, sizeof(file) - n, "%s=%s\n", kPublishFields[i].key, g_Settings.text[i]);
+    n += (u32)SDL_snprintf(file + n, sizeof(file) - n, "dev=%d\nzip=%d\nopen=%d\n", g_Settings.dev, g_Settings.zip, g_Settings.openWhenDone);
+    if (!SDL_SaveFile(PUBLISH_SETTINGS_PATH, file, n)) AX_WARN("saving publish settings failed: %s", SDL_GetError());
+    g_SavedSettings = g_Settings;
+}
+
+static void PublishLoadSettings(void)
+{
+    if (g_SettingsLoaded) return;
+    g_SettingsLoaded = true;
+    g_Settings.openWhenDone = true;
+
+    size_t size = 0;
+    char* file = (char*)SDL_LoadFile(PUBLISH_SETTINGS_PATH, &size);
+    const char* p = file ? file : "";
+    while (*p)
+    {
+        const char* end = p;
+        while (*end && *end != '\n' && *end != '\r') end++;
+        const char* value = p;
+        while (value < end && *value != '=') value++;
+        if (value < end)
+        {
+            const u32 keyLen = (u32)(value - p);
+            value++;
+            for (u32 i = 0u; i < PublishField_Count; i++)
+                if (StringLength(kPublishFields[i].key) == keyLen && SDL_strncmp(p, kPublishFields[i].key, keyLen) == 0)
+                    PublishCopyField(g_Settings.text[i], sizeof(g_Settings.text[i]), value, (u32)(end - value));
+            if (keyLen == 3u && SDL_strncmp(p, "dev", 3) == 0)  g_Settings.dev = *value == '1';
+            if (keyLen == 3u && SDL_strncmp(p, "zip", 3) == 0)  g_Settings.zip = *value == '1';
+            if (keyLen == 4u && SDL_strncmp(p, "open", 4) == 0) g_Settings.openWhenDone = *value == '1';
+        }
+        p = end;
+        while (*p == '\n' || *p == '\r') p++;
+    }
+    SDL_free(file);
+    g_SavedSettings = g_Settings;
+}
+
+static void PublishOpenOutFolder(void)
+{
+    const char* out = PublishOutFolder();
+    const bool absolute = out[0] == '/' || out[0] == '\\' || (out[0] && out[1] == ':');
+    char* cwd = absolute ? NULL : SDL_GetCurrentDirectory();
+    char url[1024];
+    SDL_snprintf(url, sizeof(url), "file:///%s%s", cwd ? cwd : "", out);
+    SDL_free(cwd);
+    if (!SDL_OpenURL(url)) AX_WARN("opening %s failed: %s", url, SDL_GetError());
+}
+
 static void PublishStart(const char* what, const char** args)
 {
     if (g_Publisher)
@@ -113,7 +236,10 @@ static void PublishStart(const char* what, const char** args)
 
 void PublishStartGame(u32 platformMask)
 {
-    const char* args[2 + 1 + 1 + PUBLISH_PLATFORM_COUNT * 2 + 3];
+    PublishLoadSettings();
+    PublishSaveSettings();
+    // python, -u, script, kind, platform pairs, setting pairs, zip, end
+    const char* args[4 + PUBLISH_PLATFORM_COUNT * 2 + PublishField_Count * 2 + 3];
     u32 n = 0u;
     args[n++] = PUBLISH_PYTHON;
     args[n++] = "-u";
@@ -136,23 +262,23 @@ void PublishStartGame(u32 platformMask)
         }
     }
     if (n == 4u) { AX_WARN("publish game: no platform selected"); return; }
-    args[n++] = "--out";
-    args[n++] = PUBLISH_OUT_FOLDER;
+    for (u32 i = 0u; i < PublishField_Count; i++)
+    {
+        if (!g_Settings.text[i][0]) continue;
+        args[n++] = kPublishFields[i].arg;
+        args[n++] = g_Settings.text[i];
+    }
+    if (g_Settings.dev) args[n++] = "--dev";
+    if (g_Settings.zip) args[n++] = "--zip";
     args[n] = NULL;
     PublishStart(what, args);
 }
 
 void PublishStartEngine(void)
 {
-    const char* args[] = { PUBLISH_PYTHON, "-u", "Build/Publish.py", "engine", "--out", PUBLISH_OUT_FOLDER, NULL };
+    PublishLoadSettings();
+    const char* args[] = { PUBLISH_PYTHON, "-u", "Build/Publish.py", "engine", "--out", PublishOutFolder(), NULL };
     PublishStart("engine", args);
-}
-
-static void PublishCopyField(char* dst, u32 cap, const char* src, u32 len)
-{
-    len = Minu32(len, cap - 1u);
-    MemCopy(dst, src, len);
-    dst[len] = '\0';
 }
 
 // fills g_PublishMissing from the MISSING| lines of the output
@@ -197,8 +323,9 @@ static void PublishUpdate(void)
     g_Publisher = NULL;
     g_PublishLastExit = exitCode;
     if (exitCode != 0) PublishParseMissing();
-    if (exitCode == 0) AX_LOG("publish finished: %s, output in %s", g_PublishWhat, PUBLISH_OUT_FOLDER);
+    if (exitCode == 0) AX_LOG("publish finished: %s, output in %s", g_PublishWhat, PublishOutFolder());
     else AX_ERROR("publish failed (%d): %s", exitCode, g_PublishWhat);
+    if (exitCode == 0 && g_Settings.openWhenDone) PublishOpenOutFolder();
 }
 
 // the last lines of the script output, one ui text each
@@ -233,9 +360,51 @@ static void PublishDrawTail(void)
     }
 }
 
+static void SDLCALL PublishLogoChosen(void* userdata, const char* const* files, int filter)
+{
+    (void)userdata; (void)filter;
+    if (!files) { AX_WARN("logo dialog failed: %s", SDL_GetError()); return; }
+    if (!files[0]) return; // cancelled
+    PublishCopyField(g_PickedLogo, sizeof(g_PickedLogo), files[0], (u32)StringLength(files[0]));
+    SDL_SetAtomicInt(&g_LogoPicked, 1);
+}
+
+static void PublishDrawField(u32 field)
+{
+    UITextAreaCustomData* data = &g_PublishTextData[field];
+    data->type     = UICustomType_TextArea;
+    data->buffer   = g_Settings.text[field];
+    data->capacity = (u32)sizeof(g_Settings.text[field]);
+    data->flags    = UITextAreaFlags_CenterY | UITextAreaFlags_NoWrap | UITextAreaFlags_Clip;
+    data->allowed  = kPublishFields[field].allowed;
+    CLAY(CLAY_IDI("PublishField", field), {
+        .layout = {
+            .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(28.0f) },
+            .childGap = 8,
+            .layoutDirection = CLAY_LEFT_TO_RIGHT
+        }
+    }) {
+        CLAY(CLAY_IDI("PublishLabel", field), { .layout = { .sizing = { CLAY_SIZING_FIXED(120.0f), CLAY_SIZING_GROW(0) } } }) {
+            CLAY_TEXT(UIStr(kPublishFields[field].label), CLAY_TEXT_CONFIG({ .fontSize = 14, .textColor = UIGetClayColor(UIColor_SubText) }));
+        }
+        CLAY(CLAY_IDI("PublishInput", field), {
+            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } },
+            .custom = { .customData = data }
+        }) {}
+        if (field == PublishField_Logo && UIButton("Browse", (Clay_Dimensions){ 80.0f, 26.0f }, false))
+        {
+            static const SDL_DialogFileFilter filter = { "Image", "png;jpg;jpeg;bmp;tga;webp;gif;tif;tiff;ico" };
+            SDL_ShowOpenFileDialog(PublishLogoChosen, NULL, g_SDLWindow, &filter, 1, NULL, false);
+        }
+    }
+}
+
 void DrawPublishWindow(bool* open)
 {
+    PublishLoadSettings();
     PublishUpdate();
+    if (SDL_SetAtomicInt(&g_LogoPicked, 0))
+        MemCopy(g_Settings.text[PublishField_Logo], g_PickedLogo, sizeof(g_PickedLogo));
     if (!UIBeginWindow("Publish", (float2){ 560.0f, 80.0f }, (float2){ 560.0f, 520.0f }, open, 0u)) return;
 
     const bool busy = PublishRunning();
@@ -243,6 +412,14 @@ void DrawPublishWindow(bool* open)
     CLAY_TEXT(CLAY_STRING("Game"), CLAY_TEXT_CONFIG({ .fontSize = 20, .textColor = UIGetClayColor(UIColor_Text) }));
     CLAY_TEXT(CLAY_STRING("No editor, only the baked assets listed in Web/assets.txt."), CLAY_TEXT_CONFIG({
         .fontSize = 14, .textColor = UIGetClayColor(UIColor_SubText) }));
+    for (u32 i = 0u; i < PublishField_Count; i++)
+        PublishDrawField(i);
+    CLAY_TEXT(CLAY_STRING("Empty fields use the defaults. Android id empty: com.<company>.<name>"), CLAY_TEXT_CONFIG({
+        .fontSize = 12, .textColor = UIGetClayColor(UIColor_SubText) }));
+    UICheckbox("Dev build (cheat menu on F1, not for release)", &g_Settings.dev);
+    UICheckbox("Zip each build", &g_Settings.zip);
+    UICheckbox("Open folder when done", &g_Settings.openWhenDone);
+    UIDivider(CLAY_ID("PublishDividerPlatforms"));
     for (u32 i = 0u; i < PUBLISH_PLATFORM_COUNT; i++)
     {
         bool checked = (g_PublishPlatforms >> i) & 1u;
@@ -263,11 +440,10 @@ void DrawPublishWindow(bool* open)
     if (busy)
         UIText(g_PublishWhat);
     else if (g_PublishLastExit == 0)
-        UIText("Done, output in " PUBLISH_OUT_FOLDER);
+        UIText("Done");
     else if (g_PublishLastExit > 0)
         UIText("Failed, see the log below and the Console window");
-    else
-        UIText("Output folder: " PUBLISH_OUT_FOLDER);
+    if (UIButton("Open Output Folder", (Clay_Dimensions){ 180.0f, 30.0f }, false)) PublishOpenOutFolder();
     if (g_PublishNoPython)
     {
         UIText("Python 3 is not installed (or not on the PATH). Publishing needs it.");
@@ -281,6 +457,10 @@ void DrawPublishWindow(bool* open)
         if (m->url[0] && UIButtonFlagsID("Download page", (s32)i, (Clay_Dimensions){ 180.0f, 28.0f }, false, 0u)) SDL_OpenURL(m->url);
     }
     PublishDrawTail();
+
+    // not while typing, one write per finished edit
+    if (!UITextFocused(NULL) && SDL_memcmp(&g_Settings, &g_SavedSettings, sizeof(g_Settings)) != 0)
+        PublishSaveSettings();
 
     UIEndWindow();
 }

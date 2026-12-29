@@ -196,7 +196,7 @@ def StageAssets() -> None:
     print("[BuildWeb] staged {} assets, {:.0f} MB".format(len(staged), total / 1048576))
 
 
-def Build(debug: bool, mobile: bool, skipShaders: bool, env, tool, game: bool) -> Path:
+def Build(debug: bool, mobile: bool, skipShaders: bool, env, tool, game: bool, defines=()) -> Path:
     # the mobile build compiles its own wgsl variants through cmake (CENGINE_MOBILE, MobileShaders target)
     if not skipShaders and not mobile:
         Run([sys.executable, "Shaders/CompileShaders.py", "--format", "wgsl"])
@@ -213,7 +213,7 @@ def Build(debug: bool, mobile: bool, skipShaders: bool, env, tool, game: bool) -
         else:
             configure += ["-DCMAKE_BUILD_TYPE=Release"]
         Run(configure, env=env)
-    Run(["cmake", "-S", ".", "-B", buildDir, "-DCENGINE_WEB_ASSET_ROOT=" + WEB_ASSETS.as_posix()], env=env)
+    Run(["cmake", "-S", ".", "-B", buildDir, "-DCENGINE_WEB_ASSET_ROOT=" + WEB_ASSETS.as_posix(), *defines], env=env)
 
     outputDir = buildDir / ("RelWithDebInfo" if debug else "Release")
     html = outputDir / "CEngine.html"
@@ -238,7 +238,7 @@ def PackStream(site: Path, env) -> None:
         Fail("CEngine.stream.data is {:.0f} MB, GitHub Pages rejects files over 100 MB: stream less".format(size / 1048576))
 
 
-def StageSite(outputDir: Path, partMB: int, mobile: bool, game: bool) -> Path:
+def StageSite(outputDir: Path, partMB: int, mobile: bool, game: bool, name=None) -> Path:
     site = outputDir.parent / "Site"
     site.mkdir(parents=True, exist_ok=True)
     for old in site.iterdir(): # files only, a server may be running in this folder
@@ -254,6 +254,8 @@ def StageSite(outputDir: Path, partMB: int, mobile: bool, game: bool) -> Path:
         html = html.replace("</head>", "<script>window.CENGINE_MOBILE=1</script></head>", 1)
     if game and (ROOT / "Source" / "Game" / "GameplayModule.c").exists(): # it has its own menu and key settings
         html = html.replace("</head>", "<script>window.CENGINE_GAME=1</script></head>", 1)
+    if name:
+        html = html.replace("<title>C Engine</title>", "<title>{}</title>".format(name), 1)
     (site / "index.html").write_text(html, encoding="utf-8")
     shutil.copy2(WEB / "coi-serviceworker.js", site / "coi-serviceworker.js")
 
@@ -336,6 +338,8 @@ def main() -> int:
     parser.add_argument("--push", action="store_true", help="git push the site repository after committing")
     parser.add_argument("--assets", type=Path, help="build from already staged assets, e.g. <site repo>/" + SITE_ASSETS_FOLDER + " in CI, instead of staging Assets/")
     parser.add_argument("--allow-missing", action="store_true", help="skip Web/assets.txt entries that do not exist (CI, baked assets are not in git)")
+    parser.add_argument("--name", help="game name: page title and save folder")
+    parser.add_argument("--define", action="append", default=[], help="NAME=VALUE passed to cmake, repeat for several")
     args = parser.parse_args()
     ALLOW_MISSING[0] = args.allow_missing
 
@@ -355,8 +359,9 @@ def main() -> int:
     variants = [False, True] if args.both else [args.mobile]
     sites = []
     for mobile in variants:
-        outputDir = Build(args.debug, mobile, args.skip_shaders, env, tool, not args.editor)
-        site = StageSite(outputDir, args.part_mb, mobile, not args.editor)
+        outputDir = Build(args.debug, mobile, args.skip_shaders, env, tool, not args.editor,
+                          ["-D" + define for define in args.define])
+        site = StageSite(outputDir, args.part_mb, mobile, not args.editor, args.name)
         PackStream(site, env)
         StampVersion(site)
         sites.append(site)

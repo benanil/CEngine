@@ -10,7 +10,9 @@
 
 // enables logging no matter what
 // #define AX_ENABLE_LOGGING
+#ifndef APPLICATION_NAME // a published game: its name, CMake CENGINE_APP_NAME
 #define APPLICATION_NAME "Engine"
+#endif
 
 #define AX_ANSI_RESET  "\033[0m"
 #define AX_ANSI_GREEN  "\033[32m"

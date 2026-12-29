@@ -1,0 +1,9 @@
+name=Greendeep
+version=0.1.0
+company=AnilGames
+package=
+logo=Assets/Icons/Greendeep.png
+scene=Assets/Scenes/Terrain.scene
+out=
+zip=0
+open=1
