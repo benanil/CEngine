@@ -545,6 +545,25 @@ static bool setup_format_params(basis_compressor_params& params,
     return true;
 }
 
+// box for the size rule of ImageBake.c: the longer side comes down to max_size, the source file stays as it is.
+// color images are filtered in linear light and weighted by alpha, data (normal, metallic roughness) as it is
+static void limit_image_size(image& img, int max_size, bool linear) {
+    const int w = (int)img.get_width(), h = (int)img.get_height();
+    const int longest = w > h ? w : h;
+    if (max_size <= 0 || longest <= max_size) return;
+
+    int nw = (int)(((long long)w * max_size + longest / 2) / longest);
+    int nh = (int)(((long long)h * max_size + longest / 2) / longest);
+    if (nw < 1) nw = 1;
+    if (nh < 1) nh = 1;
+    image resized(nw, nh);
+    const unsigned char* src = (const unsigned char*)img.get_ptr();
+    unsigned char* dst = (unsigned char*)resized.get_ptr();
+    if (linear) stbir_resize_uint8_linear(src, w, h, 0, dst, nw, nh, 0, STBIR_4CHANNEL);
+    else        stbir_resize_uint8_srgb(src, w, h, 0, dst, nw, nh, 0, STBIR_RGBA);
+    img = resized;
+}
+
 // Convert flags and quality/effort to basis_compressor_params
 static bool setup_params(basis_compressor_params& params,
                          const char* input_filename,
@@ -553,7 +572,8 @@ static bool setup_params(basis_compressor_params& params,
                          int mip_smallest_dim,
                          int quality_level,
                          int effort_level,
-                         bool multithreaded) {
+                         bool multithreaded,
+                         int max_size) {
     // Clear and set basic output
     params.clear();
     params.m_out_filename = output_filename;
@@ -564,6 +584,7 @@ static bool setup_params(basis_compressor_params& params,
     if (!load_input_image(input_filename, img)) {
         return false;
     }
+    limit_image_size(img, max_size, (flags & (BASIS_FLAG_NORMAL_MAP | BASIS_FLAG_METALLIC_ROUGHNESS | BASIS_FLAG_LINEAR)) != 0);
 
     if (flags & BASIS_FLAG_NORMAL_MAP) {
         for (uint32_t y = 0; y < img.get_height(); y++) {
@@ -630,13 +651,39 @@ static bool setup_params(basis_compressor_params& params,
 // -----------------------------------------------------------------------------
 // Public C API
 // -----------------------------------------------------------------------------
+int basis_source_longest_side(const char* path)
+{
+    int w = 0, h = 0, channels = 0;
+    if (!path || !stbi_info(path, &w, &h, &channels)) return 0;
+    return w > h ? w : h;
+}
+
+int basis_file_longest_side(const char* path)
+{
+    SDL_IOStream* io = path ? SDL_IOFromFile(path, "rb") : NULL;
+    if (!io) return 0;
+    basist::basis_file_header header;
+    basist::basis_slice_desc slice;
+    int side = 0;
+    if (SDL_ReadIO(io, &header, sizeof(header)) == sizeof(header) && (uint32_t)header.m_sig == basist::basis_file_header::cBASISSigValue &&
+        SDL_SeekIO(io, (Sint64)(uint32_t)header.m_slice_desc_file_ofs, SDL_IO_SEEK_SET) >= 0 &&
+        SDL_ReadIO(io, &slice, sizeof(slice)) == sizeof(slice))
+    {
+        int w = (int)(uint32_t)slice.m_orig_width, h = (int)(uint32_t)slice.m_orig_height;
+        side = w > h ? w : h;
+    }
+    SDL_CloseIO(io);
+    return side;
+}
+
 int basis_compress_file(const char* input_filename,
                         const char* output_filename,
                         unsigned int textureFlags,
                         int mip_smallest_dim,
                         int quality_level,
                         int effort_level,
-                        bool multithreaded)
+                        bool multithreaded,
+                        int max_size)
 {
     if (basis_encoder_init() != 0) {
         return -100;
@@ -664,7 +711,7 @@ int basis_compress_file(const char* input_filename,
 
     basis_compressor_params params;
     if (!setup_params(params, input_filename, output_filename, flags,
-                      mip_smallest_dim, quality_level, effort_level, multithreaded)) {
+                      mip_smallest_dim, quality_level, effort_level, multithreaded, max_size)) {
         return -1;  // parameter setup failed
     }
 
@@ -851,9 +898,13 @@ int basis_encoder_init(void) {
     return -1;
 }
 
+int basis_source_longest_side(const char* path) { (void)path; return 0; }
+int basis_file_longest_side(const char* path) { (void)path; return 0; }
+
 int basis_compress_file(const char* input_filename, const char* output_filename, unsigned int flags,
-                        int mip_smallest_dim, int quality_level, int effort_level, bool multithreaded) {
+                        int mip_smallest_dim, int quality_level, int effort_level, bool multithreaded, int max_size) {
     (void)input_filename; (void)flags; (void)mip_smallest_dim; (void)quality_level; (void)effort_level; (void)multithreaded;
+    (void)max_size;
     return basis_encoder_missing(output_filename);
 }
 

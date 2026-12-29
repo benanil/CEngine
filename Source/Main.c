@@ -80,6 +80,11 @@ static void BenchInit(int argc, char* argv[])
         if (SDL_strcmp(argv[i], "--dof") == 0) g_RenderSettings.enableDOF = true;
         if (SDL_strcmp(argv[i], "--ca") == 0) g_RenderSettings.enableChromaticAberration = true;
         if (SDL_strcmp(argv[i], "--profile-gpu") == 0) ProfilerRequestGpuCapture(900u); // after streaming settles
+        if (SDL_strcmp(argv[i], "--profile-cpu") == 0)
+        {
+            ProfilerRequestCpuCapture(3000u); // without vsync the frames pass faster than the streaming
+            g_RenderSettings.vsyncMode = VSync_Off;
+        }
         if (SDL_strcmp(argv[i], "--bench") != 0) continue;
         s_Bench = true;
         if (i + 4 < argc)
@@ -261,12 +266,11 @@ static void MainLoopTick(void)
     EditorSceneHotkeys();
     EditorDrawUI();
     ProfilerEnd(CpuZone_EditorUI);
-    tUpdate(); // after the camera, it frustum culls the chunks and grass that Render draws
-    
-    Gameplay_UseBones();
-    
+    Gameplay_UseBones(); // moves the camera to the head of this frame's pose
+
     CameraUpdate(&g_Camera, PlatformCtx.DeltaTime);
     if (s_Bench) BenchApplyView();
+    tUpdate(); // after the camera, it frustum culls the chunks and grass that Render draws
     if (ProfilerRequestedCaptureDone()) DestroyMain();
     ProfilerBegin(CpuZone_Audio);
     AudioSetListener(g_Camera.position, g_Camera.front, g_Camera.up);

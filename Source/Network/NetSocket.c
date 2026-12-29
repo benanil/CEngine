@@ -146,8 +146,11 @@ bool NetSocket_LocalAddress(NetAddr target, NetAddr* out)
 //------------------------------------------------------------------------
 // the relay transport. datagrams to and from the relay start with 'CRL1' and a type:
 //   HELLO -> COOKIE{8}          proves the address, requests are padded to 32 bytes
-//   HOST{cookie, secret 8, name 24} -> HOSTED{name} or ERROR{reason}. an empty name: the relay makes a code
-//   JOIN{cookie, name 24}           -> JOINED{id} or ERROR{reason}
+//   HOST{cookie, secret 8, name 24, verifier 16, version 2} -> HOSTED{name}, HOSTED_LOCKED{name} with a verifier,
+//                                   or ERROR{reason}. an empty name: the relay makes a code
+//   JOIN{cookie, name 24, proof 16} -> JOINED{id} or ERROR{reason}
+//   LIST{cookie}                    -> ROOMS{total 2, count, count * {name 24, players, max, locked, version 2}}
+//   verifier: a slow hash of the password. proof: SHA256(verifier, cookie). the password itself is never sent
 //   DATA{payload}          a player to the relay and back, TO{id, payload} and FROM{id, payload} the host's side
 //   PEER{id, ip 4, port 2, token 8}  to a player (id 0: the host) and to the host, where the other one is
 //   PUNCH{token} -> PUNCHED{token}   player and host to each other, past the relay (hole punching)
@@ -156,7 +159,10 @@ bool NetSocket_LocalAddress(NetAddr target, NetAddr* out)
 // went does not show up there, so a connection moves to the direct path and back without noticing
 
 #define RELAY_MAGIC     0x314C5243u // 'CRL1'
-#define RELAY_PADDED    48u
+#define RELAY_PADDED    80u
+#define RELAY_HASH      16u   // bytes of a verifier and of a proof
+#define RELAY_STRETCH   20000u // rounds, makes guessing from a captured packet slow
+#define RELAY_ROOM_BYTES 29u
 #define RELAY_HOST_IP   255u
 #define RELAY_RETRY_MS  500u
 #define RELAY_KEEP_MS   3000u
@@ -168,7 +174,7 @@ bool NetSocket_LocalAddress(NetAddr target, NetAddr* out)
 #define PEER_FORGET_MS  10000u
 
 enum { Relay_Hello, Relay_Cookie, Relay_Host, Relay_Hosted, Relay_Join, Relay_Joined, Relay_Error, Relay_Data, Relay_To, Relay_From, Relay_Leave,
-       Relay_Peer, Relay_Punch, Relay_Punched, Relay_Direct };
+       Relay_Peer, Relay_Punch, Relay_Punched, Relay_Direct, Relay_List, Relay_Rooms, Relay_HostedLocked };
 
 // the other end of a relayed connection. slot 0 is the host, the players of a host are 1..
 typedef struct RelayPeer_
@@ -187,7 +193,8 @@ struct NetRelay_
     u8   secret[8];
     u64  lastControl;
     u32  state;
-    bool hosting, hasCookie;
+    bool hosting, hasCookie, locked;
+    u8   verifier[RELAY_HASH];
     char room[NET_ROOM_LENGTH];
     RelayPeer peers[NET_MAX_PEERS];
 };
@@ -222,6 +229,62 @@ static u32 RelayBegin(u8* packet, u8 type)
     return 5u;
 }
 
+// SHA-256 of up to 119 bytes: two blocks
+static void Sha256(const u8* data, u32 size, u8 out[32])
+{
+    static const u32 k[64] = {
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2 };
+    u32 h[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+    u8 block[128] = { 0 };
+    u32 blocks = size + 9u <= 64u ? 1u : 2u;
+    SDL_memcpy(block, data, size);
+    block[size] = 0x80u;
+    for (u32 i = 0; i < 4u; i++) block[blocks * 64u - 1u - i] = (u8)(((u64)size * 8u) >> (8u * i));
+    for (u32 b = 0; b < blocks; b++)
+    {
+        u32 w[64], v[8];
+        for (u32 i = 0; i < 16u; i++)
+        {
+            const u8* p = block + b * 64u + i * 4u;
+            w[i] = (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3];
+        }
+        #define ROR(x, n) (((x) >> (n)) | ((x) << (32u - (n))))
+        for (u32 i = 16u; i < 64u; i++)
+            w[i] = w[i - 16u] + (ROR(w[i - 15u], 7u) ^ ROR(w[i - 15u], 18u) ^ (w[i - 15u] >> 3)) + w[i - 7u] + (ROR(w[i - 2u], 17u) ^ ROR(w[i - 2u], 19u) ^ (w[i - 2u] >> 10));
+        SDL_memcpy(v, h, sizeof(v));
+        for (u32 i = 0; i < 64u; i++)
+        {
+            u32 t1 = v[7] + (ROR(v[4], 6u) ^ ROR(v[4], 11u) ^ ROR(v[4], 25u)) + ((v[4] & v[5]) ^ (~v[4] & v[6])) + k[i] + w[i];
+            u32 t2 = (ROR(v[0], 2u) ^ ROR(v[0], 13u) ^ ROR(v[0], 22u)) + ((v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]));
+            for (u32 j = 7u; j > 0u; j--) v[j] = v[j - 1u];
+            v[4] += t1;
+            v[0] = t1 + t2;
+        }
+        #undef ROR
+        for (u32 i = 0; i < 8u; i++) h[i] += v[i];
+    }
+    for (u32 i = 0; i < 32u; i++) out[i] = (u8)(h[i / 4u] >> (24u - 8u * (i % 4u)));
+}
+
+// what the relay keeps of a password
+static void PasswordVerifier(const char* password, u8 out[RELAY_HASH])
+{
+    u8 in[32u + 64u], hash[32] = { 0 };
+    u32 length = Minu32((u32)SDL_strlen(password), 63u);
+    SDL_memcpy(in + 32, password, length);
+    static const char domain[32] = "CEngine co-op room password";
+    SDL_memcpy(hash, domain, sizeof(hash));
+    for (u32 i = 0; i < RELAY_STRETCH; i++)
+    {
+        SDL_memcpy(in, hash, sizeof(hash));
+        Sha256(in, 32u + length, hash);
+    }
+    SDL_memcpy(out, hash, RELAY_HASH);
+}
+
 // hello, host or join, whichever is due. they are sent again as the keepalive
 static void RelayControl(NetRelay* r, u8 type)
 {
@@ -230,7 +293,21 @@ static void RelayControl(NetRelay* r, u8 type)
     SDL_memcpy(packet + 5, r->cookie, sizeof(r->cookie));
     if (type == Relay_Host) SDL_memcpy(packet + 13, r->secret, sizeof(r->secret));
     if (type == Relay_Host) SDL_memcpy(packet + 21, r->room, NET_ROOM_LENGTH);
+    if (type == Relay_Host)
+    {
+        if (r->locked) SDL_memcpy(packet + 45, r->verifier, RELAY_HASH);
+        packet[61] = (u8)(NET_PROTOCOL_VERSION >> 8);
+        packet[62] = (u8)NET_PROTOCOL_VERSION;
+    }
     if (type == Relay_Join) SDL_memcpy(packet + 13, r->room, NET_ROOM_LENGTH);
+    if (type == Relay_Join && r->locked)
+    {
+        u8 in[RELAY_HASH + 8u], hash[32];
+        SDL_memcpy(in, r->verifier, RELAY_HASH);
+        SDL_memcpy(in + RELAY_HASH, r->cookie, 8u);
+        Sha256(in, sizeof(in), hash);
+        SDL_memcpy(packet + 37, hash, RELAY_HASH);
+    }
     r->udp.send(r->udp.handle, r->server, packet, sizeof(packet));
     r->lastControl = SDL_GetTicks();
 }
@@ -372,6 +449,7 @@ static s32 RelayRecv(u64 handle, NetAddr* from, void* data, u32 capacity)
                 SDL_memcpy(data, packet + at, length);
                 return (s32)length;
             }
+            if (r->hosting && r->locked) continue; // the password is asked by the relay, nobody gets around it
             u32 copy = Minu32((u32)size, capacity);
             SDL_memcpy(data, packet, copy);
             return (s32)copy;
@@ -385,7 +463,12 @@ static s32 RelayRecv(u64 handle, NetAddr* from, void* data, u32 capacity)
             r->lastControl = 0u;
             RelayPump(r);
         }
-        else if (type == Relay_Hosted && r->hosting && size >= 5 + 3 && size < 5 + (s32)NET_ROOM_LENGTH)
+        else if (type == Relay_Hosted && r->hosting && r->locked)
+        {
+            if (r->state <= NetRelay_Ready) RelayControl(r, Relay_Leave); // it would let anybody in
+            r->state = NetRelay_OldServer;
+        }
+        else if ((type == Relay_Hosted || type == Relay_HostedLocked) && r->hosting && size >= 5 + 3 && size < 5 + (s32)NET_ROOM_LENGTH)
         {
             SDL_memset(r->room, 0, sizeof(r->room));
             SDL_memcpy(r->room, packet + 5, (u32)size - 5u);
@@ -395,8 +478,8 @@ static s32 RelayRecv(u64 handle, NetAddr* from, void* data, u32 capacity)
         else if (type == Relay_Peer && size == 5 + 15) PeerInfo(r, packet + 5);
         else if (type == Relay_Error && size >= 6)
         {
-            static const u32 states[5] = { NetRelay_Busy, NetRelay_NoGame, NetRelay_Full, NetRelay_Busy, NetRelay_Taken };
-            r->state = states[packet[5] < 5u ? packet[5] : 0u];
+            static const u32 states[6] = { NetRelay_Busy, NetRelay_NoGame, NetRelay_Full, NetRelay_Busy, NetRelay_Taken, NetRelay_Password };
+            r->state = states[packet[5] < 6u ? packet[5] : 0u];
         }
         else if (type == Relay_Data && !r->hosting && size > 5) { skip = 5u; *from = NetRelay_HostAddress(); }
         else if (type == Relay_From && r->hosting && size > 6 && packet[5] && packet[5] < RELAY_HOST_IP)
@@ -421,7 +504,7 @@ static void RelayClose(u64 handle)
     if (r->udp.close) r->udp.close(r->udp.handle);
 }
 
-NetTransport NetRelay_Wrap(void* memory, NetTransport udp, NetAddr relay, bool host, const char* room)
+NetTransport NetRelay_Wrap(void* memory, NetTransport udp, NetAddr relay, bool host, const char* room, const char* password)
 {
     NetRelay* r = (NetRelay*)memory;
     SDL_memset(r, 0, sizeof(*r));
@@ -429,8 +512,62 @@ NetTransport NetRelay_Wrap(void* memory, NetTransport udp, NetAddr relay, bool h
     r->server = relay;
     r->hosting = host;
     if (room) SDL_strlcpy(r->room, room, sizeof(r->room));
+    r->locked = password && password[0];
+    if (r->locked) PasswordVerifier(password, r->verifier);
     for (u32 i = 0; i < sizeof(r->secret); i++) r->secret[i] = (u8)SDL_rand_bits();
     return (NetTransport){ RelaySend, RelayRecv, RelayClose, (u64)(uintptr_t)r };
+}
+
+void NetRelay_AskRooms(const NetTransport* transport, NetAddr relay, NetRoomQuery* query)
+{
+    u8 packet[RELAY_PADDED] = { 0 };
+    RelayBegin(packet, query->hasCookie ? (u8)Relay_List : (u8)Relay_Hello);
+    SDL_memcpy(packet + 5, query->cookie, sizeof(query->cookie));
+    transport->send(transport->handle, relay, packet, sizeof(packet));
+}
+
+bool NetRelay_PollRooms(const NetTransport* transport, NetAddr relay, NetRoomQuery* query, NetRoom* rooms, u32* count, u32* total)
+{
+    u8 packet[NET_MAX_PACKET];
+    NetAddr from;
+    for (u32 n = 0; n < 16u; n++)
+    {
+        s32 size = transport->recv(transport->handle, &from, packet, sizeof(packet));
+        if (size <= 0) return false;
+        u32 magic = 0u;
+        if (size >= 5) SDL_memcpy(&magic, packet, 4u);
+        if (from.ip != relay.ip || from.port != relay.port || magic != RELAY_MAGIC) continue;
+        if (packet[4] == Relay_Cookie && size >= 13)
+        {
+            SDL_memcpy(query->cookie, packet + 5, sizeof(query->cookie));
+            query->hasCookie = true;
+            NetRelay_AskRooms(transport, relay, query);
+        }
+        else if (packet[4] == Relay_Rooms && size >= 8)
+        {
+            u32 num = packet[7];
+            if (num > NET_ROOMS_MAX || (u32)size != 8u + num * RELAY_ROOM_BYTES) { AX_WARN("broken room list"); continue; }
+            u32 kept = 0u;
+            for (u32 i = 0; i < num; i++)
+            {
+                const u8* e = packet + 8u + i * RELAY_ROOM_BYTES;
+                char name[NET_ROOM_LENGTH + 1u] = { 0 };
+                SDL_memcpy(name, e, NET_ROOM_LENGTH);
+                NetRoom* room = &rooms[kept];
+                SDL_memset(room, 0, sizeof(*room));
+                if (!NetRelay_ParseRoom(name, room->name)) continue;
+                room->players = e[24];
+                room->maxPlayers = e[25];
+                room->locked = e[26] != 0u;
+                room->version = (u16)(e[27] << 8 | e[28]);
+                kept++;
+            }
+            *count = kept;
+            *total = (u32)(packet[5] << 8 | packet[6]);
+            return true;
+        }
+    }
+    return false;
 }
 
 bool NetAddr_Parse(const char* text, u16 defaultPort, NetAddr* out)

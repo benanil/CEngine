@@ -1,0 +1,12 @@
+# longest side of color (albedo) textures when they are baked: "<pixels> <part of the source path>", first match wins.
+# unlisted textures keep their size, source files are never touched. metallic roughness textures need no line, they are
+# always half of the albedo they go with. normal maps keep their size. read by ImageBake.c, a changed line bakes the
+# textures it concerns again the next time the desktop engine loads them
+
+# skeletons: a night enemy, mostly seen at a distance and in the dark
+1024 Skeleton/Skeleton_BaseColor
+# the wolf is small on screen
+1024 Wolf/Wolf_Fur_BaseColor
+# leather and bone leather trousers and boots: only seen looking down or from third person
+1024 Armour/Leather_Lower_Albedo
+1024 Armour/BoneLeather_Lower_Albedo

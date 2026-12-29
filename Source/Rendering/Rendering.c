@@ -13,7 +13,6 @@
 #include "Include/Memory.h"
 #include "Include/Scene.h"
 #include "Include/Terrain.h"
-#include "Source/Terrain/TerrainInternal.h"
 
 #define RESIZE_RELEASE_DELAY 4u
 // geometry ranges loaders queued for upload, flushed once the gpu buffers exist.
@@ -142,7 +141,7 @@ RenderSettings RenderSettingsDefaults()
         .bloomClamp                  = 64.0f,
         .bloomIntensity              = 0.2f,
         .dofFocusDistance            = 10.0f,
-        .dofFocalLength              = 50.0f,
+        .dofFocalLength              = 30.0f,
         .dofFStop                    = 6.4f,
         .dofMaxRadius                = 2.0f,
         .dofFocusSpeed               = 4.0f,
@@ -163,7 +162,7 @@ RenderSettings RenderSettingsDefaults()
         .fogSunScatter               = 0.6f,
         .volumetricAnisotropy        = 0.6f,
         .volumetricSunScale          = 3.5f,
-        .volumetricLightScale        = 4.0f,
+        .volumetricLightScale        = 1.0f,
         .volumetricNoiseAmount       = 0.5f,
         .volumetricNoiseSize         = 8.0f,
         .volumetricNoiseSpeed        = 0.8f,
@@ -273,7 +272,7 @@ void ApplyQualityPreset(u32 quality)
             settings->enableBloom           = true;
             settings->enableLocalLights     = true;
             settings->enableDOF             = true;
-            settings->msaaSamples           = 4u;
+            settings->msaaSamples           = 0u;
             settings->lodDistanceModifier   = 1.0f;
             settings->terrainLodDistance    = 2.0f;
             settings->godRaySamples         = 48.0f;
@@ -294,7 +293,7 @@ void ApplyQualityPreset(u32 quality)
             settings->enableSSR             = !IsMobilePlatform();
             settings->enableMLAA            = true;
             settings->enableBloom           = true;
-            settings->msaaSamples           = 4u;
+            settings->msaaSamples           = 2u;
             settings->enableLocalLights     = true;
             settings->lodDistanceModifier   = 0.5f;
             settings->terrainLodDistance    = 1.5f;
@@ -402,6 +401,7 @@ void RendererSetGizmoLines(const LineVertex* vertices, u32 count)
 TerrainChunkDraw g_TerrainChunkDraws[MAX_TERRAIN_CHUNK_DRAWS];
 u32              g_NumTerrainChunkDraws;
 u32              g_NumTerrainShadowDraws;
+static bool      gTerrainDrawsDirty;
 f32              g_TerrainBrushPosRadius[4]; // xyz brush position, w radius (<= 0 inactive)
 
 // the terrain vertex shader reads its chunk from SV_InstanceID (no DrawIndex on any backend): every chunk draw
@@ -415,8 +415,16 @@ void RendererSetTerrainChunkDraws(const TerrainChunkDraw* draws, u32 visibleCoun
         MemCopy(g_TerrainChunkDraws, draws, count * sizeof(TerrainChunkDraw));
     g_NumTerrainShadowDraws = count;
     g_NumTerrainChunkDraws = Minu32(visibleCount, count);
-    if (count == 0 || !g_RenderState.terrainDrawArgsBuffer)
+    gTerrainDrawsDirty = true;
+}
+
+void UploadTerrainChunkDraws(void)
+{
+    const TerrainChunkDraw* draws = g_TerrainChunkDraws;
+    u32 count = g_NumTerrainShadowDraws;
+    if (!gTerrainDrawsDirty || count == 0 || !g_RenderState.terrainDrawArgsBuffer)
         return;
+    gTerrainDrawsDirty = false;
 
     // the draw index rides in first_instance, see TERRAIN_FIRST_INSTANCE and TerrainChunk.hlsl
     static SDL_GPUIndexedIndirectDrawCommand commands[MAX_TERRAIN_CHUNK_DRAWS];
@@ -847,17 +855,39 @@ static void UploadRenderSetEntities(RenderSet* set, RenderSetBuffers* buffers) {
 
 bool g_LateDrawsActive;
 
+Scene* g_ExtraScenes[MAX_EXTRA_SCENES];
+u32    g_NumExtraScenes;
+
+void RendererAddExtraScene(Scene* scene)
+{
+    for (u32 i = 0; i < g_NumExtraScenes; i++)
+        if (g_ExtraScenes[i] == scene) return;
+    if (g_NumExtraScenes == MAX_EXTRA_SCENES) { AX_WARN("too many extra scenes, max %u", MAX_EXTRA_SCENES); return; }
+    g_ExtraScenes[g_NumExtraScenes++] = scene;
+}
+
+void RendererRemoveExtraScene(const Scene* scene)
+{
+    u32 kept = 0;
+    for (u32 i = 0; i < g_NumExtraScenes; i++)
+        if (g_ExtraScenes[i] != scene) g_ExtraScenes[kept++] = g_ExtraScenes[i];
+    g_NumExtraScenes = kept;
+}
+
 // two phase occlusion, second half of CullScene: re-tests what the early camera cull's Hi-Z (last frame's) rejected
 static void CullSceneLate(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags flags)
 {
-    // opaque surfaces and foliage only: skinned and transparent objects rarely hide behind them, they keep the one
+    // opaque surfaces only: skinned and transparent objects rarely hide behind them, they keep the one
     // frame Hi-Z latency
     Scene* scene = GetActiveScene();
     DispatchCullDrawArgsLate(cmd, &scene->surfaceSet, &scene->surfaceBuffers, &scene->surfaceBuffers.draw, &scene->surfaceBuffers.drawLate, planes, viewProj, flags);
-    Scene* foliageScene = Foliage_GetScene();
-    if (foliageScene && foliageScene->surfaceSet.numGroups > 0)
-        DispatchCullDrawArgsLate(cmd, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
-                                 &foliageScene->surfaceBuffers.drawLate, planes, viewProj, flags);
+    for (u32 i = 0; i < g_NumExtraScenes; i++)
+    {
+        Scene* extra = g_ExtraScenes[i];
+        if (extra->surfaceSet.numGroups == 0u) continue;
+        DispatchCullDrawArgsLate(cmd, &extra->surfaceSet, &extra->surfaceBuffers, &extra->surfaceBuffers.draw,
+                                 &extra->surfaceBuffers.drawLate, planes, viewProj, flags);
+    }
 }
 
 static SDL_GPUColorTargetInfo MakeHiZDepthLoadTarget(WindowState* winstate) {
@@ -874,6 +904,18 @@ void CullScene(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj,
     if ((flags & CullDrawFlag_ExcludeTransparent) == 0) 
         DispatchCullDrawArgsCompute(cmd, &scene->surfaceSet, &scene->surfaceBuffers, &scene->transparentDrawBuffers, planes, viewProj, noLate | CullDrawFlag_Transparent, 1u, NULL);
     DispatchCullDrawArgsCompute(cmd, &scene->surfaceSet, &scene->surfaceBuffers, &scene->surfaceBuffers.draw, planes, viewProj, flags, 1u, NULL);
+}
+
+void CullExtraScenes(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags flags,
+                     u32 instanceMultiplier, const f32 cullSphere[4])
+{
+    for (u32 i = 0; i < g_NumExtraScenes; i++)
+    {
+        Scene* extra = g_ExtraScenes[i];
+        if (extra->surfaceSet.numGroups == 0u) continue;
+        DispatchCullDrawArgsCompute(cmd, &extra->surfaceSet, &extra->surfaceBuffers, &extra->surfaceBuffers.draw,
+                                    planes, viewProj, flags, instanceMultiplier, cullSphere);
+    }
 }
 
 static void GatherSkinnedAnimationVisibility(SDL_GPUCommandBuffer* cmd, RenderSet* skinnedSet, RenderSetBuffers* skinnedBuffers,
@@ -1028,15 +1070,16 @@ static void UploadSceneData(Scene* scene)
     UploadRenderSetEntities(&scene->skinnedSet, &scene->skinnedBuffers);
     UploadRenderSetEntities(&scene->surfaceSet, &scene->surfaceBuffers);
 
-    // foliage lives in its own scene, uploaded here so shadow and camera passes of this
-    // frame never cull a stale gpu copy with the current entity counts
-    Scene* foliageScene = Foliage_GetScene();
-    if (foliageScene && (foliageScene->renderDataDirty || foliageScene->surfaceSet.layoutDirty))
+    // uploaded here so shadow and camera passes of this frame never cull a stale gpu copy with the
+    // current entity counts. unlike the active scene only when something changed
+    for (u32 i = 0; i < g_NumExtraScenes; i++)
     {
-        UploadRenderSetStatics(&foliageScene->surfaceSet, &foliageScene->surfaceBuffers);
-        UploadRenderSetEntities(&foliageScene->surfaceSet, &foliageScene->surfaceBuffers);
-        foliageScene->surfaceSet.layoutDirty = 0;
-        foliageScene->renderDataDirty = 0;
+        Scene* extra = g_ExtraScenes[i];
+        if (!extra->renderDataDirty && !extra->surfaceSet.layoutDirty) continue;
+        UploadRenderSetStatics(&extra->surfaceSet, &extra->surfaceBuffers);
+        UploadRenderSetEntities(&extra->surfaceSet, &extra->surfaceBuffers);
+        extra->surfaceSet.layoutDirty = 0;
+        extra->renderDataDirty = 0;
     }
 }
 
@@ -1068,15 +1111,7 @@ static void RenderCullDepth(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat
     SDL_PushGPUDebugGroup(cmd, "cull_depth");
     g_LateDrawsActive = false;
     CullScene(cmd, planes, hiZViewProj, cullFlags);
-
-    // foliage is not merged into SceneManager::ActiveScene, so it is culled by hand here.
-    // RenderDepth/RenderSceneForward draw it as an extra pass alongside the main scene.
-    Scene* foliageScene = Foliage_GetScene();
-    if (foliageScene && foliageScene->surfaceSet.numGroups > 0)
-    {
-        DispatchCullDrawArgsCompute(cmd, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
-                                    planes, hiZViewProj, cullFlags, 1u, NULL);
-    }
+    CullExtraScenes(cmd, planes, hiZViewProj, cullFlags, 1u, NULL);
 
     RenderDepth(cmd, &(DepthPassContext){
         .colorTarget       = colorTarget,
@@ -1238,6 +1273,8 @@ void Render(void)
         if (captureCmd) passCmd = captureCmd;
     }
     ProfilerBegin(CpuZone_RenderUpload);
+    GPUBeginUploads();
+    UploadTerrainChunkDraws();
     UploadDirtyGeometry(passCmd);
     
     mat4x4 viewProj = M44Multiply(g_Camera.view, g_Camera.projection);
@@ -1273,8 +1310,11 @@ void Render(void)
         if (SkyLightingActive())
         {
             DispatchSkyEnvironmentCompute(passCmd);
+            ProfilerGpuSplit(&passCmd, GpuZone_Sky);
         // one face of an out of date probe, before the main cull: it reuses the scene's draw buffers
+            ProfilerBegin(CpuZone_Probes);
             RenderReflectionProbeCaptures(&passCmd, shadowCascades);
+            ProfilerEnd(CpuZone_Probes);
         }
 #endif
         TerrainMap_Render(); // same place as the probes, the main cull rewrites the draw buffers after it
@@ -1340,6 +1380,7 @@ void Render(void)
     g_RenderFinalTexture = finalTexture;
     if (passCmd != cmd)
     {
+        GPUFlushUploads();
         u64 gpuBegin = ProfilerGpuBegin();
         SDL_SubmitGPUCommandBuffer(passCmd);
         ProfilerGpuEnd(GpuZone_Overlays, gpuBegin);
@@ -1375,6 +1416,7 @@ void Render(void)
 
     SDL_GPUColorTargetInfo ui_target = MakeLoadedTextureTarget(swapchainTexture);
     UIEndFrame(cmd, &ui_target);
+    GPUEndUploads(); // before cmd, which reads them
 #ifdef IS_WEB
     WebAcquireAndPresent(cmd, swapchainTexture, screenW, screenH);
 #endif

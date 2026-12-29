@@ -61,7 +61,11 @@ It ends with `done: udp port 27961`. The relay now starts by itself after every 
   then only type the room name. Other places to run it: [OWN_SERVER.md](OWN_SERVER.md).
 
 On the **Host** screen type a **Room name** (3 to 23 characters) or leave it empty for a random code, then host. The
-friend chooses **Join**, types the same name, **Join**. Capitals and extra spaces do not matter.
+friend chooses **Join** and picks the room in the list, or types its name. Capitals and extra spaces do not matter.
+
+A **Password** on the Host screen locks the room: the list shows `[locked]` and asks for it. The relay gets only a hash of
+the password, never the text. A locked room is joined through the relay only, not by the search or an address on the
+local network.
 
 ## Looking after it
 
@@ -69,7 +73,20 @@ friend chooses **Join**, types the same name, **Join**. Capitals and extra space
 ssh -i KEY ubuntu@IP "systemctl status relay --no-pager; journalctl -u relay -n 30 --no-pager"
 ```
 
-Update after `relay.py` changed: repeat step 4.
+### Update after `relay.py` changed
+
+On your PC, from `C:\cengine`, with the key file and the server's address:
+
+```powershell
+scp -i KEY Server/relay.py Server/setup.sh ubuntu@IP:
+```
+
+```powershell
+ssh -i KEY ubuntu@IP "sudo sh setup.sh"
+```
+
+It ends with `done: udp port 27961`. The script installs the new file and restarts the service; open rooms are dropped
+and hosts have to host again. No firewall change is needed, the port is the same.
 
 * **Idle machines can be taken back.** Oracle may stop an Always Free instance that stays under 20% CPU and network use
   for 7 days, which a relay for a few friends will. If it happens, start it again in the console. Check Oracle's
@@ -82,8 +99,10 @@ Update after `relay.py` changed: repeat step 4.
 the server only the keepalives. A relayed one sends everything through it, so its distance adds to the ping; strict
 routers (common on mobile networks) end up there. The game log says `direct path open` or `back through the relay`.
 
-With a direct connection the host and each player see each other's public IP address: give the room name to people you
-trust. Players on the host's own network can also pick the game from the list. The packets are not encrypted.
+Everybody who uses the relay sees the list of rooms, and with a direct connection the host and each player see each
+other's public IP address: lock the room with a password when strangers should stay out. The list shows the first 32
+rooms. 10 wrong passwords a minute per address, then it has to wait. The packets are not encrypted, so somebody who can
+read them can try passwords against the hash on their own PC: do not reuse an important password.
 
 ## Without Oracle
 

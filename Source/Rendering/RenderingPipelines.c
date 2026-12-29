@@ -1,6 +1,5 @@
 #include "RenderingInternal.h"
 #include "Include/ShaderPack.h"
-#include "Source/Terrain/TerrainInternal.h"
 #include "Include/Slug.h"
 
 SDL_GPUComputePipeline*  g_Compute[Compute_Count];

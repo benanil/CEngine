@@ -45,6 +45,9 @@ static inline MaterialDesc MaterialDesc_Default(void)
 }
 
 TextureRef SceneBundle_AddImageFile(SceneBundle* bundle, const char* path);
+// true when the image can be shown: the source file is there, or its baked entry (a published game ships only that).
+// ask this, not the file system, before leaving a texture out. type 0: albedo, 1: normal, 2: metallic roughness
+bool SceneBundle_HasImage(const char* path, int type);
 TextureRef SceneBundle_AddImageMemory(SceneBundle* bundle, const void* rgba8Pixels, u32 width, u32 height);
 // an image kept in the cache under a name, for content that is expensive to make: ask whether the cached one
 // was made from the same key, and pass the pixels only when it was not (NULL uses the cached file). web and android

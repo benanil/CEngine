@@ -160,20 +160,22 @@ void RenderDepth(SDL_GPUCommandBuffer* cmd, const DepthPassContext* ctx)
     const SDL_GPUBufferBinding surfaceVertex = { g_RenderState.surface.vertexBuffer, 0 };
     DrawRenderBufferDepth(cmd, pass, false, scene, surfaceVertex, albedoSampler, ctx, fragmentBuffers);
 
-    // foliage: separate scene (own texture system/material buffers), same shared
+    // extra scenes (own texture system/material buffers), same shared
     // vertex/index geometry heap, drawn as an extra pass in the same render pass
-    Scene* foliageScene = Foliage_GetScene();
-    if (foliageScene && foliageScene->surfaceSet.numGroups > 1)
+    for (u32 i = 0; i < g_NumExtraScenes; i++)
     {
-        SDL_GPUTextureSamplerBinding foliageAlbedoSampler = {
-            .texture = foliageScene->textureSystem.classes[TextureClass_Albedo].pages.handle,
+        Scene* extra = g_ExtraScenes[i];
+        if (extra->surfaceSet.numGroups <= 1u) continue;
+
+        SDL_GPUTextureSamplerBinding extraAlbedoSampler = {
+            .texture = extra->textureSystem.classes[TextureClass_Albedo].pages.handle,
             .sampler = g_RenderState.sampler
         };
-        SDL_GPUBuffer* foliageFragmentBuffers[2] = {
-            foliageScene->textureSystem.materialBuffer,
-            foliageScene->textureSystem.descriptorBuffer
+        SDL_GPUBuffer* extraFragmentBuffers[2] = {
+            extra->textureSystem.materialBuffer,
+            extra->textureSystem.descriptorBuffer
         };
-        DrawRenderBufferDepth(cmd, pass, false, foliageScene, surfaceVertex, foliageAlbedoSampler, ctx, foliageFragmentBuffers);
+        DrawRenderBufferDepth(cmd, pass, false, extra, surfaceVertex, extraAlbedoSampler, ctx, extraFragmentBuffers);
     }
 
     // terrain casts sun shadows only, local light shadow passes skip it. the late pass only redraws meshes
@@ -249,14 +251,18 @@ static void DrawRenderBufferForward(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass
     SDL_PushGPUVertexUniformData(cmd, 1, g_Wind, sizeof(g_Wind));
     SDL_PushGPUFragmentUniformData(cmd, 0, fragmentParams, fragmentParamsSize);
     SDL_PushGPUFragmentUniformData(cmd, 1, &gForwardProbes, sizeof(gForwardProbes));
+    SDL_PushGPUFragmentUniformData(cmd, 2, GetWetUniform(), sizeof(WetUniform));
     SDL_DrawGPUIndexedPrimitivesIndirect(pass, drawBuffers->args, 0, renderSet->numGroups * MESH_LOD_COUNT);
 }
+
+// a probe face is timed as a whole (GpuZone_ProbeFaces)
+static bool SplitsForwardPass(void) { return ProfilerGpuCapturing() && !g_ReflectionProbeCapture; }
 
 // gpu capture only: times what the pass drew so far and reopens it on the same targets
 static void SplitForwardPass(SDL_GPUCommandBuffer** cmd, SDL_GPURenderPass** pass, SDL_GPUColorTargetInfo* color,
                              SDL_GPUDepthStencilTargetInfo* depth, u32 gpuZone)
 {
-    if (!ProfilerGpuCapturing()) return;
+    if (!SplitsForwardPass()) return;
     SDL_EndGPURenderPass(*pass);
     ProfilerGpuSplit(cmd, gpuZone);
     color->load_op = SDL_GPU_LOADOP_LOAD;
@@ -348,7 +354,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
 
     SDL_GPUColorTargetInfo        color = ctx->colorTargets[0]; // the forward pass has a single color target
     SDL_GPUDepthStencilTargetInfo depth = *ctx->depthTarget;
-    if (ProfilerGpuCapturing()) // keep the contents between the pieces, resolve only in the last one
+    if (SplitsForwardPass()) // keep the contents between the pieces, resolve only in the last one
     {
         color.store_op = SDL_GPU_STOREOP_STORE;
         // SDL's vulkan framebuffer cache keys on the resolve view but not the store op: leaving it set
@@ -391,52 +397,54 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     SplitForwardPass(&cmd, &pass, &color, &depth, GpuZone_Meshes);
 
     SDL_PushGPUDebugGroup(cmd, "foliage");
-    // foliage: separate scene (own texture system/material buffers, shares everything
+    // extra scenes (own texture system/material buffers, shares everything
     // else - shadows/AO/lights are global), same shared geometry heap
-    Scene* foliageScene = Foliage_GetScene();
-    if (foliageScene && foliageScene->surfaceSet.numGroups > 1)
+    for (u32 i = 0; i < g_NumExtraScenes; i++)
     {
-        SDL_GPUTextureSamplerBinding foliageFragmentSamplers[FORWARD_FRAGMENT_SAMPLERS];
-        MemCopy(foliageFragmentSamplers, fragmentSamplers, sizeof(fragmentSamplers));
-        foliageFragmentSamplers[0].texture = foliageScene->textureSystem.classes[TextureClass_Albedo].pages.handle;
-        foliageFragmentSamplers[1].texture = foliageScene->textureSystem.classes[TextureClass_Normal].pages.handle;
-        foliageFragmentSamplers[2].texture = foliageScene->textureSystem.classes[TextureClass_MetallicRoughness].pages.handle;
+        Scene* extra = g_ExtraScenes[i];
+        if (extra->surfaceSet.numGroups <= 1u) continue;
 
-        SDL_GPUBuffer* foliageFragmentBuffers[8];
-        MemCopy(foliageFragmentBuffers, fragmentBuffers, sizeof(fragmentBuffers));
-        foliageFragmentBuffers[0] = foliageScene->textureSystem.materialBuffer;
-        foliageFragmentBuffers[1] = foliageScene->textureSystem.descriptorBuffer;
-        fragmentParams.sunColor[3] = ambient * foliageScene->ambientBoost;
-        fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * foliageScene->ambientBoost;
-        GetAmbientFill(fragmentParams.ambientFill, kMeshFlatAmbient, foliageScene->ambientBoost);
+        SDL_GPUTextureSamplerBinding extraFragmentSamplers[FORWARD_FRAGMENT_SAMPLERS];
+        MemCopy(extraFragmentSamplers, fragmentSamplers, sizeof(fragmentSamplers));
+        extraFragmentSamplers[0].texture = extra->textureSystem.classes[TextureClass_Albedo].pages.handle;
+        extraFragmentSamplers[1].texture = extra->textureSystem.classes[TextureClass_Normal].pages.handle;
+        extraFragmentSamplers[2].texture = extra->textureSystem.classes[TextureClass_MetallicRoughness].pages.handle;
 
-        SDL_GPUGraphicsPipeline* foliagePipeline = g_RenderState.surface.forwardPipeline;
-        if (g_RenderState.foliageDepthPipeline) // msaa, see InitForwardPipelines
+        SDL_GPUBuffer* extraFragmentBuffers[8];
+        MemCopy(extraFragmentBuffers, fragmentBuffers, sizeof(fragmentBuffers));
+        extraFragmentBuffers[0] = extra->textureSystem.materialBuffer;
+        extraFragmentBuffers[1] = extra->textureSystem.descriptorBuffer;
+        fragmentParams.sunColor[3] = ambient * extra->ambientBoost;
+        fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * extra->ambientBoost;
+        GetAmbientFill(fragmentParams.ambientFill, kMeshFlatAmbient, extra->ambientBoost);
+
+        SDL_GPUGraphicsPipeline* forwardPipeline = g_RenderState.surface.forwardPipeline;
+        if (extra->leafShading && g_RenderState.foliageDepthPipeline) // msaa, see InitForwardPipelines
         {
             SDL_PushGPUDebugGroup(cmd, "foliage_depth");
-            DrawRenderBufferDepth(cmd, pass, false, foliageScene, surfaceVertex, foliageFragmentSamplers[0],
+            DrawRenderBufferDepth(cmd, pass, false, extra, surfaceVertex, extraFragmentSamplers[0],
                                   &(DepthPassContext){
                                       .surfacePipeline = g_RenderState.foliageDepthPipeline,
                                       .viewProj        = ctx->viewProj,
                                       .flags           = DepthPassFlag_AlphaClip
-                                  }, foliageFragmentBuffers);
+                                  }, extraFragmentBuffers);
             if (g_LateDrawsActive)
-                DrawRenderBufferDepth(cmd, pass, false, foliageScene, surfaceVertex, foliageFragmentSamplers[0],
+                DrawRenderBufferDepth(cmd, pass, false, extra, surfaceVertex, extraFragmentSamplers[0],
                                       &(DepthPassContext){
                                           .surfacePipeline = g_RenderState.foliageDepthPipeline,
                                           .viewProj        = ctx->viewProj,
                                           .flags           = DepthPassFlag_AlphaClip | DepthPassFlag_Late
-                                      }, foliageFragmentBuffers);
+                                      }, extraFragmentBuffers);
             SDL_PopGPUDebugGroup(cmd);
-            foliagePipeline = g_RenderState.foliageForwardPipeline;
+            forwardPipeline = g_RenderState.foliageForwardPipeline;
         }
 
-        DrawRenderBufferForward(cmd, pass, false, foliageScene, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.draw,
-                                foliagePipeline, surfaceVertex, foliageFragmentSamplers, foliageFragmentBuffers,
+        DrawRenderBufferForward(cmd, pass, false, extra, &extra->surfaceSet, &extra->surfaceBuffers, &extra->surfaceBuffers.draw,
+                                forwardPipeline, surfaceVertex, extraFragmentSamplers, extraFragmentBuffers,
                                 &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
         if (g_LateDrawsActive)
-            DrawRenderBufferForward(cmd, pass, false, foliageScene, &foliageScene->surfaceSet, &foliageScene->surfaceBuffers, &foliageScene->surfaceBuffers.drawLate,
-                                    foliagePipeline, surfaceVertex, foliageFragmentSamplers, foliageFragmentBuffers,
+            DrawRenderBufferForward(cmd, pass, false, extra, &extra->surfaceSet, &extra->surfaceBuffers, &extra->surfaceBuffers.drawLate,
+                                    forwardPipeline, surfaceVertex, extraFragmentSamplers, extraFragmentBuffers,
                                     &vertexParams, sizeof(vertexParams), &fragmentParams, sizeof(fragmentParams));
     }
 
@@ -453,7 +461,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
 
     SDL_PopGPUDebugGroup(cmd);
 
-    if (ProfilerGpuCapturing())
+    if (SplitsForwardPass())
     {
         color.store_op = ctx->colorTargets[0].store_op; // the last piece resolves like the normal pass
         color.resolve_texture = ctx->colorTargets[0].resolve_texture;
@@ -600,6 +608,7 @@ void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 vi
     fragmentParams.tilesX = tilesX;
     fragmentParams.tileSize = tileSize;
     SDL_PushGPUFragmentUniformData(cmd, 0, &fragmentParams, sizeof(fragmentParams));
+    SDL_PushGPUFragmentUniformData(cmd, 1, GetWetUniform(), sizeof(WetUniform));
     RenderTerrainChunkRanges(pass, g_RenderState.terrainDrawArgsBuffer, 0, g_NumTerrainChunkDraws);
 }
 

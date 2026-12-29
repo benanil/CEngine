@@ -8,7 +8,7 @@
 // milliseconds) and no game. NetSocket.c is the UDP transport of the desktop and android, web has none.
 // every received byte is untrusted: sizes are checked before they are read, unknown peers are ignored
 
-#define NET_PROTOCOL_VERSION 9u
+#define NET_PROTOCOL_VERSION 11u
 #define NET_DEFAULT_PORT     27960u
 #define NET_MAX_PEERS        4u
 #define NET_MAX_PACKET       1200u
@@ -141,13 +141,17 @@ typedef enum NetRelayState_
     NetRelay_NoGame,     // no room has this name
     NetRelay_Full,
     NetRelay_Busy,       // the relay takes no more games
-    NetRelay_Taken       // hosting: another game has this name
+    NetRelay_Taken,      // hosting: another game has this name
+    NetRelay_Password,   // joining: the room is locked, no or a wrong password
+    NetRelay_OldServer   // hosting with a password: the relay does not know passwords, anybody could join
 } NetRelayState;
 
 u64  NetRelay_MemorySize(void);
 // takes over the socket. room: the name to open or join, a host with NULL or "" gets a random one from the relay.
+// password NULL or "": anybody may join. else the relay gets a hash of it, never the text, and a host takes players
+// through the relay only: no search and no direct address on the local network, they would pass the password by.
 // memory has to live until the transport is closed
-NetTransport NetRelay_Wrap(void* memory, NetTransport udp, NetAddr relay, bool host, const char* room);
+NetTransport NetRelay_Wrap(void* memory, NetTransport udp, NetAddr relay, bool host, const char* room, const char* password);
 u32  NetRelay_State(const NetRelay* relay);
 const char* NetRelay_Room(const NetRelay* relay); // hosting: "" until the relay opened it
 // what a joining player connects to, the relay forwards it to the host
@@ -156,6 +160,29 @@ NetAddr NetRelay_HostAddress(void);
 u32  NetRelay_DirectPeers(const NetRelay* relay);
 // "  my  island" to "MY ISLAND", false when it is shorter than 3 or does not fit
 bool NetRelay_ParseRoom(const char* text, char out[NET_ROOM_LENGTH]);
+
+//------------------------------------------------------------------------
+// the open rooms of a relay, for a list to pick from. no connection is made
+
+#define NET_ROOMS_MAX 32u
+
+typedef struct NetRoom_
+{
+    char name[NET_ROOM_LENGTH];
+    u8   players, maxPlayers, locked, pad;
+    u16  version; // NET_PROTOCOL_VERSION of the host, 0: unknown
+} NetRoom;
+
+typedef struct NetRoomQuery_ // zero it for a new relay
+{
+    u8   cookie[8];
+    bool hasCookie;
+} NetRoomQuery;
+
+// call every few seconds, then poll the same socket every frame
+void NetRelay_AskRooms(const NetTransport* transport, NetAddr relay, NetRoomQuery* query);
+// true when a list arrived: rooms (NET_ROOMS_MAX of them), count of them and total on the relay
+bool NetRelay_PollRooms(const NetTransport* transport, NetAddr relay, NetRoomQuery* query, NetRoom* rooms, u32* count, u32* total);
 
 //------------------------------------------------------------------------
 // NetSocket.c

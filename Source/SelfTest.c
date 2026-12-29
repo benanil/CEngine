@@ -104,7 +104,7 @@ static void TestPrimitives(void)
     {
         SceneBundle* bundle = GetUnitPrimitive(types[t]);
         const APrimitive* primitive = &bundle->meshes[0].primitives[0];
-        CHECK(bundle->numImages == 1);
+        CHECK(bundle->numImages == 2); // checker base color and metallic roughness
         CHECK(bundle->numMaterials == 1);
         CHECK(primitive->material == 0);
         CHECK(GetUnitPrimitive(types[t]) == bundle);

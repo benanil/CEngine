@@ -28,6 +28,7 @@ typedef struct SceneImageCompressJob_
     char srcPath[2048]; // empty means "no source path", write the placeholder cache entry
     char outPath[2048];
     s32  type;
+    s32  maxSide; // the size rule below, 0: as the source
     s32  result; // basis_compress_file return code, filled in by pass 2
 } SceneImageCompressJob;
 
@@ -38,7 +39,7 @@ typedef struct SceneImageCompressJob_
 static SDL_Semaphore* gImageCompressSlots;
 static SDL_SpinLock    gImageCompressSlotsInitLock;
 
-static bool SharedBasisIsCurrent(const char* src, const char* basisPath);
+static bool SharedBasisIsCurrent(const char* src, const char* basisPath, s32 maxSide);
 
 static SDL_Semaphore* GetImageCompressSlots(void)
 {
@@ -82,7 +83,7 @@ static void SceneImageCompressRun(SceneImageCompressJob* job)
     SDL_Semaphore* slots = GetImageCompressSlots();
     SDL_WaitSemaphore(slots);
     // multithreaded=false: many images compress at once, each call stays single threaded
-    job->result = basis_compress_file(job->srcPath, tmpPath, job->type, 16, quality, -1, false);
+    job->result = basis_compress_file(job->srcPath, tmpPath, job->type, 16, quality, -1, false, job->maxSide);
     SDL_SignalSemaphore(slots);
 
     if (job->result || !RenameFile(tmpPath, job->outPath))
@@ -121,7 +122,7 @@ static int CompressThread(void* userData)
             SDL_Delay(50);
 
         // another batch can have written it while this one was queued
-        if (!background || !SharedBasisIsCurrent(job->srcPath, job->outPath))
+        if (!background || !SharedBasisIsCurrent(job->srcPath, job->outPath, job->maxSide))
             SceneImageCompressRun(job);
         SDL_AddAtomicInt(&gBakeDone[background], 1);
     }
@@ -222,6 +223,68 @@ static s32 SceneImageType(const SceneBundle* scene, s32 image)
     return (isNormal ? 1 : 0) | (isMR ? 2 : 0);
 }
 
+// size rule of the baked textures, the source files stay as they are:
+//   color (albedo): the cap of Assets/TextureSizes.txt, unlisted images keep their size
+//   metallic roughness: half of the albedo it is used with, after that cap
+#define TEXTURE_SIZES_FILE "Assets/TextureSizes.txt"
+
+// "<pixels> <part of the source path>" per line, the first match wins. 0: no cap
+static s32 AlbedoCap(const char* src)
+{
+    char path[2048];
+    s32 length = 0;
+    for (; src[length] && length < (s32)sizeof(path) - 1; length++) path[length] = src[length] == '\\' ? '/' : src[length];
+    path[length] = '\0';
+
+    char* text = (char*)SDL_LoadFile(TEXTURE_SIZES_FILE, NULL);
+    if (!text) return 0;
+    s32 cap = 0;
+    for (char* line = text; line && !cap; )
+    {
+        char* next = SDL_strchr(line, '\n');
+        if (next) *next++ = '\0';
+        char* part = NULL;
+        long pixels = *line == '#' ? 0 : SDL_strtol(line, &part, 10);
+        if (pixels > 0 && part)
+        {
+            while (*part == ' ') part++;
+            char* end = part + SDL_strlen(part);
+            while (end > part && (end[-1] == '\r' || end[-1] == ' ')) *--end = '\0';
+            if (*part && SDL_strcasestr(path, part)) cap = (s32)pixels;
+        }
+        line = next;
+    }
+    SDL_free(text);
+    return cap;
+}
+
+// longest side the baked image may have, 0: no limit. type: SceneImageType
+static s32 SceneImageMaxSide(const SceneBundle* scene, s32 image, s32 type)
+{
+    const char* src = scene->images[image].path;
+    if (!src || src[0] == '\0') return 0;
+    if ((type & 3) == 0) return AlbedoCap(src);
+    if ((type & 3) != 2) return 0;
+
+    s32 side = 0;
+    for (s32 j = 0; j < scene->numMaterials; j++)
+    {
+        const AMaterial* m = &scene->materials[j];
+        bool here = (m->metallicRoughnessTexture.index < scene->numTextures &&
+                     scene->textures[m->metallicRoughnessTexture.index].source == image) ||
+                    (m->specularTexture.index < scene->numTextures &&
+                     scene->textures[m->specularTexture.index].source == image);
+        if (!here || m->baseColorTexture.index >= scene->numTextures) continue;
+        s32 albedo = scene->textures[m->baseColorTexture.index].source;
+        if (albedo < 0 || albedo >= scene->numImages || !scene->images[albedo].path) continue;
+        s32 albedoSide = basis_source_longest_side(scene->images[albedo].path);
+        s32 cap = AlbedoCap(scene->images[albedo].path);
+        if (cap && albedoSide > cap) albedoSide = cap;
+        side = Maxs32(side, albedoSide / 2); // shared by materials: the largest of them
+    }
+    return side;
+}
+
 void SaveSceneImages(SceneBundle* scene, const char* savePath, bool deleteRemaining)
 {
     char baseDir[2048], name[512], bdcPath[2048];
@@ -267,6 +330,7 @@ void SaveSceneImages(SceneBundle* scene, const char* savePath, bool deleteRemain
         SmallMemCpy(job->outPath + baseLen + nameLen, BASIS_EXT_DESKTOP, sizeof(BASIS_EXT_DESKTOP));
 
         job->type = SceneImageType(scene, i);
+        job->maxSide = SceneImageMaxSide(scene, i, job->type);
         AX_LOG("output path: %s", job->outPath);
 
         // the mobile variant of the same image (XUASTC 8x8), name.m.basis
@@ -276,6 +340,7 @@ void SaveSceneImages(SceneBundle* scene, const char* savePath, bool deleteRemain
         SmallMemCpy(mobile->outPath + baseLen, name, nameLen);
         SmallMemCpy(mobile->outPath + baseLen + nameLen, BASIS_EXT_MOBILE, sizeof(BASIS_EXT_MOBILE));
         mobile->type = job->type | BASIS_TEXTURE_FLAG_MOBILE;
+        mobile->maxSide = job->maxSide;
     }
 
     // Pass 2 (parallel): desktop variants block the load, mobile variants follow in the background
@@ -518,9 +583,10 @@ s32 LoadSceneImages(const char* texturePath, Texture* textures, s32 numImages)
 }
 
 #ifndef BAKE_ASSETS
-// bundles baked before the mobile variant existed have a .bdc and desktop .basis files but no name.m.basis: writes
-// the missing ones from the source images (an image whose source was deleted after its bake stays without)
-static void BakeBundleMobileImages(SceneBundle* scene, const char* bdcPath)
+// a bundle with a .bdc bakes again what is missing or out of date: a changed source, the size rule, a .m.basis that
+// was never written. desktop files are waited for, mobile ones follow in the background. an image whose source was
+// deleted after its bake stays as it is
+static void BakeBundleStaleImages(SceneBundle* scene, const char* bdcPath)
 {
     u32 numImages = scene->numImages > 0 ? (u32)scene->numImages : 0u;
     if (numImages == 0u) return;
@@ -529,31 +595,43 @@ static void BakeBundleMobileImages(SceneBundle* scene, const char* bdcPath)
     GetBaseDir(bdcPath, baseDir);
     s32 baseLen = (s32)StringLengthSafe(baseDir, sizeof(baseDir));
     SceneImageCompressJob* jobs = (SceneImageCompressJob*)SDL_calloc(numImages, sizeof(SceneImageCompressJob));
-    u32 numJobs = 0u;
+    SceneImageCompressJob* desktop = (SceneImageCompressJob*)SDL_calloc(numImages, sizeof(SceneImageCompressJob));
+    u32 numJobs = 0u, numDesktop = 0u;
     for (u32 i = 0; i < numImages; i++)
     {
         const char* src = scene->images[i].path;
         if (!src || src[0] == '\0' || !FileExist(src)) continue;
 
-        SceneImageCompressJob* job = &jobs[numJobs];
         s32 nameLen = GetFileNameNoExt(src, name);
-        if (baseLen + nameLen + (s32)sizeof(BASIS_EXT_MOBILE) > (s32)sizeof(job->outPath)) continue;
-        SmallMemCpy(job->outPath, baseDir, baseLen);
-        SmallMemCpy(job->outPath + baseLen, name, nameLen);
-        SmallMemCpy(job->outPath + baseLen + nameLen, BASIS_EXT_MOBILE, sizeof(BASIS_EXT_MOBILE));
-        if (SharedBasisIsCurrent(src, job->outPath)) continue;
+        if (baseLen + nameLen + (s32)sizeof(BASIS_EXT_MOBILE) > (s32)sizeof(jobs->outPath)) continue;
+        s32 type = SceneImageType(scene, (s32)i);
+        s32 maxSide = SceneImageMaxSide(scene, (s32)i, type);
+        s32 srcLen = (s32)StringLengthSafe(src, sizeof(jobs->srcPath) - 1);
+        for (u32 variant = 0; variant < 2u; variant++)
+        {
+            bool mobile = variant == 1u;
+            SceneImageCompressJob* job = mobile ? &jobs[numJobs] : &desktop[numDesktop];
+            const char* extension = mobile ? BASIS_EXT_MOBILE : BASIS_EXT_DESKTOP;
+            SmallMemCpy(job->outPath, baseDir, baseLen);
+            SmallMemCpy(job->outPath + baseLen, name, nameLen);
+            SmallMemCpy(job->outPath + baseLen + nameLen, extension, (s32)StringLength(extension) + 1);
+            if (SharedBasisIsCurrent(src, job->outPath, maxSide)) continue;
 
-        s32 srcLen = (s32)StringLengthSafe(src, sizeof(job->srcPath) - 1);
-        SmallMemCpy(job->srcPath, src, srcLen);
-        job->srcPath[srcLen] = '\0';
-        job->type = SceneImageType(scene, (s32)i) | BASIS_TEXTURE_FLAG_MOBILE;
-        numJobs++;
+            SmallMemCpy(job->srcPath, src, srcLen);
+            job->srcPath[srcLen] = '\0';
+            job->type = mobile ? (type | BASIS_TEXTURE_FLAG_MOBILE) : type;
+            job->maxSide = maxSide;
+            if (mobile) numJobs++;
+            else numDesktop++;
+        }
     }
-    if (numJobs > 0u)
+    if (numJobs + numDesktop > 0u)
     {
         basis_encoder_init();
-        AX_LOG("mobile basis variants queued in background: %d of %d images (%s)", numJobs, numImages, bdcPath);
+        AX_LOG("basis images out of date: %d desktop, %d mobile of %d images (%s)", numDesktop, numJobs, numImages, bdcPath);
     }
+    CompressNow(desktop, numDesktop);
+    SDL_free(desktop);
     CompressInBackground(jobs, numJobs);
 }
 #endif
@@ -567,7 +645,7 @@ s32 LoadBundleImagesFromCache(const char* gltfPath, SceneBundle* bundle, Texture
     ChangeExtension(path, pathLen, "bdc");
 #ifndef BAKE_ASSETS
     if (!FileExist(path)) SaveSceneImages(bundle, path, false);
-    else                  BakeBundleMobileImages(bundle, path);
+    else                  BakeBundleStaleImages(bundle, path);
 #endif
     if (!FileExist(path))
     {
@@ -612,12 +690,18 @@ bool SharedBasisImagePath(const char* imagePath, int type, const char* cacheDir,
     return BuildSharedBasisPath(imagePath, type, cacheDir, BASIS_MOBILE_CONTENT != 0, out);
 }
 
-// a cache entry is current when it exists and is not older than its source
-static bool SharedBasisIsCurrent(const char* src, const char* basisPath)
+// a cache entry is current when it exists, is not older than its source and has the size the rule asks for
+static bool SharedBasisIsCurrent(const char* src, const char* basisPath, s32 maxSide)
 {
     SDL_PathInfo srcInfo, basisInfo;
     if (!SDL_GetPathInfo(basisPath, &basisInfo)) return false;
-    return !SDL_GetPathInfo(src, &srcInfo) || basisInfo.modify_time >= srcInfo.modify_time;
+    if (!SDL_GetPathInfo(src, &srcInfo)) return true;
+    if (basisInfo.modify_time < srcInfo.modify_time) return false;
+    s32 want = basis_source_longest_side(src);
+    if (!want) return true; // not a format whose size is known (dds)
+    if (maxSide && want > maxSide) want = maxSide;
+    s32 have = basis_file_longest_side(basisPath);
+    return !have || have == want;
 }
 
 void BakeSharedBasisImages(SceneBundle* bundle, const char* cacheDir)
@@ -636,12 +720,14 @@ void BakeSharedBasisImages(SceneBundle* bundle, const char* cacheDir)
     {
         const char* src = bundle->images[i].path;
         s32 type = SceneImageType(bundle, (s32)i);
+        s32 maxSide = SceneImageMaxSide(bundle, (s32)i, type);
         for (u32 variant = 0; variant < 2u; variant++)
         {
             SceneImageCompressJob* job = &jobs[numJobs];
             bool mobile = variant == 1u;
             job->type = mobile ? (type | BASIS_TEXTURE_FLAG_MOBILE) : type;
-            if (!BuildSharedBasisPath(src, type, cacheDir, mobile, job->outPath) || SharedBasisIsCurrent(src, job->outPath))
+            job->maxSide = maxSide;
+            if (!BuildSharedBasisPath(src, type, cacheDir, mobile, job->outPath) || SharedBasisIsCurrent(src, job->outPath, maxSide))
                 continue;
 
             s32 srcLen = StringLengthSafe(src, sizeof(job->srcPath) - 1);

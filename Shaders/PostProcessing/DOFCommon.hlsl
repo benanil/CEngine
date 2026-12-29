@@ -9,8 +9,11 @@
 #define DOF_TILE_SIZE  8u     // half res pixels per CoC tile, also the gather workgroup size
 #define DOF_MAX_RADIUS 16.0f  // half res pixels, the gather dilates 2 tiles so this is the reach limit
 
+// the sky (reversed-Z depth 0) stays out of the blur: the fog is applied after the depth of field, so a blurred
+// far object against the sky got an unfogged dark halo around it
 float DofCoC(float depth, float cocScale, float cocBias, float maxRadius)
 {
+    if (depth <= 0.0f) return 0.0f;
     return clamp(depth * cocScale + cocBias, -maxRadius, maxRadius);
 }
 

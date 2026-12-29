@@ -136,7 +136,8 @@ typedef enum FoliagePickup_
     FoliagePickup_Branch,
     FoliagePickup_Plant,
     FoliagePickup_Berry,
-    FoliagePickup_Bush // nothing to take by hand: a bush without berries, or one that was picked
+    FoliagePickup_Bush, // nothing to take by hand: a bush without berries, or one that was picked
+    FoliagePickup_Driftwood // an axe breaks it too
 } FoliagePickup;
 
 typedef struct FoliagePickable_
@@ -464,6 +465,7 @@ void Terrain_MapCompose(const TerrainMapView* view, SDL_GPUTexture* target);
 
 // spheres that bend the grass away this frame: xyz world position, w radius
 void tSetGrassPushers(const v128f* pushers, u32 count);
+void TerrainGrass_ReloadShaders(void); // creates the grass pipelines again after a shader hot reload
 bool tGetMaterialTextures(SDL_GPUTexture** albedo, SDL_GPUTexture** normal, SDL_GPUTexture** arm);
 
 #if defined(__cplusplus)

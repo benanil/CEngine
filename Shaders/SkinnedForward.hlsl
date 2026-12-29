@@ -30,7 +30,8 @@ cbuffer ps_params : register(b0, space3)
 
 cbuffer probe_params : register(b1, space3)
 {
-    float4 uProbeCount; // x reflection probes in uProbes
+    float4 uProbeCount; // see ReflectionProbes.hlsl
+    float4 uProbeFade[MAX_REFLECTION_PROBES / 4];
     ReflectionProbeGPU uProbes[MAX_REFLECTION_PROBES];
 };
 
@@ -73,6 +74,8 @@ StructuredBuffer<PointShadowMatrix>  SpotShadowMatrices  : register(t20, space2)
 
 #include "LocalLights.hlsl"
 #include "ReflectionProbes.hlsl"
+#define WET_REGISTER b2
+#include "Wetness.hlsl"
 
 struct VSInput
 {
@@ -186,6 +189,9 @@ float4 frag(VSOutput input) : SV_Target0
                                         input.viewDepth, input.cascadeSplits, N, uSunDirection.xyz, input.position.xy);
 
     roughness = SpecularAntiAliasing(roughness, ddx(N), ddy(N));
+    float3 wetColor = float3(baseColor);
+    ApplyWetness(input.worldPos, N, saturate(metallic), wetColor, roughness);
+    baseColor = f16_3(wetColor);
 
     float3 worldPos = input.worldPos;
     float3 viewDir = uCameraPositionPS.xyz - worldPos;
@@ -211,7 +217,7 @@ float4 frag(VSOutput input) : SV_Target0
         SkyLookup sky = MakeSkyLookup(N, normalize(viewDir), saturate(roughness));
         float3 irradiance = SampleSkyIrradiance(SkyIrradiance, SkyEnvSampler, sky.normalUV);
         float3 environment = SampleSkySpecular(SkyEnvironment, SkyEnvSampler, sky);
-        if (!probeCapture) ApplyReflectionProbes(worldPos, sky, environment, irradiance);
+        if (!probeCapture) ApplyReflectionProbes(worldPos, length(viewDir.xz), sky, environment, irradiance);
         diffuseLight += irradiance * uSkyLight.x;
         specularLight = environment * uSkyLight.y;
     }

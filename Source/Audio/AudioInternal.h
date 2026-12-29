@@ -122,6 +122,7 @@ f32  AudioMixer_BusPeak(u32 bus);
 typedef struct AudioSteamSlot_
 {
     float3 position;
+    u32    gen;          // of the voice, a new one is simulated right away
     f32    audibility;   // ranks the slots competing for reflection simulation
     bool   active;
     bool   reflections;

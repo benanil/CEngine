@@ -21,6 +21,9 @@
 #ifdef IS_MOBILE
 // phones share ram with the gpu: these fixed size buffers are all committed at startup (the gameplay scene stays far below)
 #define MAX_ENTITY              (65535)
+#elif defined(IS_WEB)
+// every render set reserves its arrays for this many, they have to fit the 512 MB web heap (TLSF_MEMORY_SIZE)
+#define MAX_ENTITY              (65535*2)
 #else
 #define MAX_ENTITY              (65535*8) /* 65k*2 */
 #endif
@@ -105,7 +108,7 @@
 #define ANIMATION_MAX_METERS    (4095.0f * ANIMATION_PRECISION)
 
 
-#ifdef IS_MOBILE
+#if defined(IS_MOBILE) || defined(IS_WEB)
 #define MAX_LINE_COUNT (65536 * 8) /* 8 MB */
 #else
 #define MAX_LINE_COUNT (MAX_ENTITY * 100)
@@ -145,6 +148,10 @@
 // compute particles: one ring pool, emits past the pool size or the per frame request limit are dropped
 #define PARTICLE_MAX       131072u
 #define PARTICLE_MAX_EMITS 256u
+
+// the roof grid of the wet surfaces (WeatherManager.c, Wetness.hlsl), around the camera
+#define WET_CELLS     24
+#define WET_CELL_SIZE 1.5f
 // one r8 mask atlas shared by every particle, textures are packed with 1 px gutters
 #define PARTICLE_ATLAS_SIZE   1024u
 #define PARTICLE_MAX_TEXTURES 255u

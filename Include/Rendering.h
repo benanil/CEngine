@@ -171,6 +171,10 @@ RenderSettings* Renderer_Settings(void);
 f32  Renderer_GetTimeOfDay(void);
 void Renderer_SetTimeOfDay(f32 hours);
 f32  Renderer_GetDayLength(void); // real seconds per 24h, 0: the clock stands still
+// rain falling at the camera, 0 .. 1. none over the desert
+f32  Renderer_GetRain(void);
+// jumps the weather cycle to a state: 3 overcast, 4 rain, 6 foggy (WeatherManager.c)
+void Renderer_SetWeather(u32 state);
 
 // post processed scene texture of the current frame, displayed by the editor scene view
 SDL_GPUTexture* RenderGetFinalTexture(void);
@@ -220,6 +224,11 @@ u32 RendererGetLightCount(void);
 RenderLightDebugInfo RendererGetLightDebugInfo(void);
 struct Scene_;
 struct SparseData_;
+// scenes drawn with the active one every frame: only their surface sets, with their own textures and ambient boost.
+// they share the lights and shadows of the active scene. remove a scene before it is destroyed
+#define MAX_EXTRA_SCENES 4u
+void RendererAddExtraScene(struct Scene_* scene);
+void RendererRemoveExtraScene(const struct Scene_* scene);
 // animation compute for the scene without a bone readback, for the editor when no game runs it
 void RendererDispatchAnimations(struct Scene_* scene);
 SDL_GPUFence* RendererUploadAnimations(struct Scene_* scene, struct SparseData_* readEntitySparse, SDL_GPUTransferBuffer* boneTransfer);

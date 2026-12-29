@@ -156,6 +156,32 @@ typedef struct ASkinedVertex_
     u32 weights;  // rgb8u
 } ASkinedVertex;
 
+// terrain geometry heaps, filled by Source/Terrain
+#define T_CHUNK_CELLS    16
+
+// these back both the CPU mirrors (Graphics.c) and the GPU mirror (Rendering.c) - keep sane.
+// bigger T_CHUNK_CELLS means fewer resident chunks short-circuit as fully empty
+// (each spans more height), so real occupancy per view volume goes up - rescale
+// this budget when T_CHUNK_CELLS changes, don't just watch the eviction warning.
+#if defined(IS_MOBILE) && !defined(IS_WEB)
+#define T_MAX_VERTICES        (3u << 20)  // android: 12 MB of 72 were used at the default draw distance, ~3x headroom
+#elif defined(IS_WEB) || defined(IS_MOBILE)
+#define T_MAX_VERTICES        (6u << 20)  // wasm32 address space and phone memory, see RenderLimits.h
+#else
+#define T_MAX_VERTICES        (21u << 20) // 252MB at 12B/vertex
+#endif
+// indices are chunk-relative u16 (per-chunk vertex count is capped at
+// T_MARCHING_VERTEX_CAP == 65536); sized ~5x T_MAX_VERTICES for the real indices:vertices
+// ratio of an indexed mesh, or the index heap exhausts first and silently caps vertex use
+#define T_MAX_INDICES          (T_MAX_VERTICES * 5u) // 210MB at 2B/index on desktop
+
+typedef struct tVertexData_
+{
+    u32 position;  // u16 fixed x/y/z local to chunk, w unused
+    u32 normal;    // packed normal/tangent (PackNormalTangent)
+    u32 materials; 
+} tVertex;
+
 enum LightType_
 {
     LightType_Point = 0,

@@ -1,7 +1,7 @@
 # Running your own relay server
 
 The game comes with a default relay, used while **Relay server** says *Default server*. You can run your own instead.
-It only keeps the list of rooms, introduces players to the host and passes packets when a direct connection fails.
+It only keeps the list of rooms, checks room passwords (it never gets the text), introduces players to the host and passes packets when a direct connection fails.
 
 You need: `relay.py` from this folder, Python 3 (no packages), and UDP port **27961** reachable by the players.
 
@@ -51,7 +51,7 @@ Everyone who plays together types the **same** server:
 * In the game, **Host** or **Join** screen, field **Relay server**: the IP, or `IP:port`. Numbers only, host names do
   not work (`localhost` does).
 * The game remembers it. Clear the field to go back to the default server.
-* Hosting then shows the **Room** in the menu (Esc), as usual. Room names are per server.
+* Hosting then shows the **Room** in the menu (Esc), and the **Join** screen lists the rooms of that server.
 
 To build the game with your server as the default, change `RELAY_SERVER` at the top of `Source/Game/NetGame.c`.
 

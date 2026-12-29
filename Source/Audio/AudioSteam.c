@@ -37,6 +37,7 @@
 #define GEO_RAY_MAX        10000.0f         // meters
 #define GEO_RAY_BATCH      64
 #define STEAM_OCCLUSION_SAMPLES 16
+#define STEAM_DIRECT_INTERVAL   (1.0f / 30.0f) // seconds between occlusion runs
 #define STEAM_OCCLUSION_RADIUS  0.6f
 
 enum GeoOpType_ { GeoOp_Add, GeoOp_Remove, GeoOp_Clear };
@@ -153,6 +154,8 @@ static struct
     SDL_AtomicInt  slotRefl[AUDIO_MAX_MIX_VOICES];          // reverb source of each slot in the last run, -1 none
     AudioSteamFrame snapshot;             // guarded by snapLock
     f32  reflectionTimer;
+    f32  directTimer;
+    u32  directGen[AUDIO_MAX_MIX_VOICES]; // voice of each slot in the last direct run
     bool ready;
 } gSteam;
 
@@ -896,9 +899,13 @@ void AudioSteam_Update(const AudioSteamFrame* frame)
     gSteam.reflectionTimer += frame->dt;
     bool hasGeometry = frame->geometry && SDL_GetAtomicInt(&gSteam.sceneInstances) > 0;
 
-    // 1. occlusion and transmission, cheap enough for every frame
-    gSteam.directMs = 0.0f;
-    if (hasGeometry && frame->occlusion)
+    // 1. occlusion and transmission. most of a millisecond on the game thread, and the voices ease toward the result
+    // (AUDIO_OCCLUSION_SPEED), so it does not follow the frame rate. a new voice does not wait for its turn
+    gSteam.directTimer += frame->dt;
+    bool newVoice = false;
+    for (u32 i = 0; i < AUDIO_MAX_MIX_VOICES; i++)
+        newVoice |= frame->slots[i].active && frame->slots[i].gen != gSteam.directGen[i];
+    if (hasGeometry && frame->occlusion && (newVoice || gSteam.directTimer >= STEAM_DIRECT_INTERVAL))
     {
         if (SDL_TryLockMutex(gSteam.editLock))
         {
@@ -914,10 +921,12 @@ void AudioSteam_Update(const AudioSteamFrame* frame)
             u64 begin = SDL_GetPerformanceCounter();
             iplSimulatorRunDirect(gSteam.simulator);
             gSteam.directMs = ElapsedMs(begin);
+            gSteam.directTimer = 0.0f;
             SDL_UnlockMutex(gSteam.editLock);
 
             for (u32 i = 0; i < AUDIO_MAX_MIX_VOICES; i++)
             {
+                gSteam.directGen[i] = frame->slots[i].gen;
                 if (!frame->slots[i].active) continue;
                 IPLSimulationOutputs out;
                 iplSourceGetOutputs(gSteam.sources[i], IPL_SIMULATIONFLAGS_DIRECT, &out);

@@ -73,6 +73,9 @@ typedef struct ScenePassContext_
     mat4x4 viewProj;
 } ScenePassContext;
 
+extern Scene* g_ExtraScenes[MAX_EXTRA_SCENES]; // RendererAddExtraScene
+extern u32    g_NumExtraScenes;
+
 extern LightGPU       g_RenderLights[MAX_LIGHT_COUNT];
 extern ShadowData pointShadows;
 extern ShadowData spotShadows;
@@ -205,10 +208,19 @@ extern bool g_ReflectionProbeCapture;
 // the forward shaders' probe_params uniform (b1, space3)
 typedef struct ReflectionProbeUniform_
 {
-    f32 count[4];
-    ReflectionProbeGPU probes[MAX_REFLECTION_PROBES];
+    f32 count[4]; // x layers in use, y first terrain probe, z and w camera distance where the terrain probes fade to the sky
+    f32 fade[MAX_REFLECTION_PROBES]; // float4[4] in the shaders. 0 while the layer holds no finished capture
+    ReflectionProbeGPU probes[MAX_REFLECTION_PROBES]; // index = texture layer
 } ReflectionProbeUniform;
 void GetReflectionProbeUniform(ReflectionProbeUniform* out);
+// WeatherManager.c, wet_params of Wetness.hlsl (b2 of the forward shaders, b1 of the terrain)
+typedef struct WetUniform_
+{
+    f32 wet[4];                        // x how wet, y and z the middle of the grid
+    f32 cover[WET_CELLS * WET_CELLS];  // height below which a cell is under cover
+} WetUniform;
+// dry in a probe or map capture, those are kept longer than the rain lasts
+const WetUniform* GetWetUniform(void);
 // TerrainMap.c. true while a world map tile renders (g_ReflectionProbeCapture is set too): no shadow maps or skinned
 // objects, a fixed noon sun and flat ambient so tiles look the same at any time of day, everything in lod 0
 extern bool g_MapCapture;
@@ -267,8 +279,13 @@ void RenderTerrainTrianglesDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* p
 
 SDL_GPUDepthStencilTargetInfo MakeDepthTarget(SDL_GPUTexture* texture, SDL_GPULoadOp loadOp);
 void UploadShadowCascadeBuffer(const ShadowCascadeData* cascades);
+// the draw list of RendererSetTerrainChunkDraws for the passes recorded after this. Render calls it once a frame
+void UploadTerrainChunkDraws(void);
 void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_MATRIX_COUNT], const bool updateCascades[SHADOW_MATRIX_COUNT]);
 void UpdateLightShadows(void);
 void CullScene(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags flags);
+// the surface sets of the extra scenes, CullScene leaves them out. cullSphere may be NULL
+void CullExtraScenes(SDL_GPUCommandBuffer* cmd, FrustumPlanes planes, mat4x4 viewProj, CullDrawFlags flags,
+                     u32 instanceMultiplier, const f32 cullSphere[4]);
 
 #endif

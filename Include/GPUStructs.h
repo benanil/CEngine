@@ -144,8 +144,11 @@ typedef struct GPUAnimationInstance_
     // snorm8x2: left foot, right foot ground height, then the tint's b and a. +-1 maps to +-FOOT_IK_MAX_OFFSET, 0: no leg IK
     // tint: srgb, multiplies the base color of the instance, all four 0: no tint. see AnimationInstance_SetTint
     u32 footIkSnorm8x4;
+    // fingers that take the first key of gripClip over all layers, so a held tool stays in the fist. all 0: none
+    u32 gripJoints[3];
+    u32 gripClip;
 } GPUAnimationInstance;
-GPU_STRIDE(GPUAnimationInstance, 64)
+GPU_STRIDE(GPUAnimationInstance, 80)
 
 typedef struct GPUAnimationData_
 {

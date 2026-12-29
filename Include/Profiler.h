@@ -27,6 +27,7 @@ enum {
     CpuZone_RenderUpload,
     CpuZone_RenderRecord,
     CpuZone_RenderSubmit,
+    CpuZone_Probes, // reflection probe captures, also counted inside record
     // parts of CpuZone_Foliage. colliders are also counted inside add
     CpuZone_FoliageRemove,
     CpuZone_FoliageMakeSpace,
@@ -40,6 +41,8 @@ enum {
     GpuZone_Animation,
     GpuZone_LocalShadows,
     GpuZone_CascadeShadows,
+    GpuZone_ProbeFaces,  // one cube face of a reflection probe, zero while every probe is up to date
+    GpuZone_ProbeFilter, // after the last face
     GpuZone_CullDepth,
     GpuZone_Normals,     // reconstruct normals
     GpuZone_ScreenSpace, // particles, HBAO, contact shadows, light grid
@@ -67,9 +70,10 @@ struct SDL_GPUCommandBuffer;
 // once per frame after input is polled: finishes the previous row and reads the capture keys
 void ProfilerFrame(void);
 
-// --bench --profile-gpu: starts the F10 gpu capture after this many frames, no keypress needed
+// --bench --profile-gpu or --profile-cpu: starts the F10 or F9 capture after this many frames, no keypress needed
 void ProfilerRequestGpuCapture(u32 afterFrames);
-// true once a requested capture wrote profile_gpu.csv, the bench then quits
+void ProfilerRequestCpuCapture(u32 afterFrames);
+// true once a requested capture wrote its csv, the bench then quits
 bool ProfilerRequestedCaptureDone(void);
 
 // main thread only, a zone may run several times per frame

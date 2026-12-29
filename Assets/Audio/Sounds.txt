@@ -27,7 +27,7 @@ clip Source/Game/Assets/Audio/tools/tool_swing_2.ogg
 clip Source/Game/Assets/Audio/tools/tool_swing_3.ogg
 volume 0.5
 pitch 0.9 1.15
-distance 1 25
+distance 5 25
 maxInstances 2
 occlusion 0
 
@@ -39,7 +39,7 @@ clip Source/Game/Assets/Audio/tools/rock_hit_3.ogg
 clip Source/Game/Assets/Audio/tools/rock_hit_4.ogg
 volume 1
 pitch 0.85 1.05
-distance 2 60
+distance 5 60
 priority 160
 maxInstances 6
 cooldown 0.03
@@ -51,7 +51,7 @@ clip Source/Game/Assets/Audio/tools/rock_break_1.ogg
 clip Source/Game/Assets/Audio/tools/rock_break_2.ogg
 clip Source/Game/Assets/Audio/tools/rock_break_3.ogg
 volume 1
-pitch 0.7 0.9
+pitch 0.92 1.08
 distance 3 100
 priority 200
 maxInstances 3
@@ -62,7 +62,7 @@ clip Source/Game/Assets/Audio/tools/rock_break_body_1.ogg
 clip Source/Game/Assets/Audio/tools/rock_break_body_2.ogg
 clip Source/Game/Assets/Audio/tools/rock_break_body_3.ogg
 volume 0.9
-pitch 0.5 0.65
+pitch 0.92 1.08
 distance 3 100
 priority 190
 maxInstances 3
@@ -76,7 +76,7 @@ clip Source/Game/Assets/Audio/tools/rock_debris_4.ogg
 clip Source/Game/Assets/Audio/tools/rock_debris_5.ogg
 volume 0.45
 pitch 0.8 1.6
-distance 2 50
+distance 5 50
 priority 120
 maxInstances 8
 
@@ -88,7 +88,7 @@ clip Source/Game/Assets/Audio/tools/wood_hit_3.ogg
 clip Source/Game/Assets/Audio/tools/wood_hit_4.ogg
 volume 0.9
 pitch 0.9 1.1
-distance 2 60
+distance 5 60
 priority 160
 maxInstances 4
 
@@ -99,7 +99,7 @@ clip Source/Game/Assets/Audio/tools/tree_crack_1.ogg
 clip Source/Game/Assets/Audio/tools/tree_crack_2.ogg
 clip Source/Game/Assets/Audio/tools/tree_crack_3.ogg
 volume 1
-pitch 0.55 0.7
+pitch 0.92 1.08
 distance 3 80
 priority 190
 maxInstances 3
@@ -110,7 +110,7 @@ clip Source/Game/Assets/Audio/tools/tree_fall_1.ogg
 clip Source/Game/Assets/Audio/tools/tree_fall_2.ogg
 clip Source/Game/Assets/Audio/tools/tree_fall_3.ogg
 volume 1
-pitch 0.4 0.55
+pitch 0.92 1.08
 distance 4 120
 priority 200
 maxInstances 3
@@ -124,7 +124,7 @@ clip Source/Game/Assets/Audio/tools/axe_chop_tree_3.ogg
 clip Source/Game/Assets/Audio/tools/axe_chop_tree_4.ogg
 volume 0.9
 pitch 0.85 1.0
-distance 2 60
+distance 5 60
 priority 160
 maxInstances 4
 
@@ -133,7 +133,7 @@ bus sfx
 clip Source/Game/Assets/Audio/tools/tree_snap_1.ogg
 clip Source/Game/Assets/Audio/tools/tree_snap_2.ogg
 volume 1
-pitch 0.6 0.75
+pitch 0.92 1.08
 distance 3 90
 priority 190
 maxInstances 3
@@ -144,7 +144,7 @@ clip Source/Game/Assets/Audio/tools/tree_creak_1.ogg
 clip Source/Game/Assets/Audio/tools/tree_creak_2.ogg
 clip Source/Game/Assets/Audio/tools/tree_creak_3.ogg
 volume 1
-pitch 0.55 0.7
+pitch 0.92 1.08
 distance 3 80
 priority 185
 maxInstances 3
@@ -155,7 +155,7 @@ clip Source/Game/Assets/Audio/tools/tree_thud_1.ogg
 clip Source/Game/Assets/Audio/tools/tree_thud_2.ogg
 clip Source/Game/Assets/Audio/tools/tree_thud_3.ogg
 volume 1
-pitch 0.35 0.5
+pitch 0.92 1.08
 distance 4 120
 priority 200
 maxInstances 3
@@ -166,7 +166,7 @@ clip Source/Game/Assets/Audio/tools/leaves_rustle_1.ogg
 clip Source/Game/Assets/Audio/tools/leaves_rustle_2.ogg
 clip Source/Game/Assets/Audio/tools/leaves_rustle_3.ogg
 volume 0.8
-pitch 0.6 0.8
+pitch 0.92 1.08
 distance 4 90
 priority 150
 maxInstances 4
@@ -177,8 +177,8 @@ clip Source/Game/Assets/Audio/tools/log_hit_1.ogg
 clip Source/Game/Assets/Audio/tools/log_hit_2.ogg
 clip Source/Game/Assets/Audio/tools/log_hit_3.ogg
 volume 0.7
-pitch 0.6 0.8
-distance 3 70
+pitch 0.92 1.08
+distance 5 70
 priority 140
 maxInstances 4
 
@@ -190,8 +190,8 @@ clip Source/Game/Assets/Audio/tools/tool_clank_1.ogg
 clip Source/Game/Assets/Audio/tools/tool_clank_2.ogg
 clip Source/Game/Assets/Audio/tools/tool_clank_3.ogg
 volume 0.75
-pitch 0.55 0.8
-distance 1 40
+pitch 0.92 1.08
+distance 5 40
 priority 150
 maxInstances 3
 cooldown 0.05
@@ -203,8 +203,8 @@ clip Source/Game/Assets/Audio/tools/dirt_hit_2.ogg
 clip Source/Game/Assets/Audio/tools/dirt_hit_3.ogg
 clip Source/Game/Assets/Audio/tools/dirt_hit_4.ogg
 volume 0.8
-pitch 0.7 0.85
-distance 1 30
+pitch 0.92 1.08
+distance 5 30
 maxInstances 4
 
 #---------------------------------------------------------------- footsteps
@@ -216,9 +216,9 @@ clip Source/Game/Assets/Audio/footsteps/footstep_grass_2.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_grass_3.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_grass_4.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_grass_5.ogg
-volume 0.6
+volume 1.2
 pitch 0.92 1.08
-distance 1 25
+distance 4 25
 maxInstances 6
 occlusion 0
 
@@ -229,9 +229,9 @@ clip Source/Game/Assets/Audio/footsteps/footstep_concrete_2.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_concrete_3.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_concrete_4.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_concrete_5.ogg
-volume 0.6
+volume 1.2
 pitch 0.92 1.08
-distance 1 25
+distance 4 25
 maxInstances 6
 occlusion 0
 
@@ -275,6 +275,16 @@ distance 1 26
 priority 140
 maxInstances 8
 fadeIn 0.6
+
+# standing in a fire: the hiss of a burn, one per tick of damage. the clip is the one of lighting the furnace
+event fire_burn
+bus sfx
+clip Source/Game/Assets/Audio/crafting/craft_furnace_fire_1.ogg
+clip Source/Game/Assets/Audio/crafting/craft_furnace_fire_2.ogg
+volume 0.55
+pitch 1.25 1.5
+distance 1 20
+maxInstances 3
 
 # a torch on a wall: the same fire loop, quiet and with a short reach
 event torch_fire
@@ -501,7 +511,7 @@ clip Source/Game/Assets/Audio/crafting/craft_furnace_pour_1.ogg
 clip Source/Game/Assets/Audio/crafting/craft_furnace_pour_2.ogg
 clip Source/Game/Assets/Audio/crafting/craft_furnace_pour_3.ogg
 volume 0.5
-pitch 0.55 0.75
+pitch 0.92 1.08
 spatial 0
 priority 220
 maxInstances 4
@@ -531,7 +541,7 @@ clip Source/Game/Assets/Audio/building/build_hit_wood_3.ogg
 clip Source/Game/Assets/Audio/building/build_hit_wood_4.ogg
 volume 0.85
 pitch 0.8 0.95
-distance 2 50
+distance 5 50
 priority 150
 maxInstances 4
 cooldown 0.05
@@ -544,7 +554,7 @@ clip Source/Game/Assets/Audio/building/build_hit_stone_3.ogg
 clip Source/Game/Assets/Audio/building/build_hit_stone_4.ogg
 volume 0.85
 pitch 1.05 1.3
-distance 2 50
+distance 5 50
 priority 150
 maxInstances 4
 cooldown 0.05
@@ -556,7 +566,7 @@ clip Source/Game/Assets/Audio/building/build_hit_metal_2.ogg
 clip Source/Game/Assets/Audio/building/build_hit_metal_3.ogg
 volume 0.8
 pitch 0.9 1.2
-distance 2 50
+distance 5 50
 priority 150
 maxInstances 4
 cooldown 0.05
@@ -567,8 +577,8 @@ clip Source/Game/Assets/Audio/building/build_hit_cloth_1.ogg
 clip Source/Game/Assets/Audio/building/build_hit_cloth_2.ogg
 clip Source/Game/Assets/Audio/building/build_hit_cloth_3.ogg
 volume 0.7
-pitch 0.7 0.9
-distance 2 40
+pitch 0.92 1.08
+distance 5 40
 priority 140
 maxInstances 3
 cooldown 0.05
@@ -631,9 +641,9 @@ clip Source/Game/Assets/Audio/pickups/pickup_plant_3.ogg
 
 event footstep_dirt
 bus sfx
-volume 0.6
+volume 1.2
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -645,9 +655,9 @@ clip Source/Game/Assets/Audio/footsteps/footstep_dirt_5.ogg
 
 event footstep_sand
 bus sfx
-volume 0.6
+volume 1.2
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -659,9 +669,9 @@ clip Source/Game/Assets/Audio/footsteps/footstep_sand_5.ogg
 
 event footstep_wood
 bus sfx
-volume 0.6
+volume 1.2
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -673,7 +683,7 @@ clip Source/Game/Assets/Audio/footsteps/footstep_wood_5.ogg
 
 event amb_night
 bus outdoor
-volume 0.5
+volume 0.3
 distance 1 60
 loop 1
 spatial 0
@@ -738,7 +748,7 @@ clip Source/Game/Assets/Audio/footsteps/deer_flee_hoof_3.ogg
 clip Source/Game/Assets/Audio/footsteps/deer_flee_hoof_4.ogg
 clip Source/Game/Assets/Audio/footsteps/deer_flee_hoof_5.ogg
 volume 0.55
-pitch 0.7 0.9
+pitch 0.92 1.08
 distance 2 45
 priority 80
 maxInstances 4
@@ -772,7 +782,7 @@ clip Source/Game/Assets/Audio/creatures/boar_grunt_2.ogg
 clip Source/Game/Assets/Audio/creatures/boar_grunt_3.ogg
 clip Source/Game/Assets/Audio/creatures/boar_grunt_4.ogg
 volume 0.6
-pitch 0.6 0.75
+pitch 0.92 1.08
 distance 3 55
 priority 130
 maxInstances 3
@@ -784,7 +794,7 @@ clip Source/Game/Assets/Audio/creatures/boar_charge_1.ogg
 clip Source/Game/Assets/Audio/creatures/boar_charge_2.ogg
 clip Source/Game/Assets/Audio/creatures/boar_charge_3.ogg
 volume 0.75
-pitch 0.55 0.65
+pitch 0.92 1.08
 distance 3 70
 priority 190
 maxInstances 2
@@ -795,7 +805,7 @@ clip Source/Game/Assets/Audio/creatures/boar_hurt_1.ogg
 clip Source/Game/Assets/Audio/creatures/boar_hurt_2.ogg
 clip Source/Game/Assets/Audio/creatures/boar_hurt_3.ogg
 volume 0.7
-pitch 0.7 0.8
+pitch 0.92 1.08
 distance 3 60
 priority 170
 maxInstances 2
@@ -805,7 +815,7 @@ bus sfx
 clip Source/Game/Assets/Audio/creatures/boar_death_1.ogg
 clip Source/Game/Assets/Audio/creatures/boar_death_2.ogg
 volume 0.75
-pitch 0.5 0.6
+pitch 0.92 1.08
 distance 3 60
 priority 180
 maxInstances 2
@@ -827,7 +837,7 @@ clip Source/Game/Assets/Audio/creatures/zombie_die_1.ogg
 clip Source/Game/Assets/Audio/creatures/zombie_die_2.ogg
 clip Source/Game/Assets/Audio/creatures/zombie_die_3.ogg
 volume 0.8
-pitch 0.7 0.8
+pitch 0.92 1.08
 distance 2 55
 priority 170
 maxInstances 2
@@ -851,7 +861,7 @@ clip Source/Game/Assets/Audio/creatures/creature_butcher_1.ogg
 clip Source/Game/Assets/Audio/creatures/creature_butcher_2.ogg
 clip Source/Game/Assets/Audio/creatures/creature_butcher_3.ogg
 volume 0.7
-pitch 0.7 0.85
+pitch 0.92 1.08
 distance 2 35
 priority 150
 maxInstances 2
@@ -886,7 +896,7 @@ clip Source/Game/Assets/Audio/creatures/player_hurt_2.ogg
 clip Source/Game/Assets/Audio/creatures/player_hurt_3.ogg
 clip Source/Game/Assets/Audio/creatures/player_hurt_4.ogg
 volume 0.8
-pitch 0.7 0.85
+pitch 0.92 1.08
 spatial 0
 priority 240
 maxInstances 2
@@ -896,7 +906,7 @@ event player_death
 bus sfx
 clip Source/Game/Assets/Audio/creatures/player_death_1.ogg
 volume 0.9
-pitch 0.45 0.5
+pitch 0.92 1.08
 spatial 0
 priority 250
 maxInstances 1
@@ -917,7 +927,7 @@ clip Source/Game/Assets/Audio/tools/bow_draw_2.ogg
 clip Source/Game/Assets/Audio/tools/bow_draw_3.ogg
 volume 0.6
 pitch 0.95 1.05
-distance 1 15
+distance 5 15
 priority 140
 maxInstances 3
 
@@ -928,7 +938,7 @@ clip Source/Game/Assets/Audio/tools/bow_release_2.ogg
 clip Source/Game/Assets/Audio/tools/bow_release_3.ogg
 volume 0.8
 pitch 0.95 1.06
-distance 2 45
+distance 5 45
 priority 170
 maxInstances 4
 
@@ -940,7 +950,7 @@ clip Source/Game/Assets/Audio/tools/arrow_land_3.ogg
 clip Source/Game/Assets/Audio/tools/arrow_land_4.ogg
 volume 0.75
 pitch 0.92 1.08
-distance 2 40
+distance 5 40
 priority 140
 maxInstances 4
 
@@ -951,7 +961,7 @@ clip Source/Game/Assets/Audio/tools/arrow_hit_flesh_2.ogg
 clip Source/Game/Assets/Audio/tools/arrow_hit_flesh_3.ogg
 volume 0.85
 pitch 0.92 1.08
-distance 2 45
+distance 5 45
 priority 175
 maxInstances 4
 
@@ -1193,7 +1203,7 @@ event hoe_hit
 bus sfx
 volume 1
 pitch 0.9 1.1
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 4
 clip Source/Game/Assets/Audio/tools/hoe_hit_1.ogg
@@ -1204,7 +1214,7 @@ event spear_throw
 bus sfx
 volume 1
 pitch 0.9 1.1
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 4
 clip Source/Game/Assets/Audio/tools/spear_throw_1.ogg
@@ -1215,7 +1225,7 @@ event sword_swing
 bus sfx
 volume 1
 pitch 0.9 1.1
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 4
 clip Source/Game/Assets/Audio/tools/sword_swing_1.ogg
@@ -1226,7 +1236,7 @@ event pick_on_ore
 bus sfx
 volume 1
 pitch 0.9 1.1
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 4
 clip Source/Game/Assets/Audio/tools/pick_on_ore_1.ogg
@@ -1237,7 +1247,7 @@ event tool_break
 bus sfx
 volume 1
 pitch 0.9 1.1
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 4
 clip Source/Game/Assets/Audio/tools/tool_break_1.ogg
@@ -1247,7 +1257,7 @@ event footstep_water
 bus sfx
 volume 0.6
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -1260,7 +1270,7 @@ event jump
 bus sfx
 volume 0.6
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -1272,7 +1282,7 @@ event land_soft
 bus sfx
 volume 0.6
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -1284,7 +1294,7 @@ event land_hard
 bus sfx
 volume 0.6
 pitch 0.92 1.08
-distance 1 20
+distance 4 20
 priority 100
 maxInstances 4
 occlusion 0
@@ -1321,7 +1331,7 @@ maxInstances 4
 clip Source/Game/Assets/Audio/fire/campfire_extinguish_1.ogg
 
 event rain_light
-bus ambient
+bus outdoor
 volume 0.6
 distance 1 60
 loop 1
@@ -1332,7 +1342,7 @@ fadeIn 1.5
 clip Source/Game/Assets/Audio/ambience/rain_light_1.ogg
 
 event rain_heavy
-bus ambient
+bus outdoor
 volume 0.6
 distance 1 60
 loop 1
@@ -1382,7 +1392,7 @@ event water_splash
 bus sfx
 volume 1
 pitch 0.9 1.1
-distance 1 40
+distance 5 40
 priority 150
 maxInstances 4
 clip Source/Game/Assets/Audio/tools/water_splash_1.ogg
@@ -1600,11 +1610,10 @@ priority 255
 maxInstances 1
 fadeIn 0
 clip Source/Game/Assets/Audio/music/music_piano_1.ogg
-clip Source/Game/Assets/Audio/music/music_piano_2.ogg
-clip Source/Game/Assets/Audio/music/music_piano_3.ogg
 clip Source/Game/Assets/Audio/music/music_piano_4.ogg
-clip Source/Game/Assets/Audio/music/music_piano_5.ogg
-clip Source/Game/Assets/Audio/music/music_piano_6.ogg
+clip Source/Game/Assets/Audio/music/music_piano_7.ogg
+clip Source/Game/Assets/Audio/music/music_piano_8.ogg
+clip Source/Game/Assets/Audio/music/music_piano_9.ogg
 
 event music_title
 bus music
@@ -1614,9 +1623,7 @@ loop 0
 priority 255
 maxInstances 1
 fadeIn 0
-clip Source/Game/Assets/Audio/music/music_title_1.ogg
-clip Source/Game/Assets/Audio/music/music_title_2.ogg
-clip Source/Game/Assets/Audio/music/music_title_3.ogg
+clip Source/Game/Assets/Audio/music/music_title_4.ogg
 
 event amb_wind
 bus outdoor
@@ -1650,17 +1657,6 @@ priority 200
 maxInstances 1
 fadeIn 1.5
 clip Source/Game/Assets/Audio/ambience/amb_desert_1.ogg
-
-event amb_mountain
-bus outdoor
-volume 0.55
-distance 1 60
-loop 1
-spatial 0
-priority 200
-maxInstances 1
-fadeIn 1.5
-clip Source/Game/Assets/Audio/ambience/amb_mountain_1.ogg
 
 event bird_song
 bus outdoor
@@ -2009,3 +2005,85 @@ clip Source/Game/Assets/Audio/creatures/giant_step_1.ogg
 clip Source/Game/Assets/Audio/creatures/giant_step_2.ogg
 clip Source/Game/Assets/Audio/creatures/giant_step_3.ogg
 clip Source/Game/Assets/Audio/creatures/giant_step_4.ogg
+
+#---------------------------------------------------------------- generated (Stable Audio Open)
+
+event armor_equip_leather
+bus ui
+volume 0.8
+pitch 0.95 1.05
+spatial 0
+maxInstances 3
+clip Source/Game/Assets/Audio/armor/armor_equip_leather_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_leather_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_leather_3.ogg
+
+event armor_equip_bone
+bus ui
+volume 0.8
+pitch 0.95 1.05
+spatial 0
+maxInstances 3
+clip Source/Game/Assets/Audio/armor/armor_equip_bone_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_bone_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_bone_3.ogg
+
+event armor_equip_bronze
+bus ui
+volume 0.8
+pitch 0.95 1.05
+spatial 0
+maxInstances 3
+clip Source/Game/Assets/Audio/armor/armor_equip_bronze_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_bronze_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_bronze_3.ogg
+
+event armor_equip_iron
+bus ui
+volume 0.8
+pitch 0.95 1.05
+spatial 0
+maxInstances 3
+clip Source/Game/Assets/Audio/armor/armor_equip_iron_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_iron_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_equip_iron_3.ogg
+
+event armor_step_leather
+bus sfx
+volume 0.35
+pitch 0.92 1.08
+distance 4 30
+maxInstances 4
+clip Source/Game/Assets/Audio/armor/armor_step_leather_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_leather_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_leather_3.ogg
+
+event armor_step_bone
+bus sfx
+volume 0.35
+pitch 0.92 1.08
+distance 4 30
+maxInstances 4
+clip Source/Game/Assets/Audio/armor/armor_step_bone_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_bone_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_bone_3.ogg
+
+event armor_step_bronze
+bus sfx
+volume 0.35
+pitch 0.92 1.08
+distance 4 30
+maxInstances 4
+clip Source/Game/Assets/Audio/armor/armor_step_bronze_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_bronze_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_bronze_3.ogg
+
+event armor_step_iron
+bus sfx
+volume 0.35
+pitch 0.92 1.08
+distance 4 30
+maxInstances 4
+clip Source/Game/Assets/Audio/armor/armor_step_iron_1.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_iron_2.ogg
+clip Source/Game/Assets/Audio/armor/armor_step_iron_3.ogg

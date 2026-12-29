@@ -1,27 +1,32 @@
 #!/usr/bin/env python3
 """Rooms and packet relay for the co-op of the game. One UDP port, no dependencies.
 
-A host opens a room (its own name, or a random code), players join by that name. The relay tells host and player each other's address so they can talk
-directly; until that works, or when it never does, their datagrams pass through here. The relay never reads them.
-Protocol: see Source/Network/NetSocket.c (relay part).
+A host opens a room (its own name, or a random code), with or without a password; players see the list of rooms or type
+the name. The relay tells host and player each other's address so they can talk directly; until that works, or when it
+never does, their datagrams pass through here. It never reads them, and it never gets a password: the host sends a hash
+of it, a player proves to know it. Protocol: see Source/Network/NetSocket.c (relay part).
 
     python3 relay.py                 # port 27961
     python3 relay.py --port 40000
 """
 import argparse
 import hashlib
+import hmac
 import secrets
 import socket
 import time
 
 MAGIC = b"CRL1"
-HELLO, COOKIE, HOST, HOSTED, JOIN, JOINED, ERROR, DATA, TO, FROM, LEAVE, PEER = range(12)  # 12.. are between players
-NO_GAME, FULL, BUSY, TAKEN = 1, 2, 3, 4
+HELLO, COOKIE, HOST, HOSTED, JOIN, JOINED, ERROR, DATA, TO, FROM, LEAVE, PEER = range(12)
+LIST, ROOMS, HOSTED_LOCKED = 15, 16, 17  # 12..14 go between players, not through here
+NO_GAME, FULL, BUSY, TAKEN, PASSWORD = 1, 2, 3, 4, 5
 
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L
 CODE_LENGTH = 6
 MAX_PACKET = 1300
 NAME_BYTES = 24                   # with the terminating zero
+LIST_ROOMS = 32                   # one datagram
+WRONG_PER_MINUTE = 10             # passwords per address
 MAX_ROOMS = 500
 ROOMS_PER_IP = 4
 PLAYERS_PER_ROOM = 3              # without the host
@@ -39,6 +44,7 @@ def room_name(raw):
 class Room:
     def __init__(self, code, host, secret, now):
         self.code, self.host, self.secret = code, host, secret
+        self.verifier, self.version = b"", 0   # b"": open to everybody
         self.seen = now
         self.clients = {}          # id -> [address, seen]
         self.second, self.bytes = 0, 0
@@ -50,6 +56,7 @@ class Relay:
         self.rooms = {}            # code -> Room
         self.where = {}            # address -> (code, id), id 0 is the host
         self.control = {}          # ip -> [second, count]
+        self.wrong = {}            # ip -> [since, count] of wrong passwords
         self.relayed = 0
 
     def cookie(self, address):
@@ -75,7 +82,7 @@ class Relay:
             self.where.pop(client[0], None)
         del self.rooms[code]
 
-    def host(self, address, secret, name, now):
+    def host(self, address, secret, name, now, verifier=b"", version=0):
         """(room name, 0) or (None, problem)"""
         for room in self.rooms.values():
             if room.secret == secret:          # the same host again, maybe from a new port
@@ -84,6 +91,7 @@ class Relay:
                     self.where[address] = (room.code, 0)
                     room.host = address
                 room.seen = now
+                room.verifier, room.version = verifier, version
                 return room.code, 0
         if len(self.rooms) >= MAX_ROOMS or sum(r.host[0] == address[0] for r in self.rooms.values()) >= ROOMS_PER_IP:
             return None, BUSY
@@ -94,13 +102,32 @@ class Relay:
         while not code or code in self.rooms:
             code = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH)).encode()
         self.rooms[code] = Room(code, address, secret, now)
+        self.rooms[code].verifier, self.rooms[code].version = verifier, version
         self.where[address] = (code, 0)
         return code, 0
 
-    def join(self, address, code, now):
+    def check(self, room, proof, cookie, ip, now):
+        """0 when the player may join, else the problem"""
+        if not room.verifier:
+            return 0
+        entry = self.wrong.get(ip)
+        if entry and now - entry[0] < 60 and entry[1] >= WRONG_PER_MINUTE:
+            return BUSY
+        if hmac.compare_digest(proof, hashlib.sha256(room.verifier + cookie).digest()[:16]):
+            return 0
+        if any(proof):
+            if not entry or now - entry[0] >= 60:
+                entry = self.wrong[ip] = [now, 0]
+            entry[1] += 1
+        return PASSWORD
+
+    def join(self, address, code, now, proof=bytes(16), cookie=b""):
         room = self.rooms.get(code)
         if not room:
             return 0, NO_GAME
+        problem = self.check(room, proof, cookie, address[0], now)
+        if problem:
+            return 0, problem
         for index, client in room.clients.items():
             if client[0] == address:
                 client[1] = now
@@ -124,6 +151,16 @@ class Relay:
 
         send(peer(0, host), address)
         send(peer(index, address), host)
+
+    def listing(self):
+        # rooms with a free place first, then the newest
+        rooms = sorted(reversed(list(self.rooms.values())), key=lambda r: len(r.clients) >= PLAYERS_PER_ROOM)
+        shown = rooms[:LIST_ROOMS]
+        data = MAGIC + bytes([ROOMS]) + len(rooms).to_bytes(2, "big") + bytes([len(shown)])
+        for r in shown:
+            data += r.code.ljust(NAME_BYTES, b"\0") + bytes([1 + len(r.clients), 1 + PLAYERS_PER_ROOM, bool(r.verifier)])
+            data += r.version.to_bytes(2, "big")
+        return data
 
     def forward(self, send, packet, address, now):
         code, index = self.where.get(address, (None, None))
@@ -161,14 +198,23 @@ class Relay:
         if kind == HELLO or packet[5:13] != cookie:
             send(MAGIC + bytes([COOKIE]) + cookie, address)
         elif kind == HOST:
-            code, problem = self.host(address, packet[13:21], room_name(packet[21:21 + NAME_BYTES]), now)
-            send(MAGIC + (bytes([ERROR, problem]) if problem else bytes([HOSTED]) + code), address)
+            verifier, version = b"", 0
+            if len(packet) >= 63:              # older hosts send neither
+                verifier = packet[45:61] if any(packet[45:61]) else b""
+                version = int.from_bytes(packet[61:63], "big")
+            code, problem = self.host(address, packet[13:21], room_name(packet[21:21 + NAME_BYTES]), now, verifier, version)
+            # a locked room is confirmed with its own type: a host must not believe an older relay locked it
+            kind = HOSTED_LOCKED if verifier else HOSTED
+            send(MAGIC + (bytes([ERROR, problem]) if problem else bytes([kind]) + code), address)
         elif kind == JOIN:
             code = room_name(packet[13:13 + NAME_BYTES])
-            index, problem = self.join(address, code, now)
+            proof = packet[37:53] if len(packet) >= 53 else bytes(16)
+            index, problem = self.join(address, code, now, proof, cookie)
             send(MAGIC + bytes([ERROR, problem] if problem else [JOINED, index]), address)
             if not problem:
                 self.introduce(send, code, index, address)
+        elif kind == LIST:
+            send(self.listing(), address)
         elif kind == LEAVE:
             self.leave(address)
 
@@ -182,6 +228,8 @@ class Relay:
                     self.leave(client[0])
         for ip in [ip for ip, entry in self.control.items() if now - entry[0] > 60]:
             del self.control[ip]
+        for ip in [ip for ip, entry in self.wrong.items() if now - entry[0] > 60]:
+            del self.wrong[ip]
 
 
 def main():

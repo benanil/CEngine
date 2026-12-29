@@ -6,6 +6,7 @@
 #include "Include/Platform.h"
 #include "Include/Graphics.h"
 #include "Include/JobSystem.h"
+#include "Include/Rendering.h"
 #include "Include/ParallelFor.h"
 #include "Include/TextureSystem.h"
 #include "Include/Memory.h"
@@ -563,6 +564,7 @@ static void PrepareDeadwood(void)
             points[c] = (b3Vec3){ (c & 1u) ? hi.x : lo.x, (c & 2u) ? hi.y * 0.8f : lo.y, (c & 4u) ? hi.z * 0.6f : lo.z * 0.6f };
         type->hull = b3CreateHull(points, 8, T_ROCK_HULL_VERTS);
         type->harvestTarget = HarvestTarget_Deadwood;
+        type->pickup        = kind == Deadwood_Driftwood ? FoliagePickup_Driftwood : FoliagePickup_None;
         type->biome         = kind == Deadwood_Driftwood ? FoliageBiome_Any : FoliageBiome_Green;
         type->params = (FoliageParams){
             .density        = 9.0f,
@@ -810,6 +812,8 @@ void Foliage_Init()
     gFoliage.scene.leafShading = true;
     // foliage objects needs more light for faking outdoor GI
     gFoliage.scene.ambientBoost = 4.0f;
+    gFoliage.scene.surfaceSet.lodDistanceScale = 0.5f; // dense, it switches to the cheaper lods sooner
+    RendererAddExtraScene(&gFoliage.scene);
 
 #ifdef IS_WEB
     if (!FileExist(FOLIAGE_STREAM_MARKER))
@@ -906,6 +910,7 @@ void Foliage_Destroy()
     for (u32 i = 0; i < gFoliage.numTypes; i++)
         if (gFoliage.types[i].hull) b3DestroyHull(gFoliage.types[i].hull);
     Gameplay_DestroyDebris();
+    RendererRemoveExtraScene(&gFoliage.scene);
     Scene_Destroy(&gFoliage.scene);
     MemSet(&gFoliage, 0, sizeof(gFoliage));
 }
@@ -1338,6 +1343,12 @@ static u32 CellOre(const FoliageType* type, u32 key, f32 desert, f32 mountain)
     return RockOre_None;
 }
 
+// every second scattered rock is left out. by its key and not by the grid params, so the others keep their keys
+static bool RockLeftOut(u32 key)
+{
+    return WangHash(key ^ 0x7A11u) & 1u;
+}
+
 // the rocks that show where a deposit is: a few large ones of its ore standing over it
 typedef struct MineRock_ { f32 x, z, yaw, scale; u32 key; } MineRock;
 
@@ -1476,6 +1487,7 @@ static void RunFoliageJob(void* userData)
                 if (!GridCell(&grid, noiseIdx, x, z, &cell)) continue;
                 u32 foliageIndex = cell.typeIndex;
                 const FoliageType* type = &gFoliage.types[foliageIndex];
+                if (type->harvestTarget == HarvestTarget_Rock && RockLeftOut(CellKey(job->chunkMin.x, job->chunkMin.z, g, noiseIdx))) continue;
 
                 f32 localX = cell.x, localZ = cell.z;
                 v128f bilinear = CornerWeights(localX, localZ);
@@ -1531,7 +1543,7 @@ static bool ScheduleFoliageJob(JobSystem* js, tFoliageJob* job, tChunk* chunk)
     job->placeAllEnabled = !chunk->foliageBuilt;
     job->changedGroups = chunk->foliageDirtyGroups;
     job->count = 0u;
-    job->handle = JobSystem_Execute(js, RunFoliageJob, job);
+    job->handle = JobSystem_Execute(js, JobPriority_Low, RunFoliageJob, job);
     if (job->handle == 0) return false;
 
     chunk->foliageBuilt = true; // decided (even a zero-placement result counts)
@@ -2403,7 +2415,7 @@ void Foliage_Update(void)
         gFoliage.changedGroups = 0ull;
     }
 
-    // JobSystem_Wait would also wait for every terrain and grass job, so only poll
+    // JobSystem_WaitPriority would also wait for every terrain and grass job, so only poll
     for (u32 i = 0; i < gFoliage.numPending; i++)
         if (!JobSystem_IsJobDone(js, gFoliage.jobs[i].handle)) return;
 
