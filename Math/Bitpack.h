@@ -24,6 +24,13 @@ purefn u32 VCALL PackXY11Z10Snorm(v128f v)
     return VeciGetX(i);
 }
 
+// signed fields: x and y 11 bits, z 10 bits. zero stays zero
+static inline v128f VCALL UnpackXY11Z10Snorm(u32 p)
+{
+    s32 x = (s32)(p << 21) >> 21, y = (s32)(p << 10) >> 21, z = (s32)p >> 22;
+    return VecSetR((f32)x / 1023.0f, (f32)y / 1023.0f, (f32)z / 511.0f, 0.0f);
+}
+
 purefn u32 VCALL PackXY11Z10Unorm(v128f v)
 {
     v = VecClamp01(v);
