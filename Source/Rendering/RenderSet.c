@@ -196,7 +196,9 @@ u32 RenderSet_AddSceneBundle(RenderSet* set, const SceneBundle* sceneBundle, u32
             group->numEntities    = 0;
             group->meshIndex      = (u16)m;
             group->primitiveIndex = (u16)p;
-            group->materialIndex  = (u16)(materialOffset + (u32)primitive->material);
+            // a primitive without a material has (u16)-1, it takes the first one of the bundle
+            u32 material = primitive->material < sceneBundle->numMaterials ? primitive->material : 0u;
+            group->materialIndex  = (u16)Minu32(materialOffset + material, MAX_GPU_MATERIALS - 1u);
             group->bundleIdx      = (u16)INVALID_BUNDLE; // owner-assigned bundle handle, stamped by the caller
             // lod reference index count / 16, see CullDrawArgsCompute
             group->lodRefFlags        = (primitive->attributes & AAttribType_AUTHORED_LODS) ? (u16)primitive->lodPadding : 0u;

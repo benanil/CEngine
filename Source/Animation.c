@@ -44,7 +44,7 @@ static u32 AnimationBundleFrameCount(const SceneBundle* bundle)
 void AnimationSystem_Init(AnimationSystem* anims)
 {
     MemsetZero(anims, sizeof(*anims));
-    anims->instanceDirtyStart = MAX_ANIM_INSTANCES;
+    anims->instanceDirtyEnd = MAX_ANIM_INSTANCES; // the gpu buffer starts undefined, the first flush fills it
     RangeAlloc_Init(&anims->frameAllocator, anims->freeFrameRanges, MAX_ANIM_COUNT, MAX_GPU_ANIM_FRAMES);
 }
 
@@ -230,11 +230,8 @@ void AnimationSystem_SetInstance(AnimationSystem* anims, u32 sparseIdx, GPUAnima
 void AnimationSystem_FlushInstances(AnimationSystem* anims)
 {
     if (!anims || !anims->instanceBuffer || anims->instanceDirtyStart >= anims->instanceDirtyEnd) return;
-    u32 count = anims->instanceDirtyEnd - anims->instanceDirtyStart;
-    UpdateGPUBufferCycle(anims->instanceBuffer,
-                    anims->instances + anims->instanceDirtyStart,
-                    count * sizeof(GPUAnimationInstance),
-                    anims->instanceDirtyStart * sizeof(GPUAnimationInstance), true);
+    // all slots, not the dirty range: cycling hands out a buffer whose other slots are undefined
+    UpdateGPUBufferCycle(anims->instanceBuffer, anims->instances, sizeof(anims->instances), 0, true);
     anims->instanceDirtyStart = MAX_ANIM_INSTANCES;
     anims->instanceDirtyEnd = 0u;
 }

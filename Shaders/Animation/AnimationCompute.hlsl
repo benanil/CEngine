@@ -81,7 +81,7 @@ void main(uint3 GlobalInvocationID : SV_DispatchThreadID)
     GPUAnimClip data = animData[anim.Idx8x4 & 0xFFu];
     AnimFlatten(poses, data);
 
-    for (uint i = 0; i < data.numJoints; i++)
+    for (uint i = 0; i < min(data.numJoints, MAX_BONES); i++)
     {
         uint words[AnimMtxNumF32];
         AnimPackBone(AnimJointMatrix(poses, data, i), words);
