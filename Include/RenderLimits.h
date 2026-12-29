@@ -93,6 +93,7 @@
 #define INSTANCE_TINT_BONE      (MAX_BONES - 1u) // slot of the instance tint in the bone buffer, a skin has fewer joints
 #define FOOT_IK_MAX_OFFSET      0.35f /* model units a foot can be moved up or down by the leg IK */
 #define MaxBoneDepth            32
+#define BONE_ANGLE_MAX_DEG      45.0f /* range of the neck, spine and arm angles of an animation instance */
 // 1024 animation is 512mb memory on gpu
 #define MAX_ANIM_INSTANCES      1024ull
 #define ANIM_NUM_FRAMES         24

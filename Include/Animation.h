@@ -27,8 +27,6 @@ typedef struct AnimNode_
     uint8_t childrenStartIndex;
 } AnimNode;
 
-#define BONE_ANGLE_MAX_DEG 45.0f
-
 typedef struct AnimationBundleAlloc_
 {
     u32 frameOffset;
@@ -57,6 +55,7 @@ typedef struct BoneOverride_
 typedef struct AnimationSystem_
 {
     GPUAnimClip animData[MAX_ANIM_COUNT];
+    u32* frames[MAX_ANIM_COUNT]; // cpu copy of each clip's baked frames, numNodes poses a frame
     u64 usedAnimSlots[(MAX_ANIM_COUNT + 63u) >> 6];
     u64 usedSkinSlots[(MAX_SKIN_COUNT + 63u) >> 6];
     RangeU32 freeFrameRanges[MAX_ANIM_COUNT];
@@ -115,6 +114,19 @@ void AnimationSystem_SetBoneOverride(AnimationSystem* anims, u32 sparseIdx, cons
 void AnimationSystem_ClearBoneOverride(AnimationSystem* anims, u32 sparseIdx);
 // records the copy of the overrides into the bone buffer, after the animation compute
 void AnimationSystem_UploadBoneOverrides(AnimationSystem* anims, SDL_GPUCommandBuffer* cmd);
+
+// the pose of AnimationCompute.hlsl on the cpu (ragdoll start, raycasts, pictures), both build it from
+// AnimationShared.h
+// local node transforms of an instance: clip blend, joint masks, finger grip, neck, spine and arm angles, leg ik.
+// skeleton owns the clips the instance plays, animOffset is its first gpu animation slot
+void AnimationPose_Local(const AnimationSystem* anims, const SceneBundle* skeleton, u32 animOffset,
+                         const GPUAnimationInstance* instance, Pose local[MAX_BONES]);
+// skin matrices of the joints from local node transforms: bind pose space to the space of the entity
+void AnimationPose_Matrices(const SceneBundle* skeleton, const Pose local[MAX_BONES], mat4x4 bones[MAX_BONES]);
+// a skin matrix as the bone buffer holds it, UnpackGPUBone is the inverse
+void AnimationPose_Pack(mat4x4 bone, u32 out[AnimMtxNumF32]);
+// the bones an override puts on the instance (a ragdoll). false: there is none
+bool AnimationSystem_GetOverrideBones(const AnimationSystem* anims, u32 sparseIdx, mat4x4 bones[MAX_BONES]);
 
 // fail return 0
 s32 SceneBundleInitAnimations(const SceneBundle* prefab, Pose pose[MAX_BONES]);

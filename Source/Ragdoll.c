@@ -4,7 +4,8 @@
 #include "Include/Physics.h"
 #include "Include/Memory.h"
 #include "Include/Platform.h"
-#include "Math/Half.h"
+#include "Include/Editor.h"
+#include "Include/ParallelFor.h"
 
 #include <box3d/box3d.h>
 #include <SDL3/SDL_stdinc.h>
@@ -26,6 +27,7 @@ typedef struct RagdollSim_
     u32      numNodes;
     u32      numBones;
     b3BodyId body[RAGDOLL_MAX_BONES];
+    u16      node[RAGDOLL_MAX_BONES];
     s8       nodeBone[MAX_BONES]; // ragdoll bone of a node, -1: follows its parent
     s16      parent[MAX_BONES];
     u16      order[MAX_BONES];    // nodes, parents first
@@ -101,36 +103,7 @@ static void Flatten(const RagdollSim* sim, const Pose local[MAX_BONES], b3Transf
     }
 }
 
-// the local pose of the instance, blended the way AnimationCompute.hlsl does it
-static void SamplePose(const RagdollDesc* desc, Pose poses[MAX_BONES])
-{
-    const GPUAnimationInstance* instance = &desc->anims->instances[desc->sparse];
-    const u32 numAnimations = (u32)desc->bundle->numAnimations;
-    Pose layer[MAX_BONES];
-    for (u32 a = 0; a < 4u; a++)
-    {
-        f32 weight = (f32)((instance->weightsUnorm8x4 >> (a * 8u)) & 0xFFu) / 255.0f;
-        if (a > 0u && weight < 0.005f) continue;
-        u32 anim = ((instance->Idx8x4 >> (a * 8u)) & 0xFFu) - desc->animOffset;
-        if (anim >= numAnimations) continue;
-        f32 phase = (f32)((instance->ratioUnorm16x4[a >> 1u] >> ((a & 1u) * 16u)) & 0xFFFFu) / 65535.0f;
-
-        Pose* target = a == 0u ? poses : layer;
-        SceneBundleInitAnimations(desc->bundle, target);
-        SampleSkinnedAnimationPose(desc->bundle, target, (s32)anim, phase);
-        if (a == 0u) continue;
-        for (s32 i = 0; i < desc->bundle->numNodes; i++)
-        {
-            // a layer only moves the joints of its mask (an upper body action)
-            if (i >= 96 || !((instance->activeBoneBitset[(a - 1u) * 3u + ((u32)i >> 5u)] >> (i & 31)) & 1u)) continue;
-            poses[i].translation = VecLerp(poses[i].translation, layer[i].translation, weight);
-            poses[i].rotation    = QNLerp(poses[i].rotation, layer[i].rotation, weight);
-        }
-    }
-    for (s32 i = 0; i < desc->bundle->numNodes; i++) poses[i].rotation = QNorm(poses[i].rotation);
-}
-
-// invBind * node, packed like WriteBone of AnimationCompute.hlsl
+// invBind * node, as the bone buffer holds it
 static void WriteBones(Ragdoll* r, const b3Transform global[MAX_BONES])
 {
     const ASkin* skin = &r->bundle->skins[0];
@@ -142,13 +115,7 @@ static void WriteBones(Ragdoll* r, const b3Transform global[MAX_BONES])
         MemCopy(&inverse, invBind + i * 16u, sizeof(mat4x4));
         mat4x4 m = M44Multiply(inverse, M44PositionRotationVec(VecSetR(node.p.x, node.p.y, node.p.z, 1.0f),
                                                                VecSetR(node.q.v.x, node.q.v.y, node.q.v.z, node.q.s)));
-        u32* out = r->bones + i * AnimMtxNumF32;
-        out[0] = PackHalf2((float2){ m.m[0][0], m.m[0][1] });
-        out[1] = PackHalf2((float2){ m.m[0][2], m.m[1][0] });
-        out[2] = PackHalf2((float2){ m.m[1][1], m.m[1][2] });
-        out[3] = PackHalf2((float2){ m.m[2][0], m.m[2][1] });
-        out[4] = PackHalf2((float2){ m.m[2][2], 0.0f });
-        MemCopy(out + 5, &m.m[3][0], 3u * sizeof(f32));
+        AnimationPose_Pack(m, r->bones + i * AnimMtxNumF32);
     }
 }
 
@@ -227,7 +194,7 @@ static Ragdoll* FromHandle(u32 handle)
     return r->used && r->generation == (u16)(handle >> 16) ? r : NULL;
 }
 
-static b3BodyId CreateBone(const RagdollDesc* desc, const RagdollBoneDef* def, b3Transform at, b3Vec3 tip, s32 group)
+static b3BodyId CreateBone(const RagdollDesc* desc, const RagdollBoneDef* def, b3Transform at, b3Vec3 tip, s32 group, u32 bone)
 {
     b3BodyDef bodyDef = b3DefaultBodyDef();
     bodyDef.type           = b3_dynamicBody;
@@ -245,6 +212,8 @@ static b3BodyId CreateBone(const RagdollDesc* desc, const RagdollBoneDef* def, b
     shapeDef.filter.categoryBits = PhysBit_Debris;
     shapeDef.filter.maskBits     = PhysBit_Surface | PhysBit_Terrain | PhysBit_Foliage;
     shapeDef.filter.groupIndex   = group;
+    // ragdoll (the group is -(index + 1)) and bone, Ragdoll_FromShape reads it back
+    shapeDef.userData            = (void*)(uintptr_t)(((u32)-group << 8) | bone);
     shapeDef.baseMaterial.friction          = 0.8f;
     shapeDef.baseMaterial.rollingResistance = 0.2f;
 
@@ -339,7 +308,8 @@ static bool BuildBodies(const RagdollDesc* desc, Ragdoll* r, RagdollSim* sim, s3
         at.p = b3Add(Float3ToB3Vec3(r->startPosition), b3MulSV(r->scale, b3RotateVector(r->rotation, death[n].p)));
         at.q = b3MulQuat(r->rotation, death[n].q);
         b3Vec3 toTip = b3MulSV(r->scale, b3InvRotateVector(death[n].q, b3Sub(death[tip].p, death[n].p)));
-        sim->body[b] = CreateBone(desc, def, at, toTip, group);
+        sim->node[b] = (u16)n;
+        sim->body[b] = CreateBone(desc, def, at, toTip, group, b);
         sim->numBones = b + 1u;
         if (B3_IS_NULL(sim->body[b])) { AX_WARN("ragdoll body failed: %s", def->node); return false; }
     }
@@ -406,7 +376,11 @@ u32 Ragdoll_Start(const RagdollDesc* desc)
     Vec3Store(&r->startPosition.x, desc->position);
 
     OrderNodes(bundle, sim);
-    SamplePose(desc, sim->local);
+    // hidden parts have an empty instance, the pose is the one of a part that shows
+    u32 posed = desc->sparse;
+    while (posed + 1u < desc->sparse + desc->numEntities && posed + 1u < MAX_ANIM_INSTANCES &&
+           desc->anims->instances[posed].weightsUnorm8x4 == 0u) posed++;
+    AnimationPose_Local(desc->anims, bundle, desc->animOffset, &desc->anims->instances[posed], sim->local);
     // bones of one ragdoll never collide with each other
     if (!BuildBodies(desc, r, sim, -(s32)(index + 1u)))
     {
@@ -428,16 +402,40 @@ u32 Ragdoll_Start(const RagdollDesc* desc)
     return ((u32)generation << 16) | (index + 1u);
 }
 
-bool Ragdoll_Update(u32 handle, f32 dt, RagdollState* out)
+// the moving ones of this frame, filled by Ragdoll_UpdateAll
+static u16 gMoving[RAGDOLL_MAX];
+
+// bodies are only read and every ragdoll writes its own bones, so the ranges need no locks
+static void PullRange(u32 begin, u32 end, void* userData)
 {
-    Ragdoll* r = FromHandle(handle);
-    if (!r) return false;
-    if (r->sim != NO_SIM && dt > 0.0f)
+    (void)userData;
+    for (u32 i = begin; i < end; i++)
     {
-        const RagdollSim* sim = &gSims[r->sim];
-        r->age += dt;
-        if (r->enabled && IsAwake(sim)) Pull(r, sim);
+        Ragdoll* r = &gRagdolls[gMoving[i]];
+        Pull(r, &gSims[r->sim]);
     }
+}
+
+#define PULLS_PER_WORKER 8u // one is a few microseconds, fewer are not worth a job
+
+void Ragdoll_UpdateAll(f32 dt)
+{
+    if (dt <= 0.0f) return;
+    u32 count = 0u;
+    for (u32 index = 0; index < RAGDOLL_MAX; index++)
+    {
+        Ragdoll* r = &gRagdolls[index];
+        if (!r->used || r->sim == NO_SIM) continue;
+        r->age += dt;
+        if (r->enabled && IsAwake(&gSims[r->sim])) gMoving[count++] = (u16)index;
+    }
+    ParallelFor(count, PULLS_PER_WORKER, PullRange, NULL);
+}
+
+bool Ragdoll_GetState(u32 handle, RagdollState* out)
+{
+    const Ragdoll* r = FromHandle(handle);
+    if (!r) return false;
     *out = r->state;
     return true;
 }
@@ -505,6 +503,57 @@ bool Ragdoll_GetJoint(u32 handle, u32 joint, mat4x4* out)
     Ragdoll* r = FromHandle(handle);
     if (!r || joint >= r->numJoints) return false;
     *out = UnpackGPUBone(r->bones + joint * AnimMtxNumF32);
+    return true;
+}
+
+void Ragdoll_DebugDraw(void)
+{
+#if !defined(AX_GAME_BUILD)
+    for (u32 index = 0; index < RAGDOLL_MAX; index++)
+    {
+        const Ragdoll* r = &gRagdolls[index];
+        if (!r->used || r->sim == NO_SIM) continue;
+        const RagdollSim* sim = &gSims[r->sim];
+        // green: moving, grey: asleep, red: switched off (far)
+        u32 color = !r->enabled ? 0xFF4040FFu : (IsAwake(sim) ? 0xFF40FF40u : 0xFF909090u);
+        for (u32 i = 0; i < sim->numBones; i++)
+        {
+            b3ShapeId shape;
+            if (b3Body_GetShapes(sim->body[i], &shape, 1) < 1) continue;
+            float3 at = B3VecToFloat3(b3Body_GetPosition(sim->body[i]));
+            b3Quat q = b3Body_GetRotation(sim->body[i]);
+            if (b3Shape_GetType(shape) == b3_capsuleShape)
+            {
+                b3Capsule c = b3Shape_GetCapsule(shape);
+                float3 a = F3Add(at, B3VecToFloat3(b3ToPos(b3RotateVector(q, c.center1))));
+                float3 b = F3Add(at, B3VecToFloat3(b3ToPos(b3RotateVector(q, c.center2))));
+                GizmoCapsule(F3toV128(a), F3toV128(b), c.radius, color);
+            }
+            else
+            {
+                b3Sphere s = b3Shape_GetSphere(shape);
+                float3 a = F3Add(at, B3VecToFloat3(b3ToPos(b3RotateVector(q, s.center))));
+                GizmoSphere(F3toV128(a), s.radius, color);
+            }
+        }
+    }
+#endif
+}
+
+bool Ragdoll_FromShape(b3ShapeId shape, RagdollBoneHit* out)
+{
+    u32 data = (u32)(uintptr_t)b3Shape_GetUserData(shape);
+    u32 index = (data >> 8) - 1u, bone = data & 255u;
+    if (index >= RAGDOLL_MAX || bone >= RAGDOLL_MAX_BONES) return false;
+    const Ragdoll* r = &gRagdolls[index];
+    if (!r->used || r->sim == NO_SIM) return false;
+    const RagdollSim* sim = &gSims[r->sim];
+    // other shapes may carry any user data, the body has to be the one of this bone
+    if (bone >= sim->numBones || !B3_ID_EQUALS(sim->body[bone], b3Shape_GetBody(shape))) return false;
+    out->ragdoll = ((u32)r->generation << 16) | (index + 1u);
+    out->bone    = bone;
+    out->node    = sim->node[bone];
+    out->name    = r->bundle->nodes[out->node].name;
     return true;
 }
 

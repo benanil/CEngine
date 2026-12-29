@@ -60,9 +60,13 @@ typedef struct CaptureJob_
     // or rgba8 cpu images of numPasses * width x height, the call then waits for the gpu. normals optional
     u8* outColor;
     u8* outNormal;
+    // a picture made again every few frames: the gpu targets and buffers stay for the next one (target jobs only,
+    // one user at a time) until MeshCapture_ReleaseKept
+    bool keep;
 } CaptureJob;
 
 bool MeshCapture_Run(const CaptureJob* job);
+void MeshCapture_ReleaseKept(void);
 // rgba8 with a full mip chain, release with SDL_ReleaseGPUTexture
 SDL_GPUTexture* MeshCapture_CreateTexture(const u8* rgba, u32 width, u32 height);
 

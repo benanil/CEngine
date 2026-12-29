@@ -42,7 +42,8 @@ f16_3 Orthonormalize(f16_3 tangent, f16_3 normal) {
     return (tangent - dot(tangent, normal) * normal);
 }
 
-f16_4 QNlerp(f16_4 q, f16_4 r, f16 t)
+// shortest way, the result is not normalized (C QNLerp normalizes)
+f16_4 QNLerp(f16_4 q, f16_4 r, f16 t)
 {
     return lerp(q, (dot(q, r) < 0.) ? -r : r, t);
 }
@@ -54,7 +55,8 @@ f16_4 QMul(f16_4 Q1, f16_4 Q2) {
                  (Q2.w * Q1.w) - (Q2.x * Q1.x) - (Q2.y * Q1.y) - (Q2.z * Q1.z));
 }
 
-f16_3 QMulVec3(f16_4 quat, f16_3 vec) {
+// argument order as in Math/Quaternion.h: the vector first
+f16_3 QMulVec3(f16_3 vec, f16_4 quat) {
     return vec + (cross(quat.xyz, cross(quat.xyz, vec) + (vec * quat.w)) * 2.0);
 }
 
@@ -88,7 +90,7 @@ float3x3 M33FromQuaternionF32(float4 q)
     return m;
 }
 
-f16_4 QMulVec3V(f16_4 quat, f16_4 v)
+f16_4 QMulVec3V(f16_4 v, f16_4 quat)
 {
     f16_3 vec = v.xyz;
     return f16_4(vec + (cross(quat.xyz, cross(quat.xyz, vec) + (vec * quat.w)) * 2.0), 0.0f);
@@ -148,5 +150,14 @@ f16_4 QFromZAngle(f32 angle)
 }
 
 #define M44Multiply(a, b) mul(a, b)
+
+#define QNorm(q)        normalize(q)
+#define Sin(x)          sin(x)
+#define Cos(x)          cos(x)
+
+f16_4 QConjugate(f16_4 q)
+{
+    return q * f16_4(-1.0f, -1.0f, -1.0f, 1.0f);
+}
 
 #endif // MATH_HLSL

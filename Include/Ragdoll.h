@@ -3,10 +3,11 @@
 
 #include "Animation.h"
 #include <box3d/math_functions.h>
+#include <box3d/id.h>
 
 // ragdolls of skinned entities: one box3d capsule body per listed bone, joined by limited joints. the bones are built on
 // the cpu from the bodies and override the animation compute (AnimationSystem_SetBoneOverride). the entity itself stays
-// with the caller, which places it where Ragdoll_Update says so culling and shadows follow the body.
+// with the caller, which places it where Ragdoll_GetState says so culling and shadows follow the body.
 // the bodies stay (asleep once at rest) so the player can walk into them, Ragdoll_Interact does that. only when a
 // newer one needs its place a ragdoll freezes: no bodies, the last pose stays
 
@@ -68,13 +69,28 @@ typedef struct RagdollState_
 
 // starts from the pose the instance has now. 0 when it failed
 u32  Ragdoll_Start(const RagdollDesc* desc);
-// once per frame after the physics step. false: the handle is not alive
-bool Ragdoll_Update(u32 handle, f32 dt, RagdollState* out);
+// once per frame, before the states are read: the bones of every moving ragdoll from its bodies, on the job system
+void Ragdoll_UpdateAll(f32 dt);
+// where it was at the last Ragdoll_UpdateAll (or its start). false: the handle is not alive
+bool Ragdoll_GetState(u32 handle, RagdollState* out);
 // once per frame: a player moving through bodies kicks them along. also switches off the bodies far from the player,
 // the terrain has colliders only near the camera. feet and height and radius in world units, velocity per second
 void Ragdoll_Interact(float3 feet, f32 height, f32 radius, float3 velocity);
 // the skin matrix of a joint: bind pose space to the space of the entity. false: the handle is not alive
 bool Ragdoll_GetJoint(u32 handle, u32 joint, mat4x4* out);
+
+// the capsules of every ragdoll with bodies, as gizmo lines. once per frame
+void Ragdoll_DebugDraw(void);
+typedef struct RagdollBoneHit_
+{
+    u32         ragdoll; // handle
+    u32         bone;    // index in the RagdollBoneDef list
+    u32         node;    // in the bundle
+    const char* name;    // of the node
+} RagdollBoneHit;
+
+// which bone a physics shape is, for box3d queries (mask PhysBit_Debris). false: not a ragdoll's shape
+bool Ragdoll_FromShape(b3ShapeId shape, RagdollBoneHit* out);
 
 // removes bodies and bone overrides
 void Ragdoll_Stop(u32 handle);

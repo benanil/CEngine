@@ -130,8 +130,8 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
 
     f16_3x3 rotMat = transpose((f16_3x3)animMat);
     f16_3x3 tbn;
-    tbn[2] = normalize(QMulVec3(insRot, mul(rotMat, f16_4(restNormal,  f16(0.0)))));
-    tbn[1] = normalize(Orthonormalize(QMulVec3(insRot, mul(rotMat, f16_4(restTangent, f16(0.0)))), tbn[2]));
+    tbn[2] = normalize(QMulVec3(mul(rotMat, f16_4(restNormal,  f16(0.0))), insRot));
+    tbn[1] = normalize(Orthonormalize(QMulVec3(mul(rotMat, f16_4(restTangent, f16(0.0))), insRot), tbn[2]));
 
     VSOutput o;
     o.position  = mul(uViewProj, float4(finalWorldPos, 1.0));

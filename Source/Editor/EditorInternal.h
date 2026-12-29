@@ -82,6 +82,7 @@ typedef struct EditorSettings_
     bool ShowLightIcons; // scene view icons of the local lights, also what picks them
     bool ShowProbeIcons; // scene view icons of the reflection probes
     bool PlayAnimations; // skinned entities play their clip in the editor, off holds the pose they have
+    bool DebugLines;     // gizmo lines: ragdoll capsules, and the skinned triangle under the mouse
     u32 DpiPercent;      // editor ui size on top of the display scale
     char LastScene[512];
 } EditorSettings;

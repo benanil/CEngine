@@ -133,14 +133,14 @@ VSOutput vert(VSInput input, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
     f16_3x3 tbn;
     UnpackNormalTangent(input.aTangentSpace, tbn[2], tbn[1]);
     f16 tangentHandedness = UnpackTangentHandedness(input.aTangentSpace);
-    tbn[2] = QMulVec3(insRot, tbn[2]);
-    tbn[1] = QMulVec3(insRot, tbn[1]);
+    tbn[2] = QMulVec3(tbn[2], insRot);
+    tbn[1] = QMulVec3(tbn[1], insRot);
     tbn[1] = normalize(Orthonormalize(tbn[1], tbn[2]));
     tbn[0] = normalize(cross(tbn[2], tbn[1])) * tangentHandedness;
 
     float3 posNorm = UnpackUnorm16x4(input.aPos).xyz;
     float3 localPos = aabbMin + posNorm * (aabbMax - aabbMin);
-    f16_3 worldPos = QMulVec3(insRot, f16_3(localPos) * insScale);
+    f16_3 worldPos = QMulVec3(f16_3(localPos) * insScale, insRot);
     float3 finalWorldPos = float3(worldPos) + entity.position.xyz;
 #if defined(FOLIAGE_SHADING) && !defined(IS_MOBILE) 
     float height = (localPos.y - aabbMin.y) * float(insScale.y);

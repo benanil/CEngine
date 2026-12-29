@@ -10,6 +10,8 @@
 #include "Include/Script.h"
 #include "Include/Physics.h"
 #include "Include/Raycast.h"
+#include "Include/Animation.h"
+#include "Include/Rendering.h"
 #include "Include/Particles.h"
 #include "Include/FileSystem.h"
 #include "Include/Algorithm.h"
@@ -252,6 +254,12 @@ static void TestSkinnedRaycast(void)
             const u32 firstNear = SparseIDFromSparseData(set, nearSpawn.sparse);
             // skinned entities own no static body, the slot of the same sparse id belongs to a surface entity
             CHECK(B3_IS_NULL(gTestScene.physics.bodies[firstNear]));
+            // the triangle below is aimed at in the bind pose: no animation weights, no pose
+            const GPUAnimationInstance bindPose = {0};
+            for (u32 i = 0; i < farSpawn.numEntityAdded; i++)
+                AnimationSystem_SetInstance(&gTestScene.animSystem, SparseIDFromSparseData(set, farSpawn.sparse) + i, bindPose);
+            for (u32 i = 0; i < nearSpawn.numEntityAdded; i++)
+                AnimationSystem_SetInstance(&gTestScene.animSystem, firstNear + i, bindPose);
 
             // aim at the first triangle of the far character, both are hit by the same line
             const Entity* entity = &set->entities[farSpawn.sparse->id];
@@ -280,6 +288,111 @@ static void TestSkinnedRaycast(void)
             CHECK(Scene_Raycast(&gTestScene, origin, VecNeg(toCamera), &hit) && EntityIDSparse(hit.entityID) < firstNear);
             CHECK(!Scene_Raycast(&gTestScene, VecAdd(origin, VecSetR(500.0f, 0.0f, 0.0f, 0.0f)), VecNeg(toCamera), &hit));
             CHECK(hit.entityID == INVALID_ENTITY);
+        }
+    }
+    Scene_Destroy(&gTestScene);
+}
+
+// the bones the animation compute wrote, read back. bones: count instances of MAX_BONES * AnimMtxNumF32 words
+static bool ReadBones(const u32* sparse, u32 count, u32* bones)
+{
+    const u32 bytes = MAX_BONES * AnimMtxNumF32 * (u32)sizeof(u32);
+    SDL_GPUTransferBufferCreateInfo info = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = bytes * count };
+    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(g_GPUDevice, &info);
+    if (!transfer) { AX_WARN("bone readback buffer: %s", SDL_GetError()); return false; }
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
+    SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(cmd);
+    for (u32 i = 0; i < count; i++)
+        SDL_DownloadFromGPUBuffer(pass,
+            &(SDL_GPUBufferRegion){ .buffer = gTestScene.animSystem.boneBuffer, .offset = sparse[i] * bytes, .size = bytes },
+            &(SDL_GPUTransferBufferLocation){ .transfer_buffer = transfer, .offset = i * bytes });
+    SDL_EndGPUCopyPass(pass);
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    bool ok = fence && SDL_WaitForGPUFences(g_GPUDevice, true, &fence, 1);
+    if (fence) SDL_ReleaseGPUFence(g_GPUDevice, fence);
+    const void* mapped = ok ? SDL_MapGPUTransferBuffer(g_GPUDevice, transfer, false) : NULL;
+    if (mapped) { MemCopy(bones, mapped, (size_t)bytes * count); SDL_UnmapGPUTransferBuffer(g_GPUDevice, transfer); }
+    SDL_ReleaseGPUTransferBuffer(g_GPUDevice, transfer);
+    return mapped != NULL;
+}
+
+// AnimationShared.h gives the same bones on the cpu and in the animation compute
+static void TestAnimationPose(void)
+{
+    enum { NumPoses = 5 }; // plain clip, masked layer, angles, finger grip, leg ik
+    OpenTestScene();
+    u32 character = Scene_AddBundleFromPath(&gTestScene, SELF_TEST_SKINNED);
+    if (CHECK(character != INVALID_BUNDLE))
+    {
+        const SceneBundleRef* ref = Scene_Bundle(&gTestScene, character);
+        const SceneBundle* bundle = ref->bundle;
+        const u32 offset = ref->animAlloc.animOffset;
+        const u32 other = offset + (ref->animAlloc.animCount > 1u ? 1u : 0u);
+
+        GPUAnimationInstance instances[NumPoses];
+        u32 sparse[NumPoses];
+        MemsetZero(instances, sizeof(instances));
+        for (u32 i = 0; i < NumPoses; i++)
+        {
+            instances[i].Idx8x4 = offset | (other << 8) | (offset << 16) | (offset << 24);
+            instances[i].ratioUnorm16x4[0] = 24000u | (41000u << 16);
+            instances[i].weightsUnorm8x4 = 255u;
+        }
+        instances[1].weightsUnorm8x4 |= 150u << 8;
+        instances[1].activeBoneBitset[0] = 0xFFFFFF00u;
+        instances[1].activeBoneBitset[1] = 0x0000FFFFu;
+        instances[2].neckSpineSnorm8x4 = 0x30u | (0xC0u << 8) | (0x20u << 16) | (0x50u << 24);
+        instances[2].armSnorm8x4 = 0x60u | (0xA0u << 8);
+        instances[3].gripClip = other;
+        for (u32 i = 0; i < 3u; i++) instances[3].gripJoints[i] = 0xFFFF0000u;
+        instances[4].footIkSnorm8x4 = 0x60u | (0xC0u << 8);
+
+        bool spawned = true;
+        for (u32 i = 0; i < NumPoses; i++)
+        {
+            SpawnResult spawn = Scene_Spawn(&gTestScene, character, VecSetR((f32)i * 3.0f, 0.0f, 0.0f, 0.0f),
+                                            VecSetR(0.0f, 0.0f, 0.0f, 1.0f), VecSet1(1.0f), 0u);
+            spawned = spawned && spawn.sparse;
+            if (spawn.sparse) sparse[i] = SparseIDFromSparseData(&gTestScene.skinnedSet, spawn.sparse);
+        }
+        if (CHECK(spawned))
+        {
+            for (u32 i = 0; i < NumPoses; i++)
+                AnimationSystem_SetInstance(&gTestScene.animSystem, sparse[i], instances[i]);
+            RendererDispatchAnimations(&gTestScene);
+
+            ArenaMark mark = ArenaSave(&GlobalArena);
+            u32* gpu = (u32*)ArenaAllocZero(&GlobalArena, (size_t)NumPoses * MAX_BONES * AnimMtxNumF32 * sizeof(u32));
+            if (CHECK(ReadBones(sparse, NumPoses, gpu)))
+            {
+                const u32 numJoints = (u32)bundle->skins[0].numJoints;
+                mat4x4 plain[MAX_BONES];
+                for (u32 i = 0; i < NumPoses; i++)
+                {
+                    Pose local[MAX_BONES];
+                    mat4x4 cpu[MAX_BONES];
+                    AnimationPose_Local(&gTestScene.animSystem, bundle, offset, &instances[i], local);
+                    AnimationPose_Matrices(bundle, local, cpu);
+                    f32 worst = 0.0f, changed = 0.0f;
+                    for (u32 j = 0; j < numJoints; j++)
+                    {
+                        mat4x4 drawn = UnpackGPUBone(gpu + (i * MAX_BONES + j) * AnimMtxNumF32);
+                        for (u32 r = 0; r < 4u; r++)
+                            for (u32 c = 0; c < 3u; c++)
+                            {
+                                // the 3x3 is fp16, relative to its size. the position is relative too
+                                f32 size = Maxf32(Absf32(cpu[j].m[r][c]), 1.0f);
+                                worst = Maxf32(worst, Absf32(drawn.m[r][c] - cpu[j].m[r][c]) / size);
+                                if (i > 0u) changed = Maxf32(changed, Absf32(plain[j].m[r][c] - cpu[j].m[r][c]) / size);
+                            }
+                    }
+                    if (i == 0u) MemCopy(plain, cpu, sizeof(plain));
+                    SDL_Log("SELFTEST animation pose %u: cpu to gpu %.5f, from the plain clip %.3f", i, worst, changed);
+                    CHECK(worst < 0.004f);
+                    CHECK(i == 0u || changed > 0.02f); // the feature under test did something
+                }
+            }
+            ArenaRestore(&GlobalArena, mark);
         }
     }
     Scene_Destroy(&gTestScene);
@@ -539,6 +652,7 @@ static void TestTerrainFiles(void)
 {
     TerrainGenParams params = Terrain_DefaultGenParams();
     params.carveFreq = 0.0123f;
+    params.caveRadius = 3.25f;
     Terrain_CreateWorld(&params);
     Terrain_SculptSphere((float3){ 0.0f, 0.0f, 0.0f }, 6.0f, 4.0f, 0.5f);
     u32 numEdited = Terrain_NumEditedRegions();
@@ -558,6 +672,7 @@ static void TestTerrainFiles(void)
     Terrain_LoadWorld(SELF_TEST_TERRAIN);
     CHECK(Terrain_NumEditedRegions() == numEdited);
     CHECK(Absf32(Terrain_GetGenParams()->carveFreq - 0.0123f) < 0.00001f);
+    CHECK(Absf32(Terrain_GetGenParams()->caveRadius - 3.25f) < 0.00001f);
     Terrain_DeleteWorld();
 }
 
@@ -640,6 +755,8 @@ bool SelfTest_Run(void)
     TestBundleLifetime();
     SDL_Log("SELFTEST skinned raycast");
     TestSkinnedRaycast();
+    SDL_Log("SELFTEST animation pose");
+    TestAnimationPose();
     SDL_Log("SELFTEST transient save");
     TestTransientSave();
     SDL_Log("SELFTEST foliage params");

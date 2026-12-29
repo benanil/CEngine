@@ -14,6 +14,8 @@
 #include "Include/Scene.h"
 #include "Include/SceneSerializer.h"
 #include "Include/Terrain.h"
+#include "Include/Ragdoll.h"
+#include "Include/Raycast.h"
 #include "Include/ImageBake.h"
 #include "Math/Color.h"
 #include "EditorInternal.h"
@@ -456,6 +458,30 @@ static void EditorReportTasks(void)
     if (PublishRunning()) UIStatusTask("Publishing", -1.0f);
 }
 
+// ragdoll capsules (they only exist in play) and the skinned triangle under the mouse, in play under the crosshair
+static void DrawDebugLines(void)
+{
+    if (!g_EditorSettings.DebugLines) return;
+    Ragdoll_DebugDraw();
+    v128f origin = VecLoad(&g_Camera.position.x), dir = VecLoad(&g_Camera.front.x);
+    if (Gameplay_Playing())
+    {
+        // past the own body in third person
+        f32 skip = g_Camera.mode == CameraMode_TPS ? g_Camera.distance + 1.5f : 1.5f;
+        origin = VecAdd(origin, VecMulf(dir, skip));
+    }
+    else
+    {
+        if (!EditorSceneInteractAllowed()) return;
+        RayV ray = ScreenPointToRay(&g_Camera, EditorSceneMouse());
+        origin = ray.origin;
+        dir = ray.dir;
+    }
+    VecSetW(origin, 0.0f);
+    VecSetW(dir, 0.0f);
+    Scene_DebugDrawRaycast(GetActiveScene(), origin, dir);
+}
+
 void EditorDrawUI(void)
 {
     EditorPlayUpdate();
@@ -598,6 +624,7 @@ void EditorDrawUI(void)
     UIPopFloat(UIFloat_BorderWidth);
     if (gEditor.ShowFps) DrawFpsOverlay();
     if (!EditorSceneViewActive() && !Gameplay_Playing()) DrawSceneLightGizmos(&g_Camera);
+    DrawDebugLines();
     for (u32 i = 0u; i < EDITOR_WINDOW_COUNT; i++) kEditorWindows[i].draw(&gEditor.WindowOpen[i]);
     MaterialEditorUpdate();
 

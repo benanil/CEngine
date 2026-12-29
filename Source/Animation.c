@@ -21,6 +21,7 @@
 #include "Include/Memory.h"
 #include "Include/Random.h"
 #include "Include/Bitset.h"
+#include "Include/ParallelFor.h"
 #include "Math/Half.h"
 
 
@@ -57,6 +58,8 @@ void AnimationSystem_Destroy(AnimationSystem* anims)
     if (anims->invBindBuffer)   SDL_ReleaseGPUBuffer(g_GPUDevice, anims->invBindBuffer);
     if (anims->instanceBuffer)  SDL_ReleaseGPUBuffer(g_GPUDevice, anims->instanceBuffer);
     if (anims->overrideTransfer) SDL_ReleaseGPUTransferBuffer(g_GPUDevice, anims->overrideTransfer);
+    for (u32 i = 0; i < MAX_ANIM_COUNT; i++)
+        if (anims->frames[i]) DeAllocTLSF(anims->frames[i]);
     MemsetZero(anims, sizeof(*anims));
 }
 
@@ -92,6 +95,33 @@ static void AnimationSystem_EnsureBuffers(AnimationSystem* anims)
     anims->instanceBuffer  = CreateBuffer(NULL, MAX_ANIM_INSTANCES * sizeof(GPUAnimationInstance), BReadCompute, "CPAnimationInstances");
 }
 
+typedef struct BakeJob_
+{
+    const SceneBundle* bundle;
+    const Pose* rest; // MAX_BONES
+    u32* out;
+    int animIdx, numFrames;
+} BakeJob;
+
+// every frame sets all the channels of its clip, so a range can start from the rest pose on its own
+static void BakeFrames(u32 begin, u32 end, void* userData)
+{
+    const BakeJob* job = (const BakeJob*)userData;
+    Pose poses[MAX_BONES];
+    MemCopy(poses, job->rest, sizeof(poses));
+    for (u32 i = begin; i < end; i++)
+    {
+        SampleSkinnedAnimationPose(job->bundle, poses, job->animIdx, (float)i / (float)job->numFrames);
+        u32* frame = job->out + (size_t)i * MAX_BONES * ANIM_POSE_NUM_INT32;
+        for (int poseIdx = 0; poseIdx < job->bundle->numNodes; poseIdx++)
+        {
+            u32* outPose = frame + poseIdx * ANIM_POSE_NUM_INT32;
+            StoreHalf4(outPose, poses[poseIdx].translation);
+            StoreHalf4(outPose + 2, poses[poseIdx].rotation);
+        }
+    }
+}
+
 static int AnimationGetGPUData(AnimationSystem* anims, const SceneBundle* bundle, Pose poses[MAX_BONES], int animIdx,
                                u32 animSlot, u32 frameOffset, u32 jointOffset, u32 invBindOffset, u32 hierarchyOffset)
 {
@@ -108,23 +138,21 @@ static int AnimationGetGPUData(AnimationSystem* anims, const SceneBundle* bundle
     // the clips baked before it wrote into them
     SceneBundleInitAnimations(bundle, poses);
 
-    int numPose = 0;
-    for (int i = 0; i < numFrames; i++)
-    {
-        float norm = (float)i / (float)numFrames;
-        SampleSkinnedAnimationPose(bundle, poses, animIdx, norm);
-        for (int poseIdx = 0; poseIdx < bundle->numNodes; poseIdx++)
-        {
-            u32* outPose = bakedPoses + ((numPose + poseIdx) * ANIM_POSE_NUM_INT32);
-            StoreHalf4(outPose, poses[poseIdx].translation);
-            StoreHalf4(outPose + 2, poses[poseIdx].rotation);
-        }
-        numPose += MAX_BONES;
-    }
+    BakeJob job = { .bundle = bundle, .rest = poses, .out = bakedPoses, .animIdx = animIdx, .numFrames = numFrames };
+    if (numFrames > 0) ParallelFor((u32)numFrames, 32u, BakeFrames, &job);
 
     if (numFrames > 0)
+    {
         UpdateGPUBuffer(anims->poseBuffer, bakedPoses, bakeBytes,
                         (size_t)frameOffset * MAX_BONES * ANIM_POSE_NUM_INT32 * sizeof(u32));
+        // the cpu pose reads the same frames, kept without the unused bones
+        const size_t frameWords = (size_t)bundle->numNodes * ANIM_POSE_NUM_INT32;
+        u32* frames = (u32*)AllocTLSF((size_t)numFrames * frameWords * sizeof(u32));
+        for (int f = 0; f < numFrames; f++)
+            MemCopy(frames + (size_t)f * frameWords, bakedPoses + (size_t)f * MAX_BONES * ANIM_POSE_NUM_INT32,
+                    frameWords * sizeof(u32));
+        anims->frames[animSlot] = frames;
+    }
     ArenaRestore(&GlobalArena, mark);
     anims->animData[animSlot] = (GPUAnimClip){
         .frameOffset     = frameOffset,
@@ -398,6 +426,93 @@ s32 AnimationSystem_AppendBundle(AnimationSystem* anims, const SceneBundle* bund
     return 1;
 }
 
+// the loaders of Include/AnimationShared.h: the clips come from the animation system, the skin from the loaded
+// bundle that owns them
+typedef struct AnimCPU_
+{
+    const AnimationSystem* anims; // NULL: only the skin is read
+    const SceneBundle* skeleton;
+} AnimCPU;
+
+#define ANIM_ARG const AnimCPU* src,
+#define ANIM_SRC src,
+
+static GPUAnimClip AnimClipAt(ANIM_ARG u32 slot)
+{
+    GPUAnimClip none = {0};
+    return slot < MAX_ANIM_COUNT ? src->anims->animData[slot] : none;
+}
+
+static Pose AnimLoadPose(ANIM_ARG GPUAnimClip clip, u32 slot, u32 frame, u32 node)
+{
+    const u32* frames = slot < MAX_ANIM_COUNT ? src->anims->frames[slot] : NULL;
+    Pose result = { VecZero(), VecSetR(0.0f, 0.0f, 0.0f, 1.0f) };
+    if (!frames) return result;
+    const u32* words = frames + ((size_t)frame * clip.numNodes + node) * ANIM_POSE_NUM_INT32;
+    result.translation = Half4ToFloat4Vec(words);
+    result.rotation    = Half4ToFloat4Vec(words + 2);
+    return result;
+}
+
+static u32 AnimParent(ANIM_ARG GPUAnimClip clip, u32 node)
+{
+    s32 parent = node < (u32)src->skeleton->numNodes ? src->skeleton->nodes[node].parent : -1;
+    return parent >= 0 && parent < src->skeleton->numNodes ? (u32)parent : 0xFFFFu;
+}
+
+static u32 AnimJointNode(ANIM_ARG GPUAnimClip clip, u32 joint)
+{
+    return (u32)src->skeleton->skins[0].joints[joint];
+}
+
+static mat4x4 AnimInvBind(ANIM_ARG GPUAnimClip clip, u32 joint)
+{
+    mat4x4 inverse;
+    MemCopy(&inverse, src->skeleton->skins[0].inverseBindMatrices + joint * 16u, sizeof(mat4x4));
+    return inverse;
+}
+
+#include "Include/AnimationShared.h"
+
+void AnimationPose_Local(const AnimationSystem* anims, const SceneBundle* skeleton, u32 animOffset,
+                         const GPUAnimationInstance* instance, Pose local[MAX_BONES])
+{
+    // nodes past the clip's stay at rest
+    if (!SceneBundleInitAnimations(skeleton, local)) return;
+    if ((instance->Idx8x4 & 0xFFu) - animOffset >= (u32)skeleton->numAnimations) return;
+    AnimCPU src = { anims, skeleton };
+    AnimPoseLocal(&src, *instance, local);
+}
+
+void AnimationPose_Matrices(const SceneBundle* skeleton, const Pose local[MAX_BONES], mat4x4 bones[MAX_BONES])
+{
+    AnimCPU src = { NULL, skeleton };
+    GPUAnimClip clip = { .numNodes = (u32)skeleton->numNodes };
+    Pose poses[MAX_BONES];
+    MemCopy(poses, local, (size_t)Mins32(skeleton->numNodes, MAX_BONES) * sizeof(Pose));
+    AnimFlatten(&src, poses, clip);
+    for (s32 j = 0; j < Mins32(skeleton->skins[0].numJoints, MAX_BONES); j++)
+        bones[j] = AnimJointMatrix(&src, poses, clip, (u32)j);
+}
+
+void AnimationPose_Pack(mat4x4 m, u32 out[AnimMtxNumF32])
+{
+    AnimPackBone(m, out);
+}
+
+bool AnimationSystem_GetOverrideBones(const AnimationSystem* anims, u32 sparseIdx, mat4x4 bones[MAX_BONES])
+{
+    for (u32 i = 0; i < anims->numOverrides; i++)
+    {
+        const BoneOverride* o = &anims->overrides[i];
+        if (o->sparseIdx != sparseIdx) continue;
+        for (u32 j = 0; j < o->numJoints; j++)
+            bones[j] = UnpackGPUBone((u32*)o->bones + j * AnimMtxNumF32);
+        return true;
+    }
+    return false;
+}
+
 mat4x4 UnpackGPUBone(u32 buffer[8])
 {
     float2 a0 = UnpackHalf2(buffer[0]);
@@ -421,6 +536,11 @@ void AnimationSystem_RemoveBundle(AnimationSystem* anims, AnimationBundleAlloc a
     RangeAlloc_Free(&anims->frameAllocator, alloc.frameOffset, alloc.frameCount);
     if (alloc.animCount > 0u)
     {
+        for (u32 i = alloc.animOffset; i < (u32)alloc.animOffset + alloc.animCount; i++)
+        {
+            if (anims->frames[i]) DeAllocTLSF(anims->frames[i]);
+            anims->frames[i] = NULL;
+        }
         MemsetZero(anims->animData + alloc.animOffset, alloc.animCount * sizeof(GPUAnimClip));
         if (anims->dataBuffer)
             UpdateGPUBuffer(anims->dataBuffer, anims->animData + alloc.animOffset,

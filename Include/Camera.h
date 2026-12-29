@@ -242,6 +242,8 @@ static inline void CameraUpdateTPS(Camera* camera, f32 dt, float2 mousePos)
     CameraHandleYawPitch(camera);
     if (!camera->lookLocked) camera->distance = Clampf32(camera->distance - GetMouseWheelDelta(), 1.5f, 50.0f);
     camera->pitch = MCLAMP(camera->pitch, -89.0f, TPS_MAX_UP_PITCH);
+    // the orbit position has to use this frame's front: with last frame's one a fast turn leaves the target off center
+    Camera_CalculateLook(camera);
 
     // below the horizon the camera swings under the target and slides in toward the feet
     f32 pitchUp = MMAX(camera->pitch, 0.0f) / TPS_MAX_UP_PITCH;

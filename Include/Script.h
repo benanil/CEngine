@@ -40,7 +40,7 @@ typedef bool (*ScriptCheckFn)(bool ok, const char* expression, int line);
 bool Gameplay_Init(void);
 void Gameplay_InitEvents(void);
 void Gameplay_Update(f32 dt);
-void Gameplay_UpdateBones(void); // dispatches animation and queues a bone readback, never waits on the GPU
+void Gameplay_UpdateBones(void); // dispatches animation and poses the bones the game reads
 void Gameplay_UseBones(void);
 void Gameplay_Destroy(void);
 

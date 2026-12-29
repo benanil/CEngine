@@ -167,6 +167,23 @@ typedef struct GPUAnimationData_
 } GPUAnimClip;
 GPU_STRIDE(GPUAnimClip, 48)
 
+// node indices of GPUAnimClip, two share one word on HLSL
+#ifdef __HLSL_VERSION
+    #define CLIP_NECK_NODE(c)      ((c).neckSpineNodes & 0xFFFFu)
+    #define CLIP_SPINE_NODE(c)     ((c).neckSpineNodes >> 16u)
+    #define CLIP_LEFT_SHOULDER(c)  ((c).shoulderNodes & 0xFFFFu)
+    #define CLIP_RIGHT_SHOULDER(c) ((c).shoulderNodes >> 16u)
+    #define CLIP_LEFT_FOOT(c)      ((c).footNodes & 0xFFFFu)
+    #define CLIP_RIGHT_FOOT(c)     ((c).footNodes >> 16u)
+#else
+    #define CLIP_NECK_NODE(c)      ((u32)(c).neckNode)
+    #define CLIP_SPINE_NODE(c)     ((u32)(c).spineNode)
+    #define CLIP_LEFT_SHOULDER(c)  ((u32)(c).leftShoulderNode)
+    #define CLIP_RIGHT_SHOULDER(c) ((u32)(c).rightShoulderNode)
+    #define CLIP_LEFT_FOOT(c)      ((u32)(c).leftFootNode)
+    #define CLIP_RIGHT_FOOT(c)     ((u32)(c).rightFootNode)
+#endif
+
 // one per terrain chunk slot: world origin of the chunk in meters (w unused)
 typedef struct TerrainGrassChunkInfo_
 {

@@ -38,6 +38,7 @@ void EditorSettingsSave(void)
         CTexPushKey(&w, "show_light_icons"); CTexPushInt(&w, g_EditorSettings.ShowLightIcons ? 1 : 0);
         CTexPushKey(&w, "show_probe_icons"); CTexPushInt(&w, g_EditorSettings.ShowProbeIcons ? 1 : 0);
         CTexPushKey(&w, "play_animations");  CTexPushInt(&w, g_EditorSettings.PlayAnimations ? 1 : 0);
+        CTexPushKey(&w, "debug_lines");      CTexPushInt(&w, g_EditorSettings.DebugLines ? 1 : 0);
         CTexPushKey(&w, "dpi_percent");      CTexPushInt(&w, (s64)g_EditorSettings.DpiPercent);
         CTexPushKey(&w, "last_scene");       CTexPushStr(&w, g_EditorSettings.LastScene);
         CTexWriterEnd(&w);
@@ -62,6 +63,7 @@ void EditorSettingsLoad(void)
             else if (CTexKeyIs(&r, "show_light_icons")) g_EditorSettings.ShowLightIcons = CTexReadInt(&r) != 0;
             else if (CTexKeyIs(&r, "show_probe_icons")) g_EditorSettings.ShowProbeIcons = CTexReadInt(&r) != 0;
             else if (CTexKeyIs(&r, "play_animations"))  g_EditorSettings.PlayAnimations  = CTexReadInt(&r) != 0;
+            else if (CTexKeyIs(&r, "debug_lines"))      g_EditorSettings.DebugLines      = CTexReadInt(&r) != 0;
             else if (CTexKeyIs(&r, "dpi_percent"))      EditorApplyDpi((u32)CTexReadInt(&r));
             else if (CTexKeyIs(&r, "last_scene"))       CTexReadStr(&r, g_EditorSettings.LastScene, sizeof(g_EditorSettings.LastScene));
             else AX_WARN("editor settings unknown key '%s'", r.key);
@@ -137,6 +139,7 @@ void DrawSettingsWindow(bool* open)
         if (UICheckbox("Show local light icons", &g_EditorSettings.ShowLightIcons)) EditorSettingsSave();
         if (UICheckbox("Show reflection probe icons", &g_EditorSettings.ShowProbeIcons)) EditorSettingsSave();
         if (UICheckbox("Play animations in the scene", &g_EditorSettings.PlayAnimations)) EditorSettingsSave();
+        if (UICheckbox("Ragdoll and ray lines", &g_EditorSettings.DebugLines)) EditorSettingsSave();
         CLAY_TEXT(CLAY_STRING("Last active scene:"), CLAY_TEXT_CONFIG({
             .fontSize = 13,
             .textColor = UIGetClayColor(UIColor_SubText)

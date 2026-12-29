@@ -27,6 +27,16 @@ typedef struct CaptureDevice_
 
 static CaptureDevice gCapture;
 
+typedef struct CaptureKept_
+{
+    SDL_GPUTexture *color, *normal, *depth;
+    SDL_GPUBuffer *vertices, *indices;
+    SDL_GPUTransferBuffer* upload;
+    u32 width, height, vertexBytes, indexBytes;
+} CaptureKept;
+
+static CaptureKept gKept;
+
 static SDL_GPUTexture* Target(u32 width, u32 height, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage,
                               u32 levels, const char* label)
 {
@@ -141,10 +151,11 @@ static bool InitPipelines(void)
 
 // every draw's vertices and indices in one buffer each
 static void UploadMeshes(SDL_GPUCommandBuffer* cmd, const CaptureJob* job, u32 numVertices, u32 numIndices,
-                         SDL_GPUBuffer* vertexBuffer, SDL_GPUBuffer* indexBuffer, SDL_GPUTransferBuffer* transfer)
+                         SDL_GPUBuffer* vertexBuffer, SDL_GPUBuffer* indexBuffer, SDL_GPUTransferBuffer* transfer,
+                         bool cycle)
 {
     u32 vertexBytes = numVertices * (u32)sizeof(CaptureVertex);
-    u8* mapped = (u8*)SDL_MapGPUTransferBuffer(g_GPUDevice, transfer, false);
+    u8* mapped = (u8*)SDL_MapGPUTransferBuffer(g_GPUDevice, transfer, cycle);
     u32 vertexAt = 0u, indexAt = vertexBytes;
     for (u32 p = 0; p < job->numPasses; p++)
     {
@@ -161,9 +172,9 @@ static void UploadMeshes(SDL_GPUCommandBuffer* cmd, const CaptureJob* job, u32 n
 
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
     SDL_UploadToGPUBuffer(copy, &(SDL_GPUTransferBufferLocation){ .transfer_buffer = transfer },
-                          &(SDL_GPUBufferRegion){ .buffer = vertexBuffer, .size = vertexBytes }, false);
+                          &(SDL_GPUBufferRegion){ .buffer = vertexBuffer, .size = vertexBytes }, cycle);
     SDL_UploadToGPUBuffer(copy, &(SDL_GPUTransferBufferLocation){ .transfer_buffer = transfer, .offset = vertexBytes },
-                          &(SDL_GPUBufferRegion){ .buffer = indexBuffer, .size = numIndices * (u32)sizeof(u32) }, false);
+                          &(SDL_GPUBufferRegion){ .buffer = indexBuffer, .size = numIndices * (u32)sizeof(u32) }, cycle);
     SDL_EndGPUCopyPass(copy);
 }
 
@@ -236,6 +247,17 @@ static void Resolve(SDL_GPUCommandBuffer* cmd, const CaptureJob* job, SDL_GPUTex
     SDL_EndGPURenderPass(pass);
 }
 
+void MeshCapture_ReleaseKept(void)
+{
+    if (gKept.color) SDL_ReleaseGPUTexture(g_GPUDevice, gKept.color);
+    if (gKept.normal) SDL_ReleaseGPUTexture(g_GPUDevice, gKept.normal);
+    if (gKept.depth) SDL_ReleaseGPUTexture(g_GPUDevice, gKept.depth);
+    if (gKept.vertices) SDL_ReleaseGPUBuffer(g_GPUDevice, gKept.vertices);
+    if (gKept.indices) SDL_ReleaseGPUBuffer(g_GPUDevice, gKept.indices);
+    if (gKept.upload) SDL_ReleaseGPUTransferBuffer(g_GPUDevice, gKept.upload);
+    gKept = (CaptureKept){ 0 };
+}
+
 bool MeshCapture_Run(const CaptureJob* job)
 {
     if (!job || !job->numPasses || !job->width || !job->height || !job->superSample) { AX_WARN("empty capture job"); return false; }
@@ -256,10 +278,6 @@ bool MeshCapture_Run(const CaptureJob* job)
     u32 superWidth = outWidth * job->superSample, superHeight = outHeight * job->superSample;
     SDL_GPUTextureUsageFlags sampled = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
 
-    SDL_GPUTexture* color = Target(superWidth, superHeight, CAPTURE_FORMAT, sampled, 1u, "CaptureColor");
-    SDL_GPUTexture* normal = Target(superWidth, superHeight, CAPTURE_FORMAT, sampled, 1u, "CaptureNormal");
-    SDL_GPUTexture* depth = Target(superWidth, superHeight, CAPTURE_DEPTH_FORMAT,
-                                   SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, 1u, "CaptureDepth");
     SDL_GPUTexture* outputs[2] = { NULL, NULL };
     SDL_GPUTransferBuffer* downloads[2] = { NULL, NULL };
     u32 numOutputs = readback ? (job->outNormal ? 2u : 1u) : 0u;
@@ -271,25 +289,42 @@ bool MeshCapture_Run(const CaptureJob* job)
     }
 
     u32 vertexBytes = numVertices * (u32)sizeof(CaptureVertex), indexBytes = numIndices * (u32)sizeof(u32);
-    SDL_GPUBuffer* vertexBuffer = SDL_CreateGPUBuffer(g_GPUDevice,
-        &(SDL_GPUBufferCreateInfo){ .usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = vertexBytes });
-    SDL_GPUBuffer* indexBuffer = SDL_CreateGPUBuffer(g_GPUDevice,
-        &(SDL_GPUBufferCreateInfo){ .usage = SDL_GPU_BUFFERUSAGE_INDEX, .size = indexBytes });
-    SDL_GPUTransferBuffer* upload = SDL_CreateGPUTransferBuffer(g_GPUDevice, &(SDL_GPUTransferBufferCreateInfo){
-        .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = vertexBytes + indexBytes });
+    bool keep = job->keep && !readback;
+    if (keep && (gKept.width != superWidth || gKept.height != superHeight ||
+                 gKept.vertexBytes < vertexBytes || gKept.indexBytes < indexBytes)) MeshCapture_ReleaseKept();
+    CaptureKept own = { 0 };
+    CaptureKept* res = keep ? &gKept : &own;
+    if (!res->color)
+    {
+        res->width = superWidth; res->height = superHeight;
+        res->vertexBytes = vertexBytes; res->indexBytes = indexBytes;
+        res->color = Target(superWidth, superHeight, CAPTURE_FORMAT, sampled, 1u, "CaptureColor");
+        res->normal = Target(superWidth, superHeight, CAPTURE_FORMAT, sampled, 1u, "CaptureNormal");
+        res->depth = Target(superWidth, superHeight, CAPTURE_DEPTH_FORMAT,
+                            SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, 1u, "CaptureDepth");
+        res->vertices = SDL_CreateGPUBuffer(g_GPUDevice,
+            &(SDL_GPUBufferCreateInfo){ .usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = vertexBytes });
+        res->indices = SDL_CreateGPUBuffer(g_GPUDevice,
+            &(SDL_GPUBufferCreateInfo){ .usage = SDL_GPU_BUFFERUSAGE_INDEX, .size = indexBytes });
+        res->upload = SDL_CreateGPUTransferBuffer(g_GPUDevice, &(SDL_GPUTransferBufferCreateInfo){
+            .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = vertexBytes + indexBytes });
+    }
+    SDL_GPUTexture *color = res->color, *normal = res->normal, *depth = res->depth;
+    SDL_GPUBuffer *vertexBuffer = res->vertices, *indexBuffer = res->indices;
+    SDL_GPUTransferBuffer* upload = res->upload;
 
     bool ok = color && normal && depth && vertexBuffer && indexBuffer && upload && (!readback || (outputs[0] && downloads[0]));
     if (ok)
     {
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
-        UploadMeshes(cmd, job, numVertices, numIndices, vertexBuffer, indexBuffer, upload);
+        UploadMeshes(cmd, job, numVertices, numIndices, vertexBuffer, indexBuffer, upload, keep);
 
         SDL_GPUColorTargetInfo targets[2] = {
-            { .texture = color,  .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE },
-            { .texture = normal, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE }
+            { .texture = color,  .cycle = keep, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE },
+            { .texture = normal, .cycle = keep, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE }
         };
         SDL_GPUDepthStencilTargetInfo depthInfo = {
-            .texture = depth, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_DONT_CARE,
+            .texture = depth, .cycle = keep, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_DONT_CARE,
             .stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, .stencil_store_op = SDL_GPU_STOREOP_DONT_CARE, .clear_depth = 1.0f
         };
         SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, targets, 2, &depthInfo);
@@ -338,12 +373,16 @@ bool MeshCapture_Run(const CaptureJob* job)
         if (outputs[i]) SDL_ReleaseGPUTexture(g_GPUDevice, outputs[i]);
         if (downloads[i]) SDL_ReleaseGPUTransferBuffer(g_GPUDevice, downloads[i]);
     }
-    if (color) SDL_ReleaseGPUTexture(g_GPUDevice, color);
-    if (normal) SDL_ReleaseGPUTexture(g_GPUDevice, normal);
-    if (depth) SDL_ReleaseGPUTexture(g_GPUDevice, depth);
-    if (vertexBuffer) SDL_ReleaseGPUBuffer(g_GPUDevice, vertexBuffer);
-    if (indexBuffer) SDL_ReleaseGPUBuffer(g_GPUDevice, indexBuffer);
-    if (upload) SDL_ReleaseGPUTransferBuffer(g_GPUDevice, upload);
+    if (!keep)
+    {
+        if (color) SDL_ReleaseGPUTexture(g_GPUDevice, color);
+        if (normal) SDL_ReleaseGPUTexture(g_GPUDevice, normal);
+        if (depth) SDL_ReleaseGPUTexture(g_GPUDevice, depth);
+        if (vertexBuffer) SDL_ReleaseGPUBuffer(g_GPUDevice, vertexBuffer);
+        if (indexBuffer) SDL_ReleaseGPUBuffer(g_GPUDevice, indexBuffer);
+        if (upload) SDL_ReleaseGPUTransferBuffer(g_GPUDevice, upload);
+    }
+    else if (!ok) MeshCapture_ReleaseKept();
     return ok;
 }
 
@@ -357,6 +396,7 @@ void MeshCapture_ReloadShaders(void)
 void MeshCapture_Destroy(void)
 {
     MeshCapture_ReloadShaders();
+    MeshCapture_ReleaseKept();
     if (gCapture.material) SDL_ReleaseGPUSampler(g_GPUDevice, gCapture.material);
     if (gCapture.point) SDL_ReleaseGPUSampler(g_GPUDevice, gCapture.point);
     if (gCapture.white) SDL_ReleaseGPUTexture(g_GPUDevice, gCapture.white);

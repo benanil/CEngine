@@ -4,10 +4,11 @@
 #include "Graphics.h"
 
 #define MAX_OUTLINE_TARGETS 2048u
-#define MAX_GIZMO_VERTICES (8192u*2)
 #if defined(IS_MOBILE) || defined(IS_WEB)
 #define MAX_TERRAIN_CHUNK_DRAWS 8192u
+#define MAX_GIZMO_VERTICES (8192u * 2)
 #else
+#define MAX_GIZMO_VERTICES (8192u * 16)
 #define MAX_TERRAIN_CHUNK_DRAWS 16384u
 #endif
 
@@ -231,6 +232,5 @@ void RendererAddExtraScene(struct Scene_* scene);
 void RendererRemoveExtraScene(const struct Scene_* scene);
 // animation compute for the scene without a bone readback, for the editor when no game runs it
 void RendererDispatchAnimations(struct Scene_* scene);
-SDL_GPUFence* RendererUploadAnimations(struct Scene_* scene, struct SparseData_* readEntitySparse, SDL_GPUTransferBuffer* boneTransfer);
 
 #endif

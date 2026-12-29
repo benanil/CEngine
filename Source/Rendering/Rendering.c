@@ -976,42 +976,14 @@ static SDL_GPUCommandBuffer* RecordAnimations(Scene* scene)
     return cmd;
 }
 
-// animation without a game: the compute runs for the scene, nothing is read back
+// uploads the instances and runs the animation compute, nothing is read back (AnimationPose_* poses on the cpu)
 void RendererDispatchAnimations(Scene* scene)
 {
     SDL_GPUCommandBuffer* cmd = RecordAnimations(scene);
-    if (cmd) SDL_SubmitGPUCommandBuffer(cmd);
-}
-
-// readEntitySparse / boneTransfer NULL: only the animation compute runs, no bone readback (every readback slot is
-// still in flight)
-SDL_GPUFence* RendererUploadAnimations(Scene* scene, SparseData* readEntitySparse, SDL_GPUTransferBuffer* boneTransfer)
-{
-    SDL_GPUCommandBuffer* cmd = RecordAnimations(scene);
-    if (!cmd) return NULL;
-
-    if (!boneTransfer || !readEntitySparse)
-    {
-        SDL_SubmitGPUCommandBuffer(cmd);
-        return NULL;
-    }
-
-    // the bones of an entity sit at its sparse id (the instance), not at its dense index
-    u32 base = (u32)(readEntitySparse - scene->skinnedSet.sparseData) * MAX_BONES * AnimMtxNumF32;
-    SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
-    SDL_DownloadFromGPUBuffer(copyPass,
-                              &(SDL_GPUBufferRegion){ 
-                              .buffer = scene->animSystem.boneBuffer, 
-                              .offset = base * sizeof(u32), 
-                              .size   = sizeof(u32) * AnimMtxNumF32 * MAX_BONES },
-                              &(SDL_GPUTransferBufferLocation){
-                              .transfer_buffer = boneTransfer,
-                              .offset = 0});
-    SDL_EndGPUCopyPass(copyPass);
+    if (!cmd) return;
     u64 gpuBegin = ProfilerGpuBegin();
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    SDL_SubmitGPUCommandBuffer(cmd);
     ProfilerGpuEnd(GpuZone_Animation, gpuBegin);
-    return fence;
 }
 
 #ifdef IS_WEB

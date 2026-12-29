@@ -166,6 +166,8 @@ typedef float4x4 mat4x4;
 #define Maxf32(a, b)          max(a, b) 
 #define Mins32(a, b)          min(a, b) 
 #define Maxs32(a, b)          max(a, b)
+#define Minu32(a, b)          min(a, b)
+#define Maxu32(a, b)          max(a, b)
 
 #define Absi32(x)             abs(x)
 #define Absf32(x)             abs(x)
@@ -206,10 +208,10 @@ typedef float4x4 mat4x4;
 #define VecGetZ(v)              ((v).z)
 #define VecGetW(v)              ((v).w)
 
-#define VecSetX(v, x)           ((v).x = (x))
-#define VecSetY(v, y)           ((v).y = (y))
-#define VecSetZ(v, z)           ((v).z = (z))
-#define VecSetW(v, w)           ((v).w = (w))
+#define VecSetX(v, value)           ((v).x = (value))
+#define VecSetY(v, value)           ((v).y = (value))
+#define VecSetZ(v, value)           ((v).z = (value))
+#define VecSetW(v, value)           ((v).w = (value))
 
 // Arithmetic
 #define VecAdd(a, b)            ((a) + (b))
@@ -217,10 +219,10 @@ typedef float4x4 mat4x4;
 #define VecMul(a, b)            ((a) * (b))
 #define VecDiv(a, b)            ((a) / (b))
 
-#define VecAddf(a, b)           ((a) + b)
-#define VecSubf(a, b)           ((a) - b)
-#define VecMulf(a, b)           ((a) * b)
-#define VecDivf(a, b)           ((a) / b)
+#define VecAddf(a, b)           ((a) + (b))
+#define VecSubf(a, b)           ((a) - (b))
+#define VecMulf(a, b)           ((a) * (b))
+#define VecDivf(a, b)           ((a) / (b))
 
 #define VecRound(v)             round(v)
 #define VecFmaddLane(a, b, c, l) ((a) * VecSet1(_VEC4_GET(b, l)) + (c))
@@ -239,13 +241,14 @@ typedef float4x4 mat4x4;
 #define VecDotf(a, b)           dot((a), (b))
 #define VecNorm(v)              ((v) * rsqrt(dot((v), (v))))
 #define VecNormEst(v)           ((v) * rsqrt(dot((v), (v))))
-#define VecLenf(v)              sqrt(dot((v), (v)))
+#define VecLenf(v)              length((v))
 #define VecLen(v)               VecSet1(sqrt(dot((v), (v))))
 #define VecLenSq(v)             VecSet1(dot((v), (v)))
 
 #define Vec3DotV(a, b)          VecSet1(dot((a).xyz, (b).xyz))
 #define Vec3DotfV(a, b)         dot((a).xyz, (b).xyz)
-#define Vec3NormV(v)            normalize((v).xyz)
+#define Vec3NormV(v)            float4(normalize((v).xyz), 0.0)
+#define Vec3Cross(a, b)         float4(cross((a).xyz, (b).xyz), 0.0)
 #define Vec3NormEstV(v)         float4(((v).xyz * rsqrt(dot((v).xyz, (v).xyz))), (v).w)
 #define Vec3LenfV(v)            sqrt(dot((v).xyz, (v).xyz))
 #define Vec3LenV(v)             VecSet1(sqrt(dot((v).xyz, (v).xyz)))
@@ -276,10 +279,10 @@ typedef float4x4 mat4x4;
 #define VeciSetR(x, y, z, w)            int4((x), (y), (z), (w))
 #define VeciDup64(x)                    int2((x), (x))   // no real 64-bit SIMD lane model in HLSL
 
-#define VeciSetX(v, x)                  ((v).x = (x))
-#define VeciSetY(v, y)                  ((v).y = (y))
-#define VeciSetZ(v, z)                  ((v).z = (z))
-#define VeciSetW(v, w)                  ((v).w = (w))
+#define VeciSetX(v, value)                  ((v).x = (value))
+#define VeciSetY(v, value)                  ((v).y = (value))
+#define VeciSetZ(v, value)                  ((v).z = (value))
+#define VeciSetW(v, value)                  ((v).w = (value))
 
 #define VeciSelect1111                  int4(-1, -1, -1, -1)
 
@@ -387,6 +390,7 @@ typedef float4x4 mat4x4;
 #define F2Lerp(a, b, t) lerp(a, b, t)
 #define F3Norm(a)       normalize(a)
 #define F3Abs(a)        abs(a)
+#define VecCross(a, b)  cross(a, b)
 
 float3 F3NormSafe(float3 a) {
     float lenSqr = dot(a, a);
