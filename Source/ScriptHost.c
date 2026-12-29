@@ -367,12 +367,7 @@ void Gameplay_SelfTest(ScriptCheckFn check) { if (gModule->selfTest) gModule->se
 
 bool Gameplay_Init(void)
 {
-    if (!StartModule()) return false;
-#if SCRIPT_ALWAYS_PLAYING
-    gPlaying = true;
-    if (gModule->init) gModule->init();
-#endif
-    return true;
+    return StartModule();
 }
 
 void Gameplay_InitEvents(void)
@@ -382,6 +377,9 @@ void Gameplay_InitEvents(void)
     EventAdd(&sm->BeforeDestroyEvent, HostBeforeDestroyScene, NULL);
     Physics_AddOnAfterUpdateEvent(HostAfterPhysics, NULL);
 #if SCRIPT_ALWAYS_PLAYING
+    // only now: the game applies the player's settings to the renderer, the window and the audio as it starts
+    gPlaying = true;
+    if (gModule->init) gModule->init();
     if (gModule->initDevice) gModule->initDevice();
 #endif
 }
