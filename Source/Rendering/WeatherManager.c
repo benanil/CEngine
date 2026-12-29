@@ -29,6 +29,7 @@ static u32 gCoverCursor;
 
 static f32 gRain; // of the weather cycle, 0 .. 1
 static f32 gDry;  // how much desert the camera is over
+static f32 gUnder; // how far the camera is down in a cave or a pit, 0 .. 1
 
 f32 Renderer_GetRain(void) { return gRain * (1.0f - gDry); }
 
@@ -134,7 +135,7 @@ void GetFogParams(f32 colorDensity[4], f32 params[4], f32 weather[4])
     const RenderSettings* settings = &g_RenderSettings;
     f32 day = GetDayFactor();
     f32 twilight = GetTwilightFactor();
-    f32 fogginess = Saturatef32(settings->fogginess) * (1.0f - gDry);
+    f32 fogginess = Saturatef32(settings->fogginess) * (1.0f - gDry) * (1.0f - gUnder);
     f32 coverage = Saturatef32(settings->cloudCoverage);
     f32 rain = Renderer_GetRain();
     coverage = Lerpf32(coverage, Minf32(coverage, 0.4f), gDry * gRain); // no rain clouds over the sand
@@ -153,8 +154,8 @@ void GetFogParams(f32 colorDensity[4], f32 params[4], f32 weather[4])
     for (u32 i = 0; i < 3u; i++)
         colorDensity[i] = Lerpf32(color[i], luminance, gray * 0.7f) * light;
     // foggy weather thickens the height layer and lifts it up from the valleys
-    // none in the desert
-    colorDensity[3] = Lerpf32(settings->fogDensity, Maxf32(settings->fogDensity, FOG_THICK), fogginess) * (1.0f - gDry);
+    // none in the desert, nor under the ground: the height layer would grow thicker the deeper a cave goes
+    colorDensity[3] = Lerpf32(settings->fogDensity, Maxf32(settings->fogDensity, FOG_THICK), fogginess) * (1.0f - gDry) * (1.0f - gUnder);
     params[0] = settings->fogHeight + 10.0f * fogginess;
     params[1] = Lerpf32(settings->fogFalloff, settings->fogFalloff * 0.8f, fogginess);
     params[2] = settings->fogSunScatter * day * (1.0f - gray);
@@ -211,6 +212,8 @@ static void UpdateDesert(f32 deltaTime)
 {
     f32 desert = tGetEnabled() ? Terrain_BiomeAt(g_Camera.position.x, g_Camera.position.z).desert : 0.0f;
     gDry += (Saturatef32(desert) - gDry) * Saturatef32(deltaTime / DRY_SECONDS);
+    f32 depth = tGetEnabled() ? Terrain_FieldHeight(g_Camera.position.x, g_Camera.position.z) - g_Camera.position.y : 0.0f;
+    gUnder += (SmoothStep(1.5f, 6.0f, depth) - gUnder) * Saturatef32(deltaTime * 2.0f);
 }
 
 static void UpdateWeatherCycle(f32 deltaTime)

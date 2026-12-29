@@ -39,7 +39,7 @@ typedef struct TerrainGenParams_
     f32  caveRadius;     // meters, half the width of the cave tunnels. 0: no caves, as in worlds from before them
 } TerrainGenParams;
 
-#define TERRAIN_CAVE_RADIUS 4.0f // of a new game's caves
+#define TERRAIN_CAVE_RADIUS 6.5f // of a new game's caves, a world keeps the radius it was made with
 
 typedef struct TerrainStats_
 {
