@@ -14,6 +14,8 @@
 #define MIX_INV_S16 (1.0f / 32768.0f)
 #define MIX_MIN_FADE 0.005f             // seconds, shortest fade, avoids clicks on hard stops
 #define MIX_LIMITER_RELEASE 0.9965f     // per block, ~0.3 s back to unity
+#define MIX_LIMITER_ATTACK 64           // samples the gain comes down over, a jump would click
+#define MIX_REVERB_TAIL ((u32)(AUDIO_REFLECTION_DURATION * AUDIO_SAMPLE_RATE) / AUDIO_FRAME_SIZE + 1u) // blocks
 #define MIX_PEAK_RELEASE 0.97f          // per block, of the bus meters
 #define MIX_PEAK_SCALE 65536.0f
 #define MIX_ITD_MAX 31.7f               // samples, 0.66 ms interaural delay at 48 khz
@@ -54,6 +56,7 @@ typedef struct MixVoice_
     f32 s0[2], s1[2];   // interpolation pair
     u32 frameIndex;
     u32 frameLen;
+    u32 tail;         // blocks left of the reverb of a clip that ended
     u8  bus;
     bool active;
     bool loop;
@@ -322,7 +325,7 @@ static void SpatializeSteam(MixVoice* v, f32* RESTRICT mono)
         IPLBinauralEffectParams binaural;
         MemsetZero(&binaural, sizeof(binaural));
         binaural.direction     = dir;
-        binaural.interpolation = IPL_HRTFINTERPOLATION_NEAREST;
+        binaural.interpolation = IPL_HRTFINTERPOLATION_BILINEAR; // nearest crackles as a source or the head turns
         binaural.spatialBlend  = sp->spatialBlend;
         binaural.hrtf          = gMix.hrtf;
         iplBinauralEffectApply(v->binaural, &binaural, &monoBuffer, &stereoBuffer);
@@ -434,6 +437,7 @@ static void ApplyCommand(const AudioCmd* cmd)
             v->targetVolume = cmd->volume;
             v->spatial      = cmd->spatial;
             v->stopping     = false;
+            v->tail         = 0;
             v->active       = true;
             bool fadeIn     = cmd->fade > 0.0f;
             v->fade         = fadeIn ? 0.0f : 1.0f;
@@ -571,6 +575,12 @@ static bool MixVoiceBlock(u32 slot)
     }
 
     SDL_SetAtomicInt(&g_AudioSlots[slot].position, (int)v->position);
+    // a clip that ended feeds silence until its reverb has rung out, or the room is cut off with it
+    if (ended && reflected)
+    {
+        if (!v->tail) v->tail = MIX_REVERB_TAIL;
+        ended = --v->tail == 0;
+    }
     if (ended || (v->stopping && fadeEnd <= 0.0f))
     {
         v->active = false;
@@ -674,10 +684,16 @@ static void MixBlock(void)
     f32 limitEnd = Minf32(1.0f, limitStart / MIX_LIMITER_RELEASE);
     if (peak * limitEnd > 1.0f) limitEnd = 1.0f / peak;
     gMix.limiterGain = limitEnd;
-    f32 g0 = master->volume * Minf32(limitStart, limitEnd); // attack applies to the whole block
-    f32 g1 = master->volume * limitEnd;
-    MixScaleRamp(masterL, masterL, g0, g1);
-    MixScaleRamp(masterR, masterR, g0, g1);
+    // down fast, up over the block. what still passes 1 during the attack is clamped below
+    u32 ramp = limitEnd < limitStart ? MIX_LIMITER_ATTACK : AUDIO_FRAME_SIZE;
+    f32 gain = master->volume * limitStart, target = master->volume * limitEnd;
+    f32 gainStep = (target - gain) / (f32)ramp;
+    for (u32 i = 0; i < AUDIO_FRAME_SIZE; i++)
+    {
+        masterL[i] *= gain;
+        masterR[i] *= gain;
+        gain = i < ramp ? gain + gainStep : target;
+    }
 
     for (u32 i = 0; i < AUDIO_FRAME_SIZE; i++)
     {
