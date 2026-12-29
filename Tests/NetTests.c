@@ -1,6 +1,7 @@
 // headless tests of Source/Network: a virtual network with loss, reordering and duplicates on a virtual clock, then
 // the real sockets on localhost. no window, no engine. Tests/RunNetTest.bat builds and runs it
 #include "Include/Network.h"
+#include "Include/Sha256.h"
 
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_log.h>
@@ -641,6 +642,34 @@ static void TestRelay(void)
     SDL_DestroyProcess(process);
 }
 
+// known values, then every length up to 199 against python's hashlib, over the path this CPU takes and the plain one
+void sha256_process(u32 state[8], const u8 data[], u32 length);
+
+static void TestSha256(void)
+{
+    static const u8 abc[32] = { 0xba,0x78,0x16,0xbf,0x8f,0x01,0xcf,0xea,0x41,0x41,0x40,0xde,0x5d,0xae,0x22,0x23,0xb0,0x03,0x61,0xa3,0x96,0x17,0x7a,0x9c,0xb4,0x10,0xff,0x61,0xf2,0x00,0x15,0xad };
+    static const u8 chain[32] = { 0x7c,0x55,0x35,0x9b,0x2b,0x4c,0xda,0x02,0xdb,0xee,0xa0,0xa6,0x26,0xd9,0x70,0xfa,0x43,0xf1,0x5d,0x13,0x37,0x87,0x3f,0x89,0x4b,0x11,0x41,0xe7,0x98,0x79,0xe5,0x45 };
+    u8 hash[32], in[32 + 200];
+    Sha256("abc", 3u, hash);
+    CHECK(SDL_memcmp(hash, abc, 32) == 0);
+    u32 have = 0u;
+    for (u32 n = 0; n < 200u; n++)
+    {
+        for (u32 i = 0; i < n; i++) in[have + i] = (u8)(i * 7u + n);
+        Sha256(in, have + n, hash);
+        SDL_memcpy(in, hash, 32);
+        have = 32u;
+    }
+    CHECK(SDL_memcmp(hash, chain, 32) == 0);
+
+    u32 state[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+    u8 block[64] = { 'a', 'b', 'c', 0x80 };
+    block[63] = 24u;
+    sha256_process(state, block, 64u);
+    CHECK(state[0] == 0xba7816bfu && state[7] == 0xf20015adu);
+    SDL_Log("sha256: %s", Sha256_Hardware() ? "CPU instructions" : "plain C");
+}
+
 int main(int argc, char** argv)
 {
     for (u32 i = 0; i < BLOB_BYTES; i++) gBlobSource[i] = (u8)(i * 31u + (i >> 11));
@@ -649,6 +678,7 @@ int main(int argc, char** argv)
     TestTraffic(0.25f, 120u);
     TestRefused();
     TestGarbage();
+    TestSha256();
     TestSockets();
     TestPunch(false);
     TestPunch(true);

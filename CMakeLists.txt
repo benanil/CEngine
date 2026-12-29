@@ -20,6 +20,26 @@ if(CENGINE_GAME)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
+# the CPU SHA instructions of Source/Network/Sha256Dispatch.c, which picks at runtime with the same conditions
+function(cengine_add_sha256 target)
+    set(sha ${CMAKE_SOURCE_DIR}/Extern/SHA-Intrinsics)
+    target_sources(${target} PRIVATE ${sha}/sha256.c)
+    if(EMSCRIPTEN)
+        return()
+    endif()
+    if(ANDROID OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+        if(NOT MSVC)
+            target_sources(${target} PRIVATE ${sha}/sha256-arm.c)
+            set_source_files_properties(${sha}/sha256-arm.c PROPERTIES COMPILE_OPTIONS "-march=armv8-a+crypto")
+        endif()
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x86|i[3-6]86)$")
+        target_sources(${target} PRIVATE ${sha}/sha256-x86.c)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            set_source_files_properties(${sha}/sha256-x86.c PROPERTIES COMPILE_OPTIONS "-msse4.1;-msha")
+        endif()
+    endif()
+endfunction()
+
 option(CENGINE_TESTS "Build unit tests only" OFF)
 
 if(CENGINE_TESTS)
@@ -80,7 +100,8 @@ if(CENGINE_TESTS)
         target_link_libraries(RenderSetBench PRIVATE Dbghelp dwmapi)
     endif()
 
-    add_executable(NetTests Tests/NetTests.c Source/Network/Net.c Source/Network/NetSocket.c)
+    add_executable(NetTests Tests/NetTests.c Source/Network/Net.c Source/Network/NetSocket.c Source/Network/Sha256Dispatch.c)
+    cengine_add_sha256(NetTests)
     target_include_directories(NetTests PRIVATE ${CMAKE_SOURCE_DIR})
     target_link_libraries(NetTests PRIVATE SDL3::SDL3)
     if(WIN32)
@@ -245,6 +266,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Ragdoll.c
     Source/Network/Net.c
     Source/Network/NetSocket.c
+    Source/Network/Sha256Dispatch.c
 
     Source/Audio/Audio.c
     Source/Audio/AudioMixer.c
@@ -523,6 +545,7 @@ endif()
 if(WIN32)
     target_link_libraries(${EXECUTABLE_NAME} PUBLIC ws2_32) # Source/Network
 endif()
+cengine_add_sha256(${EXECUTABLE_NAME})
 
 target_link_libraries(${EXECUTABLE_NAME} PUBLIC SDL3::SDL3) # If using satelite libraries, SDL must be the last item in the list.
 
