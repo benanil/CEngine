@@ -542,6 +542,8 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(${EXECUTABLE_NAME} PRIVATE -mavx2 -mf16c -mfma)
 elseif(MSVC)
     target_compile_options(${EXECUTABLE_NAME} PRIVATE /arch:AVX2)
+    # calling a function that has no declaration: only a warning here, an error for clang (web, android)
+    target_compile_options(${EXECUTABLE_NAME} PRIVATE $<$<COMPILE_LANGUAGE:C>:/we4013>)
     # symbols for profilers, optimization stays on. /OPT is restated because /DEBUG turns it off.
     # /Z7 keeps them in the .obj (the linker still writes the pdb): compiler caches (sccache in CI) can't store /Zi
     target_compile_options(${EXECUTABLE_NAME} PRIVATE $<$<CONFIG:Release>:/Z7>)
