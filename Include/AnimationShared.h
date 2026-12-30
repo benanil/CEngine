@@ -145,6 +145,36 @@ ANIM_FN void AnimSolveLeg(ANIM_ARG inout Pose poses[MAX_BONES], GPUAnimClip clip
     VecSetW(swing, 1.0f + Vec3DotfV(from, to));
     swing = QNorm(swing);
 
+    // knee pole: a nearly straight leg has no bend direction of its own, so the knee the IK bends turns over the
+    // toes, the more the further it was bent. the toe is the node after the foot, +z is the model's forward
+    u32 toeNode = footNode + 1u;
+    if (toeNode < clip.numNodes && AnimParent(ANIM_SRC clip, toeNode) == footNode)
+    {
+        v128f toe = QMulVec3V(poses[toeNode].translation, foot.rotation);
+        v128f along = Vec3NormV(VecSub(target, a));
+        v128f thighTurned = QMulVec3V(VecSub(b, a), swing);
+        v128f kneeSide = VecSub(thighTurned, VecMulf(along, Vec3DotfV(thighTurned, along)));
+        v128f flatToe = toe;
+        VecSetY(flatToe, 0.0f);
+        v128f pole = VecSub(flatToe, VecMulf(along, Vec3DotfV(flatToe, along)));
+
+        if (Vec3LenfV(kneeSide) > 0.001f && Vec3LenfV(pole) > 0.001f)
+        {
+            kneeSide = Vec3NormV(kneeSide);
+            pole = Vec3NormV(pole);
+            // a foot that points down or back in a stride says nothing about the knee
+            f32 forward = Vec3DotfV(Vec3NormV(toe), VecSetR(0.0f, 0.0f, 1.0f, 0.0f));
+            f32 weight = Clampf32((current - wanted) * 2.0f, 0.0f, 1.0f) * Clampf32(forward, 0.0f, 1.0f);
+            if (Vec3DotfV(kneeSide, pole) > -0.5f)
+            {
+                v128f aim = Vec3NormV(VecLerp(kneeSide, pole, weight));
+                v128f twist = Vec3Cross(kneeSide, aim);
+                VecSetW(twist, 1.0f + Vec3DotfV(kneeSide, aim));
+                swing = QMul(swing, QNorm(twist));
+            }
+        }
+    }
+
     v128f hipParent = QMul(QConjugate(poses[hipNode].rotation), hip.rotation);
     v128f newHip    = QMul(hip.rotation, swing);
     v128f newKnee   = QMul(QMul(knee.rotation, bend), swing);

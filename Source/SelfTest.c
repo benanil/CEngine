@@ -316,6 +316,32 @@ static bool ReadBones(const u32* sparse, u32 count, u32* bones)
     return mapped != NULL;
 }
 
+// model space position of a node from local poses
+static v128f NodePosition(const SceneBundle* bundle, const Pose* local, s32 node)
+{
+    v128f position = local[node].translation;
+    for (s32 parent = bundle->nodes[node].parent; parent >= 0; parent = bundle->nodes[parent].parent)
+        position = VecAdd(QMulVec3V(position, local[parent].rotation), local[parent].translation);
+    return position;
+}
+
+// the foot lifted by the leg IK (the left one of pose 4) bends its knee the way its toes point
+static void CheckKneesOverToes(const SceneBundle* bundle, const Pose* local)
+{
+    s32 foot = FindANodeFromName(bundle, "LeftFoot");
+    if (!CHECK(foot >= 0 && foot + 1 < bundle->numNodes && bundle->nodes[foot + 1].parent == foot)) return;
+    s32 knee = bundle->nodes[foot].parent, hip = bundle->nodes[knee].parent;
+    v128f a = NodePosition(bundle, local, hip);
+    v128f along = Vec3NormV(VecSub(NodePosition(bundle, local, foot), a));
+    v128f side = VecSub(NodePosition(bundle, local, knee), a);
+    v128f toe = VecSub(NodePosition(bundle, local, foot + 1), NodePosition(bundle, local, foot));
+    VecSetY(toe, 0.0f);
+    side = Vec3NormV(VecSub(side, VecMulf(along, Vec3DotfV(side, along))));
+    toe = Vec3NormV(VecSub(toe, VecMulf(along, Vec3DotfV(toe, along))));
+    SDL_Log("SELFTEST knee to toe %.3f", Vec3DotfV(side, toe));
+    CHECK(Vec3DotfV(side, toe) > 0.97f); // within 14 degrees
+}
+
 // AnimationShared.h gives the same bones on the cpu and in the animation compute
 static void TestAnimationPose(void)
 {
@@ -390,6 +416,7 @@ static void TestAnimationPose(void)
                     SDL_Log("SELFTEST animation pose %u: cpu to gpu %.5f, from the plain clip %.3f", i, worst, changed);
                     CHECK(worst < 0.004f);
                     CHECK(i == 0u || changed > 0.02f); // the feature under test did something
+                    if (i == 4u) CheckKneesOverToes(bundle, local);
                 }
             }
             ArenaRestore(&GlobalArena, mark);
