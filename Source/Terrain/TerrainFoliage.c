@@ -2215,7 +2215,7 @@ static void AppendPlanted(tFoliageJob* job)
 //------------------------------------------------------------------------
 // objects follow the ground while it is sculpted
 
-#define T_SNAP_MAX 64u
+#define T_SNAP_MAX 192u // the largest dig reaches 11 m
 
 typedef struct FoliageSnap_ { tChunk* chunk; u32 slot; float3 at; f32 ground; } FoliageSnap;
 static FoliageSnap sSnaps[T_SNAP_MAX];
