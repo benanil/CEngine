@@ -297,6 +297,7 @@ typedef enum ItemProp_
 {
     ItemProp_Stone, ItemProp_Stick, ItemProp_Branch, ItemProp_Wood, ItemProp_Clay, ItemProp_Berries, ItemProp_Fiber,
     ItemProp_Sack, // anything without a model of its own
+    ItemProp_CarrotPlant, ItemProp_PotatoPlant, ItemProp_BeetPlant, ItemProp_PumpkinPlant, // standing in the green land, picked by hand
     ItemProp_Count
 } ItemProp;
 SceneBundle* GenerateItemProp(u32 prop);

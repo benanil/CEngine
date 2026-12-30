@@ -872,14 +872,16 @@ SceneBundle* GenerateDesertPlant(u32 kind)
 // it is about 1.8 units, and the items are made larger still to read from the third person camera in the grass
 static const f32 itemSizes[ItemProp_Count] = {
     [ItemProp_Stone] = 2.4f, [ItemProp_Stick]   = 2.5f, [ItemProp_Branch] = 2.5f, [ItemProp_Wood] = 2.2f,
-    [ItemProp_Clay]  = 2.2f, [ItemProp_Berries] = 2.2f, [ItemProp_Fiber]  = 2.2f, [ItemProp_Sack] = 2.0f
+    [ItemProp_Clay]  = 2.2f, [ItemProp_Berries] = 2.2f, [ItemProp_Fiber]  = 2.2f, [ItemProp_Sack] = 2.0f,
+    [ItemProp_CarrotPlant] = 2.4f, [ItemProp_PotatoPlant] = 2.4f, [ItemProp_BeetPlant] = 2.4f, [ItemProp_PumpkinPlant] = 2.4f
 };
 
 // the bottom of every item sits at y = 0, sticks lie along x
 SceneBundle* GenerateItemProp(u32 prop)
 {
     static const char* names[ItemProp_Count] = {
-        "ItemStone", "ItemStick", "ItemBranch", "ItemWood", "ItemClay", "ItemBerries", "ItemFiber", "ItemSack"
+        "ItemStone", "ItemStick", "ItemBranch", "ItemWood", "ItemClay", "ItemBerries", "ItemFiber", "ItemSack",
+        "ItemCarrotPlant", "ItemPotatoPlant", "ItemBeetPlant", "ItemPumpkinPlant"
     };
     if (prop >= ItemProp_Count) { AX_WARN("unknown item prop %u", prop); return NULL; }
 
@@ -926,6 +928,38 @@ SceneBundle* GenerateItemProp(u32 prop)
                        (float3){ 0.26f, 0.025f, z * 0.5f }, 0.015f, 50u + i);
             }
             break;
+        case ItemProp_CarrotPlant: // a tuft of feathery leaves with the orange shoulder of the root at the middle
+        case ItemProp_PotatoPlant: // a lower, broader bush of leaves with a few white flowers
+        case ItemProp_BeetPlant:   // broad leaves, the red top of the root at the middle
+        case ItemProp_PumpkinPlant: // wide low leaves around a big orange gourd
+        {
+            // blades, reach, height, radius of the leaves
+            static const struct { u32 blades; f32 reachMin, reachMax, heightMin, heightMax, radius; } leaves[] = {
+                [0] = { 9u, 0.08f, 0.18f, 0.34f, 0.5f, 0.012f },   // carrot
+                [1] = { 7u, 0.14f, 0.28f, 0.2f, 0.32f, 0.02f },    // potato
+                [2] = { 7u, 0.1f, 0.2f, 0.26f, 0.4f, 0.024f },     // beet
+                [3] = { 6u, 0.22f, 0.4f, 0.1f, 0.2f, 0.026f }      // pumpkin
+            };
+            u32 kind = prop == ItemProp_CarrotPlant ? 0u : prop == ItemProp_PotatoPlant ? 1u : prop == ItemProp_BeetPlant ? 2u : 3u;
+            numParts = 2u;
+            u32 rng = 77u + 14u * kind;
+            for (u32 i = 0; i < leaves[kind].blades; i++)
+            {
+                f32 angle = 2.0f * MATH_PI * (f32)i / (f32)leaves[kind].blades + PropRand(&rng, -0.25f, 0.25f);
+                f32 reach = PropRand(&rng, leaves[kind].reachMin, leaves[kind].reachMax);
+                f32 height = PropRand(&rng, leaves[kind].heightMin, leaves[kind].heightMax);
+                AddLog(&parts[0], &parts[1], (float3){ 0.0f, 0.0f, 0.0f }, (float3){ Cos(angle) * reach, height, Sin(angle) * reach },
+                       leaves[kind].radius, 60u + i);
+            }
+            if (kind == 0u || kind == 2u) AddStone(&parts[1], (float3){ 0.0f, 0.03f, 0.0f }, (float3){ 0.045f, 0.035f, 0.045f }, 70u + kind);
+            else if (kind == 3u) AddStone(&parts[1], (float3){ 0.04f, 0.09f, 0.0f }, (float3){ 0.13f, 0.1f, 0.12f }, 75u);
+            else for (u32 i = 0; i < 3u; i++)
+            {
+                f32 angle = 2.1f * (f32)i + 0.5f;
+                AddStone(&parts[1], (float3){ Cos(angle) * 0.1f, 0.26f + 0.02f * (f32)i, Sin(angle) * 0.1f }, (float3){ 0.03f, 0.025f, 0.03f }, 80u + i);
+            }
+            break;
+        }
         default: break;
     }
 
@@ -944,6 +978,13 @@ SceneBundle* GenerateItemProp(u32 prop)
         first = AddMaterial(bundle, ROCK_ALBEDO, ROCK_NORMAL, ROCK_MR, PackColorToUint(230, 135, 100, 255));
     else if (prop == ItemProp_Sack)
         first = AddMaterial(bundle, NULL, NULL, NULL, PackColorToUint(120, 92, 58, 255));
+    else if (prop >= ItemProp_CarrotPlant && prop <= ItemProp_PumpkinPlant)
+    {
+        const u32 leaf[4]  = { PackColorToUint(96, 148, 62, 255), PackColorToUint(70, 116, 54, 255), PackColorToUint(84, 128, 62, 255), PackColorToUint(88, 132, 58, 255) };
+        const u32 shown[4] = { PackColorToUint(226, 120, 36, 255), PackColorToUint(236, 232, 214, 255), PackColorToUint(160, 36, 70, 255), PackColorToUint(232, 128, 34, 255) };
+        first  = AddMaterial(bundle, NULL, NULL, NULL, leaf[prop - ItemProp_CarrotPlant]);
+        second = AddMaterial(bundle, NULL, NULL, NULL, shown[prop - ItemProp_CarrotPlant]);
+    }
     else if (prop == ItemProp_Berries)
         first = AddMaterial(bundle, NULL, NULL, NULL, PackColorToUint(150, 30, 70, 255));
     else if (prop == ItemProp_Fiber)

@@ -664,23 +664,31 @@ static void PrepareItems(void)
     for (u32 prop = 0; prop < ItemProp_Count; prop++)
     {
         static const char* names[ItemProp_Count] = {
-            "ItemStone", "ItemStick", "ItemBranch", "ItemWood", "ItemClay", "ItemBerries", "ItemFiber", "ItemSack"
+            "ItemStone", "ItemStick", "ItemBranch", "ItemWood", "ItemClay", "ItemBerries", "ItemFiber", "ItemSack",
+            "ItemCarrotPlant", "ItemPotatoPlant", "ItemBeetPlant", "ItemPumpkinPlant"
         };
         SceneBundle* bundle = GenerateItemProp(prop);
         gFoliage.itemBundles[prop] = bundle ? Scene_AddRuntimeBundle(&gFoliage.scene, bundle, names[prop]) : INVALID_BUNDLE;
         if (gFoliage.itemBundles[prop] == INVALID_BUNDLE) AX_WARN("item model add failed: %s", names[prop]);
     }
 
-    static const struct { const char* name; u32 prop, pickup; f32 density, rarity; } loose[] = {
-        { "LooseStone",  ItemProp_Stone,  FoliagePickup_Stone,  7.0f, 0.86f },
-        { "LooseStick",  ItemProp_Stick,  FoliagePickup_Stick,  7.0f, 0.84f },
-        { "LooseBranch", ItemProp_Branch, FoliagePickup_Branch, 8.0f, 0.84f }
+    // the wild carrots and potatoes only grow in the green land, each in a group of its own. an old world gets them as
+    // its chunks load: the placement of every group is a function of the seed and the group alone, nothing else moves
+    static const struct { const char* name; u32 prop, pickup; f32 density, rarity; u8 biome; } loose[] = {
+        { "LooseStone",  ItemProp_Stone,  FoliagePickup_Stone,  7.0f, 0.86f, FoliageBiome_Any },
+        { "LooseStick",  ItemProp_Stick,  FoliagePickup_Stick,  7.0f, 0.84f, FoliageBiome_Any },
+        { "LooseBranch", ItemProp_Branch, FoliagePickup_Branch, 8.0f, 0.84f, FoliageBiome_Any },
+        { "WildCarrot",  ItemProp_CarrotPlant, FoliagePickup_Carrot, 6.0f, 0.90f, FoliageBiome_Green },
+        { "WildPotato",  ItemProp_PotatoPlant, FoliagePickup_Potato, 6.0f, 0.91f, FoliageBiome_Green },
+        { "WildBeet",    ItemProp_BeetPlant,   FoliagePickup_Beet,   5.0f, 0.92f, FoliageBiome_Green },
+        { "WildPumpkin", ItemProp_PumpkinPlant, FoliagePickup_Pumpkin, 4.0f, 0.93f, FoliageBiome_Green }
     };
     for (u32 i = 0; i < ARRAY_SIZE(loose); i++)
     {
         u32 bundleSlot = gFoliage.itemBundles[loose[i].prop];
         if (bundleSlot == INVALID_BUNDLE || gFoliage.numTypes >= T_MAX_FOLIAGE_SCENE) { AX_WARN("no loose item: %s", loose[i].name); continue; }
         u32 groupIndex = gFoliage.numTypes + 1u;
+        if (groupIndex >= 63u) { AX_WARN("no free foliage group for %s: the groups are a 64 bit mask", loose[i].name); continue; }
         FoliageType* type = &gFoliage.types[gFoliage.numTypes++];
         MemSet(type, 0, sizeof(*type));
         SDL_strlcpy(type->path, loose[i].name, sizeof(type->path));
@@ -693,7 +701,7 @@ static void PrepareItems(void)
         type->harvestTarget = HarvestTarget_Pickup;
         type->pickup        = loose[i].pickup;
         type->debrisSet     = DEBRIS_INVALID_SET;
-        type->biome         = FoliageBiome_Any;
+        type->biome         = loose[i].biome;
         type->params = (FoliageParams){
             .density        = loose[i].density,
             .rarity         = loose[i].rarity,
