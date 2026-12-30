@@ -11,7 +11,7 @@ extern "C" {
 
 #define RUNTIME_BUNDLE_MAX_IMAGES    20u
 #define RUNTIME_BUNDLE_MAX_TEXTURES  RUNTIME_BUNDLE_MAX_IMAGES
-#define RUNTIME_BUNDLE_MAX_MATERIALS 12u
+#define RUNTIME_BUNDLE_MAX_MATERIALS 24u
 #define RUNTIME_BUNDLE_AUTHORING_BYTES (4096u + sizeof(AImage) * RUNTIME_BUNDLE_MAX_IMAGES + \
                                         sizeof(ATexture) * RUNTIME_BUNDLE_MAX_TEXTURES + \
                                         sizeof(AMaterial) * RUNTIME_BUNDLE_MAX_MATERIALS)
