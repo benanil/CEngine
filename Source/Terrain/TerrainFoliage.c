@@ -824,7 +824,7 @@ void Foliage_Init()
     gFoliage.scene.ambientBoost = 4.0f;
     gFoliage.scene.surfaceSet.lodDistanceScale = 0.75f;
     #if defined(IS_WEB) || defined(IS_MOBILE)
-    gFoliage.scene.surfaceSet.lodDistanceScale = 1.25f; // dense, it switches to the cheaper lods sooner
+    gFoliage.scene.surfaceSet.lodDistanceScale = 1.0f; // dense, it switches to the cheaper lods sooner
     #endif
     RendererAddExtraScene(&gFoliage.scene);
 

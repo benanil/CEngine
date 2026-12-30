@@ -501,6 +501,12 @@
 					<File>
 						<Path>Include/AnimationShared.h</Path>
 					</File>
+					<File>
+						<Path>Include/DynamicMover.h</Path>
+					</File>
+					<File>
+						<Path>Include/StatsOverlay.h</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>
@@ -1116,12 +1122,6 @@
 								<Path>Source/Game/Debris.h</Path>
 							</File>
 							<File>
-								<Path>Source/Game/DynamicMover.c</Path>
-							</File>
-							<File>
-								<Path>Source/Game/DynamicMover.h</Path>
-							</File>
-							<File>
 								<Path>Source/Game/Gameplay.c</Path>
 							</File>
 							<File>
@@ -1373,6 +1373,30 @@
 							<File>
 								<Path>Source/Game/StationQueue.h</Path>
 							</File>
+							<File>
+								<Path>Source/Game/BuildingModelData.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/BuildingModels.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Climbing.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Climbing.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Photo.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Photo.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/PhotoCapture.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/PhotoCapture.h</Path>
+							</File>
 						</Children>
 					</Folder>
 					<Folder>
@@ -1578,6 +1602,12 @@
 					</Folder>
 					<File>
 						<Path>Source/Material.c</Path>
+					</File>
+					<File>
+						<Path>Source/DynamicMover.c</Path>
+					</File>
+					<File>
+						<Path>Source/StatsOverlay.c</Path>
 					</File>
 				</Children>
 			</Folder>
