@@ -87,6 +87,7 @@
 #define TONEMAP_FLAG_DOF           (1u << 4)
 #define TONEMAP_FLAG_VOLUMETRIC    (1u << 5) /* fog from the froxel volume instead of the analytic height fog */
 #define TONEMAP_FLAG_CHROMATIC     (1u << 6) /* radial lateral chromatic aberration on the scene and bloom */
+#define TONEMAP_FLAG_FLAME_COVER   (1u << 7) /* Particles_RenderCover filled its mask, not on mobile */
 
 #define AnimMtxNumF32           8 /* fp16_3x3 rotation:5 + fp32 pos: 3 = 8 */
 #define MAX_BONES               255u

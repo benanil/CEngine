@@ -1,4 +1,5 @@
 #include "Include/Particles.h"
+#include "Include/Platform.h"
 #include "Include/ShaderPack.h"
 #include "Source/Rendering/RenderingInternal.h"
 #include "Include/Random.h"
@@ -730,6 +731,7 @@ SDL_GPUTexture* Particles_CoverTexture(void) { return gCoverTexture; }
 
 void Particles_RenderCover(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
 {
+    if (IsMobilePlatform()) return; // a second particle draw and target switch, for flames in fog alone there
     u32 halfWidth = Maxu32(width / 2u, 1u), halfHeight = Maxu32(height / 2u, 1u);
     if (!gCoverTexture || halfWidth != gCoverWidth || halfHeight != gCoverHeight)
     {

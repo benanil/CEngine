@@ -251,7 +251,8 @@ void main(uint3 tid : SV_DispatchThreadID)
     else
         color = SourceTexture.SampleLevel(SourceSampler, uv, 0.0f).rgb;
     float depth = DepthTexture.SampleLevel(DepthSampler, uv, 0.0f);
-    float cover = ParticleCover.SampleLevel(CoverSampler, uv, 0.0f);
+    // without the pass the slot holds the scene, not a mask
+    float cover = (enableFlags & TONEMAP_FLAG_FLAME_COVER) != 0u ? ParticleCover.SampleLevel(CoverSampler, uv, 0.0f) : 0.0f;
     float3 sharp = color;
     if ((enableFlags & TONEMAP_FLAG_DOF) != 0u)
     {
