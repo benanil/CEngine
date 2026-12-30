@@ -180,6 +180,25 @@ static v128f tUnpackNormal(u32 packed)
     return OctDecode(VecSetR(x, y, 0.0f, 0.0f));
 }
 
+// hoed vertices become the tilled layer by their share of it, over what was their first layer. the shader fades it
+static v128u tPaintTilled(Vec3W position, v128u materials)
+{
+    ALIGNSIMD f32 x[4], y[4], z[4];
+    VecStore(x, position.x);
+    VecStore(y, position.y);
+    VecStore(z, position.z);
+    for (s32 i = 0; i < 4; i++)
+    {
+        f32 share = TerrainEdit_PaintShare((float3){ x[i], y[i], z[i] }, T_TILLED_PAINT);
+        if (share <= 0.0f) continue;
+        u32 old = VeciGetN(materials, i);
+        u32 kept = old & ~(T_LAYER_MASK | (T_LAYER_MASK << 8) | (0xFFu << 16));
+        u32 layers = T_TILLED_LAYER | ((old & T_LAYER_MASK) << 8) | ((u32)(share * 255.0f + 0.5f) << 16);
+        VeciSetN(&materials, i, kept | layers);
+    }
+    return materials;
+}
+
 // runs on a worker: reads only the job's own scratch mesh and buffers, plus the
 // thread safe density/edit/params reads inside tTerrainMaterial. emits an indexed mesh
 // (shared source vertices materialized once, triangles reference them) so shared verts
@@ -227,6 +246,8 @@ static bool tAppendMeshSlotTriangles(tBuildJob* job)
         v128f seaLevel    = tTerrainSeaLevelNoise(position.x, position.z);
         v128u materials   = tTerrainMaterial(position, normal, oreNoise, seaLevel);
         
+        if (TerrainEdit_NumChunks() != 0u) materials = tPaintTilled(position, materials);
+
         for (s32 i = 0; i < 4 && v + i < vertexCount; i++)
         {
             tVertex vertex = {0};

@@ -12,14 +12,14 @@
 
 #define T_ALBEDO_SIZE  2048
 #define T_DETAIL_SIZE  1024
-#define T_ALBEDO_BASIS "Assets/Textures/Terrain/TerrainAlbedo12.basis"
-#define T_NORMAL_BASIS "Assets/Textures/Terrain/TerrainNormal12.basis"
-#define T_ARM_BASIS    "Assets/Textures/Terrain/TerrainARMH12.basis"
+#define T_ALBEDO_BASIS "Assets/Textures/Terrain/TerrainAlbedo13.basis"
+#define T_NORMAL_BASIS "Assets/Textures/Terrain/TerrainNormal13.basis"
+#define T_ARM_BASIS    "Assets/Textures/Terrain/TerrainARMH13.basis"
 // android and web: XUASTC 8x8 files, the albedo layers at 512 instead of 2048. the desktop engine bakes them next to the desktop files
 #define T_ALBEDO_SIZE_MOBILE  512
-#define T_ALBEDO_BASIS_MOBILE "Assets/Textures/Terrain/TerrainAlbedo12.m.basis"
-#define T_NORMAL_BASIS_MOBILE "Assets/Textures/Terrain/TerrainNormal12.m.basis"
-#define T_ARM_BASIS_MOBILE    "Assets/Textures/Terrain/TerrainARMH12.m.basis"
+#define T_ALBEDO_BASIS_MOBILE "Assets/Textures/Terrain/TerrainAlbedo13.m.basis"
+#define T_NORMAL_BASIS_MOBILE "Assets/Textures/Terrain/TerrainNormal13.m.basis"
+#define T_ARM_BASIS_MOBILE    "Assets/Textures/Terrain/TerrainARMH13.m.basis"
 
 typedef struct TerrainState_
 {
@@ -46,7 +46,8 @@ const char* const tAlbedoPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/ore_coal_diff_1k.png",
     "Assets/Textures/Terrain/ore_copper_diff_1k.png",
     "Assets/Textures/Terrain/ore_tin_diff_1k.png",
-    "Assets/Textures/Terrain/ore_iron_diff_1k.png"
+    "Assets/Textures/Terrain/ore_iron_diff_1k.png",
+    "Assets/Textures/Terrain/tilled_soil_diff_1k.png"
 };
 
 const char* const tNormalPaths[T_LAYER_COUNT] = {
@@ -61,7 +62,8 @@ const char* const tNormalPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/ore_coal_nor_dx_1k.png",
     "Assets/Textures/Terrain/ore_copper_nor_dx_1k.png",
     "Assets/Textures/Terrain/ore_tin_nor_dx_1k.png",
-    "Assets/Textures/Terrain/ore_iron_nor_dx_1k.png"
+    "Assets/Textures/Terrain/ore_iron_nor_dx_1k.png",
+    "Assets/Textures/Terrain/tilled_soil_nor_dx_1k.png"
 };
 
 const char* const tMetallicRoughnessPaths[T_LAYER_COUNT] = {
@@ -76,7 +78,8 @@ const char* const tMetallicRoughnessPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/ore_coal_arm_1k.png",
     "Assets/Textures/Terrain/ore_copper_arm_1k.png",
     "Assets/Textures/Terrain/ore_tin_arm_1k.png",
-    "Assets/Textures/Terrain/ore_iron_arm_1k.png"
+    "Assets/Textures/Terrain/ore_iron_arm_1k.png",
+    "Assets/Textures/Terrain/tilled_soil_arm_1k.png"
 };
 
 const char* const tHeightPaths[T_LAYER_COUNT] = {
@@ -91,7 +94,8 @@ const char* const tHeightPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/ore_coal_disp_1k.png",
     "Assets/Textures/Terrain/ore_copper_disp_1k.png",
     "Assets/Textures/Terrain/ore_tin_disp_1k.png",
-    "Assets/Textures/Terrain/ore_iron_disp_1k.png"
+    "Assets/Textures/Terrain/ore_iron_disp_1k.png",
+    "Assets/Textures/Terrain/tilled_soil_disp_1k.png"
 };
 
 // the images of the layers and the baked files made from them: the shipped ones for the default set,
@@ -434,15 +438,15 @@ void Terrain_MarkSoil(float3 center, f32 radius)
 
 bool Terrain_IsSoil(float3 position)
 {
-    s32 x = (s32)Floorf32(position.x + 0.5f), y = (s32)Floorf32(position.y + 0.5f), z = (s32)Floorf32(position.z + 0.5f);
-    for (s32 offset = -1; offset <= 1; offset++) // the surface runs between the voxels
-    {
-        u32 packed = TerrainEdit_MaterialAt(x, y + offset, z);
-        u32 weight = packed >> 8; // of the second slot
-        if ((packed & 15u) == SOIL_MATERIAL && weight < 128u) return true;
-        if (((packed >> 4) & 15u) == SOIL_MATERIAL && weight >= 128u) return true;
-    }
-    return false;
+    return TerrainEdit_PaintShare(position, SOIL_MATERIAL) > 0.5f || TerrainEdit_PaintShare(position, T_TILLED_PAINT) > 0.5f;
+}
+
+void Terrain_MarkTilled(float3 center, f32 radius)
+{
+    if (!tGetEnabled()) return;
+    float3 mn, mx;
+    TerrainEdit_PaintSphere(center, radius, (u8)T_TILLED_PAINT, 255.0f, 0.0f, &mn, &mx);
+    tInvalidateRegion(mn, mx);
 }
 
 s32 tRaycastField(float3 origin, float3 dir, f32 maxDist, SceneHit* hit)

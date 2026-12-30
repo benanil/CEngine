@@ -226,6 +226,20 @@ f32 TerrainEdit_DeltaAt(s32 wx, s32 wy, s32 wz)
     return (f32)delta * T_SDF_DECODE;
 }
 
+f32 TerrainEdit_PaintShare(float3 pos, u32 paint)
+{
+    s32 x = (s32)Floorf32(pos.x + 0.5f), y = (s32)Floorf32(pos.y + 0.5f), z = (s32)Floorf32(pos.z + 0.5f);
+    u32 share = 0u;
+    for (s32 offset = -1; offset <= 1; offset++) // the voxels under and over count too
+    {
+        u32 packed = TerrainEdit_MaterialAt(x, y + offset, z);
+        u32 weight = packed >> 8; // of the second slot
+        u32 here = ((packed & 15u) == paint ? 255u - weight : 0u) + (((packed >> 4) & 15u) == paint ? weight : 0u);
+        share = Maxu32(share, here);
+    }
+    return (f32)share / 255.0f;
+}
+
 u16 TerrainEdit_MaterialAt(s32 wx, s32 wy, s32 wz)
 {
     if (!g_TerrainEdit.initialized || !g_TerrainEdit.boundsValid) return 0;

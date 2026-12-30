@@ -15,7 +15,7 @@ extern "C" {
 #define TERRAIN_FIXED_WORLD_DEFAULT_SIZE 128u
 #define TERRAIN_FIXED_WORLD_MAX_SIZE     512u
 
-#define TERRAIN_MAX_LAYERS 12u
+#define TERRAIN_MAX_LAYERS 13u
 
 // streamed voxel terrain meshed with the Transvoxel algorithm (https://transvoxel.org/).
 // chunks generate on worker threads from a procedural density field and render through
@@ -241,6 +241,8 @@ void Terrain_PaintSphere(float3 center, f32 radius, u32 layer, f32 strength, f32
 // worked ground: writes dirt into the painted material of the voxels, so it is saved with the edits and has no limit of
 // its own. the meshes do not read the paint, nothing looks different and nothing is built again
 void Terrain_MarkSoil(float3 center, f32 radius);
+// hoed ground: its own layer over every biome, soil as dug ground is
+void Terrain_MarkTilled(float3 center, f32 radius);
 bool Terrain_IsSoil(float3 position); // on the ground
 
 // edited-region persistence for .chunks files. Save/Load store one binary record per

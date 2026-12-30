@@ -95,7 +95,7 @@
 // array stores them unchanged (1 byte/sample) and decodes to meters on read
 #define T_DENSITY_DECODE_SCALE (-(TERRAIN_SDF_CLAMP) / 127.0f)
 
-#define T_LAYER_COUNT 12u
+#define T_LAYER_COUNT 13u
 #define T_GRASS_LAYER 0u
 #define T_DIRT_LAYER  1u      // brown mud and leaves, grows dry blades
 #define T_DESERT_SAND_LAYER 4u
@@ -103,6 +103,8 @@
 #define T_MOUNTAIN_ROCK_LAYER 6u
 #define T_MOUNTAIN_GROUND_LAYER 7u
 #define T_ORE_LAYER   8u      // coal, copper, tin, iron, in RockOre order (Scripts/GenerateOreTextures.py)
+#define T_TILLED_LAYER 12u    // hoed earth (Scripts/GenerateSoilTexture.py), painted by Terrain_MarkTilled
+#define T_TILLED_PAINT (T_TILLED_LAYER + 1u) // paint 0 is the untouched ground
 // a vertex's materials: layer a 4 bits, ore of the deposit 4, layer b 4, ore amount 4, weight of a 8, desert 4, mountain 4
 #define T_LAYER_MASK  0x0Fu
 
@@ -467,6 +469,8 @@ void TerrainEdit_OverlayChunk(s32 cx, s32 cy, s32 cz, s8* samples);
 // packed paint value of a voxel: layerA | layerB<<4 | blendWeight<<8.
 // 0 = untouched procedural default
 u16 TerrainEdit_MaterialAt(s32 wx, s32 wy, s32 wz);
+// 0..1 share of a paint in the ground at pos, the surface runs between the voxels
+f32 TerrainEdit_PaintShare(float3 pos, u32 paint);
 
 // sculpted sdf offset in meters a voxel, 0 when untouched
 f32 TerrainEdit_DeltaAt(s32 wx, s32 wy, s32 wz);

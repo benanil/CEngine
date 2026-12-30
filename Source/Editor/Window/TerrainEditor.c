@@ -361,7 +361,7 @@ static void TerrainLayerHeightBox(TerrainLayerDesc* layer)
 static void TerrainLayersUI(void)
 {
     UISectionHeader("Paint Layers");
-    static const char* layerOptions[] = { "Layer 0", "Layer 1", "Layer 2", "Layer 3", "Layer 4", "Layer 5", "Layer 6", "Layer 7", "Coal ore", "Copper ore", "Tin ore", "Iron ore" };
+    static const char* layerOptions[] = { "Layer 0", "Layer 1", "Layer 2", "Layer 3", "Layer 4", "Layer 5", "Layer 6", "Layer 7", "Coal ore", "Copper ore", "Tin ore", "Iron ore", "Tilled soil" };
     UIDropdown("Selected layer", layerOptions, TERRAIN_MAX_LAYERS, &terrainUI.selectedLayer);
     TerrainLayerDesc* layer = &Terrain_GetAuthoring()->layers[terrainUI.selectedLayer];
     UICheckbox("Layer enabled", &layer->enabled);
