@@ -164,7 +164,7 @@ float3 ApplyVolumetricFog(float3 color, float2 uv, float depth)
 {
     float3 rayDir = FroxelViewRay(invViewProj, cameraPosition.xyz, uv);
     float cosForward = max(dot(rayDir, cameraForward.xyz), 1e-3f);
-    if (depth <= 0.0001f)
+    if (depth <= 0.0f) // sky
     {
         // the sky composite already fogged the sky along the whole ray. the ambient part of the volume is
         // exactly fogColor * (1 - transmittance) (constant along the ray), only the light shafts on top of it are added
@@ -280,7 +280,7 @@ void main(uint3 tid : SV_DispatchThreadID)
     {
         color = ApplyVolumetricFog(color, uv, depth);
     }
-    else if (depth > 0.0001f && fogParams.w > 0.5f)
+    else if (depth > 0.0f && fogParams.w > 0.5f)
     {
         float3 worldPos = ReconstructWorldPosition(uv, depth);
         float3 rayDir = worldPos - cameraPosition.xyz;

@@ -42,7 +42,7 @@ void main(uint3 tid : SV_DispatchThreadID)
     float4 source = SourceTexture.SampleLevel(SourceSampler, uv, 0.0f);
     float depth = DepthTexture.SampleLevel(DepthSampler, uv, 0.0f);
     float3 color = source.rgb;
-    if (depth <= 0.0001f)
+    if (depth <= 0.0f) // reversed-Z: only the cleared sky, 0.0001 is already geometry past 1250 m
     {
         float3 skyDir = SkyRayDirection(uv);
 #ifdef IS_MOBILE

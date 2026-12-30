@@ -40,7 +40,7 @@ float ComputeGodRays(float2 uv)
         float2 diff = sampleUV - sunPos;
         diff.x *= float(outputSize.x) / max(float(outputSize.y), 1.0f);
         float hasSun = exp(-dot(diff, diff) / 0.0012f); // smooth falloff, a hard disc test produces visible rings
-        float hasSky = DepthTexture.SampleLevel(DepthSampler, sampleUV, 0.0f) <= 0.0001f ? 1.0f : 0.0f; // reversed-Z: sky at far = 0
+        float hasSky = DepthTexture.SampleLevel(DepthSampler, sampleUV, 0.0f) <= 0.0f ? 1.0f : 0.0f; // reversed-Z: sky at far = 0
         float raySample = (0.35f * hasSun * hasSky + 0.012f * hasSky) * illuminationDecay * weight;
         result += raySample;
         illuminationDecay *= decay;
