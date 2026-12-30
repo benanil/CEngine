@@ -54,6 +54,7 @@ typedef struct Camera_
 
     mat4x4 inverseProjection;
     mat4x4 inverseView;
+    f32 roll; // degrees the picture is tilted about the view direction, the photo mode of the game sets it. last: older code does not know it
 } Camera;
 
 AX_ENGINE_DATA Camera          g_Camera;
@@ -107,6 +108,13 @@ static inline void Camera_CalculateLook(Camera* camera) // from yaw pitch
     float3 worldUp = { 0.0f, 1.0f, 0.0f };
     camera->right = F3NormSafe(F3Cross(camera->front, worldUp));
     camera->up = F3NormSafe(F3Cross(camera->right, camera->front));
+    if (camera->roll != 0.0f)
+    {
+        f32 c = Cos(camera->roll * MATH_DegToRad), s = Sin(camera->roll * MATH_DegToRad);
+        float3 right = F3Add(F3MulF(camera->right, c), F3MulF(camera->up, s));
+        camera->up = F3Sub(F3MulF(camera->up, c), F3MulF(camera->right, s));
+        camera->right = right;
+    }
 }
 
 static inline RayV ScreenPointToRay(Camera* camera, float2 pos)
