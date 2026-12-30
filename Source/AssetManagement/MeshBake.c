@@ -165,8 +165,8 @@ static void VerticesForPrimitive(APrimitive* primitive, ASkinedVertex* currVerte
         currVertex[v].texCoord = Float2ToHalf2(&texCoord.x);
         currVertex[v].octTbn = PackNormalTangent(Vec3Load(&normal.x), tangent);
     }
-    if (generatedTangents) ArenaPopGlobal((u64)primitive->numVertices * sizeof(TangentW));
-    if (generatedNormals) ArenaPopGlobal((u64)(primitive->numVertices + 1) * sizeof(float3));
+    DeAllocTLSF(generatedTangents);
+    DeAllocTLSF(generatedNormals);
 }
 
 static f32 ReadColorChannel(const u8* src, s32 type)
@@ -244,8 +244,8 @@ static void SurfaceVerticesForPrimitive(APrimitive* primitive, AVertex* currVert
             currVertex[v].position |= (u64)PackVertexColorRGBA4444(primitive, v) << 48u;
         }
     }
-    if (generatedTangents) ArenaPopGlobal((u64)primitive->numVertices * sizeof(TangentW));
-    if (generatedNormals) ArenaPopGlobal((u64)(primitive->numVertices + 1) * sizeof(float3));
+    DeAllocTLSF(generatedTangents);
+    DeAllocTLSF(generatedNormals);
 }
 
 static void BoundsForPrimitive(APrimitive* primitive)
@@ -367,7 +367,7 @@ static void OptimizePrimitiveVertexCache(u32* indices, s32 numIndices, s32 numVe
     if (numIndices < 3 || numVertices <= 0)
         return;
 
-    u32* localIndices = (u32*)ArenaPushGlobal((u64)numIndices * sizeof(u32));
+    u32* localIndices = (u32*)AllocTLSF((u64)numIndices * sizeof(u32));
     for (s32 i = 0; i < numIndices; i++)
         localIndices[i] = indices[i] - vertexBase;
 
@@ -376,7 +376,7 @@ static void OptimizePrimitiveVertexCache(u32* indices, s32 numIndices, s32 numVe
     for (s32 i = 0; i < numIndices; i++)
         indices[i] = localIndices[i] + vertexBase;
 
-    ArenaPopGlobal((u64)numIndices * sizeof(u32));
+    DeAllocTLSF(localIndices);
 }
 
 static u32 RoundTriangleIndexCount(size_t count)
@@ -452,8 +452,8 @@ static void GenerateStaticLODsForPrimitive(APrimitive* primitive, const u32* glo
     }
 
     const size_t numIndices = (size_t)primitive->numIndices;
-    u32* localIndices = (u32*)ArenaPushGlobal(numIndices * sizeof(u32));
-    u32* simplified   = (u32*)ArenaPushGlobal(numIndices * sizeof(u32));
+    u32* localIndices = (u32*)AllocTLSF(numIndices * sizeof(u32));
+    u32* simplified   = (u32*)AllocTLSF(numIndices * sizeof(u32));
     for (u32 i = 0; i < (u32)numIndices; i++)
         localIndices[i] = globalIndices[i] - vertexBase;
 
@@ -501,8 +501,8 @@ static void GenerateStaticLODsForPrimitive(APrimitive* primitive, const u32* glo
         *lodIndexCursor += (u32)simplifiedCount;
     }
 
-    ArenaPopGlobal(numIndices * sizeof(u32));
-    ArenaPopGlobal(numIndices * sizeof(u32));
+    DeAllocTLSF(simplified);
+    DeAllocTLSF(localIndices);
 }
 
 static void GenerateSkinnedLODsForPrimitive(APrimitive* primitive, const u32* globalIndices, u32 vertexBase,
@@ -519,10 +519,10 @@ static void GenerateSkinnedLODsForPrimitive(APrimitive* primitive, const u32* gl
 
     const size_t numIndices = (size_t)primitive->numIndices;
     const size_t numVertices = (size_t)primitive->numVertices;
-    u32* localIndices   = (u32*)ArenaPushGlobal(numIndices * sizeof(u32));
-    u32* simplified     = (u32*)ArenaPushGlobal(numIndices * sizeof(u32));
-    u32* vertexRemap    = (u32*)ArenaPushGlobal(numVertices * sizeof(u32));
-    f32* skinAttributes = (f32*)ArenaPushGlobal(numVertices * 7u * sizeof(f32));
+    u32* localIndices   = (u32*)AllocTLSF(numIndices * sizeof(u32));
+    u32* simplified     = (u32*)AllocTLSF(numIndices * sizeof(u32));
+    u32* vertexRemap    = (u32*)AllocTLSF(numVertices * sizeof(u32));
+    f32* skinAttributes = (f32*)AllocTLSF(numVertices * 7u * sizeof(f32));
     for (u32 i = 0; i < (u32)numIndices; i++)
         localIndices[i] = globalIndices[i] - vertexBase;
 
@@ -623,10 +623,10 @@ static void GenerateSkinnedLODsForPrimitive(APrimitive* primitive, const u32* gl
                (u32)simplifiedCount, primitive->numIndices, compactVertexCount, primitive->numVertices, resultError);
     }
 
-    ArenaPopGlobal(numVertices * 7u * sizeof(f32));
-    ArenaPopGlobal(numVertices * sizeof(u32));
-    ArenaPopGlobal(numIndices * sizeof(u32));
-    ArenaPopGlobal(numIndices * sizeof(u32));
+    DeAllocTLSF(skinAttributes);
+    DeAllocTLSF(vertexRemap);
+    DeAllocTLSF(simplified);
+    DeAllocTLSF(localIndices);
 }
 
 static void ValidatePrimitiveLODs(const SceneBundle* gltf, bool isSkinned, u32 vertexBase, u32 indexEnd)

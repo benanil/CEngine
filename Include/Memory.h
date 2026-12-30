@@ -18,7 +18,9 @@
 #endif
 
 #ifndef ARENA_MEMORY_SIZE
-    #define ARENA_MEMORY_SIZE (128 * 1024 * 1024) /* 128 mb */ 
+    // small transient work only: what grows with content (mesh baking, saves, textures) is allocated from TLSF.
+    // measured peak of a desktop game load: 8 MB of bone matrices or 6 MB of particle zeros and a few MB of tree generation
+    #define ARENA_MEMORY_SIZE (32 * 1024 * 1024) /* 32 mb */
 #endif
 
 #ifndef DEFAULT_ALIGN

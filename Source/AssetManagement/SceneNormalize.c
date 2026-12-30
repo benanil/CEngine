@@ -69,10 +69,9 @@ void SceneBundle_FlattenNodes(SceneBundle* scene)
         scene->rootNode = 0;
     }
 
-    uint64_t arenaStart = ArenaGetCurrentOffset();
-    s32* nodeRemap  = (s32*)ArenaPushGlobal(numNodes * sizeof(s32));
-    s32* oldFromNew = (s32*)ArenaPushGlobal(numNodes * sizeof(s32));
-    s32* stack      = (s32*)ArenaPushGlobal(numNodes * sizeof(s32));
+    s32* nodeRemap  = (s32*)AllocTLSF(numNodes * sizeof(s32));
+    s32* oldFromNew = (s32*)AllocTLSF(numNodes * sizeof(s32));
+    s32* stack      = (s32*)AllocTLSF(numNodes * sizeof(s32));
 
     for (s32 i = 0; i < numNodes; i++)
     {
@@ -98,7 +97,7 @@ void SceneBundle_FlattenNodes(SceneBundle* scene)
 
     ASSERT(numRemapped == numNodes);
 
-    ANode* newNodes = (ANode*)ArenaPushGlobal(numNodes * sizeof(ANode));
+    ANode* newNodes = (ANode*)AllocTLSF(numNodes * sizeof(ANode));
     for (s32 newIdx = 0; newIdx < numNodes; newIdx++)
     {
         s32 oldIdx = oldFromNew[newIdx];
@@ -153,7 +152,10 @@ void SceneBundle_FlattenNodes(SceneBundle* scene)
         }
     }
 
-    ArenaSetCurrentOffset(arenaStart);
+    DeAllocTLSF(newNodes);
+    DeAllocTLSF(stack);
+    DeAllocTLSF(oldFromNew);
+    DeAllocTLSF(nodeRemap);
 }
 
 static const char* NodeName(const SceneBundle* scene, s32 nodeIdx)

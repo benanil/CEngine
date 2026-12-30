@@ -17,6 +17,7 @@ s32 LoadFBX(const char* path, SceneBundle* fbxScene, f32 scale)
 #include "Include/Common.h"
 #include "Include/Algorithm.h"
 #include "Include/FileSystem.h"
+#include "Include/Memory.h"
 #include "Include/GLTFParser.h"
 #include "Include/Platform.h"
 #include "Include/DataStructures/Array.h"
@@ -296,10 +297,10 @@ s32 LoadFBX(const char* path, SceneBundle* fbxScene, f32 scale)
         // cornerCapacity is fixed for the arena push/pop pairing; numCorners is the
         // actually-emitted count fed to meshopt (they match unless a face is degenerate).
         s32 cornerCapacity = (s32)umesh->num_triangles * 3;
-        float3* cornerPos = (float3*)ArenaPushGlobal((u64)cornerCapacity * sizeof(float3));
-        float2* cornerUV  = hasUV     ? (float2*)ArenaPushGlobal((u64)cornerCapacity * sizeof(float2)) : NULL;
-        float3* cornerNrm = hasNormal ? (float3*)ArenaPushGlobal((u64)cornerCapacity * sizeof(float3)) : NULL;
-        v128f* cornerColor = hasColor ? (v128f*)ArenaPushGlobal((u64)cornerCapacity * sizeof(v128f)) : NULL;
+        float3* cornerPos = (float3*)AllocTLSF((u64)cornerCapacity * sizeof(float3));
+        float2* cornerUV  = hasUV     ? (float2*)AllocTLSF((u64)cornerCapacity * sizeof(float2)) : NULL;
+        float3* cornerNrm = hasNormal ? (float3*)AllocTLSF((u64)cornerCapacity * sizeof(float3)) : NULL;
+        v128f* cornerColor = hasColor ? (v128f*)AllocTLSF((u64)cornerCapacity * sizeof(v128f)) : NULL;
 
         u32 triIndices[64];
         s32 corner = 0;
@@ -341,7 +342,7 @@ s32 LoadFBX(const char* path, SceneBundle* fbxScene, f32 scale)
         if (hasNormal) streams[streamCount++] = (struct meshopt_Stream){ cornerNrm, sizeof(float3), sizeof(float3) };
         if (hasColor)  streams[streamCount++] = (struct meshopt_Stream){ cornerColor, sizeof(v128f), sizeof(v128f) };
 
-        u32* remap = (u32*)ArenaPushGlobal((u64)numCorners * sizeof(u32));
+        u32* remap = (u32*)AllocTLSF((u64)numCorners * sizeof(u32));
         size_t uniqueCount = meshopt_generateVertexRemapMulti(remap, NULL, (size_t)numCorners, (size_t)numCorners, streams, streamCount);
 
         // Final attribute arrays live in the bundle allocator so they survive until bake.
@@ -383,11 +384,11 @@ s32 LoadFBX(const char* path, SceneBundle* fbxScene, f32 scale)
         primitive->numIndices  = numCorners;
         primitive->indices     = finalIdx;
 
-        ArenaPopGlobal((u64)numCorners * sizeof(u32));
-        if (hasColor)  ArenaPopGlobal((u64)cornerCapacity * sizeof(v128f));
-        if (hasNormal) ArenaPopGlobal((u64)cornerCapacity * sizeof(float3));
-        if (hasUV)     ArenaPopGlobal((u64)cornerCapacity * sizeof(float2));
-        ArenaPopGlobal((u64)cornerCapacity * sizeof(float3));
+        DeAllocTLSF(remap);
+        DeAllocTLSF(cornerColor);
+        DeAllocTLSF(cornerNrm);
+        DeAllocTLSF(cornerUV);
+        DeAllocTLSF(cornerPos);
 
         totalIndices  += primitive->numIndices;
         totalVertices += primitive->numVertices;

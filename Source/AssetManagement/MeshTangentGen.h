@@ -2,6 +2,7 @@
 #define MESH_TANGENT_GEN_H
 
 #include "Include/Platform.h" // AX_LOG
+#include "Include/Memory.h"
 #include "Math/Vector.h"
 #include "Extern/mikktspace.h"
 
@@ -32,7 +33,7 @@ static void TgWeldPositions(const float3* positions, s32 numVertices, u32* remap
     while (tableSize < (u32)numVertices * 2u)
         tableSize <<= 1;
     u32 mask = tableSize - 1u;
-    u32* table = (u32*)ArenaPushGlobal((u64)tableSize * sizeof(u32));
+    u32* table = (u32*)AllocTLSF((u64)tableSize * sizeof(u32));
     for (u32 i = 0; i < tableSize; i++)
         table[i] = ~0u;
 
@@ -68,14 +69,14 @@ static void TgWeldPositions(const float3* positions, s32 numVertices, u32* remap
             slot = (slot + 1u) & mask;
         }
     }
-    ArenaPopGlobal((u64)tableSize * sizeof(u32));
+    DeAllocTLSF(table);
 }
 
 static float3* TgGenerateNormals(const float3* positions, s32 numVertices, const u32* indices, u32 vertexBase, s32 numIndices)
 {
-    float3* normals = (float3*)ArenaPushGlobal((u64)(numVertices + 1) * sizeof(float3));
+    float3* normals = (float3*)AllocTLSF((u64)(numVertices + 1) * sizeof(float3)); // the caller frees it
     MemSet(normals, 0, (u64)(numVertices + 1) * sizeof(float3));
-    u32* remap = (u32*)ArenaPushGlobal((u64)numVertices * sizeof(u32));
+    u32* remap = (u32*)AllocTLSF((u64)numVertices * sizeof(u32));
     TgWeldPositions(positions, numVertices, remap);
 
     for (s32 i = 0; i + 2 < numIndices; i += 3)
@@ -114,7 +115,7 @@ static float3* TgGenerateNormals(const float3* positions, s32 numVertices, const
     for (s32 i = 0; i < numVertices; i++)
         normals[i] = normals[remap[i]];
 
-    ArenaPopGlobal((u64)numVertices * sizeof(u32));
+    DeAllocTLSF(remap);
     return normals;
 }
 
@@ -174,7 +175,7 @@ static void TgMikkSetTangent(const SMikkTSpaceContext* ctx, const float tangent[
 static TangentW* TgGenerateTangents(const float3* positions, const float2* texCoords, const float3* normals,
                                     s32 numVertices, const u32* indices, u32 vertexBase, s32 numIndices)
 {
-    TangentW* out = (TangentW*)ArenaPushGlobal((u64)numVertices * sizeof(TangentW));
+    TangentW* out = (TangentW*)AllocTLSF((u64)numVertices * sizeof(TangentW)); // the caller frees it
     MemSet(out, 0, (u64)numVertices * sizeof(TangentW));
 
     s32 ok = texCoords != NULL && numIndices >= 3;

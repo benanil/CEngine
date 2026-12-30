@@ -945,13 +945,14 @@ Texture rImportTexture(const char* path, TexFlags flags, const char* label)
     AFile asset = AFileOpen(path, AOpenFlag_ReadBinary);
     u64 size = AFileSize(asset);
 
-    void* textureLoadBuffer = ArenaPushGlobal(size);
+    void* textureLoadBuffer = AllocTLSF(size);
     
     AFileRead(textureLoadBuffer, size, asset, 1);
     if (FileHasExtension(path, (int)StringLength(path), ".dds")) {
         DDSImage dds;
         if (!DDSLoadDecompressImage(path, &dds)) {
             AX_ERROR("dds image loading failed! %s", path);
+            DeAllocTLSF(textureLoadBuffer);
             return defTexture;
         }
         
@@ -962,7 +963,7 @@ Texture rImportTexture(const char* path, TexFlags flags, const char* label)
     {
         image = stbi_load_from_memory(textureLoadBuffer, (int)size, &width, &height, &channels, 4);
     }
-    ArenaPopGlobal(size);
+    DeAllocTLSF(textureLoadBuffer);
 
     AFileClose(asset);
     

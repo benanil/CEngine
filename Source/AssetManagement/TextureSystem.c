@@ -941,7 +941,7 @@ static void UploadCompressedPlacements(TextureSystem* ts, u32 textureClass, cons
     u32 maxTransfers = count * CompressedDirectMips + TEXTURE_PAGE_LAYERS * TEXTURE_PAGE_TAIL_MIPS;
     SDL_GPUTransferBuffer** transfers = (SDL_GPUTransferBuffer**)ArenaPushGlobal(maxTransfers * sizeof(void*));
     u32 numTransfers = 0;
-    u8* scratch = (u8*)ArenaPushGlobal(CompressedMipBytes(format, TEXTURE_PAGE_SIZE, TEXTURE_PAGE_SIZE));
+    u8* scratch = (u8*)AllocTLSF(CompressedMipBytes(format, TEXTURE_PAGE_SIZE, TEXTURE_PAGE_SIZE)); // 16 MB at 4096
 
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
     SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
@@ -1026,7 +1026,7 @@ static void UploadCompressedPlacements(TextureSystem* ts, u32 textureClass, cons
     for (u32 i = 0; i < numTransfers; i++)
         SDL_ReleaseGPUTransferBuffer(g_GPUDevice, transfers[i]);
 
-    ArenaPopGlobal(CompressedMipBytes(format, TEXTURE_PAGE_SIZE, TEXTURE_PAGE_SIZE));
+    DeAllocTLSF(scratch);
     ArenaPopGlobal(maxTransfers * sizeof(void*));
 }
 
