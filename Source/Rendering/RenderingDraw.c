@@ -101,7 +101,11 @@ static void DrawRenderBufferDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* 
     if (!isSkinned && scene->leafShading) // point and spot shadows stay still
     {
         if (pipeline == g_RenderState.surface.depthPipeline)       pipeline = g_RenderState.leafDepthPipeline;
-        else if (pipeline == g_RenderState.surface.shadowPipeline) pipeline = g_RenderState.leafShadowPipeline;
+        else if (pipeline == g_RenderState.surface.shadowPipeline)
+        {
+            pipeline = g_RenderState.leafShadowPipeline;
+            if (g_RenderSettings.enableFoliageShadowClip) { pipeline = g_RenderState.leafClipShadowPipeline; alphaClip = true; }
+        }
     }
 
     SDL_BindGPUGraphicsPipeline(pass, pipeline);

@@ -199,6 +199,11 @@ static const f32 kWeatherStates[][3] = {
     { 1.00f, 0.15f, 1.0f }, // rain
     { 0.65f, 0.05f, 0.0f }, // cloudy
     { 0.60f, 0.60f, 0.0f }, // foggy
+    { 0.45f, 0.10f, 0.0f }, // hazy
+    // a second round without rain: it falls in one state of twelve
+    { 0.40f, 0.00f, 0.0f }, // fair
+    { 0.65f, 0.00f, 0.0f }, // cloudy
+    { 0.20f, 0.00f, 0.0f }, // clear
     { 0.45f, 0.10f, 0.0f }  // hazy
 };
 static f32 gWeatherClock; // in states

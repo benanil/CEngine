@@ -30,8 +30,9 @@ Texture2D<float> GodRayTexture : register(t3, space0);
 Texture2D<float4> DofFarTexture  : register(t4, space0);
 Texture2D<float4> DofNearTexture : register(t5, space0);
 Texture3D<float4> FroxelTexture  : register(t6, space0); // FroxelIntegrateCompute: rgb in-scatter, a transmittance
-StructuredBuffer<uint2> sLightGrid : register(t7, space0);
-StructuredBuffer<float> sAutoExposure : register(t8, space0); // [0] exposure, [2..3] dof coc scale/bias, see DOFCommon.hlsl
+Texture2D<float> ParticleCover    : register(t7, space0); // Particles_RenderCover: flames, they have no depth of their own
+StructuredBuffer<uint2> sLightGrid : register(t8, space0);
+StructuredBuffer<float> sAutoExposure : register(t9, space0); // [0] exposure, [2..3] dof coc scale/bias, see DOFCommon.hlsl
 SamplerState SourceSampler      : register(s0, space0);
 SamplerState DepthSampler       : register(s1, space0);
 SamplerState BloomSampler       : register(s2, space0);
@@ -39,6 +40,7 @@ SamplerState GodRaySampler      : register(s3, space0);
 SamplerState DofFarSampler      : register(s4, space0);
 SamplerState DofNearSampler     : register(s5, space0);
 SamplerState FroxelSampler      : register(s6, space0);
+SamplerState CoverSampler       : register(s7, space0);
 [[vk::image_format("rgba8")]] RWTexture2D<float4> OutputTexture : register(u0, space1);
 
 #include "FogCommon.hlsl" // FogSunTint
@@ -249,6 +251,8 @@ void main(uint3 tid : SV_DispatchThreadID)
     else
         color = SourceTexture.SampleLevel(SourceSampler, uv, 0.0f).rgb;
     float depth = DepthTexture.SampleLevel(DepthSampler, uv, 0.0f);
+    float cover = ParticleCover.SampleLevel(CoverSampler, uv, 0.0f);
+    float3 sharp = color;
     if ((enableFlags & TONEMAP_FLAG_DOF) != 0u)
     {
         // half res far/near layers from DOFGatherCompute, blended by this pixel's own full res CoC
@@ -257,6 +261,7 @@ void main(uint3 tid : SV_DispatchThreadID)
         color = lerp(color, farColor, smoothstep(0.5f, 1.5f, -coc));
         float4 nearLayer = DofNearTexture.SampleLevel(DofNearSampler, uv, 0.0f);
         color = lerp(color, nearLayer.rgb, max(nearLayer.a, smoothstep(0.5f, 1.5f, coc)));
+        color = lerp(color, sharp, cover); // the blur belongs to what is behind the flame
     }
     if ((enableFlags & TONEMAP_FLAG_BLOOM) != 0u)
     {
@@ -269,6 +274,7 @@ void main(uint3 tid : SV_DispatchThreadID)
     }
 
     // the sky (and its horizon fog) is already part of SourceTexture, see SkyCompositeCompute.hlsl
+    float3 unfogged = color;
     if ((enableFlags & TONEMAP_FLAG_VOLUMETRIC) != 0u)
     {
         color = ApplyVolumetricFog(color, uv, depth);
@@ -281,6 +287,7 @@ void main(uint3 tid : SV_DispatchThreadID)
         rayDir /= max(rayLen, 1e-5f);
         color = ApplyHeightFog(color, cameraPosition.y, rayDir, rayLen);
     }
+    color = lerp(color, unfogged, cover); // as does the fog
     if ((enableFlags & TONEMAP_FLAG_GOD_RAYS) != 0u)
     {
         // the shafts come from the moon while the sun is below the horizon

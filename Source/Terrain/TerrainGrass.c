@@ -21,9 +21,9 @@
 #define GRASS_RARITY          0.38f  // higher leaves more bare ground
 #define GRASS_PATCH_SOFTNESS  0.1f   // half width of the thinning band at patch edges
 #define GRASS_NOISE_SEED      0x6A55u
-#define GRASS_BLADE_EXTENT    1.2f   // root spread, lean, wind and push around a tuft
+#define GRASS_BLADE_EXTENT    2.4f   // root spread, lean, wind and push around a tuft
 #define GRASS_BLADE_DROP      (GRASS_TUFT_RADIUS * GRASS_SLOPE_MAX) // roots on the downhill side
-#define GRASS_BLADE_HEIGHT    2.0f
+#define GRASS_BLADE_HEIGHT    3.4f   // the long patches of Grass.hlsl
 #define GRASS_SCALE_MIN       0.4f
 #define GRASS_SCALE_MAX       1.0f
 #define GRASS_MIN_PIXELS      1.5f   // least blade width on screen, the tip still tapers to nothing

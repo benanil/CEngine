@@ -708,6 +708,12 @@ static void InitDepthOnlyPipelines(void)
     leaf_desc.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
     leaf_desc.target_info.depth_stencil_format = g_ShadowDepthFormat;
     g_RenderState.leafShadowPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &leaf_desc);
+    SDL_GPUShader* clip_ver  = ShaderPackCreateVertex("Shadow/FoliageClipShadowDepthOnlyVert");
+    SDL_GPUShader* clip_frag = ShaderPackCreateFragment("Shadow/FoliageClipShadowDepthOnlyFrag");
+    leaf_desc.vertex_shader   = clip_ver;
+    leaf_desc.fragment_shader = clip_frag;
+    g_RenderState.leafClipShadowPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &leaf_desc);
+    SDL_ReleaseGPUShader(g_GPUDevice, clip_ver); SDL_ReleaseGPUShader(g_GPUDevice, clip_frag);
     SDL_ReleaseGPUShader(g_GPUDevice, leaf_ver); SDL_ReleaseGPUShader(g_GPUDevice, leaf_shadow_ver);
 
     CreatePipelineWithDesc(&g_RenderState.surface, &sur_desc, sur_ver, sur_frag, sur_shadow_ver, sur_shadow_frag, sur_point_shadow_ver, sur_point_shadow_frag, sur_spot_shadow_ver, sur_spot_shadow_frag);
@@ -760,6 +766,7 @@ void DestroyRenderPipelines(void)
     if (g_RenderState.leafForwardPipeline)        SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.leafForwardPipeline);
     if (g_RenderState.leafDepthPipeline)          SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.leafDepthPipeline);
     if (g_RenderState.leafShadowPipeline)         SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.leafShadowPipeline);
+    if (g_RenderState.leafClipShadowPipeline)     SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.leafClipShadowPipeline);
     if (g_RenderState.foliageDepthPipeline)       SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.foliageDepthPipeline);
     if (g_RenderState.foliageForwardPipeline)     SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, g_RenderState.foliageForwardPipeline);
     g_RenderState.foliageDepthPipeline = g_RenderState.foliageForwardPipeline = NULL; // only recreated with msaa

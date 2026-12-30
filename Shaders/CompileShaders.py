@@ -66,6 +66,7 @@ EXTRA_GRAPHICS_SHADERS = [
     ("TerrainDepthOnly", "TerrainWireFrag", "wireFrag", "ps_6_6"),
     ("TerrainDepthOnly", "TerrainShadowFrag", "shadowFrag", "ps_6_6"),
     ("Grass", "GrassDepthFrag", "depthFrag", "ps_6_6"),
+    ("ParticleDraw", "ParticleCoverFrag", "coverFrag", "ps_6_6"),
     ("Shadow/SurfaceSpotShadowDepthOnly", "Shadow/SurfaceSpotShadowDepthOnlyVert", "vert", "vs_6_6"),
     ("Shadow/SkinnedSpotShadowDepthOnly", "Shadow/SkinnedSpotShadowDepthOnlyVert", "vert", "vs_6_6"),
 ]
@@ -77,6 +78,8 @@ VARIANT_SHADERS = [
     ("SurfaceForward", "TransparentForwardFrag", "frag", "ps_6_6", "TRANSPARENT_SHADING"), # no SSR: tex_ssr belongs to the opaque surface behind
     ("SurfaceDepthOnly", "FoliageDepthOnlyVert", "vert", "vs_6_6", "FOLIAGE_SHADING"),
     ("Shadow/SurfaceShadowDepthOnly", "Shadow/FoliageShadowDepthOnlyVert", "vert", "vs_6_6", "FOLIAGE_SHADING"),
+    ("Shadow/SurfaceShadowDepthOnly", "Shadow/FoliageClipShadowDepthOnlyVert", "vert", "vs_6_6", "ALPHA_CLIP_SHADOW"),
+    ("Shadow/SurfaceShadowDepthOnly", "Shadow/FoliageClipShadowDepthOnlyFrag", "frag", "ps_6_6", "ALPHA_CLIP_SHADOW"),
     ("Grass", "GrassDepthVert", "vert", "vs_6_6", "GRASS_DEPTH_ONLY"), # blade positions without the lighting
 ]
 

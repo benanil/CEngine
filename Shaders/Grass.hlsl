@@ -178,7 +178,9 @@ GrassVertex PlaceBlade(VSInput input)
     o.root = o.tuftPos + float3(rootOffset.x, dot(rootOffset, slope), rootOffset.y);
 
     float scale  = lerp(uGrassParams.y, uGrassParams.z, EaseOutCubic(o.tuftRnd)) * size;
-    float len    = scale * lerp(0.6, 1.05, rnd.z) * lerp(1.0, 0.8, variant);
+    // meadows of long grass here and there, up to three times the usual length, shorter toward their edges
+    float tall   = 1.0 + 2.0 * smoothstep(0.66, 0.86, Noise(o.tuftPos.xz * 0.045 + 37.0));
+    float len    = scale * tall * lerp(0.6, 1.05, rnd.z) * lerp(1.0, 0.8, variant);
     float lean   = lerp(0.15, 0.6, rnd.w) * lerp(1.0, 1.35, variant);
     float height = len * (1.0 - 0.45 * lean * lean);
     float3 tip   = float3(dir.x * lean * len, height, dir.y * lean * len);
@@ -186,7 +188,7 @@ GrassVertex PlaceBlade(VSInput input)
     // wind and pushers move the tip, the curve carries it down to the root
     float sway = sin(uCameraTime.w + o.tuftPos.x + o.tuftPos.z * 0.6) * WIND_STRENGTH;
     float flutter = sin(uCameraTime.w * 3.0 + rnd2.y * 6.2831853) * FLUTTER_STRENGTH;
-    tip.xz += (uWindDir.xy * (sway + flutter) + float2(-uWindDir.y, uWindDir.x) * flutter) * scale;
+    tip.xz += (uWindDir.xy * (sway + flutter) + float2(-uWindDir.y, uWindDir.x) * flutter) * scale * (0.5 + 0.5 * tall); // long ones wave further
     float3 push = GrassPush(o.root) * size;
     push.y = max(push.y, -GRASS_FLATTEN_MAX * height);
     tip += push;

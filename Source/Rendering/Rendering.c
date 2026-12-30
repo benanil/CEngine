@@ -191,6 +191,8 @@ RenderSettings RenderSettingsDefaults()
         .maxVisibleSpotShadows       = 8.0f,
         .grassDensity                = 1.0f,
         .grassDistance               = TERRAIN_GRASS_MAX_DISTANCE,
+        .particleDistance            = 1.0f,
+        .enableFoliageShadowClip     = !IsMobilePlatform(), // the defaults are High
         .terrainDrawDistance         = TERRAIN_DRAW_DISTANCE_DEFAULT
     };
 }
@@ -208,6 +210,8 @@ void ApplyQualityPreset(u32 quality)
     settings->enableVolumetricFog = quality != 0 && !IsMobilePlatform();
     static const u32 shadowMapSizes[] = { SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE_ULTRA };
     settings->shadowMapSize = shadowMapSizes[Minu32(quality, 3u)];
+    settings->enableFoliageShadowClip = quality >= 2u && !IsMobilePlatform();
+    settings->particleDistance = quality >= 3u ? 2.5f : 1.0f;
 #if defined(IS_MOBILE)
     static const f32 drawDistances[] = { TERRAIN_DRAW_DISTANCE_DEFAULT, 170.0f, 200.0f, TERRAIN_DRAW_DISTANCE_MAX };
 #elif defined(IS_WEB)
@@ -1334,6 +1338,7 @@ void Render(void)
     if (!scene) g_WindowState.froxel_history_valid = false;
     ProfilerGpuSplit(&passCmd, GpuZone_Fog);
     DispatchSkyCompositeCompute(passCmd, renderW, renderH); // before bloom and auto exposure so both see the sky
+    Particles_RenderCover(passCmd, renderW, renderH); // for the tonemap
     // tex_scene now holds this frame, next frame's reflections reproject into it
     winstate->ssr_prev_view_proj = viewProj;
     winstate->ssr_history_valid  = true;

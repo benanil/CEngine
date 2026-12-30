@@ -128,6 +128,8 @@ typedef struct RenderSettings_
     bool terrainWireframe;  // terrain color pass draws triangle edges, debug view of the chunk lods
     f32 terrainParallaxDepth; // meters the height maps sink the terrain surface, 0 turns parallax off. needs TERRAIN_PARALLAX
     f32 terrainDrawDistance; // meters, TERRAIN_DRAW_DISTANCE_MIN..MAX
+    f32  particleDistance;        // times the distance the game emits fires and smoke from
+    bool enableFoliageShadowClip; // leaves cut their textures out of the sun shadow
 } RenderSettings;
 
 // one outlined render set entity of the active scene

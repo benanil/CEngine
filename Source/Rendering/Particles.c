@@ -51,6 +51,9 @@ static u32         gAtlasVersion = 1u; // bumped on every pack, the editor previ
 static SDL_GPUTexture* gAtlasTexture;
 static SDL_GPUBuffer*  gRectBuffer;
 static SDL_GPUSampler* gAtlasSampler;
+static SDL_GPUGraphicsPipeline* gCoverPipeline; // Particles_RenderCover
+static SDL_GPUTexture* gCoverTexture;
+static u32             gCoverWidth, gCoverHeight;
 
 typedef f32 (*MaskFn)(f32 x, f32 y); // x, y in -1..1, y down. out: 0..1
 
@@ -579,6 +582,21 @@ void Particles_CreatePipelines(void)
         .multisample_state = (SDL_GPUMultisampleState){ .sample_count = g_RenderState.sceneSampleCount }
     });
     CHECK_CREATE(gDrawPipeline, "Particle Pipeline");
+
+    // coverage adds up like alpha, one channel, no depth: the shader tests against the resolved one
+    SDL_GPUShader* coverFrag = ShaderPackCreateShader("ParticleCoverFrag", SDL_GPU_SHADERSTAGE_FRAGMENT, "coverFrag");
+    CHECK_CREATE(coverFrag, "Particle Cover Shader");
+    colorTarget.format = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+    colorTarget.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_COLOR;
+    gCoverPipeline = SDL_CreateGPUGraphicsPipeline(g_GPUDevice, &(SDL_GPUGraphicsPipelineCreateInfo){
+        .vertex_shader = vert,
+        .fragment_shader = coverFrag,
+        .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        .target_info = (SDL_GPUGraphicsPipelineTargetInfo){ .num_color_targets = 1, .color_target_descriptions = &colorTarget },
+        .rasterizer_state = (SDL_GPURasterizerState){ .cull_mode = SDL_GPU_CULLMODE_NONE }
+    });
+    CHECK_CREATE(gCoverPipeline, "Particle Cover Pipeline");
+    SDL_ReleaseGPUShader(g_GPUDevice, coverFrag);
     SDL_ReleaseGPUShader(g_GPUDevice, vert);
     SDL_ReleaseGPUShader(g_GPUDevice, frag);
 }
@@ -589,6 +607,10 @@ void Particles_DestroyPipelines(void)
     if (gEmitPipeline)     SDL_ReleaseGPUComputePipeline(g_GPUDevice, gEmitPipeline);
     if (gSimPipeline)      SDL_ReleaseGPUComputePipeline(g_GPUDevice, gSimPipeline);
     if (gFinalizePipeline) SDL_ReleaseGPUComputePipeline(g_GPUDevice, gFinalizePipeline);
+    if (gCoverPipeline)    SDL_ReleaseGPUGraphicsPipeline(g_GPUDevice, gCoverPipeline);
+    if (gCoverTexture)     SDL_ReleaseGPUTexture(g_GPUDevice, gCoverTexture);
+    gCoverPipeline = NULL;
+    gCoverTexture = NULL;
     gDrawPipeline = NULL;
     gEmitPipeline = gSimPipeline = gFinalizePipeline = NULL;
 }
@@ -674,9 +696,9 @@ void Particles_Update(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj, bool useDepth)
 void Particles_SetSoftness(f32 scale) { gSoftness = Maxf32(scale, 0.0f); }
 f32  Particles_GetSoftness(void)      { return gSoftness; }
 
-void Particles_Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
+static void DrawParticles(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipeline, f32 pixelScale)
 {
-    if (!gDrawPipeline || !gPoolBuffer || !gAtlasTexture || !g_WindowState.tex_hiz_depth) return;
+    if (!pipeline || !gPoolBuffer || !gAtlasTexture || !g_WindowState.tex_hiz_depth) return;
 
     ParticleViewParams params = { .view = g_Camera.view, .proj = g_Camera.projection };
     mat4x4 invProj = M44Inverse(g_Camera.projection);
@@ -689,7 +711,7 @@ void Particles_Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
         { .texture = gAtlasTexture,                .sampler = gAtlasSampler },
         { .texture = g_WindowState.tex_hiz_depth,  .sampler = g_RenderState.hiZSampler }
     };
-    SDL_BindGPUGraphicsPipeline(pass, gDrawPipeline);
+    SDL_BindGPUGraphicsPipeline(pass, pipeline);
     SDL_BindGPUVertexSamplers(pass, 0, vertexTextures, 2);
     SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 5);
     SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
@@ -697,9 +719,34 @@ void Particles_Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
     VertexLighting lighting;
     GetVertexLighting(&lighting);
     SDL_PushGPUVertexUniformData(cmd, 1, &lighting, sizeof(lighting));
-    struct { mat4x4 invProj; f32 soft[4]; } fragParams = { invProj, { g_RenderSettings.enableSoftParticles ? gSoftness : 0.0f, 0.0f, 0.0f, 0.0f } };
+    struct { mat4x4 invProj; f32 soft[4]; } fragParams = { invProj, { g_RenderSettings.enableSoftParticles ? gSoftness : 0.0f, pixelScale, 0.0f, 0.0f } };
     SDL_PushGPUFragmentUniformData(cmd, 0, &fragParams, sizeof(fragParams));
     SDL_DrawGPUPrimitivesIndirect(pass, gArgsBuffer, 0, 1);
+}
+
+void Particles_Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) { DrawParticles(cmd, pass, gDrawPipeline, 1.0f); }
+
+SDL_GPUTexture* Particles_CoverTexture(void) { return gCoverTexture; }
+
+void Particles_RenderCover(SDL_GPUCommandBuffer* cmd, u32 width, u32 height)
+{
+    u32 halfWidth = Maxu32(width / 2u, 1u), halfHeight = Maxu32(height / 2u, 1u);
+    if (!gCoverTexture || halfWidth != gCoverWidth || halfHeight != gCoverHeight)
+    {
+        if (gCoverTexture) SDL_ReleaseGPUTexture(g_GPUDevice, gCoverTexture);
+        gCoverTexture = SDL_CreateGPUTexture(g_GPUDevice, &(SDL_GPUTextureCreateInfo){
+            .type = SDL_GPU_TEXTURETYPE_2D,
+            .format = SDL_GPU_TEXTUREFORMAT_R8_UNORM,
+            .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
+            .width = halfWidth, .height = halfHeight, .layer_count_or_depth = 1, .num_levels = 1
+        });
+        CHECK_CREATE(gCoverTexture, "Particle Cover Texture");
+        gCoverWidth = halfWidth, gCoverHeight = halfHeight;
+    }
+    SDL_GPUColorTargetInfo target = { .texture = gCoverTexture, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE, .cycle = true };
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, NULL);
+    DrawParticles(cmd, pass, gCoverPipeline, (f32)width / (f32)halfWidth);
+    SDL_EndGPURenderPass(pass);
 }
 
 // emits a straight up burst, runs the real emit + sim passes and reads the pool and draw args back

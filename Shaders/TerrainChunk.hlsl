@@ -361,6 +361,11 @@ float4 frag(VSOutput i) : SV_Target0
 
     float3 shadingN = normalize(N + bump * TERRAIN_NORMAL_STRENGTH);
     float3 baseColor = float3(SRGBToLinear(f16_3(albedoSample.rgb))) * max(armSample.r, 0.08);
+    // broad patches of lighter and darker, warmer and cooler ground: a wide field of one layer is not one repeated
+    // picture. flat ground only, from above the noise would streak down the cliffs
+    float patches = Noise(i.worldPos.xz * 0.045) * 0.65 + Noise(i.worldPos.xz * 0.17 + 19.0) * 0.35;
+    float3 cast = lerp(float3(1.09, 1.0, 0.86), float3(0.90, 1.02, 1.08), Noise(i.worldPos.xz * 0.021 + 71.0));
+    baseColor *= lerp(float3(1.0, 1.0, 1.0), cast * lerp(0.76, 1.2, patches), saturate(N.y));
 
     if (uBrushPosRadius.w > 0.0)
     {

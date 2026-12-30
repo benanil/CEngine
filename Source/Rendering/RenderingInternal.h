@@ -264,6 +264,9 @@ void Particles_DestroyBuffers(void);
 void Particles_Update(SDL_GPUCommandBuffer* cmd, mat4x4 viewProj, bool useDepth);
 // draws inside the forward pass, after the opaque and transparent geometry
 void Particles_Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
+// outside a pass, before the tonemap: where glowing particles cover the screen, half size
+void Particles_RenderCover(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
+SDL_GPUTexture* Particles_CoverTexture(void);
 
 void RenderDepth(SDL_GPUCommandBuffer* cmd, const DepthPassContext* ctx);
 

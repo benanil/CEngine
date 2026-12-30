@@ -23,7 +23,7 @@ cbuffer vs_params : register(b0, space1)
 cbuffer ps_params : register(b0, space3)
 {
     float4x4 uInvProj;
-    float4   uSoft; // x: fade distance scale, 0 turns soft particles off
+    float4   uSoft; // x: fade distance scale, 0 turns soft particles off. y: screen pixels per pixel of the cover pass
 };
 
 // vertex stage: sampled textures come first, storage buffers after them
@@ -164,4 +164,17 @@ float4 frag(VSOutput i) : SV_Target0
     f16 a = f16(i.color.a) * mask;
     f16_3 rgb = f16_3(i.color.rgb) * a;
     return float4(float3(rgb), float(a * (f16(1.0) - f16(i.additive))));
+}
+
+// how much of a pixel glowing particles (flames, embers, sparks) cover, into a half size target: they write no depth,
+// so the tonemap keeps the blur and the fog of what is behind off them with this
+float4 coverFrag(VSOutput i) : SV_Target0
+{
+    if (i.additive < f16(0.5)) discard;
+    float2 dims;
+    DepthTexture.GetDimensions(dims.x, dims.y);
+    float2 screenUv = i.position.xy * uSoft.y / dims;
+    if (DepthTexture.SampleLevel(DepthSampler, screenUv, 0.0) > i.position.z) discard; // reversed-Z: behind the scene
+    float mask = AtlasTexture.Sample(AtlasSampler, i.uv);
+    return saturate(mask * float(i.color.a) * 2.0).xxxx;
 }

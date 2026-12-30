@@ -1493,14 +1493,16 @@ void DispatchTonemapCompute(SDL_GPUCommandBuffer* cmd, u32 width, u32 height, ma
     SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rwTexture, 1, NULL, 0);
     SDL_BindGPUComputePipeline(pass, g_Compute[Compute_Tonemap]);
     bool dofReady = g_RenderSettings.enableDOF && DOFFarTexture(winstate) && winstate->tex_dof_near && g_RenderState.exposureBuffer;
-    SDL_GPUTextureSamplerBinding inputs[7] = {
+    SDL_GPUTexture* cover = Particles_CoverTexture();
+    SDL_GPUTextureSamplerBinding inputs[8] = {
         { .texture = source, .sampler = g_RenderState.sampler },
         { .texture = depth, .sampler = g_RenderState.hiZSampler },
         { .texture = bloom, .sampler = g_RenderState.sampler },
         { .texture = winstate->tex_hbao ? winstate->tex_hbao : source, .sampler = g_RenderState.sampler },
         { .texture = dofReady ? DOFFarTexture(winstate) : source, .sampler = g_RenderState.linearClampSampler },
         { .texture = dofReady ? winstate->tex_dof_near : source, .sampler = g_RenderState.linearClampSampler },
-        { .texture = winstate->tex_froxel_integrated, .sampler = g_RenderState.linearClampSampler } // 3D slot, always the froxel volume
+        { .texture = winstate->tex_froxel_integrated, .sampler = g_RenderState.linearClampSampler }, // 3D slot, always the froxel volume
+        { .texture = cover ? cover : source, .sampler = g_RenderState.linearClampSampler }
     };
     SDL_BindGPUComputeSamplers(pass, 0, inputs, SDL_arraysize(inputs));
     SDL_GPUBuffer* storageBuffers[2] = { g_RenderState.lightGridBuffer, g_RenderState.exposureBuffer };

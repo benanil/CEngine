@@ -339,6 +339,7 @@ typedef struct RenderState
     SDL_GPUGraphicsPipeline* leafForwardPipeline;
     SDL_GPUGraphicsPipeline* leafDepthPipeline;
     SDL_GPUGraphicsPipeline* leafShadowPipeline;
+    SDL_GPUGraphicsPipeline* leafClipShadowPipeline; // the leaf textures cut out, enableFoliageShadowClip
     SDL_GPUGraphicsPipeline* foliageDepthPipeline;    // msaa only: foliage depth inside the forward pass
     SDL_GPUGraphicsPipeline* foliageForwardPipeline;  // msaa only: shades where the depth is equal
     SDL_GPUSampler*          sampler;
