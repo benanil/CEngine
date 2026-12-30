@@ -848,10 +848,10 @@ clip Source/Game/Assets/Audio/creatures/creature_hit_1.ogg
 clip Source/Game/Assets/Audio/creatures/creature_hit_2.ogg
 clip Source/Game/Assets/Audio/creatures/creature_hit_3.ogg
 clip Source/Game/Assets/Audio/creatures/creature_hit_4.ogg
-volume 0.8
+volume 1.6
 pitch 0.85 1.1
-distance 2 45
-priority 180
+distance 6 50
+priority 215
 maxInstances 4
 cooldown 0.05
 
@@ -1857,9 +1857,9 @@ clip Source/Game/Assets/Audio/creatures/wolf_growl_3.ogg
 
 event wolf_bite
 bus sfx
-volume 0.9
+volume 1.5
 pitch 0.9 1.1
-distance 2 60
+distance 5 60
 priority 150
 maxInstances 6
 clip Source/Game/Assets/Audio/creatures/wolf_bite_1.ogg
