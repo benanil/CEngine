@@ -325,7 +325,7 @@ static void SpatializeSteam(MixVoice* v, f32* RESTRICT mono)
         IPLBinauralEffectParams binaural;
         MemsetZero(&binaural, sizeof(binaural));
         binaural.direction     = dir;
-        binaural.interpolation = IPL_HRTFINTERPOLATION_BILINEAR; // nearest crackles as a source or the head turns
+        binaural.interpolation = IPL_HRTFINTERPOLATION_NEAREST; // nearest crackles as a source or the head turns
         binaural.spatialBlend  = sp->spatialBlend;
         binaural.hrtf          = gMix.hrtf;
         iplBinauralEffectApply(v->binaural, &binaural, &monoBuffer, &stereoBuffer);
@@ -684,16 +684,10 @@ static void MixBlock(void)
     f32 limitEnd = Minf32(1.0f, limitStart / MIX_LIMITER_RELEASE);
     if (peak * limitEnd > 1.0f) limitEnd = 1.0f / peak;
     gMix.limiterGain = limitEnd;
-    // down fast, up over the block. what still passes 1 during the attack is clamped below
-    u32 ramp = limitEnd < limitStart ? MIX_LIMITER_ATTACK : AUDIO_FRAME_SIZE;
-    f32 gain = master->volume * limitStart, target = master->volume * limitEnd;
-    f32 gainStep = (target - gain) / (f32)ramp;
-    for (u32 i = 0; i < AUDIO_FRAME_SIZE; i++)
-    {
-        masterL[i] *= gain;
-        masterR[i] *= gain;
-        gain = i < ramp ? gain + gainStep : target;
-    }
+    f32 g0 = master->volume * Minf32(limitStart, limitEnd); // attack applies to the whole block
+    f32 g1 = master->volume * limitEnd;
+    MixScaleRamp(masterL, masterL, g0, g1);
+    MixScaleRamp(masterR, masterR, g0, g1);
 
     for (u32 i = 0; i < AUDIO_FRAME_SIZE; i++)
     {

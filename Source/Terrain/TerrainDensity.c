@@ -314,6 +314,11 @@ static v128f ElevationV(v128f x, v128f z, TDBiome* biome)
     return VecAddf(elev, td_Params.baseHeight);
 }
 
+v128f TD_GroundV(v128f x, v128f z, TDBiome* biome)
+{
+    return ElevationV(x, z, biome);
+}
+
 v128f TD_HeightV(v128f x, v128f z)
 {
     TDBiome biome;
@@ -421,28 +426,40 @@ static v128f CarveV(v128f x, v128f y, v128f z)
 #define TD_CAVE_COVER      12.0f  // meters of ground from which on a tunnel has its full width, it closes above that
 #define TD_CAVE_START_NEAR 60.0f  // none around the origin, where a new game starts
 #define TD_CAVE_START_FAR  110.0f
+#define TD_CAVE_CHAMBER    5.0f   // meters a tunnel widens by into a chamber
+#define TD_CAVE_PILLAR     9.0f   // meters the middle of a pillar takes from the radius
+#define TD_CAVE_LEDGE      1.2f   // depth of the rock beds on the walls
 
 // what the caves of a column are made of, everything that does not change with y
 typedef struct TDCave_
 {
     v128f radius; // meters, -TERRAIN_SDF_CLAMP where the region has no caves
     v128f cover;  // TD_CAVE_COVER, 0 where tunnels may open to the surface
+    v128f room;   // meters added where the tunnel widens into a chamber
+    v128f pillar; // meters taken from the radius where a pillar stands
 } TDCave;
 
 static TDCave CaveColumnV(v128f x, v128f z)
 {
-    TDCave cave = { VecSet1(-TERRAIN_SDF_CLAMP), VecZero() };
+    TDCave cave = { VecSet1(-TERRAIN_SDF_CLAMP), VecZero(), VecZero(), VecZero() };
     if (td_Params.caveRadius <= 0.0f) return cave;
 
     const u32 seed = td_Params.seed ^ 0xCA7Eu;
     v128f region = Perlin2((Vec2W){ VecMulf(x, 1.0f / 210.0f), VecMulf(z, 1.0f / 210.0f) }, VeciSet1(seed));
-    v128f amount = SmoothstepV(region, 0.0f, 0.2f);
+    v128f amount = SmoothstepV(region, 0.3f, 0.45f);
     amount = VecMul(amount, SmoothstepV(VecSqrt(VecFmadd(x, x, VecMul(z, z))), TD_CAVE_START_NEAR, TD_CAVE_START_FAR));
     amount = VecMul(amount, Vec1Minus(TD_IslandFadeV(x, z)));
+    if (!VecMovemask(VecCmpGt(amount, VecZero()))) return cave; // no caves here, skip the rest of the noise
     cave.radius = VecFmadd(amount, VecSet1(td_Params.caveRadius + TERRAIN_SDF_CLAMP), cave.radius);
 
     v128f mouth = Perlin2((Vec2W){ VecMulf(x, 1.0f / 47.0f), VecMulf(z, 1.0f / 47.0f) }, VeciSet1(seed + 1u));
     cave.cover = VecMulf(Vec1Minus(SmoothstepV(mouth, -0.2f, 0.0f)), TD_CAVE_COVER);
+
+    // both are per column, so the samples under it pay nothing for them
+    v128f wide = Value2((Vec2W){ VecMulf(x, 1.0f / 38.0f), VecMulf(z, 1.0f / 38.0f) }, VeciSet1(seed + 2u));
+    cave.room = VecMulf(SmoothstepV(wide, 0.55f, 0.85f), TD_CAVE_CHAMBER);
+    v128f stone = Value2((Vec2W){ VecMulf(x, 1.0f / 5.0f), VecMulf(z, 1.0f / 5.0f) }, VeciSet1(seed + 3u));
+    cave.pillar = VecMulf(SmoothstepV(stone, 0.72f, 0.92f), TD_CAVE_PILLAR);
     return cave;
 }
 
@@ -455,6 +472,9 @@ static v128f CaveV(v128f x, v128f y, v128f z, v128f height, const TDCave* cave)
     v128f thin = VecMax(VecSub(cave->cover, VecSub(height, y)), VecZero());
     v128f low  = VecMax(VecSub(VecSet1(TERRAIN_BEDROCK_SURFACE_Y + 6.0f), y), VecZero());
     v128f radius = VecSub(VecSub(cave->radius, VecMulf(thin, 0.6f)), low);
+    // chambers only deep enough, they would break the surface open
+    v128f room = VecMul(cave->room, VecClamp01(Vec1Minus(VecMulf(thin, 1.0f / TD_CAVE_COVER))));
+    radius = VecSub(VecAdd(radius, VecAnd(VecCmpGt(cave->radius, VecZero()), room)), cave->pillar);
     if (!VecMovemask(VecCmpGt(radius, none))) return none;
 
     const u32 seed = td_Params.seed ^ 0x7C4Eu;
@@ -462,7 +482,11 @@ static v128f CaveV(v128f x, v128f y, v128f z, v128f height, const TDCave* cave)
     v128f a = VecMulf(Perlin3FBM(p, 2, 0.35f, 2.0f, seed), TD_CAVE_METERS);
     if (!VecMovemask(VecCmpGt(VecSub(radius, VecFabs(a)), none))) return none; // the second noise only takes away
     v128f b = VecMulf(Perlin3FBM(p, 2, 0.35f, 2.0f, seed + 1u), TD_CAVE_METERS);
-    return VecMax(VecSub(radius, VecSqrt(VecFmadd(a, a, VecMul(b, b)))), none);
+    v128f wall = VecSub(radius, VecSqrt(VecFmadd(a, a, VecMul(b, b))));
+    // the beds of the bare rock show on the walls and make ledges of them
+    // only where the wall counts, so a lane gives the same alone as next to others
+    v128f ledged = VecFmadd(BedV(VecFmadd(a, VecSet1(0.3f), y), TD_ROCK_BED * 0.5f), VecSet1(TD_CAVE_LEDGE), wall);
+    return VecMax(VecSelect(wall, ledged, VecCmpGt(wall, none)), none);
 }
 
 f32 TD_Underground(f32 x, f32 y, f32 z)
@@ -523,8 +547,13 @@ static v128f RawAtV(v128f x, v128f y, v128f z)
 //------------------------------------------------------------------------
 // ore deposits
 
-#define TD_MINE_DEPTH      0.35f // meters of plain ground over the ore
-#define TD_MINE_DEPTH_FADE 0.45f
+// ore is in veins all through the ground under the ground line, found by one 3D noise. a deposit (Terrain_MineOfCell)
+// is a column where the veins are of its ore and thicker, the rocks standing over it show where
+#define TD_ORE_DEPTH      1.5f   // meters under the ground line before any ore
+#define TD_ORE_DEPTH_FADE 1.0f
+#define TD_ORE_FREQ       (1.0f / 9.0f) // of the noise, one over the size of a vein in meters
+#define TD_ORE_LEVEL      0.42f  // noise above this is ore, less gives more
+#define TD_ORE_LEVEL_MINE 0.22f  // the same in a deposit
 
 bool Terrain_MineOfCell(s32 cellX, s32 cellZ, TerrainMine* out)
 {
@@ -555,15 +584,23 @@ bool Terrain_MineOfCell(s32 cellX, s32 cellZ, TerrainMine* out)
     return true;
 }
 
-v128f VCALL Terrain_OreAt(v128f x, v128f y, v128f z, v128u* ores)
+v128f VCALL TD_OreV(v128f x, v128f y, v128f z, v128f depth, v128u* ores)
 {
+    *ores = VeciZero();
+    v128f deep = VecClamp01(VecMulf(VecSubf(depth, TD_ORE_DEPTH), 1.0f / TD_ORE_DEPTH_FADE));
+    if (!VecMovemask(VecCmpGt(deep, VecZero()))) return VecZero();
+
+    Vec3W p = Vec3WFromV(VecMulf(x, TD_ORE_FREQ), VecMulf(y, TD_ORE_FREQ), VecMulf(z, TD_ORE_FREQ));
+    v128f noise = Perlin3(p, VeciSet1(td_Params.seed ^ 0x0E5u));
+    if (!VecMovemask(VecCmpGt(noise, VecSet1(TD_ORE_LEVEL_MINE)))) return VecZero();
+
     ALIGNSIMD f32 px[4], pz[4];
     VecStore(px, x);
     VecStore(pz, z);
 
     // the deposit of each point's square, points that share one look it up once
     ALIGNSIMD f32 mineX[4] = { 0 }, mineZ[4] = { 0 }, radius[4] = { 0 };
-    ALIGNSIMD u32 kind[4] = { 0 };
+    ALIGNSIMD u32 mineOre[4] = { 0 };
     TerrainMine mine = { 0 };
     s32 lastX = INT32_MIN, lastZ = INT32_MIN;
     bool has = false;
@@ -573,31 +610,39 @@ v128f VCALL Terrain_OreAt(v128f x, v128f y, v128f z, v128u* ores)
         if (cellX != lastX || cellZ != lastZ) has = Terrain_MineOfCell(cellX, cellZ, &mine);
         lastX = cellX; lastZ = cellZ;
         if (!has) continue;
-        mineX[i] = mine.x; mineZ[i] = mine.z; radius[i] = mine.radius; kind[i] = mine.ore;
+        mineX[i] = mine.x; mineZ[i] = mine.z; radius[i] = mine.radius; mineOre[i] = mine.ore;
     }
-
-    *ores = VeciZero();
     v128f dx = VecSub(x, VecLoad(mineX));
     v128f dz = VecSub(z, VecLoad(mineZ));
-    v128f distance = VecSqrt(VecFmadd(dx, dx, VecMul(dz, dz)));
-    v128f largest = VecLoad(radius); // 0 where there is no deposit
-    if (!VecMovemask(VecCmpLt(distance, largest))) return VecZero();
+    v128f inMine = VecCmpLt(VecFmadd(dx, dx, VecMul(dz, dz)), VecMul(VecLoad(radius), VecLoad(radius)));
 
-    // a ragged outline
-    v128f ragged = Value2((Vec2W){ VecMulf(x, 0.22f), VecMulf(z, 0.22f) }, VeciSet1(td_Params.seed ^ 0x0E5u));
-    v128f reach = VecMul(largest, VecFmadd(ragged, VecSet1(0.3f), VecSet1(0.7f)));
-    v128f inside = VecCmpLt(distance, reach);
-    u32 mask = (u32)VecMovemask(inside);
+    v128f level = VecSelect(VecSet1(TD_ORE_LEVEL), VecSet1(TD_ORE_LEVEL_MINE), inMine);
+    v128f amount = VecMul(VecClamp01(VecMulf(VecSub(noise, level), 1.0f / 0.1f)), deep);
+    u32 mask = (u32)VecMovemask(VecCmpGt(amount, VecZero()));
     if (!mask) return VecZero();
 
-    for (u32 i = 0; i < 4u; i++)
-        if (!(mask & (1u << i))) kind[i] = RockOre_None;
-    *ores = VeciLoad(kind);
+    // elsewhere every ore is found, blocks of the ground have one each
+    iVec2W cell = ToiVec2W(Floor2W((Vec2W){ VecMulf(x, 1.0f / 24.0f), VecMulf(z, 1.0f / 24.0f) }));
+    iVec2W level3 = ToiVec2W(Floor2W((Vec2W){ VecMulf(y, 1.0f / 16.0f), VecZero() }));
+    v128u hash = HashFinish(HashPartial(HashKey(cell.x), VeciSet1(td_Params.seed ^ 0x0E51u)), HashKey(cell.y));
+    ALIGNSIMD f32 roll[4];
+    VecStore(roll, HashToF01(HashKey(VeciAdd(hash, level3.x))));
 
-    v128f depth = VecNeg(RawAtV(x, y, z));
-    v128f deep = VecClamp01(VecMulf(VecSubf(depth, TD_MINE_DEPTH), 1.0f / TD_MINE_DEPTH_FADE));
-    v128f side = VecClamp01(VecDiv(VecSub(reach, distance), VecMulf(reach, 0.35f)));
-    return VecSelect(VecZero(), VecMul(side, deep), inside);
+    ALIGNSIMD u32 kind[4] = { 0 };
+    u32 inside = (u32)VecMovemask(inMine);
+    for (u32 i = 0; i < 4u; i++)
+    {
+        if (!(mask & (1u << i))) continue;
+        u32 any = RockOre_Coal + (roll[i] > 0.34f) + (roll[i] > 0.60f) + (roll[i] > 0.77f);
+        kind[i] = inside & (1u << i) ? mineOre[i] : any;
+    }
+    *ores = VeciLoad(kind);
+    return amount;
+}
+
+v128f VCALL Terrain_OreAt(v128f x, v128f y, v128f z, v128u* ores)
+{
+    return TD_OreV(x, y, z, VecSub(TD_HeightV(x, z), y), ores);
 }
 
 f32 TD_At(f32 x, f32 y, f32 z)
@@ -737,6 +782,29 @@ f32 TD_SampleDensity(const s8* density, float3 localPos)
 // topmost air to solid crossing of a chunk's cached density column at a chunk local point
 // (x,z in 0..T_CHUNK_CELLS). false when the column is buried or the surface is not in this
 // chunk. density is linear in y between two levels, so 1 m steps cannot skip a crossing
+bool TD_ColumnFloor(const s8* density, f32 x, f32 z, f32 fromY, f32* outY)
+{
+    const s32 strideY = T_SAMPLES_AXIS;
+    const s32 strideX = T_SAMPLES_AXIS * T_SAMPLES_AXIS;
+    s32 ix = (s32)x, iz = (s32)z;
+    f32 fx = x - (f32)ix, fz = z - (f32)iz;
+    const s8* level = density + (ix + 1) * strideX + (T_CHUNK_CELLS + 1) * strideY + (iz + 1);
+    f32 above = Lerpf32(Lerpf32(level[0], level[1], fz), Lerpf32(level[strideX], level[strideX + 1], fz), fx);
+    // unlike TD_ColumnSurface a solid top does not end it, there may be a floor under a ceiling
+    for (s32 y = T_CHUNK_CELLS - 1; y >= 0; y--)
+    {
+        level -= strideY;
+        f32 below = Lerpf32(Lerpf32(level[0], level[1], fz), Lerpf32(level[strideX], level[strideX + 1], fz), fx);
+        if (below < 0.0f && above >= 0.0f)
+        {
+            f32 height = (f32)y + below / (below - above);
+            if (height <= fromY) { *outY = height; return true; }
+        }
+        above = below;
+    }
+    return false;
+}
+
 bool TD_ColumnSurface(const s8* density, f32 x, f32 z, f32* outY, float3* outNormal)
 {
     const s32 strideY = T_SAMPLES_AXIS;
@@ -768,6 +836,12 @@ bool TD_ColumnSurface(const s8* density, f32 x, f32 z, f32* outY, float3* outNor
         a00 = b00; a01 = b01; a10 = b10; a11 = b11;
     }
     return false;
+}
+
+bool TD_SurfaceReach(f32* outReach)
+{
+    *outReach = TD_CarveReach(td_Params.carveAmplitude) + TD_ROCK_REACH + 8.0f; // the ground between the sampled corners
+    return !td_Params.island; // the sea is above the ground line
 }
 
 void TD_GetYRange(f32* outMin, f32* outMax)
@@ -840,6 +914,8 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
     f32 gully[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
     f32 caveRadius[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
     f32 caveCover[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
+    f32 caveRoom[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
+    f32 cavePillar[T_SAMPLES_AXIS * T_SAMPLES_AXIS];
     for (s32 z = 0; z < T_SAMPLES_AXIS; z++)
     for (s32 x = 0; x < T_SAMPLES_AXIS; x += 4)
     {
@@ -859,7 +935,9 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
         v128f wz = VecSet1(oz + (f32)(z - 1) * voxel);
         TDRock rock = RockColumnV(wx, wz, VecLoad(h), VecLoad(dx), VecLoad(dz), &biome);
         TDCave cave = CaveColumnV(wx, wz);
-        ALIGNSIMD f32 a[4], l[4], g[4], r[4], c[4];
+        ALIGNSIMD f32 a[4], l[4], g[4], r[4], c[4], o[4], q[4];
+        VecStore(o, cave.room);
+        VecStore(q, cave.pillar);
         VecStore(r, cave.radius);
         VecStore(c, cave.cover);
         VecStore(a, rock.amount);
@@ -874,6 +952,8 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
             gully[column] = g[k];
             caveRadius[column] = r[k];
             caveCover[column] = c[k];
+            caveRoom[column] = o[k];
+            cavePillar[column] = q[k];
         }
     }
 
@@ -885,7 +965,7 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
         v128f wx = VecAdd(VecSet1(ox + (f32)(x - 1) * voxel), VecMulf(Vec0123(), voxel));
         v128f wy = VecSet1(oy + (f32)(y - 1) * voxel);
         v128f wz = VecSet1(oz + (f32)(z - 1) * voxel);
-        ALIGNSIMD f32 h[4] = {0}, a[4] = {0}, l[4] = {0}, g[4] = {0}, c[4] = {0};
+        ALIGNSIMD f32 h[4] = {0}, a[4] = {0}, l[4] = {0}, g[4] = {0}, c[4] = {0}, o[4] = {0}, q[4] = {0};
         ALIGNSIMD f32 r[4] = { -TERRAIN_SDF_CLAMP, -TERRAIN_SDF_CLAMP, -TERRAIN_SDF_CLAMP, -TERRAIN_SDF_CLAMP };
         u32 n = Minu32(4u, (u32)(T_SAMPLES_AXIS - x));
         for (u32 i = 0; i < n; i++)
@@ -896,6 +976,8 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
             g[i] = gully[z * T_SAMPLES_AXIS + x + i];
             r[i] = caveRadius[z * T_SAMPLES_AXIS + x + i];
             c[i] = caveCover[z * T_SAMPLES_AXIS + x + i];
+            o[i] = caveRoom[z * T_SAMPLES_AXIS + x + i];
+            q[i] = cavePillar[z * T_SAMPLES_AXIS + x + i];
         }
         v128f sdf = VecSub(wy, VecLoad(h));
         // the carve term only matters near the surface, skip the 3D noise when the
@@ -910,7 +992,7 @@ void TD_SampleChunk(s32 cx, s32 cy, s32 cz, s8* out)
         }
         if (VecMovemask(VecCmpLt(sdf, VecSet1(TERRAIN_SDF_CLAMP)))) // not only air
         {
-            TDCave cave = { VecLoad(r), VecLoad(c) };
+            TDCave cave = { VecLoad(r), VecLoad(c), VecLoad(o), VecLoad(q) };
             sdf = VecMax(sdf, CaveV(wx, wy, wz, VecLoad(h), &cave));
         }
         f32 s[4];

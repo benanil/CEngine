@@ -193,7 +193,8 @@ RenderSettings RenderSettingsDefaults()
         .grassDistance               = TERRAIN_GRASS_MAX_DISTANCE,
         .particleDistance            = 1.0f,
         .enableFoliageShadowClip     = !IsMobilePlatform(), // the defaults are High
-        .terrainDrawDistance         = TERRAIN_DRAW_DISTANCE_DEFAULT
+        .terrainDrawDistance         = TERRAIN_DRAW_DISTANCE_DEFAULT,
+        .caveDrawDistance            = 192.0f
     };
 }
 
@@ -217,9 +218,10 @@ void ApplyQualityPreset(u32 quality)
 #elif defined(IS_WEB)
     static const f32 drawDistances[] = { 200.0f, TERRAIN_DRAW_DISTANCE_DEFAULT, TERRAIN_DRAW_DISTANCE_MAX, TERRAIN_DRAW_DISTANCE_MAX };
 #else
-    static const f32 drawDistances[] = { 250.0f, 320.0f, TERRAIN_DRAW_DISTANCE_DEFAULT, TERRAIN_DRAW_DISTANCE_MAX };
+    static const f32 drawDistances[] = { 400.0f, 600.0f, TERRAIN_DRAW_DISTANCE_DEFAULT, 1200.0f };
 #endif
     settings->terrainDrawDistance = drawDistances[Minu32(quality, 3u)];
+    settings->caveDrawDistance = 48.0f * (f32)(1u << Minu32(quality, 3u)); // doubles every step from Low
     switch (quality)
     {
         case 0: // Low
@@ -299,7 +301,7 @@ void ApplyQualityPreset(u32 quality)
             settings->enableBloom           = true;
             settings->msaaSamples           = 2u;
             settings->enableLocalLights     = true;
-            settings->lodDistanceModifier   = 0.5f;
+            settings->lodDistanceModifier   = 0.2f;
             settings->terrainLodDistance    = 1.5f;
             settings->godRaySamples         = 64.0f;
             settings->hbaoDirections        = 12.0f;

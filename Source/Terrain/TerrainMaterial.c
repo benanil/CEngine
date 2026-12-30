@@ -14,15 +14,16 @@
 #define T_DESERT_ROCK_SLOPE 0.75f // normal y below this
 #define T_MOUNT_ROCK_SLOPE  0.77f
 
-static void CalculateProceduralMaterial(Vec3W worldPos, Vec3W normal, v128f weights[4], v128f seaLevel)
+// under: how far the ground is under the ground line, 0..1. there it is dirt and underRock of rock, no grass
+static void CalculateProceduralMaterial(Vec3W worldPos, Vec3W normal, v128f weights[4], v128f seaLevel, v128f under, v128f underRock)
 {
     v128f slope = normal.y;
     v128f steepRock = Vec1Minus(VecClamp01(VecMulf(VecSubf(slope, 0.55f), 4.0f)));
     v128f highBlend = VecClamp01(VecMulf(VecSubf(VecSub(worldPos.y, TD_RockLineV(worldPos.x, worldPos.z)), 34.0f), 0.08f));
     v128f rockBlend = VecMax(steepRock, highBlend);
     v128f grassHeight = VecClamp01(VecMulf(VecSubf(VecSub(worldPos.y, seaLevel), T_GRASS_START), 1.0f / T_GRASS_FADE));
-    v128f grassAmount = VecMul(Vec1Minus(rockBlend), grassHeight);
-    grassAmount = VecMul(grassAmount, Vec1Minus(TD_UndergroundV(worldPos.x, worldPos.y, worldPos.z))); // dirt in caves
+    rockBlend = VecLerpV(rockBlend, underRock, under);
+    v128f grassAmount = VecMul(VecMul(Vec1Minus(rockBlend), grassHeight), Vec1Minus(under));
     
     M44TransposeV(
         VecMul(grassAmount, Vec1Minus(rockBlend)),
@@ -62,10 +63,10 @@ static MaterialBlendW SelectDominantLayers(const v128f weights[4])
     return o; 
 }
 
-static v128u ApplyMaterialOverrides(Vec3W worldPosSoa, v128f seaLevel, MaterialBlendW* blend)
+static v128u ApplyMaterialOverrides(Vec3W worldPosSoa, v128f seaLevel, v128f under, MaterialBlendW* blend)
 {
     v128f sandBlend = VecSub(VecAddf(seaLevel, T_SAND_TOP), worldPosSoa.y);
-    sandBlend = VecClamp01(VecMulf(sandBlend, (1.0f / T_SAND_FADE)));
+    sandBlend = VecMul(VecClamp01(VecMulf(sandBlend, (1.0f / T_SAND_FADE))), Vec1Minus(under));
     // mat4x4 worldPos = M44TransposeV(worldPosSoa.x, worldPosSoa.y, worldPosSoa.z, VecZero());
     v128u isSand     = VecBitcastU32(VecCmpGt(sandBlend, VecSet1(0.002f))); // the mask bits, not the number
     blend->primary   = VeciBlend(blend->primary  , VeciSet1(T_SAND_LAYER), isSand); 
@@ -76,52 +77,87 @@ static v128u ApplyMaterialOverrides(Vec3W worldPosSoa, v128f seaLevel, MaterialB
     // TerrainEdit_MaterialWeights(Vec3Get(worldPos.r[i]), matIndex, matWeight);
 }
 
-// the layers stay the temperate ones, the top byte adds the desert and mountain amounts (4 bits each). the
-// shader interpolates them between the vertices and picks the biome textures by slope per pixel
-static v128u ApplyBiomes(Vec3W worldPos, v128u materials)
-{
-    TDBiome biome = TD_BiomeV(worldPos.x, worldPos.z);
-    ALIGNSIMD f32 desert[4];
-    ALIGNSIMD f32 mountain[4];
-    VecStore(desert, biome.desert);
-    VecStore(mountain, biome.mountain);
-    for (s32 i = 0; i < 4; i++)
-    {
-        u32 d = (u32)(Clampf32(desert[i], 0.0f, 1.0f) * 15.0f + 0.5f);
-        u32 m = (u32)(Clampf32(mountain[i], 0.0f, 1.0f) * 15.0f + 0.5f);
-        VeciSetN(&materials, i, VeciGetN(materials, i) | (d << 24) | (m << 28));
-    }
-    return materials;
-}
-
-// ore of the deposits: what it is goes into the high bits of layer a's byte, how much into those of layer b's
-static v128u ApplyOre(Vec3W worldPos, v128u materials)
-{
-    v128u ores;
-    v128f amount = Terrain_OreAt(worldPos.x, worldPos.y, worldPos.z, &ores);
-    v128u level = VecF32ToU32(VecFmadd(amount, VecSet1(15.0f), VecSet1(0.5f)));
-    return VeciOr(materials, VeciOr(VeciSll32(ores, 4), VeciSll32(level, 12)));
-}
-
 v128f VCALL tTerrainSeaLevelNoise(v128f x, v128f z)
 {
     return PerlinDistinct2(Vec2WFromV(x, z), 1.0f / 32.0f, 0.1f, 0x623ECCu);
 }
 
 // material layers without the biome amounts of the top byte
-static v128u ProceduralLayers(Vec3W worldPos, Vec3W normal, v128f seaLevelNoise)
+static v128u ProceduralLayers(Vec3W worldPos, Vec3W normal, v128f seaLevelNoise, v128f under, v128f underRock)
 {
     const TerrainGenParams* params = Terrain_GetGenParams();
     v128f weights[4];
     v128f seaLevel = VecFmadd(seaLevelNoise, VecSet1(15.0f), VecSet1(params->seaLevel)); 
-    CalculateProceduralMaterial(worldPos, normal, weights, seaLevel);
+    CalculateProceduralMaterial(worldPos, normal, weights, seaLevel, under, underRock);
     MaterialBlendW material = SelectDominantLayers(weights);
-    return ApplyMaterialOverrides(worldPos, seaLevel, &material);
+    return ApplyMaterialOverrides(worldPos, seaLevel, under, &material);
 }
 
-v128u VCALL tTerrainMaterial(Vec3W worldPos, Vec3W normal, v128f oreNoise, v128f seaLevelNoise)
+v128u VCALL tTerrainLayers(Vec3W worldPos, Vec3W normal, v128f seaLevelNoise)
 {
-    return ApplyOre(worldPos, ApplyBiomes(worldPos, ProceduralLayers(worldPos, normal, seaLevelNoise)));
+    return ProceduralLayers(worldPos, normal, seaLevelNoise, VecZero(), VecZero());
+}
+
+// the layers stay the temperate ones, the top byte adds the desert and mountain amounts (4 bits each). the
+// shader interpolates them between the vertices and picks the biome textures by slope per pixel.
+// under the ground line every biome is dirt and rock with veins of ore in them
+v128u VCALL tTerrainMaterial(Vec3W worldPos, Vec3W normal, v128f seaLevelNoise)
+{
+    TDBiome biome;
+    v128f depth = VecSub(TD_GroundV(worldPos.x, worldPos.z, &biome), worldPos.y);
+    // rock faces are worn meters into the hill and stay what they are, only deeper down they count
+    v128f steep = VecClamp01(VecMulf(VecSub(VecSet1(0.75f), normal.y), 4.0f));
+    v128f under = VecClamp01(VecMulf(VecSub(depth, VecFmadd(steep, VecSet1(4.0f), VecSet1(1.6f))), 1.0f / 1.2f));
+
+    // what was dug open is bare ground too, however shallow
+    if (TerrainEdit_NumChunks() != 0u)
+    {
+        ALIGNSIMD f32 px[4], py[4], pz[4], dug[4];
+        VecStore(px, worldPos.x);
+        VecStore(py, worldPos.y);
+        VecStore(pz, worldPos.z);
+        // a vertex lies on a voxel edge and the digging may have changed only the far end of it, both ends count
+        for (u32 i = 0; i < 4u; i++)
+            dug[i] = Maxf32(TerrainEdit_DeltaAt((s32)Floorf32(px[i] + 0.01f), (s32)Floorf32(py[i] + 0.01f), (s32)Floorf32(pz[i] + 0.01f)),
+                            TerrainEdit_DeltaAt((s32)Floorf32(px[i] + 0.99f), (s32)Floorf32(py[i] + 0.99f), (s32)Floorf32(pz[i] + 0.99f)));
+        under = VecMax(under, VecClamp01(VecMulf(VecSubf(VecLoad(dug), 0.02f), 1.0f / 0.1f)));
+    }
+
+    v128f underRock = VecZero();
+    if (VecMovemask(VecCmpGt(under, VecZero())))
+    {
+        // patches of rock in the dirt, more of it the deeper
+        Vec2W p = (Vec2W){ VecMulf(VecFmadd(worldPos.y, VecSet1(0.7f), worldPos.x), 1.0f / 7.0f),
+                           VecMulf(VecFmadd(worldPos.y, VecSet1(-0.7f), worldPos.z), 1.0f / 7.0f) };
+        v128f patch = VecSubf(Value2(p, VeciSet1(0x0D127u)), 0.5f);
+        underRock = VecClamp01(VecFmadd(patch, VecSet1(5.0f), VecFmadd(VecSubf(depth, 7.0f), VecSet1(0.07f), VecSet1(0.5f))));
+    }
+    v128u materials = ProceduralLayers(worldPos, normal, seaLevelNoise, under, underRock);
+
+    v128u ores;
+    v128f amount = TD_OreV(worldPos.x, worldPos.y, worldPos.z, depth, &ores);
+    v128u level = VecF32ToU32(VecFmadd(amount, VecSet1(15.0f), VecSet1(0.5f)));
+    materials = VeciOr(materials, VeciOr(VeciSll32(ores, 4), VeciSll32(level, 12)));
+
+    // what the four surface layers are under the ground: sandy soil, and the stone of the mountain tops
+    static const u8 buriedLayer[4] = { T_SAND_LAYER, T_SAND_LAYER, T_MOUNTAIN_ROCK_LAYER, T_SAND_LAYER };
+    ALIGNSIMD f32 desert[4], mountain[4], buried[4];
+    VecStore(desert, VecMul(biome.desert, Vec1Minus(under)));
+    VecStore(mountain, VecMul(biome.mountain, Vec1Minus(under)));
+    VecStore(buried, under);
+    for (s32 i = 0; i < 4; i++)
+    {
+        u32 d = (u32)(Clampf32(desert[i], 0.0f, 1.0f) * 15.0f + 0.5f);
+        u32 m = (u32)(Clampf32(mountain[i], 0.0f, 1.0f) * 15.0f + 0.5f);
+        u32 material = VeciGetN(materials, i);
+        if (buried[i] >= 0.5f)
+        {
+            u32 a = buriedLayer[material & T_LAYER_MASK], b = buriedLayer[(material >> 8) & T_LAYER_MASK];
+            material = (material & ~(T_LAYER_MASK | (T_LAYER_MASK << 8))) | a | (b << 8) | T_UNDERGROUND_BIT;
+        }
+        VeciSetN(&materials, i, material | (d << 24) | (m << 28));
+    }
+    return materials;
 }
 
 bool tTerrainIsRock(float3 position, float3 normal, f32 desert, f32 mountain)
@@ -133,6 +169,6 @@ bool tTerrainIsRock(float3 position, float3 normal, f32 desert, f32 mountain)
 
     Vec3W worldPos = { x, VecSet1(position.y), z };
     Vec3W worldNormal = { VecSet1(normal.x), VecSet1(normal.y), VecSet1(normal.z) };
-    v128u material = ProceduralLayers(worldPos, worldNormal, tTerrainSeaLevelNoise(x, z));
+    v128u material = tTerrainLayers(worldPos, worldNormal, tTerrainSeaLevelNoise(x, z));
     return (VeciGetN(material, 0) & T_LAYER_MASK) == T_ROCK_LAYER;
 }

@@ -9,7 +9,7 @@
 #define MAX_GIZMO_VERTICES (8192u * 2)
 #else
 #define MAX_GIZMO_VERTICES (8192u * 16)
-#define MAX_TERRAIN_CHUNK_DRAWS 16384u
+#define MAX_TERRAIN_CHUNK_DRAWS 65536u
 #endif
 
 // VSync_On is 0, so settings that are not filled in yet stay synced
@@ -128,6 +128,7 @@ typedef struct RenderSettings_
     bool terrainWireframe;  // terrain color pass draws triangle edges, debug view of the chunk lods
     f32 terrainParallaxDepth; // meters the height maps sink the terrain surface, 0 turns parallax off. needs TERRAIN_PARALLAX
     f32 terrainDrawDistance; // meters, TERRAIN_DRAW_DISTANCE_MIN..MAX
+    f32 caveDrawDistance;    // meters chunks fully under the ground are drawn within, seen from above it
     f32  particleDistance;        // times the distance the game emits fires and smoke from
     bool enableFoliageShadowClip; // leaves cut their textures out of the sun shadow
 } RenderSettings;

@@ -107,6 +107,13 @@ void TerrainEdit_Destroy(void)
     g_TerrainEdit.initialized = false;
 }
 
+bool TerrainEdit_GetBounds(int3* outMin, int3* outMax)
+{
+    *outMin = g_TerrainEdit.boundsMin;
+    *outMax = g_TerrainEdit.boundsMax;
+    return g_TerrainEdit.boundsValid;
+}
+
 u32 TerrainEdit_NumChunks(void)
 {
     return g_TerrainEdit.initialized ? g_TerrainEdit.map.count : 0u;

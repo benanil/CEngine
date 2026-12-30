@@ -50,7 +50,7 @@
 #elif defined(IS_WEB)
 #define T_MAX_CHUNKS                 24576u
 #else
-#define T_MAX_CHUNKS                 81920u
+#define T_MAX_CHUNKS                 229376u // ~162k resident at 2000 m
 #endif
 #define T_CHUNK_BITSET_WORDS        ((T_MAX_CHUNKS + 63ull) / 64ull)
 #define T_CHUNK_CELLS_PER_VOLUME (T_CHUNK_CELLS * T_CHUNK_CELLS * T_CHUNK_CELLS)
@@ -105,12 +105,13 @@
 #define T_ORE_LAYER   8u      // coal, copper, tin, iron, in RockOre order (Scripts/GenerateOreTextures.py)
 #define T_TILLED_LAYER 12u    // hoed earth (Scripts/GenerateSoilTexture.py), painted by Terrain_MarkTilled
 #define T_TILLED_PAINT (T_TILLED_LAYER + 1u) // paint 0 is the untouched ground
-// a vertex's materials: layer a 4 bits, ore of the deposit 4, layer b 4, ore amount 4, weight of a 8, desert 4, mountain 4
+// a vertex's materials: layer a 4 bits, ore 3, underground 1, layer b 4, ore amount 4, weight of a 8, desert 4, mountain 4
 #define T_LAYER_MASK  0x0Fu
+#define T_UNDERGROUND_BIT 0x80u // dug or cave ground: no high rock over it
 
 // biomes are cells of a jittered grid (cellular noise), one biome each, and every cell has its own terrain
 // frequency and height. the borders are bent with noise and BLEND meters around them mix the neighbours
-#define T_BIOME_CELL        820.0f // meters between cell centers
+#define T_BIOME_CELL        1620.0f // meters between cell centers
 #define T_BIOME_BLEND       130.0f // meters of the mix between two cells
 #define T_BIOME_WARP        45.0f  // how far noise bends the borders
 #define T_BIOME_AMP_MAX     1.25f  // largest height multiplier of a cell
@@ -309,6 +310,7 @@ typedef struct tChunk_
     ChunkBuildState  buildState;
     PendingMeshState pendingState;
     bool  physicsDirty;
+    bool  buried; // all of it well under the ground line, only cave and dig walls are in it
 } tChunk;
 
 // resident chunk accessors for TerrainFoliage.c (MarchingTerrain.c owns the array;
@@ -404,7 +406,9 @@ inline void tCoordsFromKey(u64 key, s32* x, s32* y, s32* z)
 
 void TerrainInitMaterialTextures(void);
 
-v128u VCALL tTerrainMaterial(Vec3W worldPos, Vec3W normal, v128f oreNoise, v128f seaLevelNoise);
+v128u VCALL tTerrainMaterial(Vec3W worldPos, Vec3W normal, v128f seaLevelNoise);
+// the layers alone, of ground on the surface: no biomes, ore or underground
+v128u VCALL tTerrainLayers(Vec3W worldPos, Vec3W normal, v128f seaLevelNoise);
 v128f VCALL tTerrainSeaLevelNoise(v128f x, v128f z);
 // true when the ground drawn at this surface point is rock. desert and mountain are the biome
 // weights at the point (TD_BiomeV). pure and thread safe
@@ -417,6 +421,12 @@ void TD_GetYRange(f32* outMin, f32* outMax);
 
 // analytic column surface height (heightfield term, before the 3D carve)
 v128f TD_HeightV(v128f x, v128f z);
+// TD_HeightV and the biome weights it was mixed with
+v128f TD_GroundV(v128f x, v128f z, TDBiome* biome);
+// 0..1 ore of the ground at four points that lie depth meters under the ground line. ores: RockOre, set where there is
+v128f VCALL TD_OreV(v128f x, v128f y, v128f z, v128f depth, v128u* ores);
+// meters the ground surface can be above or below TD_HeightV. false when the ground line does not bound it
+bool  TD_SurfaceReach(f32* outReach);
 // meters the temperate rock line is moved at x, z. pure and thread safe
 v128f TD_RockLineV(v128f x, v128f z);
 // biome weights at x, z. pure and thread safe
@@ -427,6 +437,8 @@ v128f TD_AshV(v128f x, v128f z);
 // plane (always 0 when island mode is off). lets grass stay on the island, off the beach.
 v128f TD_IslandFadeV(v128f x, v128f z);
 f32   TD_SampleDensity(const s8* density, float3 localPos);
+// the highest floor of a chunk column at or below fromY (chunk local), under a ceiling too
+bool  TD_ColumnFloor(const s8* density, f32 x, f32 z, f32 fromY, f32* outY);
 bool  TD_ColumnSurface(const s8* density, f32 x, f32 z, f32* outY, float3* outNormal);
 // 0..1 how much a surface point belongs to a cave: walls, ceiling and floor under the ground line. pure and thread safe
 v128f TD_UndergroundV(v128f x, v128f y, v128f z);
@@ -461,6 +473,8 @@ void TerrainEdit_Init(void);
 void TerrainEdit_Destroy(void);
 void TerrainEdit_Clear(void);
 u32  TerrainEdit_NumChunks(void);
+// world meter bounds of every edit, false when there is none. main thread
+bool TerrainEdit_GetBounds(int3* outMin, int3* outMax);
 
 // adds the quantized density deltas of every edited region intersecting the chunk's
 // 19^3 sample grid, and clamps. called from worker jobs inside SampleChunk

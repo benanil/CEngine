@@ -277,7 +277,7 @@ static void TerrainGrassFlushBatch(GrassBatch* batch, GrassOutput* out)
 
     Vec3W position = { VecLoad(batch->x), VecLoad(batch->y), VecLoad(batch->z) };
     Vec3W normal = { VecLoad(batch->nx), VecLoad(batch->ny), VecLoad(batch->nz) };
-    v128u materials = tTerrainMaterial(position, normal, VecZero(), tTerrainSeaLevelNoise(position.x, position.z));
+    v128u materials = tTerrainLayers(position, normal, tTerrainSeaLevelNoise(position.x, position.z));
     ALIGNSIMD f32 island[4];
     ALIGNSIMD f32 desert[4];
     ALIGNSIMD f32 mountain[4];

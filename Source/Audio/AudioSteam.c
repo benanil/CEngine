@@ -23,9 +23,10 @@
 #include "Include/Physics.h"
 #include "Include/DataStructures/HashMap.h"
 #include "Include/Scene.h"
+#include "Include/RenderLimits.h"
 
 #define GEO_MAX_MESHES     4096             // unique meshes and hulls
-#define GEO_MAX_INSTANCES  32768
+#define GEO_MAX_INSTANCES  MAX_GROUP
 #define GEO_MAX_OPS        (GEO_MAX_INSTANCES + 4096) // ops coalesce per body, see PushOp
 #define GEO_COMMIT_DELAY_MS 100u            // min time between taking two op batches with adds/removes
 #define GEO_MOVE_DELAY_MS  250u             // same for batches that only move bodies, stale by 250 ms is inaudible

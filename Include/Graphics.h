@@ -168,12 +168,16 @@ typedef struct ASkinedVertex_
 #elif defined(IS_WEB) || defined(IS_MOBILE)
 #define T_MAX_VERTICES        (6u << 20)  // wasm32 address space and phone memory, see RenderLimits.h
 #else
-#define T_MAX_VERTICES        (21u << 20) // 252MB at 12B/vertex
+#define T_MAX_VERTICES        (30u << 20) // 360MB at 12B/vertex, 245MB used at TERRAIN_DRAW_DISTANCE_MAX (2000 m)
 #endif
 // indices are chunk-relative u16 (per-chunk vertex count is capped at
-// T_MARCHING_VERTEX_CAP == 65536); sized ~5x T_MAX_VERTICES for the real indices:vertices
-// ratio of an indexed mesh, or the index heap exhausts first and silently caps vertex use
-#define T_MAX_INDICES          (T_MAX_VERTICES * 5u) // 210MB at 2B/index on desktop
+// T_MARCHING_VERTEX_CAP == 65536); sized over the real indices:vertices ratio of an indexed mesh and its lod set
+// (~6.2 measured), or the index heap exhausts first and silently caps vertex use
+#if defined(IS_MOBILE) || defined(IS_WEB)
+#define T_MAX_INDICES          (T_MAX_VERTICES * 5u)
+#else
+#define T_MAX_INDICES          (T_MAX_VERTICES * 7u) // 420MB at 2B/index, 253MB used at 2000 m
+#endif
 
 typedef struct tVertexData_
 {

@@ -251,7 +251,7 @@ float4 frag(VSOutput i) : SV_Target0
 
     uint layerA = min(i.materials & 0xFu, T_NUM_LAYERS - 1u);
     uint layerB = min((i.materials >> 8) & 0xFu, T_NUM_LAYERS - 1u);
-    uint ore = min((i.materials >> 4) & 0xFu, T_TILLED_LAYER - T_ORE_LAYER); // 0 none
+    uint ore = min((i.materials >> 4) & 0x7u, T_TILLED_LAYER - T_ORE_LAYER); // 0 none
     float wA = float((i.materials >> 16) & 0xFFu) * (1.0 / 255.0);
 
     if (layerA == T_TILLED_LAYER) layerA = layerB; // the ground under the hoed share, which is interpolated
@@ -263,6 +263,7 @@ float4 frag(VSOutput i) : SV_Target0
     float mountainRock = 1.0 - smoothstep(0.70, 0.84, N.y);
     // the highest temperate ground is bare rock
     float highRock = smoothstep(T_HIGH_ROCK_START, T_HIGH_ROCK_END, i.worldPos.y - RockLineOffset(i.worldPos.xz));
+    if (i.materials & 0x80u) highRock = 0.0; // T_UNDERGROUND_BIT, the mesher already picked its soil and stone
 
     // how much of every layer this pixel has, biomes pick theirs by slope
     float layerWeights[T_NUM_LAYERS] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };

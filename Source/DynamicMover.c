@@ -54,12 +54,12 @@ DynamicMoverDef DefaultDynamicMoverDef( void )
 	def.minSpeed = 0.1f;
 	def.stopSpeed = 3.0f;
 	def.accelerate = 20.0f;
-	def.airSteer = 0.25f;
+	def.airSteer = 0.2f;
 	def.jumpSpeedKeep = 0.6f;
 	def.friction = 20.0f;
 	def.gravityScale = 1.0f;
 	def.maxGroundForce = 43000.0f;
-	def.maxAirForce = 2000.0f;
+	def.maxAirForce = 1500.0f;
 	def.pogoRestLength = 0.9f;
 	def.pogoHertz = 3.0f;
 	def.pogoDampingRatio = 0.8f;

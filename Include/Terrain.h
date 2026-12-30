@@ -93,16 +93,16 @@ typedef enum RockOre_
     RockOre_Count
 } RockOre;
 
-// ore deposits under the ground, at most one in every square of TERRAIN_MINE_CELL meters. a pure function of the seed
+// ore is in veins everywhere under the ground. deposits are richer columns of one ore, at most one in every square of TERRAIN_MINE_CELL meters. a pure function of the seed
 // and thread safe: the terrain mesher paints them, the foliage puts rocks of their ore over them, the game gives ore to
-// who digs in one. iron deposits are in the mountains only
+// who digs. iron deposits are in the mountains only
 #define TERRAIN_MINE_CELL   96.0f
 #define TERRAIN_MINE_RADIUS 14.0f // the largest, a deposit lies inside its square
 #define TERRAIN_MINE_ROCKS  5u    // standing over every deposit
 typedef struct TerrainMine_ { f32 x, z, radius; u32 ore; } TerrainMine; // ore: RockOre
 bool Terrain_MineOfCell(s32 cellX, s32 cellZ, TerrainMine* out); // false: the square has none
 // 0..1 how much ore the ground has at four points, from their depth below the generated surface (digs do not count).
-// ores: what it is, set wherever a deposit is under or over the point, RockOre_None elsewhere
+// ores: what it is, set where there is ore, RockOre_None elsewhere
 v128f VCALL Terrain_OreAt(v128f x, v128f y, v128f z, v128u* ores);
 
 // snapshot of one placed foliage object, invalid after the next foliage change
@@ -471,8 +471,8 @@ void Terrain_MapCompose(const TerrainMapView* view, SDL_GPUTexture* target);
 #define TERRAIN_DRAW_DISTANCE_MAX     300.0f
 #define TERRAIN_DRAW_DISTANCE_DEFAULT 250.0f
 #else
-#define TERRAIN_DRAW_DISTANCE_MAX     600.0f
-#define TERRAIN_DRAW_DISTANCE_DEFAULT 400.0f
+#define TERRAIN_DRAW_DISTANCE_MAX     2000.0f // past the Ultra preset's 1200 only by setting it
+#define TERRAIN_DRAW_DISTANCE_DEFAULT 800.0f
 #endif
 #define TERRAIN_GRASS_MAX_PUSHERS  8u
 

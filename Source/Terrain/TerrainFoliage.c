@@ -822,7 +822,10 @@ void Foliage_Init()
     gFoliage.scene.leafShading = true;
     // foliage objects needs more light for faking outdoor GI
     gFoliage.scene.ambientBoost = 4.0f;
-    gFoliage.scene.surfaceSet.lodDistanceScale = 0.5f; // dense, it switches to the cheaper lods sooner
+    gFoliage.scene.surfaceSet.lodDistanceScale = 0.75f;
+    #if defined(IS_WEB) || defined(IS_MOBILE)
+    gFoliage.scene.surfaceSet.lodDistanceScale = 1.25f; // dense, it switches to the cheaper lods sooner
+    #endif
     RendererAddExtraScene(&gFoliage.scene);
 
 #ifdef IS_WEB
@@ -1335,14 +1338,15 @@ static v128f CornerWeights(f32 localX, f32 localZ)
 }
 
 // which rocks hold metal: the part of the rocks that are not coal, per biome. the weights of the biomes mix the rows.
-// copper is found everywhere but little of it in the green land, tin is a desert ore, iron is in the mountains only
+// copper is found everywhere but little of it in the green land, tin is a desert ore. iron is rare above ground and in
+// the mountains only, most of it is dug
 static u32 CellOre(const FoliageType* type, u32 key, f32 desert, f32 mountain)
 {
     if (type->harvestTarget != HarvestTarget_Rock || type->ore != RockOre_None) return type->ore;
     //                                                      copper  tin    iron
-    static const f32 green[RockOre_Count]    = { 0.0f, 0.0f, 0.12f, 0.01f, 0.0f };
-    static const f32 dry[RockOre_Count]      = { 0.0f, 0.0f, 0.18f, 0.22f, 0.0f };
-    static const f32 high[RockOre_Count]     = { 0.0f, 0.0f, 0.18f, 0.04f, 0.24f };
+    static const f32 green[RockOre_Count]    = { 0.0f, 0.0f, 0.08f, 0.007f, 0.0f };
+    static const f32 dry[RockOre_Count]      = { 0.0f, 0.0f, 0.12f, 0.15f, 0.0f };
+    static const f32 high[RockOre_Count]     = { 0.0f, 0.0f, 0.12f, 0.027f, 0.04f };
     f32 rest = Maxf32(1.0f - desert - mountain, 0.0f);
     f32 roll = NextFloat01(WangHash(key ^ WangHash(gFoliage.seed ^ 0x03E5u)));
     for (u32 ore = RockOre_Copper; ore < RockOre_Count; ore++)
@@ -1405,7 +1409,9 @@ static void PlaceMineRocks(tFoliageJob* job)
         if (typeIndex == UINT32_MAX) continue;
         const FoliageType* type = &gFoliage.types[typeIndex];
         if (!type->params.enabled || type->renderIdx == INVALID_BUNDLE) continue;
-        for (u32 i = 0; i < TERRAIN_MINE_ROCKS && job->count < T_FOLIAGE_MAX_PER_CHUNK; i++)
+        // an iron deposit shows as a single rock, a metal one as fewer than coal
+        static const u8 shown[RockOre_Count] = { 0, TERRAIN_MINE_ROCKS, 3, 3, 1 };
+        for (u32 i = 0; i < shown[mine.ore] && job->count < T_FOLIAGE_MAX_PER_CHUNK; i++)
         {
             MineRock rock = MineRockAt(cellX, cellZ, &mine, i);
             f32 localX = rock.x - minX, localZ = rock.z - minZ;

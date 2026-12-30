@@ -19,6 +19,10 @@ static f32 tDrawDistance(void)
 {
     return Clampf32(g_RenderSettings.terrainDrawDistance, TERRAIN_DRAW_DISTANCE_MIN, TERRAIN_DRAW_DISTANCE_MAX);
 }
+// columns further than this only stream the chunks around the ground line (tColumnBand), the rest of their height is
+// solid, air or unseen caves. a column that drops out of the full range keeps its chunks for the margin
+#define T_FULL_COLUMN_RANGE  192.0f
+#define T_FULL_COLUMN_MARGIN 32.0f
 // off screen chunks within shadowMaxDistance * this can cast shadows
 #define T_SHADOW_CASTER_RADIUS_SCALE 2.0f
 // box3d's collider build (b3CreateMesh, BVH) runs synchronously on the main thread; terrain
@@ -48,9 +52,23 @@ typedef struct tChunkHot_
 
 // direct mapped cache of chunkLookup, an entry is checked against chunksHot before use so nothing has to clear it.
 // a chunk column shares one cache line. x and z cover the largest draw distance
-#define T_LOOKUP_XZ_BITS 7
+#if defined(IS_MOBILE) || defined(IS_WEB)
+#define T_LOOKUP_XZ_BITS  7
+#define T_BAND_CACHE_BITS 6 // columns, wraps past the diameter of TERRAIN_DRAW_DISTANCE_MAX
+#else
+#define T_LOOKUP_XZ_BITS  9
+#define T_BAND_CACHE_BITS 9
+#endif
 #define T_LOOKUP_Y_BITS  4
 #define T_LOOKUP_SIZE    (1u << (2 * T_LOOKUP_XZ_BITS + T_LOOKUP_Y_BITS))
+
+// chunk layers of a column that can hold the ground surface
+typedef struct tColumnBandEntry_
+{
+    s32 x, z;
+    s16 lo, hi;
+    u32 generation; // 0: empty
+} tColumnBandEntry;
 
 typedef struct tMarchingTerrainState_
 {
@@ -61,11 +79,14 @@ typedef struct tMarchingTerrainState_
     tChunk  chunks[T_MAX_CHUNKS];
     tChunkHot chunksHot[T_MAX_CHUNKS]; // same index as chunks
     u32     lookupCache[T_LOOKUP_SIZE];
+    tColumnBandEntry bandCache[1u << (2 * T_BAND_CACHE_BITS)];
+    u32     bandGeneration; // bumped when the ground is generated anew
     u32     nearChunks[T_MAX_CHUNKS]; // this frame's chunks in reach of grass and shadow casters, tGatherNearChunks
     u32     numNearChunks;
     int3    grassOwner[T_GRASS_MAX_SLOTS]; // chunk of each grass slot, checked before use
     bool    grassOwned[T_GRASS_MAX_SLOTS];
     bool    anyPending; // a chunk may have a pending mesh
+    bool    eyeAboveGround; // of this frame's camera
     tGrassJob grassJobs[T_GRASS_MAX_JOBS];
     TerrainGrassState grass;
     HashMap chunkLookup; // key: tChunkKey, value: u32 index into chunks
@@ -130,9 +151,7 @@ bool tColumnHeight(f32 x, f32 z, f32 startY, f32* outY)
         tChunk* chunk = tFindChunkByMin((int3){ chunkX, chunkY, chunkZ });
         if (!chunk || !chunk->density) continue; // air or not built yet, keep going down
         f32 localY;
-        float3 normal;
-        if (!TD_ColumnSurface(chunk->density, x - (f32)chunkX, z - (f32)chunkZ, &localY, &normal)) continue;
-        if ((f32)chunkY + localY > startY) continue; // above the start, a ceiling for this query
+        if (!TD_ColumnFloor(chunk->density, x - (f32)chunkX, z - (f32)chunkZ, startY - (f32)chunkY, &localY)) continue;
         *outY = (f32)chunkY + localY;
         return true;
     }
@@ -241,10 +260,8 @@ static bool tAppendMeshSlotTriangles(tBuildJob* job)
             tUnpackNormal(mesh->vertices[v + 3].normal)
         );
 
-        const float oreNoiseScale = 1.0f / 32.0f;
-        v128f oreNoise    = Perlin3FBM(Vec3WMulf(position, oreNoiseScale), 2, 0.5, 2.0f, 38u);
         v128f seaLevel    = tTerrainSeaLevelNoise(position.x, position.z);
-        v128u materials   = tTerrainMaterial(position, normal, oreNoise, seaLevel);
+        v128u materials   = tTerrainMaterial(position, normal, seaLevel);
         
         if (TerrainEdit_NumChunks() != 0u) materials = tPaintTilled(position, materials);
 
@@ -948,7 +965,59 @@ static void tFreeChunkSlot(u32 index)
         gMarchingTerrain.physicsSyncCursor = 0u;
 }
 
-// Residency is purely distance-based. A chunk currently being built is left
+// layers of a far column that can be seen: around the ground line, and where sculpt edits may have moved it
+static void tColumnBand(s32 chunkX, s32 chunkZ, s32* outLo, s32* outHi)
+{
+    f32 reach;
+    if (!TD_SurfaceReach(&reach)) { *outLo = INT16_MIN; *outHi = INT16_MAX; return; }
+
+    const u32 mask = (1u << T_BAND_CACHE_BITS) - 1u;
+    tColumnBandEntry* entry = &gMarchingTerrain.bandCache[(((u32)chunkZ & mask) << T_BAND_CACHE_BITS) | ((u32)chunkX & mask)];
+    const u32 generation = gMarchingTerrain.bandGeneration + 1u;
+    if (entry->generation != generation || entry->x != chunkX || entry->z != chunkZ)
+    {
+        f32 x0 = (f32)(chunkX * T_CHUNK_CELLS), z0 = (f32)(chunkZ * T_CHUNK_CELLS);
+        f32 x1 = x0 + (f32)T_CHUNK_CELLS, z1 = z0 + (f32)T_CHUNK_CELLS;
+        ALIGNSIMD f32 ground[4];
+        VecStore(ground, TD_HeightV(VecSetR(x0, x1, x0, x1), VecSetR(z0, z0, z1, z1)));
+        f32 lowest  = Minf32(Minf32(ground[0], ground[1]), Minf32(ground[2], ground[3]));
+        f32 highest = Maxf32(Maxf32(ground[0], ground[1]), Maxf32(ground[2], ground[3]));
+        *entry = (tColumnBandEntry){ chunkX, chunkZ,
+                                     (s16)Floorf32((lowest - reach) / (f32)T_CHUNK_CELLS),
+                                     (s16)Floorf32((highest + reach) / (f32)T_CHUNK_CELLS), generation };
+    }
+    *outLo = entry->lo;
+    *outHi = entry->hi;
+
+    int3 editMin, editMax;
+    if (TerrainEdit_GetBounds(&editMin, &editMax) &&
+        chunkX * T_CHUNK_CELLS <= editMax.x && (chunkX + 1) * T_CHUNK_CELLS >= editMin.x &&
+        chunkZ * T_CHUNK_CELLS <= editMax.z && (chunkZ + 1) * T_CHUNK_CELLS >= editMin.z)
+    {
+        *outLo = Mins32(*outLo, (s32)Floorf32((f32)editMin.y / (f32)T_CHUNK_CELLS));
+        *outHi = Maxs32(*outHi, (s32)Floorf32((f32)editMax.y / (f32)T_CHUNK_CELLS));
+    }
+}
+
+// horizontal distance of the camera to a column is over range
+static bool tColumnBeyond(f32 minX, f32 minZ, f32 range)
+{
+    f32 dx = g_Camera.position.x - Clampf32(g_Camera.position.x, minX, minX + (f32)T_CHUNK_CELLS);
+    f32 dz = g_Camera.position.z - Clampf32(g_Camera.position.z, minZ, minZ + (f32)T_CHUNK_CELLS);
+    return dx * dx + dz * dz > range * range;
+}
+
+// a chunk of a far column that is not around the ground line
+static bool tChunkOutOfBand(const tChunkHot* hot)
+{
+    if (!tColumnBeyond(hot->min[0], hot->min[2], T_FULL_COLUMN_RANGE + T_FULL_COLUMN_MARGIN)) return false;
+    s32 lo, hi;
+    tColumnBand((s32)hot->min[0] / T_CHUNK_CELLS, (s32)hot->min[2] / T_CHUNK_CELLS, &lo, &hi);
+    s32 y = (s32)hot->min[1] / T_CHUNK_CELLS;
+    return y < lo || y > hi;
+}
+
+// Residency is distance-based, far columns keep only their ground line. A chunk currently being built is left
 // resident until the job finishes, then removed on the next frame if still out of range.
 static void tRemoveOutOfRangeChunks(void)
 {
@@ -957,7 +1026,8 @@ static void tRemoveOutOfRangeChunks(void)
     const f32 radius = tDrawDistance();
     for (u32 i = gMarchingTerrain.chunkCount; i-- > 0;)
     {
-        if (!tHotWithinRadius(&gMarchingTerrain.chunksHot[i], camera, radius) && !ChunkBuildInFlight(i))
+        const tChunkHot* hot = &gMarchingTerrain.chunksHot[i];
+        if ((!tHotWithinRadius(hot, camera, radius) || tChunkOutOfBand(hot)) && !ChunkBuildInFlight(i))
         {
             tFreeChunkSlot(i);
             totalRemoved++;
@@ -1015,6 +1085,7 @@ static void tClearChunks(void)
 
     gMarchingTerrain.chunkCount = 0;
     gMarchingTerrain.physicsSyncCursor = 0;
+    gMarchingTerrain.bandGeneration++;
     MemsetZero(gMarchingTerrain.occupiedChunksBitset, T_CHUNK_BITSET_WORDS * sizeof(u64));
     HMClear(&gMarchingTerrain.chunkLookup);
 }
@@ -1174,6 +1245,11 @@ static u32 GetOrCreateChunk(int3 min)
     };
     chunk->aabbMin = ToFloat3(min);
     chunk->aabbMax = F3AddF(chunk->aabbMin, (f32)T_CHUNK_CELLS);
+    f32 x0 = chunk->aabbMin.x, z0 = chunk->aabbMin.z, x1 = chunk->aabbMax.x, z1 = chunk->aabbMax.z;
+    ALIGNSIMD f32 ground[4];
+    VecStore(ground, TD_HeightV(VecSetR(x0, x1, x0, x1), VecSetR(z0, z0, z1, z1)));
+    f32 lowest = Minf32(Minf32(ground[0], ground[1]), Minf32(ground[2], ground[3]));
+    chunk->buried = chunk->aabbMax.y + TD_ROCK_REACH + 1.0f < lowest;
     HMInsert(&gMarchingTerrain.chunkLookup, tChunkKey(min), &index);
     gMarchingTerrain.chunksHot[index] = (tChunkHot){ { chunk->aabbMin.x, chunk->aabbMin.y, chunk->aabbMin.z }, 1u };
     ScheduleChunkBuild(index, chunk);
@@ -1186,6 +1262,10 @@ static bool tDrawChunk(const tChunk* chunk)
     {
         return true;
     }
+
+    // cave walls far from an eye over the ground cannot be seen, not drawn and they cast no shadow
+    if (chunk->buried && gMarchingTerrain.eyeAboveGround && !tChunkWithinRadius(chunk, g_RenderSettings.caveDrawDistance))
+        return true;
 
     if (gMarchingTerrain.numChunkDraws >= MAX_TERRAIN_CHUNK_DRAWS)
     {
@@ -1241,6 +1321,15 @@ static bool tSubmitChunkColumn(s32 chunkX, s32 chunkZ, s32 chunkYMin, s32 chunkY
 {
     const s32 step = T_CHUNK_CELLS;
     const f32 radius = tDrawDistance();
+    if (tColumnBeyond((f32)(chunkX * step), (f32)(chunkZ * step), radius)) return true;
+    if (tColumnBeyond((f32)(chunkX * step), (f32)(chunkZ * step), T_FULL_COLUMN_RANGE))
+    {
+        s32 bandLo, bandHi;
+        tColumnBand(chunkX, chunkZ, &bandLo, &bandHi);
+        chunkYMin = Maxs32(chunkYMin, bandLo);
+        chunkYMax = Mins32(chunkYMax, bandHi);
+        if (chunkYMin > chunkYMax) return true;
+    }
     float3 columnMin = { (f32)(chunkX * step), (f32)(chunkYMin * step), (f32)(chunkZ * step) };
     float3 columnMax = { columnMin.x + (f32)step, (f32)((chunkYMax + 1) * step), columnMin.z + (f32)step };
     if (!tAABBWithinRadius(columnMin, columnMax, radius)) return true;
@@ -1344,6 +1433,8 @@ static void tLogStats(void)
 
 static void BeginTerrainFrame(void)
 {
+    float3 eye = g_Camera.position;
+    gMarchingTerrain.eyeAboveGround = eye.y > VecGetX(TD_HeightV(VecSet1(eye.x), VecSet1(eye.z))) - 3.0f;
     gMarchingTerrain.numChunkDraws = 0;
     gMarchingTerrain.builtThisFrame = 0;
     gMarchingTerrain.culledChunks = 0;
