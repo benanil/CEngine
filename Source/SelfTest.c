@@ -12,6 +12,8 @@
 #include "Include/Raycast.h"
 #include "Include/Animation.h"
 #include "Include/Rendering.h"
+#include "Include/DynamicMover.h"
+#include <box3d/box3d.h>
 #include "Include/Particles.h"
 #include "Include/FileSystem.h"
 #include "Include/Algorithm.h"
@@ -128,6 +130,55 @@ static void TestPrimitives(void)
     }
     CHECK(facesUp);
     CHECK(used == (1ull << 20) - 1ull);
+}
+
+static f32 MoverRun(const DynamicMover* mover)
+{
+    b3Vec3 v = b3Body_GetLinearVelocity(mover->moverId);
+    return Sqrtf(v.x * v.x + v.z * v.z);
+}
+
+// a sprinting jump loses a part of its speed, does not win it back in the air and lands
+static void TestMoverJump(void)
+{
+    const f32 dt = 1.0f / 60.0f, sprint = 4.0f;
+    const b3Vec3 forward = { 0.0f, 0.0f, 1.0f }, right = { 1.0f, 0.0f, 0.0f };
+    b3WorldDef worldDef = b3DefaultWorldDef();
+    b3WorldId world = b3CreateWorld(&worldDef);
+    b3BodyDef groundDef = b3DefaultBodyDef();
+    b3ShapeDef shapeDef = b3DefaultShapeDef();
+    b3BoxHull box = b3MakeBoxHull(400.0f, 1.0f, 400.0f);
+    b3CreateHullShape(b3CreateBody(world, &groundDef), &shapeDef, &box.base);
+
+    DynamicMover mover = { 0 };
+    DynamicMoverDef def = DefaultDynamicMoverDef();
+    def.position = (b3Vec3){ 0.0f, 2.6f, 0.0f };
+    DynamicMover_Init(&mover);
+    DynamicMover_Create(&mover, world, &def);
+    for (u32 i = 0; i < 120u; i++)
+    {
+        DynamicMover_Update(&mover, dt, forward, right, (b3Vec2){ 1.0f, 0.0f }, sprint);
+        b3World_Step(world, dt, 4);
+    }
+    f32 run = MoverRun(&mover);
+    CHECK(mover.onGround && run > mover.maxSpeed * sprint * 0.8f);
+
+    CHECK(DynamicMover_Jump(&mover));
+    f32 fastest = 0.0f;
+    u32 airborne = 0u;
+    for (u32 i = 0; i < 300u && !(airborne > 5u && mover.onGround); i++)
+    {
+        DynamicMover_Update(&mover, dt, forward, right, (b3Vec2){ 1.0f, 0.0f }, sprint);
+        if (mover.onGround) break;
+        b3World_Step(world, dt, 4);
+        fastest = Maxf32(fastest, MoverRun(&mover));
+        airborne++;
+    }
+    SDL_Log("SELFTEST mover: run %.2f, in the air at most %.2f for %u steps", run, fastest, airborne);
+    CHECK(airborne > 20u && mover.onGround);
+    CHECK(fastest < run * (mover.jumpSpeedKeep + 0.1f) && fastest > run * (mover.jumpSpeedKeep - 0.15f));
+    DynamicMover_Destroy(&mover);
+    b3DestroyWorld(world);
 }
 
 static void TestImageMemory(void)
@@ -774,6 +825,7 @@ bool SelfTest_Run(void)
     tSetEnabled(false);
 
     SDL_Log("SELFTEST primitives");
+    TestMoverJump();
     TestPrimitives();
     SDL_Log("SELFTEST image memory");
     TestImageMemory();

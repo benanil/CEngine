@@ -236,6 +236,7 @@ set_source_files_properties(
 target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Main.c
     Source/Profiler.c
+    Source/StatsOverlay.c
     Source/ProfilerBench.c
     Source/RenderDoc.c
     Source/DataStructures/Array.c
@@ -264,6 +265,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/DemoScene.c
     Source/DDSTexture.c
     Source/Physics.c
+    Source/DynamicMover.c
     Source/Ragdoll.c
     Source/Network/Net.c
     Source/Network/NetSocket.c
