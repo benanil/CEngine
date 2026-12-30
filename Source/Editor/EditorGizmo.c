@@ -205,10 +205,31 @@ bool EditorGizmoDeleteSelected(void)
     Scene* scene = GetActiveScene();
     if (!scene || gizmoNumTargets == 0u) return false;
 
+    // the parents, read before the removal resets the records
+    static u32 parents[GIZMO_MAX_TARGETS];
     for (u32 t = 0u; t < gizmoNumTargets; t++)
     {
         RenderSet* set = Scene_GetEntityRenderSet(scene, gizmoTargets[t]);
-        RenderSet_RemoveEntityStaged(set, EntityIDSparse(gizmoTargets[t]));
+        u32 sparseId = EntityIDSparse(gizmoTargets[t]);
+        u32 up = set->sparseData[sparseId].parent;
+        parents[t] = up ? sparseId - up : INVALID_ENTITY;
+        RenderSet_RemoveEntityStaged(set, sparseId);
+    }
+
+    // empty nodes that lost their last child go too, they would stay in the hierarchy with nothing to show
+    for (u32 t = 0u; t < gizmoNumTargets; t++)
+    {
+        RenderSet* set = Scene_GetEntityRenderSet(scene, gizmoTargets[t]);
+        u32 sparseId = parents[t];
+        while (sparseId != INVALID_ENTITY)
+        {
+            const SparseData* node = &set->sparseData[sparseId];
+            if (node->id == INVALID_ENTITY || node->subNodeCount) break;
+            if (!(EntityGetFlags(&set->entities[node->id]) & EntityFlags_NoMesh)) break;
+            u32 up = node->parent;
+            RenderSet_RemoveEntityStaged(set, sparseId);
+            sparseId = up ? sparseId - up : INVALID_ENTITY;
+        }
     }
 
     RenderSet_CompactEntities(&scene->surfaceSet);

@@ -194,6 +194,10 @@ u32  RenderSet_RemoveSceneBundle(RenderSet* set, u32 bundleIdx);
 
 void RenderSet_CompactEntities(RenderSet* set);
 
+// makes child a hierarchy child of parent. the offsets are unsigned: the child's sparse id has to be above the
+// parent's and at most 65535 away. out: false when it is not, or the child list has no room
+bool RenderSet_AttachChild(RenderSet* set, u32 parentSparse, u32 childSparse);
+
 void RenderSet_RemoveEntityStaged(RenderSet* set, u32 sparseId);
 
 void RenderSet_RemoveEntityRangeStaged(RenderSet* set, Range range);

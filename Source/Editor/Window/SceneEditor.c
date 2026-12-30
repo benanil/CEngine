@@ -110,7 +110,11 @@ void EditorPickingUpdate(Camera* camera)
     if (!Scene_Raycast(scene, ray.origin, ray.dir, &hit))
     {
         // clicking empty space clears the selection unless adding with ctrl
-        if (!GetKeyDown(SDLK_LCTRL)) EditorGizmoClear();
+        if (!GetKeyDown(SDLK_LCTRL))
+        {
+            EditorGizmoClear();
+            sceneSelectedEntity = INVALID_ENTITY;
+        }
         return;
     }
     
@@ -275,7 +279,23 @@ void SceneAddPrimitive(void* data)
     Scene* scene = GetActiveScene();
     MeshType meshType = (MeshType)((u64)data);
     u32 bundle = Scene_AddRuntimeBundle(scene, GetUnitPrimitive(meshType), GetPrimitiveName(meshType));
-    Scene_Spawn(scene, bundle, VecZero(), QIdentity(), VecOne(), EntityFlags_ColliderEnabled);
+
+    // under the selected entity when there is one. skinned entities have no hierarchy and primitives are static
+    RenderSet* set = &scene->surfaceSet;
+    const Entity* parent = sceneSelectedEntity != INVALID_ENTITY && !EntityIDIsSkinned(sceneSelectedEntity)
+                         ? Scene_GetEntity(scene, sceneSelectedEntity) : NULL;
+    if (!parent)
+    {
+        Scene_Spawn(scene, bundle, VecZero(), QIdentity(), VecOne(), EntityFlags_ColliderEnabled);
+        return;
+    }
+    u32 parentSparse = EntityIDSparse(sceneSelectedEntity);
+    v128f position = parent->position; // the spawn moves the entities
+    u32 hint = set->sparseHint;
+    set->sparseHint = (parentSparse + 64u) & ~63u; // a child's id is above its parent's
+    SpawnResult spawned = Scene_Spawn(scene, bundle, position, QIdentity(), VecOne(), EntityFlags_ColliderEnabled);
+    set->sparseHint = hint;
+    if (spawned.sparse) RenderSet_AttachChild(set, parentSparse, (u32)(spawned.sparse - set->sparseData));
 }
 
 // saved with the scene, the graphics window holds the player's quality settings

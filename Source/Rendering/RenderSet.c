@@ -657,6 +657,34 @@ void SparseDataRemoveFromParent(RenderSet* set, SparseData* sparseData)
     sparseData->parent = 0;
 }
 
+bool RenderSet_AttachChild(RenderSet* set, u32 parentSparse, u32 childSparse)
+{
+    if (childSparse <= parentSparse || childSparse - parentSparse > UINT16_MAX || childSparse >= set->maxEntities)
+    {
+        AX_WARN("cannot attach entity %u under %u", childSparse, parentSparse);
+        return false;
+    }
+    SparseData* parent = &set->sparseData[parentSparse];
+    u32 count = parent->subNodeCount;
+    u32 offset = count < UINT16_MAX ? U16SetGetEmptyRange(set->subNodes, set->maxEntities, count + 1u) : UINT32_MAX;
+    if (offset == UINT32_MAX)
+    {
+        AX_WARN("cannot attach entity, the child list is full");
+        return false;
+    }
+    u16 child = (u16)(childSparse - parentSparse);
+    if (count)
+    {
+        MemCopy(set->subNodes + offset, set->subNodes + parent->subNodeOffset, count * sizeof(u16));
+        U16SetSetRange(set->subNodes, parent->subNodeOffset, count, 0); // zero is free
+    }
+    set->subNodes[offset + count] = child;
+    parent->subNodeOffset = offset;
+    parent->subNodeCount = (u16)(count + 1u);
+    set->sparseData[childSparse].parent = child;
+    return true;
+}
+
 void RenderSet_RemoveEntityStaged(RenderSet* set, u32 sparseId)
 {
     if (sparseId >= set->maxEntities) return;
