@@ -55,6 +55,7 @@ typedef struct Camera_
     mat4x4 inverseProjection;
     mat4x4 inverseView;
     f32 roll; // degrees the picture is tilted about the view direction, the photo mode of the game sets it. last: older code does not know it
+    f32 projectedFOV; // the verticalFOV the projection was made with, CameraUpdate makes it again when verticalFOV is another
 } Camera;
 
 AX_ENGINE_DATA Camera          g_Camera;
@@ -81,6 +82,7 @@ static inline void Camera_RecalculateProjection(Camera* camera, s32 width, s32 h
     width = MMAX(width, 1);
     height = MMAX(height, 1);
     camera->viewportSize.x = width; camera->viewportSize.y = height;
+    camera->projectedFOV = camera->verticalFOV;
     camera->projection = PerspectiveFovRH_ReverseZ(camera->verticalFOV * MATH_DegToRad, (f32)width, (f32)height, camera->nearClip, camera->farClip);
     camera->inverseProjection = M44Inverse(camera->projection);
 }
@@ -292,6 +294,9 @@ static inline void CameraUpdate(Camera* camera, f32 dt)
 
     Camera_CalculateLook(camera);    
     Camera_RecalculateView(camera);
+    // the projection was only made when the window changed: a new field of view (settings, photo mode) did nothing
+    if (camera->viewportSize.x > 0 && camera->verticalFOV != camera->projectedFOV)
+        Camera_RecalculateProjection(camera, camera->viewportSize.x, camera->viewportSize.y);
     // frustumPlanes updated unconditionally in Rendering.c (Render()) using the RevZ variant
 }
 
