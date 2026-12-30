@@ -868,12 +868,229 @@ SceneBundle* GenerateDesertPlant(u32 kind)
     return bundle;
 }
 
+//------------------------------------------------------------------------
+// the wild vegetables of the green land, standing. in world units (the character is 3.5 tall), y = 0 is the ground.
+// three parts each: the leaves, what gives the plant away (root, gourd, tubers) and a detail (stalk, flowers)
+
+#define CROP_PARTS      3u
+#define LEAF_SEGMENTS   6u
+
+// a flat leaf seen from both sides: from base along out, rising by rise and bending down by droop toward the tip,
+// widest a third of the way. lift raises the two edges, a shallow fold along the midrib
+static void AddLeaf(PropPart* part, float3 base, float3 out, f32 length, f32 rise, f32 droop, f32 width, f32 lift)
+{
+    float3 side = F3NormSafe(F3Cross((float3){ 0.0f, 1.0f, 0.0f }, out));
+    float3 spine[LEAF_SEGMENTS + 1u];
+    f32 wide[LEAF_SEGMENTS + 1u];
+    for (u32 i = 0; i <= LEAF_SEGMENTS; i++)
+    {
+        f32 t = (f32)i / (f32)LEAF_SEGMENTS;
+        spine[i] = F3Add(base, F3MulF(out, length * t));
+        spine[i].y += rise * t - droop * t * t;
+        wide[i] = width * 0.5f * Sin(MATH_PI * (0.08f + 0.92f * t)) * (1.15f - 0.3f * t);
+    }
+    wide[LEAF_SEGMENTS] = 0.0f;
+    for (u32 face = 0; face < 2u; face++)
+    {
+        f32 up = face ? -1.0f : 1.0f;
+        u32 first = part->numVertices;
+        for (u32 i = 0; i <= LEAF_SEGMENTS; i++)
+        {
+            float3 along = F3Sub(spine[Minu32(i + 1u, LEAF_SEGMENTS)], spine[i ? i - 1u : 0u]);
+            float3 normal = F3MulF(F3NormSafe(F3Cross(along, side)), up);
+            if (normal.y * up < 0.0f) normal = F3MulF(normal, -1.0f);
+            f32 v = (f32)i / (f32)LEAF_SEGMENTS;
+            for (u32 k = 0; k < 3u; k++) // edge, midrib, edge
+            {
+                f32 across = (f32)k - 1.0f;
+                float3 p = F3Add(spine[i], F3MulF(side, across * wide[i]));
+                p.y += Absf32(across) * lift * wide[i];
+                AddVertex(part, p, normal, (float2){ (f32)k * 0.5f, v });
+            }
+        }
+        for (u32 i = 0; i < LEAF_SEGMENTS; i++)
+            for (u32 k = 0; k < 2u; k++)
+            {
+                u32 a = first + i * 3u + k;
+                AddTriangle(part, a, a + 3u, a + 4u);
+                AddTriangle(part, a, a + 4u, a + 1u);
+            }
+    }
+}
+
+// a thin round stem from a to b, radius ra to rb
+static void AddStalk(PropPart* part, float3 a, float3 b, f32 ra, f32 rb)
+{
+    float3 basis[3];
+    BasisFromY(F3Sub(b, a), basis);
+    f32 length = F3Len(F3Sub(b, a));
+    u32 first = part->numVertices;
+    const u32 sides = 6u;
+    for (u32 r = 0; r < 2u; r++)
+        for (u32 s = 0; s <= sides; s++)
+        {
+            f32 angle = 2.0f * MATH_PI * (f32)s / (f32)sides, radius = r ? rb : ra;
+            float3 around = { Cos(angle), 0.0f, Sin(angle) };
+            float3 local = { around.x * radius, (f32)r * length, around.z * radius };
+            AddVertex(part, ToBasis(basis, local, a), ToBasis(basis, around, F3Zero()), (float2){ (f32)s / (f32)sides, (f32)r });
+        }
+    for (u32 s = 0; s < sides; s++)
+    {
+        u32 i = first + s;
+        AddTriangle(part, i, i + sides + 1u, i + sides + 2u);
+        AddTriangle(part, i, i + sides + 2u, i + 1u);
+    }
+}
+
+// a round body: radius across, half height, ribs deep grooves (0: smooth), taper pulls the lower half to a point
+static void AddBody(PropPart* part, float3 center, f32 radius, f32 half, u32 ribs, f32 groove, f32 taper)
+{
+    const u32 rings = radius < 0.18f ? 7u : 14u, sides = radius < 0.18f ? 14u : 40u; // small ones need no more
+    u32 first = part->numVertices;
+    for (u32 r = 0; r <= rings; r++)
+    {
+        f32 phi = MATH_PI * (f32)r / (f32)rings; // from the top
+        f32 y = Cos(phi), ring = Sin(phi);
+        if (y < 0.0f) ring *= 1.0f + y * taper;
+        for (u32 s = 0; s <= sides; s++)
+        {
+            f32 angle = 2.0f * MATH_PI * (f32)s / (f32)sides;
+            f32 rib = ribs ? 1.0f - groove + groove * Absf32(Sin(angle * (f32)ribs * 0.5f)) : 1.0f;
+            float3 p = { Cos(angle) * ring * radius * rib, y * half * (ribs ? 0.85f + 0.15f * rib : 1.0f), Sin(angle) * ring * radius * rib };
+            float3 n = F3NormSafe((float3){ p.x / (radius * radius), p.y / (half * half), p.z / (radius * radius) });
+            AddVertex(part, F3Add(center, p), n, (float2){ (f32)s / (f32)sides * 3.0f, (f32)r / (f32)rings * 2.0f });
+        }
+    }
+    for (u32 r = 0; r < rings; r++)
+        for (u32 s = 0; s < sides; s++)
+        {
+            u32 a = first + r * (sides + 1u) + s;
+            AddTriangle(part, a, a + sides + 1u, a + sides + 2u);
+            AddTriangle(part, a, a + sides + 2u, a + 1u);
+        }
+}
+
+static float3 Around(f32 angle) { return (float3){ Cos(angle), 0.0f, Sin(angle) }; }
+
+// a bright orange shoulder pushing out of the ground under a tall feathery crown
+static void BuildCarrotPlant(PropPart* parts, u32* rng)
+{
+    AddBody(&parts[1], (float3){ 0.0f, 0.12f, 0.0f }, 0.2f, 0.26f, 0u, 0.0f, 0.55f);
+    for (u32 f = 0; f < 7u; f++)
+    {
+        float3 out = Around(2.0f * MATH_PI * (f32)f / 7.0f + PropRand(rng, -0.3f, 0.3f));
+        f32 reach = PropRand(rng, 0.25f, 0.55f), height = PropRand(rng, 0.75f, 1.05f);
+        float3 base = { out.x * 0.05f, 0.34f, out.z * 0.05f };
+        float3 tip = F3Add(base, (float3){ out.x * reach, height, out.z * reach });
+        AddStalk(&parts[0], base, tip, 0.022f, 0.006f);
+        for (u32 l = 1; l <= 5u; l++) // leaflets in pairs, shorter toward the tip
+        {
+            f32 t = (f32)l / 5.5f;
+            float3 at = F3Add(base, F3MulF(F3Sub(tip, base), t));
+            float3 across = { -out.z, 0.0f, out.x };
+            for (u32 s = 0; s < 2u; s++)
+            {
+                float3 dir = F3NormSafe(F3Add(F3MulF(across, s ? 1.0f : -1.0f), F3MulF(out, 0.55f)));
+                AddLeaf(&parts[0], at, dir, 0.27f * (1.15f - t * 0.7f), 0.08f, 0.03f, 0.055f, 0.2f);
+            }
+        }
+        AddLeaf(&parts[0], tip, out, 0.14f, 0.06f, 0.02f, 0.05f, 0.2f);
+    }
+}
+
+// a leafy bush with white flowers, tan potatoes lying open at its foot
+static void BuildPotatoPlant(PropPart* parts, u32* rng)
+{
+    for (u32 s = 0; s < 8u; s++)
+    {
+        float3 out = Around(2.0f * MATH_PI * (f32)s / 8.0f + PropRand(rng, -0.25f, 0.25f));
+        f32 reach = PropRand(rng, 0.2f, 0.42f), height = PropRand(rng, 0.4f, 0.75f);
+        float3 tip = { out.x * reach, height, out.z * reach };
+        AddStalk(&parts[0], (float3){ 0.0f, 0.0f, 0.0f }, tip, 0.028f, 0.012f);
+        for (u32 l = 0; l < 3u; l++)
+        {
+            float3 dir = F3NormSafe(F3Add(out, F3MulF((float3){ -out.z, 0.0f, out.x }, (f32)l - 1.0f)));
+            float3 at = F3MulF(tip, l == 1u ? 1.0f : 0.7f);
+            AddLeaf(&parts[0], at, dir, PropRand(rng, 0.24f, 0.32f), 0.04f, 0.12f, 0.19f, 0.18f);
+        }
+        if (s & 1u) continue;
+        float3 head = { tip.x * 0.95f, tip.y + 0.14f, tip.z * 0.95f };
+        AddStalk(&parts[0], tip, head, 0.01f, 0.008f);
+        for (u32 p = 0; p < 5u; p++)
+            AddLeaf(&parts[2], head, Around(2.0f * MATH_PI * (f32)p / 5.0f), 0.11f, 0.03f, 0.01f, 0.085f, 0.1f);
+        AddBody(&parts[1], (float3){ head.x, head.y + 0.015f, head.z }, 0.028f, 0.022f, 0u, 0.0f, 0.0f);
+    }
+    for (u32 i = 0; i < 4u; i++)
+    {
+        float3 at = Around(1.7f * (f32)i + 0.4f);
+        AddBody(&parts[1], (float3){ at.x * 0.34f, 0.08f, at.z * 0.34f }, PropRand(rng, 0.12f, 0.16f), 0.095f, 0u, 0.0f, 0.0f);
+    }
+}
+
+// a dark red root standing half out of the ground, broad leaves on red stems
+static void BuildBeetPlant(PropPart* parts, u32* rng)
+{
+    AddBody(&parts[1], (float3){ 0.0f, 0.17f, 0.0f }, 0.28f, 0.24f, 0u, 0.0f, 0.3f);
+    AddStalk(&parts[1], (float3){ 0.24f, 0.05f, 0.0f }, (float3){ 0.46f, 0.015f, 0.05f }, 0.02f, 0.004f);
+    for (u32 f = 0; f < 7u; f++)
+    {
+        float3 out = Around(2.0f * MATH_PI * (f32)f / 7.0f + PropRand(rng, -0.3f, 0.3f));
+        f32 reach = PropRand(rng, 0.14f, 0.34f), height = PropRand(rng, 0.38f, 0.62f);
+        float3 base = { out.x * 0.08f, 0.36f, out.z * 0.08f };
+        float3 tip = F3Add(base, (float3){ out.x * reach, height, out.z * reach });
+        AddStalk(&parts[2], base, tip, 0.028f, 0.018f);
+        float3 midrib = { tip.x, tip.y + 0.006f, tip.z };
+        AddLeaf(&parts[0], tip, out, 0.46f, 0.14f, 0.2f, 0.28f, 0.22f);
+        AddLeaf(&parts[2], midrib, out, 0.36f, 0.109f, 0.125f, 0.03f, 0.0f);
+    }
+}
+
+// a big ribbed orange gourd with a stalk, a small one beside it, wide leaves around them
+static void BuildPumpkinPlant(PropPart* parts, u32* rng)
+{
+    AddBody(&parts[1], (float3){ 0.05f, 0.34f, 0.0f }, 0.52f, 0.36f, 10u, 0.14f, 0.0f);
+    AddBody(&parts[1], (float3){ -0.52f, 0.14f, 0.34f }, 0.21f, 0.15f, 9u, 0.14f, 0.0f);
+    AddStalk(&parts[2], (float3){ 0.05f, 0.66f, 0.0f }, (float3){ 0.09f, 0.83f, 0.01f }, 0.075f, 0.05f);
+    AddStalk(&parts[2], (float3){ 0.09f, 0.83f, 0.01f }, (float3){ 0.2f, 0.9f, 0.03f }, 0.05f, 0.035f);
+    AddStalk(&parts[2], (float3){ -0.52f, 0.27f, 0.34f }, (float3){ -0.5f, 0.36f, 0.35f }, 0.035f, 0.025f);
+    for (u32 f = 0; f < 7u; f++)
+    {
+        float3 out = Around(2.0f * MATH_PI * (f32)f / 7.0f + 0.5f + PropRand(rng, -0.2f, 0.2f));
+        float3 at = { out.x * PropRand(rng, 0.6f, 0.75f), PropRand(rng, 0.14f, 0.3f), out.z * PropRand(rng, 0.6f, 0.75f) };
+        AddStalk(&parts[0], (float3){ 0.0f, 0.02f, 0.0f }, at, 0.03f, 0.022f);
+        AddLeaf(&parts[0], at, out, 0.5f, 0.1f, 0.14f, 0.5f, 0.28f);
+    }
+}
+
+static SceneBundle* GenerateCropPlant(u32 prop, const char* name)
+{
+    PropPart parts[CROP_PARTS];
+    for (u32 i = 0; i < CROP_PARTS; i++) PartInit(&parts[i]);
+    u32 kind = prop - ItemProp_CarrotPlant;
+    u32 rng = 77u + 14u * kind;
+    static void (*const builders[4])(PropPart*, u32*) = { BuildCarrotPlant, BuildPotatoPlant, BuildBeetPlant, BuildPumpkinPlant };
+    builders[kind](parts, &rng);
+
+    // a part of a mesh may not be empty, the carrot has no detail
+    u32 numParts = parts[2].numIndices ? CROP_PARTS : CROP_PARTS - 1u;
+    SceneBundle* bundle = BuildBundle(parts, numParts, name, NULL);
+    const u32 colors[4][CROP_PARTS] = {
+        { PackColorToUint( 92, 164,  52, 255), PackColorToUint(255, 118,  10, 255), PackColorToUint(255, 255, 255, 255) },
+        { PackColorToUint( 58, 112,  46, 255), PackColorToUint(206, 166, 102, 255), PackColorToUint(248, 246, 236, 255) },
+        { PackColorToUint( 66, 118,  52, 255), PackColorToUint(132,  14,  58, 255), PackColorToUint(196,  32,  74, 255) },
+        { PackColorToUint( 74, 130,  48, 255), PackColorToUint(244, 122,  12, 255), PackColorToUint(108, 116,  52, 255) }
+    };
+    for (u32 i = 0; i < numParts; i++)
+        SceneBundle_SetPrimitiveMaterial(bundle, 0u, i, AddMaterial(bundle, NULL, NULL, NULL, colors[kind][i]));
+    for (u32 i = 0; i < CROP_PARTS; i++) PartFree(&parts[i]);
+    return bundle;
+}
+
 // The shapes below are written in meters. The character model stands about 3.5 world units tall, so a meter next to
 // it is about 1.8 units, and the items are made larger still to read from the third person camera in the grass
 static const f32 itemSizes[ItemProp_Count] = {
     [ItemProp_Stone] = 2.4f, [ItemProp_Stick]   = 2.5f, [ItemProp_Branch] = 2.5f, [ItemProp_Wood] = 2.2f,
-    [ItemProp_Clay]  = 2.2f, [ItemProp_Berries] = 2.2f, [ItemProp_Fiber]  = 2.2f, [ItemProp_Sack] = 2.0f,
-    [ItemProp_CarrotPlant] = 2.4f, [ItemProp_PotatoPlant] = 2.4f, [ItemProp_BeetPlant] = 2.4f, [ItemProp_PumpkinPlant] = 2.4f
+    [ItemProp_Clay]  = 2.2f, [ItemProp_Berries] = 2.2f, [ItemProp_Fiber]  = 2.2f, [ItemProp_Sack] = 2.0f
 };
 
 // the bottom of every item sits at y = 0, sticks lie along x
@@ -884,6 +1101,7 @@ SceneBundle* GenerateItemProp(u32 prop)
         "ItemCarrotPlant", "ItemPotatoPlant", "ItemBeetPlant", "ItemPumpkinPlant"
     };
     if (prop >= ItemProp_Count) { AX_WARN("unknown item prop %u", prop); return NULL; }
+    if (prop >= ItemProp_CarrotPlant) return GenerateCropPlant(prop, names[prop]);
 
     PropPart parts[2];
     for (u32 i = 0; i < 2u; i++) PartInit(&parts[i]);
@@ -928,38 +1146,6 @@ SceneBundle* GenerateItemProp(u32 prop)
                        (float3){ 0.26f, 0.025f, z * 0.5f }, 0.015f, 50u + i);
             }
             break;
-        case ItemProp_CarrotPlant: // a tuft of feathery leaves with the orange shoulder of the root at the middle
-        case ItemProp_PotatoPlant: // a lower, broader bush of leaves with a few white flowers
-        case ItemProp_BeetPlant:   // broad leaves, the red top of the root at the middle
-        case ItemProp_PumpkinPlant: // wide low leaves around a big orange gourd
-        {
-            // blades, reach, height, radius of the leaves
-            static const struct { u32 blades; f32 reachMin, reachMax, heightMin, heightMax, radius; } leaves[] = {
-                [0] = { 9u, 0.08f, 0.18f, 0.34f, 0.5f, 0.012f },   // carrot
-                [1] = { 7u, 0.14f, 0.28f, 0.2f, 0.32f, 0.02f },    // potato
-                [2] = { 7u, 0.1f, 0.2f, 0.26f, 0.4f, 0.024f },     // beet
-                [3] = { 6u, 0.22f, 0.4f, 0.1f, 0.2f, 0.026f }      // pumpkin
-            };
-            u32 kind = prop == ItemProp_CarrotPlant ? 0u : prop == ItemProp_PotatoPlant ? 1u : prop == ItemProp_BeetPlant ? 2u : 3u;
-            numParts = 2u;
-            u32 rng = 77u + 14u * kind;
-            for (u32 i = 0; i < leaves[kind].blades; i++)
-            {
-                f32 angle = 2.0f * MATH_PI * (f32)i / (f32)leaves[kind].blades + PropRand(&rng, -0.25f, 0.25f);
-                f32 reach = PropRand(&rng, leaves[kind].reachMin, leaves[kind].reachMax);
-                f32 height = PropRand(&rng, leaves[kind].heightMin, leaves[kind].heightMax);
-                AddLog(&parts[0], &parts[1], (float3){ 0.0f, 0.0f, 0.0f }, (float3){ Cos(angle) * reach, height, Sin(angle) * reach },
-                       leaves[kind].radius, 60u + i);
-            }
-            if (kind == 0u || kind == 2u) AddStone(&parts[1], (float3){ 0.0f, 0.03f, 0.0f }, (float3){ 0.045f, 0.035f, 0.045f }, 70u + kind);
-            else if (kind == 3u) AddStone(&parts[1], (float3){ 0.04f, 0.09f, 0.0f }, (float3){ 0.13f, 0.1f, 0.12f }, 75u);
-            else for (u32 i = 0; i < 3u; i++)
-            {
-                f32 angle = 2.1f * (f32)i + 0.5f;
-                AddStone(&parts[1], (float3){ Cos(angle) * 0.1f, 0.26f + 0.02f * (f32)i, Sin(angle) * 0.1f }, (float3){ 0.03f, 0.025f, 0.03f }, 80u + i);
-            }
-            break;
-        }
         default: break;
     }
 
@@ -978,13 +1164,6 @@ SceneBundle* GenerateItemProp(u32 prop)
         first = AddMaterial(bundle, ROCK_ALBEDO, ROCK_NORMAL, ROCK_MR, PackColorToUint(230, 135, 100, 255));
     else if (prop == ItemProp_Sack)
         first = AddMaterial(bundle, NULL, NULL, NULL, PackColorToUint(120, 92, 58, 255));
-    else if (prop >= ItemProp_CarrotPlant && prop <= ItemProp_PumpkinPlant)
-    {
-        const u32 leaf[4]  = { PackColorToUint(96, 148, 62, 255), PackColorToUint(70, 116, 54, 255), PackColorToUint(84, 128, 62, 255), PackColorToUint(88, 132, 58, 255) };
-        const u32 shown[4] = { PackColorToUint(226, 120, 36, 255), PackColorToUint(236, 232, 214, 255), PackColorToUint(160, 36, 70, 255), PackColorToUint(232, 128, 34, 255) };
-        first  = AddMaterial(bundle, NULL, NULL, NULL, leaf[prop - ItemProp_CarrotPlant]);
-        second = AddMaterial(bundle, NULL, NULL, NULL, shown[prop - ItemProp_CarrotPlant]);
-    }
     else if (prop == ItemProp_Berries)
         first = AddMaterial(bundle, NULL, NULL, NULL, PackColorToUint(150, 30, 70, 255));
     else if (prop == ItemProp_Fiber)
