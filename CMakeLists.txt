@@ -333,6 +333,8 @@ option(CENGINE_DEV "game build with the developer panel of the gameplay module" 
 if(CENGINE_GAME)
     target_sources(${EXECUTABLE_NAME} PRIVATE Source/GameShell.c)
     target_compile_definitions(${EXECUTABLE_NAME} PRIVATE GAME_BUILD=1 GAME_START_SCENE="${CENGINE_GAME_SCENE}")
+    # no console window next to the published game (SDL_main.h brings the WinMain)
+    set_target_properties(${EXECUTABLE_NAME} PROPERTIES WIN32_EXECUTABLE TRUE)
     if(CENGINE_DEV)
         target_compile_definitions(${EXECUTABLE_NAME} PRIVATE GAME_DEV=1)
     endif()
