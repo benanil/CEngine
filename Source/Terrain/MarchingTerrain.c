@@ -70,6 +70,33 @@ typedef struct tColumnBandEntry_
     u32 generation; // 0: empty
 } tColumnBandEntry;
 
+// what a draw needs of a chunk mesh
+typedef struct tDrawMesh_
+{
+    u32 firstIndex, indexCount;
+    u32 lodFirstIndex, lodIndexCount; // 0 without a lod
+    u32 baseVertex;
+    s16 y;      // chunk layer
+    u16 buried; // tChunk.buried
+} tDrawMesh;
+
+#define T_COLUMN_DRAWS 4
+
+// what the draw walk remembers of a column whose chunks are all resident and built: its meshes are drawn from here
+// without reading a chunk, nothing is visited off screen. any change to one of its chunks clears settled (tColumnTouch)
+typedef struct tColumnDrawEntry_
+{
+    s32 x, z;
+    s16 lo, hi;
+    u8  settled;
+    u8  resident; // every layer lo..hi has its chunk, settled or not. cleared when one leaves
+    u16 numMeshes;
+    tDrawMesh meshes[T_COLUMN_DRAWS];
+} tColumnDrawEntry;
+
+#define T_EVICT_SLICES       16u   // eviction checks one of this many parts of the chunks a frame
+#define T_PHYSICS_SWEEP      1024u // chunks past the near list the collider sync looks at a frame
+
 typedef struct tMarchingTerrainState_
 {
     tDensityGenerator generator;
@@ -81,6 +108,9 @@ typedef struct tMarchingTerrainState_
     u32     lookupCache[T_LOOKUP_SIZE];
     tColumnBandEntry bandCache[1u << (2 * T_BAND_CACHE_BITS)];
     u32     bandGeneration; // bumped when the ground is generated anew
+    tColumnDrawEntry drawCache[1u << (2 * T_BAND_CACHE_BITS)];
+    u64     foliageQueue[T_CHUNK_BITSET_WORDS]; // chunks Foliage_Update has to look at, by chunk index
+    u32     evictCursor;
     u32     nearChunks[T_MAX_CHUNKS]; // this frame's chunks in reach of grass and shadow casters, tGatherNearChunks
     u32     numNearChunks;
     int3    grassOwner[T_GRASS_MAX_SLOTS]; // chunk of each grass slot, checked before use
@@ -104,7 +134,7 @@ typedef struct tMarchingTerrainState_
     u64    lastStatsTicks;
     float3 brushPos;
     f32    brushRadius;
-    f32    lodPixelScale; // chunk diameter in pixels * distance, this frame (BeginTerrainFrame)
+    f32    lodDistanceSq; // chunks further than this draw lod 1, this frame (BeginTerrainFrame)
     bool   brushActive;
     bool   initialized;
 } tMarchingTerrain;
@@ -127,8 +157,27 @@ bool tChunkIsDirty(const tChunk* chunk) {
     return gMarchingTerrain.chunksHot[chunk - gMarchingTerrain.chunks].dirty != 0u;
 }
 
+static tColumnDrawEntry* tColumnDraw(s32 chunkX, s32 chunkZ)
+{
+    const u32 mask = (1u << T_BAND_CACHE_BITS) - 1u;
+    return &gMarchingTerrain.drawCache[(((u32)chunkZ & mask) << T_BAND_CACHE_BITS) | ((u32)chunkX & mask)];
+}
+
+static void tColumnTouch(const tChunk* chunk)
+{
+    tColumnDraw(chunk->min.x / T_CHUNK_CELLS, chunk->min.z / T_CHUNK_CELLS)->settled = 0u;
+}
+
+u64* tFoliageQueue(void) { return gMarchingTerrain.foliageQueue; }
+
+void tQueueFoliage(const tChunk* chunk)
+{
+    BitsetSet(gMarchingTerrain.foliageQueue, (s32)(chunk - gMarchingTerrain.chunks));
+}
+
 static void tSetChunkDirty(const tChunk* chunk, bool dirty) {
     gMarchingTerrain.chunksHot[chunk - gMarchingTerrain.chunks].dirty = dirty;
+    if (dirty) tColumnTouch(chunk);
 }
 
 JobSystem* tGetTerrainJobSystem(void) {
@@ -408,6 +457,8 @@ static void tSetChunkState(tChunk* chunk, ChunkBuildState newState)
         AX_WARN("invalid marching terrain chunk state transition: %s -> %s", tChunkStateName(oldState), tChunkStateName(newState));
     }
     chunk->buildState = newState;
+    tColumnTouch(chunk);
+    if (newState == CHUNK_READY) tQueueFoliage(chunk);
     if (newState != CHUNK_PENDING)
         chunk->pendingFrames = 0;
     if (newState == CHUNK_READY)
@@ -431,6 +482,7 @@ static void tSetChunkPending(tChunk* chunk, PendingMeshState pendingState)
     chunk->pendingState = pendingState;
     chunk->pendingFrames = 2u;
     gMarchingTerrain.anyPending = true;
+    tColumnTouch(chunk);
     tSetChunkState(chunk, CHUNK_PENDING);
 }
 
@@ -460,15 +512,13 @@ static bool tChunkWithinRadius(const tChunk* chunk, f32 radius)
 }
 
 // true when the chunk projects small enough on screen to draw its lod 1 index set
-static bool tChunkUsesLod(const tChunk* chunk)
+static bool tChunkUsesLod(float3 aabbMin)
 {
     float3 p = g_Camera.position;
-    f32 dx = p.x - (chunk->aabbMin.x + 0.5f * (f32)T_CHUNK_CELLS);
-    f32 dy = p.y - (chunk->aabbMin.y + 0.5f * (f32)T_CHUNK_CELLS);
-    f32 dz = p.z - (chunk->aabbMin.z + 0.5f * (f32)T_CHUNK_CELLS);
-    f32 distance = Maxf32(Sqrtf(dx * dx + dy * dy + dz * dz), 1.0f);
-    f32 pixels = Floorf32(gMarchingTerrain.lodPixelScale / distance / T_LOD_PIXEL_QUANTUM) * T_LOD_PIXEL_QUANTUM;
-    return pixels <= T_LOD_PIXEL_DIAMETER;
+    f32 dx = p.x - (aabbMin.x + 0.5f * (f32)T_CHUNK_CELLS);
+    f32 dy = p.y - (aabbMin.y + 0.5f * (f32)T_CHUNK_CELLS);
+    f32 dz = p.z - (aabbMin.z + 0.5f * (f32)T_CHUNK_CELLS);
+    return dx * dx + dy * dy + dz * dz > gMarchingTerrain.lodDistanceSq;
 }
 
 static bool tChunkNearCameraForPhysics(const tChunk* chunk)
@@ -934,6 +984,8 @@ static void tRemapBuildJobChunkIndex(u32 oldIndex, u32 newIndex)
 static void tFreeChunkSlot(u32 index)
 {
     tChunk* chunk = &gMarchingTerrain.chunks[index];
+    tColumnTouch(chunk);
+    tColumnDraw(chunk->min.x / T_CHUNK_CELLS, chunk->min.z / T_CHUNK_CELLS)->resident = 0u;
     HMErase(&gMarchingTerrain.chunkLookup, tChunkKey(chunk->min));
     tDestroyChunkPhysics(chunk);
     tFreeMeshHandle(&chunk->mesh);
@@ -956,6 +1008,12 @@ static void tFreeChunkSlot(u32 index)
         // the moved chunk pointed at its new slot.
         tRemapBuildJobChunkIndex(lastIndex, index);
     }
+
+    if (index != lastIndex && BitsetGet(gMarchingTerrain.foliageQueue, (s32)lastIndex))
+        BitsetSet(gMarchingTerrain.foliageQueue, (s32)index);
+    else
+        BitsetReset(gMarchingTerrain.foliageQueue, (s32)index);
+    BitsetReset(gMarchingTerrain.foliageQueue, (s32)lastIndex);
 
     MemsetZero(&gMarchingTerrain.chunks[lastIndex], sizeof(gMarchingTerrain.chunks[lastIndex]));
     BitsetReset(gMarchingTerrain.occupiedChunksBitset, (s32)lastIndex);
@@ -1024,7 +1082,14 @@ static void tRemoveOutOfRangeChunks(void)
     u32 totalRemoved = 0;
     const v128f camera = Vec3Load(&g_Camera.position.x);
     const f32 radius = tDrawDistance();
-    for (u32 i = gMarchingTerrain.chunkCount; i-- > 0;)
+    // a slice a frame, from the top down: a removal moves the last chunk, already checked or just added, into the hole
+    u32 count = gMarchingTerrain.chunkCount;
+    u32 slice = count / T_EVICT_SLICES + 1u;
+    if (gMarchingTerrain.evictCursor == 0u || gMarchingTerrain.evictCursor > count) gMarchingTerrain.evictCursor = count;
+    u32 end = gMarchingTerrain.evictCursor;
+    u32 begin = end > slice ? end - slice : 0u;
+    gMarchingTerrain.evictCursor = begin;
+    for (u32 i = end; i-- > begin;)
     {
         const tChunkHot* hot = &gMarchingTerrain.chunksHot[i];
         if ((!tHotWithinRadius(hot, camera, radius) || tChunkOutOfBand(hot)) && !ChunkBuildInFlight(i))
@@ -1086,6 +1151,8 @@ static void tClearChunks(void)
     gMarchingTerrain.chunkCount = 0;
     gMarchingTerrain.physicsSyncCursor = 0;
     gMarchingTerrain.bandGeneration++;
+    MemsetZero(gMarchingTerrain.drawCache, sizeof(gMarchingTerrain.drawCache));
+    MemsetZero(gMarchingTerrain.foliageQueue, sizeof(gMarchingTerrain.foliageQueue));
     MemsetZero(gMarchingTerrain.occupiedChunksBitset, T_CHUNK_BITSET_WORDS * sizeof(u64));
     HMClear(&gMarchingTerrain.chunkLookup);
 }
@@ -1168,13 +1235,22 @@ static void tSyncDirtyPhysics(void)
     if (gMarchingTerrain.chunkCount == 0u) return;
     tSyncPriorityPhysics();
 
+    // the near list holds every chunk in collider reach, the sweep behind it finds far colliders to tear down
     u32 synced = 0u;
     u32 visited = 0u;
-    while (visited < gMarchingTerrain.chunkCount && synced < T_MAX_PHYSICS_SYNCS_PER_FRAME)
+    const u32 numNear = gMarchingTerrain.numNearChunks;
+    const u32 numVisits = numNear + Minu32(T_PHYSICS_SWEEP, gMarchingTerrain.chunkCount);
+    while (visited < numVisits && synced < T_MAX_PHYSICS_SYNCS_PER_FRAME)
     {
-        u32 i = gMarchingTerrain.physicsSyncCursor++;
-        if (gMarchingTerrain.physicsSyncCursor >= gMarchingTerrain.chunkCount)
-            gMarchingTerrain.physicsSyncCursor = 0u;
+        u32 i;
+        if (visited < numNear)
+            i = gMarchingTerrain.nearChunks[visited];
+        else
+        {
+            i = gMarchingTerrain.physicsSyncCursor++;
+            if (gMarchingTerrain.physicsSyncCursor >= gMarchingTerrain.chunkCount)
+                gMarchingTerrain.physicsSyncCursor = 0u;
+        }
         visited++;
 
         tChunk* chunk = &gMarchingTerrain.chunks[i];
@@ -1256,15 +1332,32 @@ static u32 GetOrCreateChunk(int3 min)
     return index;
 }
 
-static bool tDrawChunk(const tChunk* chunk)
+static tDrawMesh tChunkDrawMesh(const tChunk* chunk)
 {
-    if (!chunk || chunk->mesh.indices.count == 0 || !chunk->mesh.vertices.heapPtr || !chunk->mesh.indices.heapPtr)
-    {
-        return true;
-    }
+    bool hasLod = chunk->mesh.lodIndices.heapPtr != NULL;
+    return (tDrawMesh){
+        .firstIndex    = chunk->mesh.indices.first,
+        .indexCount    = chunk->mesh.indices.count,
+        .lodFirstIndex = hasLod ? chunk->mesh.lodIndices.first : 0u,
+        .lodIndexCount = hasLod ? chunk->mesh.lodIndices.count : 0u,
+        .baseVertex    = chunk->mesh.vertices.first,
+        .y             = (s16)(chunk->min.y / T_CHUNK_CELLS),
+        .buried        = chunk->buried
+    };
+}
 
+static bool tChunkHasMesh(const tChunk* chunk)
+{
+    return chunk->mesh.indices.count != 0 && chunk->mesh.vertices.heapPtr && chunk->mesh.indices.heapPtr;
+}
+
+// false when the draw list is full
+static bool tEmitDraw(s32 chunkX, s32 chunkZ, const tDrawMesh* mesh)
+{
+    float3 aabbMin = { (f32)(chunkX * T_CHUNK_CELLS), (f32)(mesh->y * T_CHUNK_CELLS), (f32)(chunkZ * T_CHUNK_CELLS) };
     // cave walls far from an eye over the ground cannot be seen, not drawn and they cast no shadow
-    if (chunk->buried && gMarchingTerrain.eyeAboveGround && !tChunkWithinRadius(chunk, g_RenderSettings.caveDrawDistance))
+    if (mesh->buried && gMarchingTerrain.eyeAboveGround &&
+        !tAABBWithinRadius(aabbMin, F3AddF(aabbMin, (f32)T_CHUNK_CELLS), g_RenderSettings.caveDrawDistance))
         return true;
 
     if (gMarchingTerrain.numChunkDraws >= MAX_TERRAIN_CHUNK_DRAWS)
@@ -1272,10 +1365,7 @@ static bool tDrawChunk(const tChunk* chunk)
         AX_ERROR("max draw chunk");
         return false;
     }
-    s32 chunkX = chunk->min.x / T_CHUNK_CELLS;
-    s32 chunkY = chunk->min.y / T_CHUNK_CELLS;
-    s32 chunkZ = chunk->min.z / T_CHUNK_CELLS;
-    if (chunkX < INT16_MIN || chunkX > INT16_MAX || chunkY < INT16_MIN || chunkY > INT16_MAX || chunkZ < INT16_MIN || chunkZ > INT16_MAX)
+    if (chunkX < INT16_MIN || chunkX > INT16_MAX || chunkZ < INT16_MIN || chunkZ > INT16_MAX)
     {
         AX_WARN("terrain chunk draw skipped: chunk coord out of s16 range");
         return true;
@@ -1284,20 +1374,25 @@ static bool tDrawChunk(const tChunk* chunk)
     // Marching cubes emits an indexed mesh. Indirect commands address index heap
     // ranges; using vertex ranges here made every draw fetch unrelated indices.
     TerrainChunkDraw draw;
-    GeometryRange indices = chunk->mesh.indices;
-    if (chunk->mesh.lodIndices.heapPtr && tChunkUsesLod(chunk))
-        indices = chunk->mesh.lodIndices;
-    draw.firstIndex = indices.first;
-    draw.indexCount = indices.count;
-    draw.baseVertex = (s32)chunk->mesh.vertices.first;
-    draw.chunkXY    = (u32)(u16)(s16)chunkX | ((u32)(u16)(s16)chunkY << 16);
-    draw.chunkZ  = (u32)(u16)(s16)chunkZ;
+    bool useLod = mesh->lodIndexCount && tChunkUsesLod(aabbMin);
+    draw.firstIndex = useLod ? mesh->lodFirstIndex : mesh->firstIndex;
+    draw.indexCount = useLod ? mesh->lodIndexCount : mesh->indexCount;
+    draw.baseVertex = (s32)mesh->baseVertex;
+    draw.chunkXY    = (u32)(u16)(s16)chunkX | ((u32)(u16)mesh->y << 16);
+    draw.chunkZ     = (u32)(u16)(s16)chunkZ;
     // shadows always take the coarse set, a cascade does not need the camera's detail
-    GeometryRange shadowIndices = chunk->mesh.lodIndices.heapPtr ? chunk->mesh.lodIndices : chunk->mesh.indices;
-    draw.shadowFirstIndex = shadowIndices.first;
-    draw.shadowIndexCount = shadowIndices.count;
+    draw.shadowFirstIndex = mesh->lodIndexCount ? mesh->lodFirstIndex : mesh->firstIndex;
+    draw.shadowIndexCount = mesh->lodIndexCount ? mesh->lodIndexCount : mesh->indexCount;
     gMarchingTerrain.chunkDraws[gMarchingTerrain.numChunkDraws++] = draw;
     return true;
+}
+
+static bool tDrawChunk(const tChunk* chunk)
+{
+    if (!chunk || !tChunkHasMesh(chunk))
+        return true;
+    tDrawMesh mesh = tChunkDrawMesh(chunk);
+    return tEmitDraw(chunk->min.x / T_CHUNK_CELLS, chunk->min.z / T_CHUNK_CELLS, &mesh);
 }
 
 static bool tChunkPresentable(const tChunk* chunk)
@@ -1336,6 +1431,32 @@ static bool tSubmitChunkColumn(s32 chunkX, s32 chunkZ, s32 chunkYMin, s32 chunkY
     // most columns are behind the camera, one test instead of one per chunk
     bool columnVisible = !useFrustum || tAABBVisible(columnMin, columnMax, gMarchingTerrain.frustum);
 
+    tColumnDrawEntry* cache = tColumnDraw(chunkX, chunkZ);
+    if (cache->settled && cache->x == chunkX && cache->z == chunkZ && cache->lo == chunkYMin && cache->hi == chunkYMax)
+    {
+        if (!columnVisible) return true;
+        for (u32 i = 0; i < cache->numMeshes; i++)
+        {
+            const tDrawMesh* mesh = &cache->meshes[i];
+            float3 aabbMin = { columnMin.x, (f32)(mesh->y * step), columnMin.z };
+            float3 aabbMax = F3AddF(aabbMin, (f32)step);
+            if (!tAABBWithinRadius(aabbMin, aabbMax, radius) ||
+                (useFrustum && !tAABBVisible(aabbMin, aabbMax, gMarchingTerrain.frustum)))
+                continue;
+            if (!tEmitDraw(chunkX, chunkZ, mesh))
+                return false;
+        }
+        return true;
+    }
+
+    // off screen, nothing missing and no build left to hand out: nothing to do here this frame. a long view
+    // distance streams for many frames, the walk would look up every resident chunk in each of them
+    bool sameColumn = cache->x == chunkX && cache->z == chunkZ && cache->lo == chunkYMin && cache->hi == chunkYMax;
+    if (!columnVisible && sameColumn && cache->resident && gMarchingTerrain.builtThisFrame >= T_MAX_BUILDS_PER_FRAME)
+        return true;
+
+    bool settled = true, resident = true;
+    tColumnDrawEntry entry = { chunkX, chunkZ, (s16)chunkYMin, (s16)chunkYMax, 1u, 1u, 0u };
     for (s32 y = chunkYMin; y <= chunkYMax; y++)
     {
         int3 min = { chunkX * step, y * step, chunkZ * step };
@@ -1344,11 +1465,28 @@ static bool tSubmitChunkColumn(s32 chunkX, s32 chunkZ, s32 chunkYMin, s32 chunkY
 
         // Distance controls residency. Frustum culling only controls drawing.
         if (!tAABBWithinRadius(aabbMin, aabbMax, radius))
+        {
+            settled = resident = false;
             continue;
+        }
 
         u32 index = GetOrCreateChunk(min);
         if (index == UINT32_MAX)
+        {
+            settled = resident = false;
             continue;
+        }
+
+        if (settled)
+        {
+            const tChunk* built = &gMarchingTerrain.chunks[index];
+            settled = !gMarchingTerrain.chunksHot[index].dirty && built->buildState == CHUNK_READY && built->pendingState == PENDING_NONE;
+            if (settled && tChunkHasMesh(built))
+            {
+                settled = entry.numMeshes < T_COLUMN_DRAWS;
+                if (settled) entry.meshes[entry.numMeshes++] = tChunkDrawMesh(built);
+            }
+        }
 
         if (!columnVisible || (useFrustum && !tAABBVisible(aabbMin, aabbMax, gMarchingTerrain.frustum)))
         {
@@ -1363,6 +1501,9 @@ static bool tSubmitChunkColumn(s32 chunkX, s32 chunkZ, s32 chunkYMin, s32 chunkY
             return false;
     }
 
+    if (!settled)
+        entry = (tColumnDrawEntry){ chunkX, chunkZ, (s16)chunkYMin, (s16)chunkYMax, 0u, (u8)resident, 0u };
+    *cache = entry;
     return true;
 }
 
@@ -1442,7 +1583,10 @@ static void BeginTerrainFrame(void)
 
     f32 viewportHeight = Maxf32((f32)g_Camera.viewportSize.y, 1.0f);
     f32 pixelsPerMeterAtOne = viewportHeight * 0.5f / SDL_tanf(g_Camera.verticalFOV * MATH_DegToRad * 0.5f);
-    gMarchingTerrain.lodPixelScale = T_LOD_CHUNK_DIAMETER * pixelsPerMeterAtOne / Maxf32(g_RenderSettings.terrainLodDistance, 0.001f);
+    f32 lodPixelScale = T_LOD_CHUNK_DIAMETER * pixelsPerMeterAtOne / Maxf32(g_RenderSettings.terrainLodDistance, 0.001f);
+    // the projected size, rounded down to T_LOD_PIXEL_QUANTUM, is at or under T_LOD_PIXEL_DIAMETER past this distance
+    f32 lodDistance = lodPixelScale / (T_LOD_PIXEL_DIAMETER + T_LOD_PIXEL_QUANTUM);
+    gMarchingTerrain.lodDistanceSq = lodDistance * lodDistance;
 }
 
 bool tMarchingInit(void)
@@ -1529,7 +1673,7 @@ void tUpdate(void)
         tSubmitTerrain(false);
     }
     u32 numVisibleDraws = gMarchingTerrain.numChunkDraws;
-    tGatherNearChunks(Maxf32(g_RenderSettings.shadowMaxDistance * T_SHADOW_CASTER_RADIUS_SCALE,
+    tGatherNearChunks(Maxf32(Maxf32(g_RenderSettings.shadowMaxDistance * T_SHADOW_CASTER_RADIUS_SCALE, T_PHYSICS_COLLIDER_RADIUS),
                              Clampf32(g_RenderSettings.grassDistance, 0.0f, TERRAIN_GRASS_MAX_DISTANCE) + T_GRASS_KEEP_MARGIN));
     if (frustumCulled) {
         tSubmitShadowCasters();
@@ -1627,21 +1771,45 @@ void tInvalidateRegion(float3 mn, float3 mx)
     });
 }
 
+static void tStaleGrass(tChunk* chunk, float3 mn, float3 mx)
+{
+    f32 pad = 1.0f; // blades reach this far from their root
+    if (mx.x < chunk->aabbMin.x - pad || mn.x > chunk->aabbMax.x + pad ||
+        mx.y < chunk->aabbMin.y - pad || mn.y > chunk->aabbMax.y + pad ||
+        mx.z < chunk->aabbMin.z - pad || mn.z > chunk->aabbMax.z + pad)
+        return;
+    chunk->grassStale = true;
+}
+
 void tInvalidateGrass(float3 mn, float3 mx)
 {
     if (!gMarchingTerrain.initialized)
         return;
 
-    f32 pad = 1.0f; // blades reach this far from their root
-    IterateSetBits(gMarchingTerrain.occupiedChunksBitset, T_MAX_CHUNKS,
+    // the chunks the box can reach are looked up: every chunk that gets foliage calls this, a walk over all of them
+    // cost ms a frame while a long view distance streamed
+    const f32 size = (f32)T_CHUNK_CELLS;
+    s32 x0 = (s32)Floorf32((mn.x - 1.0f) / size), x1 = (s32)Floorf32((mx.x + 1.0f) / size);
+    s32 y0 = (s32)Floorf32((mn.y - 1.0f) / size), y1 = (s32)Floorf32((mx.y + 1.0f) / size);
+    s32 z0 = (s32)Floorf32((mn.z - 1.0f) / size), z1 = (s32)Floorf32((mx.z + 1.0f) / size);
+
+    if ((u64)(x1 - x0 + 1) * (u64)(y1 - y0 + 1) * (u64)(z1 - z0 + 1) > (u64)gMarchingTerrain.chunkCount)
     {
-        tChunk* chunk = &gMarchingTerrain.chunks[bitId];
-        if (mx.x < chunk->aabbMin.x - pad || mn.x > chunk->aabbMax.x + pad ||
-            mx.y < chunk->aabbMin.y - pad || mn.y > chunk->aabbMax.y + pad ||
-            mx.z < chunk->aabbMin.z - pad || mn.z > chunk->aabbMax.z + pad)
-            continue;
-        chunk->grassStale = true;
-    });
+        IterateSetBits(gMarchingTerrain.occupiedChunksBitset, T_MAX_CHUNKS,
+        {
+            tStaleGrass(&gMarchingTerrain.chunks[bitId], mn, mx);
+        });
+        return;
+    }
+
+    // one chunk past the range on each side, the test above takes boxes that only touch
+    for (s32 x = x0 - 1; x <= x1; x++)
+    for (s32 y = y0 - 1; y <= y1; y++)
+    for (s32 z = z0 - 1; z <= z1; z++)
+    {
+        u32 index = tFindChunkIndex((int3){ x * T_CHUNK_CELLS, y * T_CHUNK_CELLS, z * T_CHUNK_CELLS });
+        if (index != UINT32_MAX) tStaleGrass(&gMarchingTerrain.chunks[index], mn, mx);
+    }
 }
 
 void tSetBrushCursor(float3 position, f32 radius, bool active)

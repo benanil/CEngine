@@ -72,14 +72,18 @@
 #define T_LOD_PIXEL_DIAMETER 128.0f
 #define T_LOD_PIXEL_QUANTUM  8.0f
 #define T_LOD_CHUNK_DIAMETER (1.5f * (f32)T_CHUNK_CELLS) // typical projected extent of a chunk cube
+#if defined(IS_MOBILE) || defined(IS_WEB)
 #define T_MAX_BUILDS_PER_FRAME        32u
+#else
+#define T_MAX_BUILDS_PER_FRAME        64u // a chunk takes well under a ms, the long view distances stream by this cap
+#endif
 // bump buffer for buildVertices + buildIndices + mesher edgeCache; scales ~cubically
 // with T_CHUNK_CELLS. undersizing spills to the slow TLSF fallback (AX_WARN "arena spilled")
 #define T_BUILD_SCRATCH_SIZE         (4ull * 1024ull * 1024ull)
 #define T_MAX_PHYSICS_SYNCS_PER_FRAME 2u
 // max concurrent chunk builds (job system thread pool auto-sizes to core count, but only
 // this many can be in-flight); too small causes bursty main-thread integration -> stutter
-#define T_MAX_BUILD_JOBS 32u
+#define T_MAX_BUILD_JOBS T_MAX_BUILDS_PER_FRAME
 #define T_ENABLE_STATS 0
 
 // densities are clamped signed distance in meters, negative inside the solid, scaled so
@@ -325,6 +329,8 @@ JobSystem* tGetTerrainJobSystem(void);
 // chunkCount to stay a dense [0, count) prefix.
 const u64* tGetOccupiedChunksBitset(void);
 bool tChunkIsDirty(const tChunk* chunk); // its mesh is out of date and waits for a build
+u64* tFoliageQueue(void);                 // T_CHUNK_BITSET_WORDS, chunk indices Foliage_Update has to look at
+void tQueueFoliage(const tChunk* chunk);
 
 // called by MarchingTerrain.c before a chunk slot is wiped/reused (eviction, cache
 // clear, shutdown): frees the chunk's render entities, colliders and instance array

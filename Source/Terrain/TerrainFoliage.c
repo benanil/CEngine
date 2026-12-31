@@ -1578,7 +1578,7 @@ static void DiscardPendingFoliage(void)
     {
         JobSystem_WaitJob(js, gFoliage.jobs[i].handle);
         tChunk* chunk = tFindChunkByMin(gFoliage.jobs[i].chunkMin);
-        if (chunk) chunk->foliageBuilt = false;
+        if (chunk) { chunk->foliageBuilt = false; tQueueFoliage(chunk); }
     }
     gFoliage.numPending = 0u;
 }
@@ -1593,7 +1593,7 @@ void Foliage_ClearEntities()
     IterateSetBits(occupied, T_CHUNK_BITSET_WORDS * 64,
     {
         tChunk* chunk = tGetChunkByIndex(bitId);
-        if (chunk) { chunk->foliageCount = 0u; chunk->foliageBuilt = false; chunk->foliagePlaced = false; }
+        if (chunk) { chunk->foliageCount = 0u; chunk->foliageBuilt = false; chunk->foliagePlaced = false; tQueueFoliage(chunk); }
     });
 }
 
@@ -1729,7 +1729,7 @@ static void SetFolliageCollider(const FoliageType* type, u32 numEntityAdded, Ren
     }
 
     rootSparse->subNodeCount = numEntityAdded - 1;
-    rootSparse->subNodeOffset = numEntityAdded > 1u ? U16SetGetEmptyRange(set->subNodes, set->maxEntities, numEntityAdded - 1) : 0u;
+    rootSparse->subNodeOffset = numEntityAdded > 1u ? RenderSet_FindSubNodes(set, numEntityAdded - 1) : 0u;
     if (rootSparse->subNodeOffset == UINT32_MAX) { AX_WARN("subnode allocation failed foliage"); }
     else for (s32 i = 1; i < numEntityAdded; i++)
     {
@@ -2168,6 +2168,7 @@ static void DirtyPlantedChunk(const FoliagePlanted* p)
     tChunk* chunk = tFindChunkByMin(PlantedChunk(p));
     if (type == UINT32_MAX || !chunk || !chunk->foliageBuilt) return; // a new chunk places everything
     chunk->foliageDirtyGroups |= 1ull << (u32)gFoliage.types[type].params.groupIndex;
+    tQueueFoliage(chunk);
 }
 
 static bool PlantedHas(const FoliagePlanted* list, u32 count, u32 key)
@@ -2429,7 +2430,7 @@ void Foliage_Update(void)
         IterateSetBits(occupied, T_CHUNK_BITSET_WORDS * 64,
         {
             tChunk* chunk = tGetChunkByIndex(bitId);
-            if (chunk && chunk->foliageBuilt) chunk->foliageDirtyGroups |= gFoliage.changedGroups;
+            if (chunk && chunk->foliageBuilt) { chunk->foliageDirtyGroups |= gFoliage.changedGroups; tQueueFoliage(chunk); }
         });
         gFoliage.changedGroups = 0ull;
     }
@@ -2441,17 +2442,23 @@ void Foliage_Update(void)
     IntegrateFinishedFoliage(gFoliage.numPending);
     gFoliage.numPending = 0u;
 
-    // Uses the occupied-chunks bitset instead of trusting chunkCount density.
-    IterateSetBits(occupied, T_CHUNK_BITSET_WORDS * 64,
+    // only chunks that became ready or were dirtied since their last visit (tQueueFoliage)
+    u64* queue = tFoliageQueue();
+    for (u32 word = 0; word < T_CHUNK_BITSET_WORDS && gFoliage.numPending < T_FOLIAGE_BATCH; word++)
+    for (u64 bits = queue[word]; bits && gFoliage.numPending < T_FOLIAGE_BATCH; bits &= bits - 1u)
     {
-        if (gFoliage.numPending == T_FOLIAGE_BATCH) continue;
-        tChunk* chunk = tGetChunkByIndex(bitId);
-        if (!chunk || chunk->buildState != CHUNK_READY || !chunk->mesh.vertices.heapPtr) continue;
-        if (!chunk->density) continue; // no cached density grid yet, nothing to sample
-        if (chunk->foliageBuilt && chunk->foliageDirtyGroups == 0ull) continue;
-
-        if (ScheduleFoliageJob(js, &gFoliage.jobs[gFoliage.numPending], chunk))
+        u32 index = word * 64u + (u32)TrailingZeroCount64(bits);
+        tChunk* chunk = tGetChunkByIndex(index);
+        bool waiting = chunk->buildState == CHUNK_READY && chunk->mesh.vertices.heapPtr &&
+                       chunk->density && // no cached density grid yet, nothing to sample
+                       (!chunk->foliageBuilt || chunk->foliageDirtyGroups != 0ull);
+        if (waiting)
+        {
+            // the job system is full, stays queued
+            if (!ScheduleFoliageJob(js, &gFoliage.jobs[gFoliage.numPending], chunk)) return;
             gFoliage.numPending++;
-    });
+        }
+        BitsetReset(queue, (s32)index); // a chunk that was not ready comes back when it is
+    }
 }
 
