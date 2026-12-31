@@ -129,6 +129,21 @@ u32 RenderSet_AllocateSparseIDRange(RenderSet* set, int count)
     return (u32)sparseIdx;
 }
 
+u32 RenderSet_FindSubNodes(RenderSet* set, u32 count)
+{
+    if (count == 0u) return 0u;
+    // the set fills from the bottom: a scan from zero made adding entities quadratic in their number
+    while (set->subNodeHint < set->maxEntities && set->subNodes[set->subNodeHint]) set->subNodeHint++;
+    u32 found = U16SetGetEmptyRange(set->subNodes + set->subNodeHint, set->maxEntities - set->subNodeHint, count);
+    return found == UINT32_MAX ? UINT32_MAX : set->subNodeHint + found;
+}
+
+static void FreeSubNodes(RenderSet* set, u32 offset, u32 count)
+{
+    U16SetSetRange(set->subNodes, offset, count, 0); // zero is free
+    set->subNodeHint = Minu32(set->subNodeHint, offset);
+}
+
 void RenderSet_FreeSparseIDRangePtr(RenderSet* set, SparseData* sparse, u32 count)
 {
     u32 sparseIdx = (u32)(sparse - set->sparseData);
@@ -139,7 +154,7 @@ void RenderSet_FreeSparseIDRangePtr(RenderSet* set, SparseData* sparse, u32 coun
     for (u32 i = 0; i < count; i++)
     {
         SparseData* sd = &set->sparseData[sparseIdx + i];
-        if (sd->subNodeCount) U16SetSetRange(set->subNodes, sd->subNodeOffset, sd->subNodeCount, 0);
+        if (sd->subNodeCount) FreeSubNodes(set, sd->subNodeOffset, sd->subNodeCount);
         sd->subNodeOffset = 0;
         sd->subNodeCount  = 0;
         sd->parent        = 0;
@@ -440,7 +455,7 @@ u32 AddBundleAsScene(RenderSet* set, u32 bundleIdx, u32 sparseStart, const Entit
         const ANode* node = nodes + n;
         SparseData* sparseData = &set->sparseData[sparseStart + sparseCursor2];
         sparseData->subNodeCount  = node->numChildren; 
-        sparseData->subNodeOffset = U16SetGetEmptyRange(set->subNodes, set->maxEntities, sparseData->subNodeCount);
+        sparseData->subNodeOffset = RenderSet_FindSubNodes(set, sparseData->subNodeCount);
         sparseData->parent = node->parent == -1 ? 0 : sparseCursor2 - nodeSparseMapper[node->parent];
         
         if (sparseData->subNodeCount != 0 && sparseData->subNodeOffset == UINT32_MAX)
@@ -649,6 +664,7 @@ void SparseDataRemoveFromParent(RenderSet* set, SparseData* sparseData)
         {
             subNodes[i] = subNodes[parent->subNodeCount - 1];
             subNodes[--parent->subNodeCount] = 0;
+            set->subNodeHint = Minu32(set->subNodeHint, parent->subNodeOffset + parent->subNodeCount);
             found = true;
             break;
         }
@@ -666,7 +682,7 @@ bool RenderSet_AttachChild(RenderSet* set, u32 parentSparse, u32 childSparse)
     }
     SparseData* parent = &set->sparseData[parentSparse];
     u32 count = parent->subNodeCount;
-    u32 offset = count < UINT16_MAX ? U16SetGetEmptyRange(set->subNodes, set->maxEntities, count + 1u) : UINT32_MAX;
+    u32 offset = count < UINT16_MAX ? RenderSet_FindSubNodes(set, count + 1u) : UINT32_MAX;
     if (offset == UINT32_MAX)
     {
         AX_WARN("cannot attach entity, the child list is full");
@@ -676,7 +692,7 @@ bool RenderSet_AttachChild(RenderSet* set, u32 parentSparse, u32 childSparse)
     if (count)
     {
         MemCopy(set->subNodes + offset, set->subNodes + parent->subNodeOffset, count * sizeof(u16));
-        U16SetSetRange(set->subNodes, parent->subNodeOffset, count, 0); // zero is free
+        FreeSubNodes(set, parent->subNodeOffset, count);
     }
     set->subNodes[offset + count] = child;
     parent->subNodeOffset = offset;
@@ -910,6 +926,7 @@ void RenderSet_ClearEntities(RenderSet* set)
     ResetSparseData(set);
     MemSet64(set->sparseSlots, 0, ((set->maxEntities + 63u) >> 6));
     MemSet(set->subNodes, 0, set->maxEntities * sizeof(u16));
+    set->subNodeHint = 0;
 
     for (u32 g = 0; g < set->numGroups; g++)
     {
@@ -936,6 +953,7 @@ void RenderSet_Clear(RenderSet* set)
     MemSet64(set->sparseSlots, 0, ((set->maxEntities + 63u) >> 6));
     MemSet(set->entities, 0, set->maxEntities * sizeof(Entity));
     MemSet(set->subNodes, 0, set->maxEntities * sizeof(u16));
+    set->subNodeHint = 0;
     MemsetZero(set->primitiveGroups, set->maxGroups * sizeof(PrimitiveGroup));
     ResetHoles(set);
     MemsetZero(set->bundlePrimRange, set->maxBundles * sizeof(Range));

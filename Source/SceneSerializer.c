@@ -805,6 +805,7 @@ s32 SceneSerializer_Load(Scene* scene, const char* path, SceneFileData* data)
         bool isSkinned = s == 1u;
         RenderSet* set = s == 0u ? &scene->surfaceSet : &scene->skinnedSet;
         MemCopy(set->subNodes, data->subNodes[s], data->numEntities[s] * sizeof(u16));
+        set->subNodeHint = 0;
 
         u32* primitiveCounts = (u32*)ArenaAllocGlobal(set->numGroups * sizeof(u32));
         MemSet(primitiveCounts, 0, set->numGroups * sizeof(u32));

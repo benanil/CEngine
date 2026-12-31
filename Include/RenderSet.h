@@ -61,6 +61,7 @@ typedef struct RenderSet_
     u32 numEntities;
     u32 numGroups;
     u32 sparseHint; // lower bound of the first free sparse slot
+    u32 subNodeHint; // lower bound of the first free subNodes slot
     u32 numHoles;   // staged removed entities not compacted yet
     u32 firstHole;  // lower bound of the first hole in dense order, UINT32_MAX when none
     u32 numBundles; // watermark: highest used bundle slot + 1, slots below may be empty
@@ -135,6 +136,8 @@ v128f RenderSet_EntityBoundsCenter(const PrimitiveGroup* group, const Entity* en
 
 u32   RenderSet_AllocateSparseID(RenderSet* set);
 u32   RenderSet_AllocateSparseIDRange(RenderSet* set, int count);
+// count free entries of subNodes (zero is free) the caller then writes, UINT32_MAX when there is no room
+u32   RenderSet_FindSubNodes(RenderSet* set, u32 count);
 void  RenderSet_FreeSparseIDPtr(RenderSet* set, SparseData* sparse);
 void  RenderSet_FreeSparseIDRangePtr(RenderSet* set, SparseData* sparse, u32 count);
 
