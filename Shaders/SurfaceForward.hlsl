@@ -219,8 +219,8 @@ float4 frag(VSOutput input) : SV_Target0
 
     float metallicFactor  = float((material.metallicRoughnessFactor >> 16u) & 0xFFFFu) * (1.0f / 65535.0f);
     float roughnessFactor = float(material.metallicRoughnessFactor & 0xFFFFu) * (1.0f / 65535.0f);
-    float metallic  = float(mr.x) * metallicFactor;
-    float roughness = float(mr.y) * roughnessFactor;
+    f16 metallic  = mr.x * f16(metallicFactor);
+    f16 roughness = mr.y * f16(roughnessFactor);
 
     float3 worldPos = input.worldPos;
     float3 viewDir = uCameraPositionPS.xyz - worldPos;
@@ -248,16 +248,17 @@ float4 frag(VSOutput input) : SV_Target0
         shadow = SampleCascadedShadowWorld(ShadowMap, ShadowSampler, DistantShadowMap, sShadowCascades, worldPos, input.viewDepth,
                                            backLit ? -N : N, L, input.position.xy, !detailMaps);
     }
-    roughness = SpecularAntiAliasing(roughness, ddx(N), ddy(N));
-    float3 wetColor = float3(baseColor);
-    ApplyWetness(worldPos, N, saturate(metallic), wetColor, roughness);
-    baseColor = f16_3(wetColor);
+    roughness = f16(SpecularAntiAliasing(float(roughness), ddx(N), ddy(N)));
+    ApplyWetness(worldPos, N, saturate(metallic), baseColor, roughness);
 
     float2 uv = (input.position.xy) / float2(uOutputSize);
     float ao = AmbientOcclusion.SampleLevel(Sampler, uv, 0.0f);
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0f);
-    float3 color = ApplyPBR(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
-                            saturate(shadow), ao, L, uSunColor);
+    f16_3 normal16 = f16_3(N);
+    metallic = saturate(metallic);
+    roughness = saturate(roughness);
+    float3 color = ApplyPBR(baseColor, normal16, viewDir, metallic, roughness,
+                            saturate(shadow), L, uSunColor);
 #if defined(FOLIAGE_SHADING) && !defined(IS_MOBILE) 
     if (leaf) 
     {
@@ -274,14 +275,14 @@ float4 frag(VSOutput input) : SV_Target0
     // probes all belong to the main camera, and a probe must not reflect itself
     bool probeCapture = uSkyLight.z > 0.5f;
     if (!probeCapture)
-        color += AccumulateClusterLights(float3(baseColor), N, viewDir, saturate(metallic), saturate(roughness),
+        color += AccumulateClusterLights(baseColor, normal16, viewDir, metallic, roughness,
                                          worldPos, ao, uv, input.viewDepth);
 #ifdef TRANSPARENT_SHADING
     // tex_ssr was traced from the opaque surface behind this one (the prepass has no transparents),
     // its reflection would be the wrong one: the sky environment alone is the specular ambient
     float4 reflection = float4(0.0f, 0.0f, 0.0f, 0.0f);
 #else
-    float4 reflection = Reflection.SampleLevel(ReflectionSampler, uv, ScreenSpaceReflectionLod(saturate(roughness)));
+    float4 reflection = Reflection.SampleLevel(ReflectionSampler, uv, ScreenSpaceReflectionLod(float(roughness)));
 #endif
     if (probeCapture) reflection = float4(0.0f, 0.0f, 0.0f, 0.0f);
     float3 diffuseLight = uAmbientFill.rgb;
@@ -289,7 +290,7 @@ float4 frag(VSOutput input) : SV_Target0
 #if SKY_IBL
     if (uAmbientFill.w > 0.5f)
     {
-        SkyLookup sky = MakeSkyLookup(N, normalize(viewDir), saturate(roughness));
+        SkyLookup sky = MakeSkyLookup(N, normalize(viewDir), float(roughness));
         float3 irradiance = SampleSkyIrradiance(SkyIrradiance, SkyEnvSampler, sky.normalUV);
         float3 environment = SampleSkySpecular(SkyEnvironment, SkyEnvSampler, sky);
         if (!probeCapture) ApplyReflectionProbes(worldPos, length(viewDir.xz), sky, environment, irradiance);
@@ -297,8 +298,8 @@ float4 frag(VSOutput input) : SV_Target0
         specularLight = environment * uSkyLight.y;
     }
 #endif
-    color += ApplyAmbientLighting(float3(baseColor), N, viewDir, metallic, saturate(roughness), ao,
-                                  diffuseLight, specularLight, reflection);
+    color += ApplyAmbientLighting(baseColor, normal16, viewDir, metallic, roughness, f16(ao),
+                                  f16_3(diffuseLight), f16_3(specularLight), f16_4(reflection));
     #if LOD_VISUALIZE == 1
     color[min(input.lod, 3)] += .2;
     #endif

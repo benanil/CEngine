@@ -14,9 +14,21 @@
     #define PBR_GRAZING_F90 1.0f
 #endif
 
-float Pow5(float x)
+// the lighting runs in 16 bits (16 bit math on desktop and android, 32 on web, see f16 in Common.hlsl), after
+// Filament's mediump paths (shaders/src/surface_brdf.fs). positions, lengths, derivatives and the last multiply with
+// the light's radiance stay 32 bit: a sharp highlight times the sun is over the 16 bit range.
+// unit vectors in: a long 16 bit vector overflows its own dot product
+
+// Filament MIN_PERCEPTUAL_ROUGHNESS, a mobile gpu may flush the 16 bit denormals a smoother surface needs
+#ifdef IS_MOBILE
+    #define PBR_MIN_ROUGHNESS f16(0.089)
+#else
+    #define PBR_MIN_ROUGHNESS f16(0.045)
+#endif
+
+f16 Pow5(f16 x)
 {
-    float x2 = x * x;
+    f16 x2 = x * x;
     return x2 * x2 * x;
 }
 
@@ -33,6 +45,7 @@ float RoughnessToPerceptualRoughness(float roughness)
 #define SPECULAR_AA_VARIANCE  0.15f
 #define SPECULAR_AA_THRESHOLD 0.25f
 
+// 32 bit: the squared derivatives of a flat surface are far under the 16 bit range
 float SpecularAntiAliasing(float perceptualRoughness, float3 normalDx, float3 normalDy)
 {
     float variance = SPECULAR_AA_VARIANCE * (dot(normalDx, normalDx) + dot(normalDy, normalDy));
@@ -42,52 +55,31 @@ float SpecularAntiAliasing(float perceptualRoughness, float3 normalDx, float3 no
     return RoughnessToPerceptualRoughness(sqrt(squareRoughness));
 }
 
-float D_GGX(float roughness, float NoH, float3 n, float3 h)
+// 1 - NoH^2 as |n x h|^2, which keeps its precision in the highlight. 453.5 and the order of the last multiply keep
+// k^2 / pi inside 16 bits
+f16 D_GGX(f16 roughness, f16 NoH, f16_3 n, f16_3 h)
 {
-    float3 NxH = cross(n, h);
-    float oneMinusNoHSquared = dot(NxH, NxH);
-    float a = NoH * roughness;
-    float k = min(roughness / max(oneMinusNoHSquared + a * a, 0.0000077f), 453.5f);
-    return k * k * MATH_OneDivPI;
+    f16_3 NxH = cross(n, h);
+    f16 oneMinusNoHSquared = dot(NxH, NxH);
+    f16 a = NoH * roughness;
+    f16 k = min(roughness / max(oneMinusNoHSquared + a * a, f16(0.0000077)), f16(453.5));
+    return k * (k * f16(MATH_OneDivPI));
 }
 
-float V_SmithGGXCorrelated(float roughness, float NoV, float NoL)
+f16 V_SmithGGXCorrelatedFast(f16 roughness, f16 NoV, f16 NoL)
 {
-    float a2 = roughness * roughness;
-    float lambdaV = NoL * sqrt((NoV - a2 * NoV) * NoV + a2);
-    float lambdaL = NoV * sqrt((NoL - a2 * NoL) * NoL + a2);
-    return 0.5f / max(lambdaV + lambdaL, 0.0000077f);
+    return f16(0.5) / max(lerp(f16(2.0) * NoL * NoV, NoL + NoV, roughness), f16(0.0000077));
 }
 
-float V_SmithGGXCorrelatedFast(float roughness, float NoV, float NoL)
+f16_3 F_Schlick(f16_3 f0, f16 f90, f16 VoH)
 {
-    return 0.5f / max(lerp(2.0f * NoL * NoV, NoL + NoV, roughness), 0.0000077f);
+    return f0 + (f90 - f0) * Pow5(f16(1.0) - VoH);
 }
 
-float3 F_Schlick(float3 f0, float f90, float VoH)
+f16_3 Fresnel(f16_3 f0, f16 LoH)
 {
-    return f0 + (f90 - f0) * Pow5(1.0f - VoH);
-}
-
-float Distribution(float roughness, float NoH, float3 n, float3 h)
-{
-    return D_GGX(roughness, NoH, n, h);
-}
-
-float Visibility(float roughness, float NoV, float NoL)
-{
-    return V_SmithGGXCorrelatedFast(roughness, NoV, NoL);
-}
-
-float3 Fresnel(float3 f0, float LoH)
-{
-    float f90 = min(saturate(dot(f0, float3(16.5f, 16.5f, 16.5f))), PBR_GRAZING_F90);
+    f16 f90 = min(saturate(dot(f0, f16_3(16.5, 16.5, 16.5))), f16(PBR_GRAZING_F90));
     return F_Schlick(f0, f90, LoH);
-}
-
-float Diffuse(float roughness, float NoV, float NoL, float LoH)
-{
-    return MATH_OneDivPI;
 }
 
 float3 DecodeNormalRG(float2 normalRG)
@@ -97,39 +89,71 @@ float3 DecodeNormalRG(float2 normalRG)
     return normalize(float3(xy, z));
 }
 
-float3 ApplyPBRLight(float3 albedo, float3 normal, float3 viewDir, float metallic, float perceptualRoughness, float3 radiance, float3 lightDir);
+f16_3 DecodeNormalRG16(f16_2 normalRG)
+{
+    f16_2 xy = normalRG * f16(2.0) - f16(1.0);
+    f16 z = sqrt(saturate(f16(1.0) - dot(xy, xy)));
+    return normalize(f16_3(xy, z));
+}
+
+// one direct light, normal viewDir and lightDir are unit length
+float3 ApplyPBRLight(f16_3 albedo, f16_3 normal, f16_3 viewDir, f16 metallic, f16 perceptualRoughness, float3 radiance, f16_3 lightDir)
+{
+    // Double-sided foliage can render its back face with the original sun-facing normal.
+    // Orient both sides toward the viewer so backfaces do not receive lighting from behind.
+    if (dot(normal, viewDir) < f16(0.0))
+        normal = -normal;
+    perceptualRoughness = clamp(perceptualRoughness, PBR_MIN_ROUGHNESS, f16(1.0));
+    f16 roughness = perceptualRoughness * perceptualRoughness;
+    metallic = saturate(metallic);
+
+    f16_3 halfVec = normalize(viewDir + lightDir);
+
+    f16 NdotL = saturate(dot(normal, lightDir));
+    f16 NdotV = saturate(dot(normal, viewDir));
+    f16 NdotH = saturate(dot(normal, halfVec));
+    f16 HdotV = saturate(dot(halfVec, viewDir));
+
+    f16_3 f0 = lerp(f16_3(0.04, 0.04, 0.04), albedo, metallic);
+    f16_3 F = Fresnel(f0, HdotV);
+    f16 D = D_GGX(roughness, NdotH, normal, halfVec);
+    f16 V = V_SmithGGXCorrelatedFast(roughness, NdotV, NdotL);
+
+    f16_3 specular = min(D * V, f16(65000.0)) * F; // min: the product can reach infinity, and 0 * infinity is nan
+    f16_3 diffuseColor = (f16(1.0) - F) * (f16(1.0) - metallic) * albedo * f16(MATH_OneDivPI);
+    return float3(diffuseColor + specular) * (radiance * float(NdotL));
+}
 
 // direct sun / moon light only, the ambient comes from ApplyAmbientLighting. sunLight.w is unused here
-float3 ApplyPBR(float3 albedo, float3 normal, float3 viewDir, float metallic, float perceptualRoughness, float shadow, float ao, float3 lightDir, float4 sunLight)
+float3 ApplyPBR(f16_3 albedo, f16_3 normal, float3 viewDir, f16 metallic, f16 perceptualRoughness, float shadow, float3 lightDir, float4 sunLight)
 {
-    normal    = normalize(normal);
+    normal = normalize(normal);
 
     #if PBR_DEBUG_OUTPUT == 1
-        return normal;
+        return float3(normal);
     #elif PBR_DEBUG_OUTPUT == 2
-        return albedo;
+        return float3(albedo);
     #elif PBR_DEBUG_OUTPUT == 3
         return float3(metallic, perceptualRoughness, 0.0f);
     #endif
 
-    lightDir = normalize(lightDir);
     float3 radiance = float3(3.0f, 2.9f, 2.7f) * 4.0f * sunLight.rgb;
 
     // Shadow sampling keeps a 0.2 floor for non-direct ambient light. Remove that floor
     // before applying visibility to direct BRDF terms, otherwise blocked specular leaks.
     float directShadow = saturate((shadow - 0.2f) * 1.25f);
-    float3 direct = ApplyPBRLight(albedo, normal, viewDir, metallic, perceptualRoughness, radiance, lightDir) * directShadow;
-    return direct;
+    return ApplyPBRLight(albedo, normal, f16_3(normalize(viewDir)), metallic, perceptualRoughness, radiance,
+                         f16_3(normalize(lightDir))) * directShadow;
 }
 
 // Karis' analytic fit of the split sum environment BRDF
-float3 EnvBRDFApprox(float3 f0, float perceptualRoughness, float NoV)
+f16_3 EnvBRDFApprox(f16_3 f0, f16 perceptualRoughness, f16 NoV)
 {
-    const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
-    const float4 c1 = float4( 1.0f,  0.0425f,  1.04f, -0.04f);
-    float4 r = perceptualRoughness * c0 + c1;
-    float a004 = min(r.x * r.x, exp2(-9.28f * NoV)) * r.x + r.y;
-    float2 ab = float2(-1.04f, 1.04f) * a004 + r.zw;
+    const f16_4 c0 = f16_4(-1.0, -0.0275, -0.572, 0.022);
+    const f16_4 c1 = f16_4( 1.0,  0.0425,  1.04, -0.04);
+    f16_4 r = perceptualRoughness * c0 + c1;
+    f16 a004 = min(r.x * r.x, exp2(f16(-9.28) * NoV)) * r.x + r.y;
+    f16_2 ab = f16_2(-1.04, 1.04) * a004 + r.zw;
     return f0 * ab.x + ab.y;
 }
 
@@ -147,10 +171,10 @@ float ScreenSpaceReflectionLod(float perceptualRoughness)
 }
 
 // Lagarde's specular occlusion from ambient occlusion: grazing and rough lobes see more of the open sky
-float SpecularOcclusion(float NoV, float ao, float perceptualRoughness)
+f16 SpecularOcclusion(f16 NoV, f16 ao, f16 perceptualRoughness)
 {
-    float roughness = PerceptualRoughnessToRoughness(perceptualRoughness);
-    return saturate(pow(NoV + ao, exp2(-16.0f * roughness - 1.0f)) - 1.0f + ao);
+    f16 roughness = perceptualRoughness * perceptualRoughness;
+    return saturate(pow(NoV + ao, exp2(f16(-16.0) * roughness - f16(1.0))) - f16(1.0) + ao);
 }
 
 // ambient light: diffuse plus specular. the specular takes the screen space reflection where it found
@@ -159,54 +183,22 @@ float SpecularOcclusion(float NoV, float ao, float perceptualRoughness)
 // specularLight: the sky (or probe) environment times its scale, zero without sky lighting.
 // reflection: SSRCompute.hlsl sampled at ScreenSpaceReflectionLod (rgb premultiplied by confidence a),
 // zero where the shader has none. past SSR_ROUGHNESS_FADE_START the reflection hands over to specularLight
-float3 ApplyAmbientLighting(float3 albedo, float3 normal, float3 viewDir, float metallic, float perceptualRoughness, float ao,
-                            float3 diffuseLight, float3 specularLight, float4 reflection)
+float3 ApplyAmbientLighting(f16_3 albedo, f16_3 normal, float3 viewDir, f16 metallic, f16 perceptualRoughness, f16 ao,
+                            f16_3 diffuseLight, f16_3 specularLight, f16_4 reflection)
 {
-    float3 N = normalize(normal);
-    float3 V = normalize(viewDir);
-    float NoV = saturate(abs(dot(N, V)));
+    f16_3 N = normalize(normal);
+    f16_3 V = f16_3(normalize(viewDir));
+    f16 NoV = saturate(abs(dot(N, V)));
     metallic = saturate(metallic);
     ao = saturate(ao);
-    float3 diffuse = albedo * (1.0f - metallic) * diffuseLight * ao;
+    f16_3 diffuse = albedo * (f16(1.0) - metallic) * diffuseLight * ao;
 
-    float ssrFade = 1.0f - smoothstep(SSR_ROUGHNESS_FADE_START, SSR_ROUGHNESS_FADE_END, perceptualRoughness);
-    float ssrWeight = saturate(reflection.a * ssrFade);
-    float3 specularRadiance = reflection.rgb * ssrFade + specularLight * (1.0f - ssrWeight);
-    float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, metallic);
-    float3 specular = specularRadiance * EnvBRDFApprox(f0, perceptualRoughness, NoV) * SpecularOcclusion(NoV, ao, perceptualRoughness);
-    return diffuse + specular;
-}
-
-float3 ApplyPBRLight(float3 albedo, float3 normal, float3 viewDir, float metallic, float perceptualRoughness, float3 radiance, float3 lightDir)
-{
-    // metallic = 0.0f;
-    normal    = normalize(normal);
-    viewDir   = normalize(viewDir);
-    lightDir  = normalize(lightDir);
-    // Double-sided foliage can render its back face with the original sun-facing normal.
-    // Orient both sides toward the viewer so backfaces do not receive lighting from behind.
-    if (dot(normal, viewDir) < 0.0f)
-        normal = -normal;
-    perceptualRoughness = clamp(perceptualRoughness, 0.045f, 1.0f);
-    float roughness = PerceptualRoughnessToRoughness(perceptualRoughness);
-    metallic  = saturate(metallic);
-
-    float3 halfVec  = normalize(viewDir + lightDir);
-
-    float NdotL = saturate(dot(normal, lightDir));
-    float NdotV = saturate(dot(normal, viewDir));
-    float NdotH = saturate(dot(normal, halfVec));
-    float HdotV = saturate(dot(halfVec, viewDir));
-
-    float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, metallic);
-    float3 F = Fresnel(f0, HdotV);
-    float D = Distribution(roughness, NdotH, normal, halfVec);
-    float V = Visibility(roughness, NdotV, NdotL);
-    float diffuse = Diffuse(roughness, NdotV, NdotL, HdotV);
-
-    float3 specular = D * V * F;
-    float3 diffuseColor = (1.0f - F) * (1.0f - metallic) * albedo * diffuse;
-    return (diffuseColor + specular) * radiance * NdotL;
+    f16 ssrFade = f16(1.0) - smoothstep(f16(SSR_ROUGHNESS_FADE_START), f16(SSR_ROUGHNESS_FADE_END), perceptualRoughness);
+    f16 ssrWeight = saturate(reflection.a * ssrFade);
+    f16_3 specularRadiance = reflection.rgb * ssrFade + specularLight * (f16(1.0) - ssrWeight);
+    f16_3 f0 = lerp(f16_3(0.04, 0.04, 0.04), albedo, metallic);
+    f16_3 specular = specularRadiance * EnvBRDFApprox(f0, perceptualRoughness, NoV) * SpecularOcclusion(NoV, ao, perceptualRoughness);
+    return float3(diffuse + specular);
 }
 
 #endif

@@ -17,7 +17,7 @@ float WetOpenCell(int2 cell, float height)
     return smoothstep(cover - 0.6f, cover - 0.2f, height);
 }
 
-void ApplyWetness(float3 worldPos, float3 N, float metallic, inout float3 albedo, inout float roughness)
+void ApplyWetness(float3 worldPos, float3 N, f16 metallic, inout f16_3 albedo, inout f16 roughness)
 {
     if (uWet.x <= 0.0f) return;
     float up = saturate(N.y * 0.6f + 0.5f); // the ground fully, walls half, undersides not
@@ -31,6 +31,7 @@ void ApplyWetness(float3 worldPos, float3 N, float metallic, inout float3 albedo
     float edge = WET_CELLS * WET_CELL_SIZE * 0.5f;
     open = lerp(open, 1.0f, smoothstep(edge - 5.0f, edge - 2.0f, max(away.x, away.y)));
     float wet = uWet.x * up * open;
-    albedo *= 1.0f - 0.35f * wet * (1.0f - metallic);
-    roughness = lerp(roughness, min(roughness, 0.2f), 0.85f * wet);
+    f16 wet16 = f16(wet);
+    albedo *= f16(1.0) - f16(0.35) * wet16 * (f16(1.0) - metallic);
+    roughness = lerp(roughness, min(roughness, f16(0.2)), f16(0.85) * wet16);
 }

@@ -173,13 +173,14 @@ VSOutput vert(VSInput i, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
 
 // triplanar with explicit gradients of the undisplaced surface, parallax would break the implicit ones.
 // planes with a zero weight are skipped, flat ground samples one
-float4 SampleTriplanarLayer(Texture2DArray<float4> tex, uint layer, float3 wpos, float3 blend, float3 dx, float3 dy)
+f16_4 SampleTriplanarLayer(Texture2DArray<float4> tex, uint layer, float3 wpos, float3 blend, float3 dx, float3 dy)
 {
     float3 p = wpos * TERRAIN_UV_SCALE;
-    float4 result = 0.0;
-    if (blend.x > 0.0) result += tex.SampleGrad(Sampler, float3(p.zy, float(layer)), dx.zy, dy.zy) * blend.x;
-    if (blend.y > 0.0) result += tex.SampleGrad(Sampler, float3(p.xz, float(layer)), dx.xz, dy.xz) * blend.y;
-    if (blend.z > 0.0) result += tex.SampleGrad(Sampler, float3(p.xy, float(layer)), dx.xy, dy.xy) * blend.z;
+    f16_3 weight = f16_3(blend);
+    f16_4 result = f16(0.0);
+    if (blend.x > 0.0) result += f16_4(tex.SampleGrad(Sampler, float3(p.zy, float(layer)), dx.zy, dy.zy)) * weight.x;
+    if (blend.y > 0.0) result += f16_4(tex.SampleGrad(Sampler, float3(p.xz, float(layer)), dx.xz, dy.xz)) * weight.y;
+    if (blend.z > 0.0) result += f16_4(tex.SampleGrad(Sampler, float3(p.xy, float(layer)), dx.xy, dy.xy)) * weight.z;
     return result;
 }
 
@@ -187,8 +188,8 @@ float4 SampleTriplanarLayer(Texture2DArray<float4> tex, uint layer, float3 wpos,
 // height of the two heaviest layers, 1 is the mesh surface. stored in the alpha of the arm array
 float SampleHeight(uint2 layers, float2 weights, float3 wpos, float3 blend, float3 dx, float3 dy)
 {
-    float height = SampleTriplanarLayer(ArmLayers, layers.x, wpos, blend, dx, dy).a * weights.x;
-    if (weights.y > 0.0) height += SampleTriplanarLayer(ArmLayers, layers.y, wpos, blend, dx, dy).a * weights.y;
+    float height = float(SampleTriplanarLayer(ArmLayers, layers.x, wpos, blend, dx, dy).a) * weights.x;
+    if (weights.y > 0.0) height += float(SampleTriplanarLayer(ArmLayers, layers.y, wpos, blend, dx, dy).a) * weights.y;
     return height;
 }
 
@@ -216,24 +217,25 @@ float3 ParallaxOffset(uint2 layers, float2 weights, float3 wpos, float3 viewDir,
 #ifndef IS_MOBILE
 // bend of the surface normal by a layer's normal map, in world space, added to the mesh normal.
 // the maps are DirectX style: green points along +v, which is a positive world axis on all three planes
-float3 SampleTriplanarBump(uint layer, float3 wpos, float3 blend, float3 dx, float3 dy)
+f16_3 SampleTriplanarBump(uint layer, float3 wpos, float3 blend, float3 dx, float3 dy)
 {
     float3 p = wpos * TERRAIN_UV_SCALE;
-    float3 bump = 0.0;
+    f16_3 weight = f16_3(blend);
+    f16_3 bump = f16(0.0);
     if (blend.x > 0.0)
     {
-        float2 n = NormalLayers.SampleGrad(Sampler, float3(p.zy, float(layer)), dx.zy, dy.zy).xy * 2.0 - 1.0;
-        bump += float3(0.0, n.y, n.x) * blend.x;
+        f16_2 n = f16_2(NormalLayers.SampleGrad(Sampler, float3(p.zy, float(layer)), dx.zy, dy.zy).xy) * f16(2.0) - f16(1.0);
+        bump += f16_3(f16(0.0), n.y, n.x) * weight.x;
     }
     if (blend.y > 0.0)
     {
-        float2 n = NormalLayers.SampleGrad(Sampler, float3(p.xz, float(layer)), dx.xz, dy.xz).xy * 2.0 - 1.0;
-        bump += float3(n.x, 0.0, n.y) * blend.y;
+        f16_2 n = f16_2(NormalLayers.SampleGrad(Sampler, float3(p.xz, float(layer)), dx.xz, dy.xz).xy) * f16(2.0) - f16(1.0);
+        bump += f16_3(n.x, f16(0.0), n.y) * weight.y;
     }
     if (blend.z > 0.0)
     {
-        float2 n = NormalLayers.SampleGrad(Sampler, float3(p.xy, float(layer)), dx.xy, dy.xy).xy * 2.0 - 1.0;
-        bump += float3(n.x, n.y, 0.0) * blend.z;
+        f16_2 n = f16_2(NormalLayers.SampleGrad(Sampler, float3(p.xy, float(layer)), dx.xy, dy.xy).xy) * f16(2.0) - f16(1.0);
+        bump += f16_3(n.x, n.y, f16(0.0)) * weight.z;
     }
     return bump;
 }
@@ -329,58 +331,62 @@ float4 frag(VSOutput i) : SV_Target0
     }
 #endif
 
-    // height blend: where layers meet, the one that sticks out higher covers the other
-    float4 albedos[T_SHADE_LAYERS];
-    float4 arms[T_SHADE_LAYERS];
-    float highest = 0.0;
+    // height blend: where layers meet, the one that sticks out higher covers the other. the material is 16 bit
+    f16_4 albedos[T_SHADE_LAYERS];
+    f16_4 arms[T_SHADE_LAYERS];
+    f16 layerShare[T_SHADE_LAYERS];
+    f16 highest = f16(0.0);
     for (uint k = 0u; k < T_SHADE_LAYERS; k++)
     {
-        albedos[k] = 0.0;
-        arms[k] = 0.0;
+        albedos[k] = f16(0.0);
+        arms[k] = f16(0.0);
+        layerShare[k] = f16(weights[k]);
         if (weights[k] <= 0.0) continue;
         albedos[k] = SampleTriplanarLayer(AlbedoLayers, layers[k], texPos, triBlend, dx, dy);
         arms[k] = SampleTriplanarLayer(ArmLayers, layers[k], texPos, triBlend, dx, dy);
-        highest = max(highest, weights[k] + arms[k].a);
+        highest = max(highest, layerShare[k] + arms[k].a);
     }
-    float4 albedoSample = 0.0;
-    float4 armSample = 0.0;
-    float blendSum = 0.0;
-    float3 bump = 0.0;
+    f16_4 albedoSample = f16(0.0);
+    f16_4 armSample = f16(0.0);
+    f16 blendSum = f16(0.0);
+    f16_3 bump = f16(0.0);
     for (uint k = 0u; k < T_SHADE_LAYERS; k++)
     {
-        float b = max(weights[k] + arms[k].a - (highest - T_HEIGHT_BLEND), 0.0) * saturate(weights[k] * 8.0);
+        f16 b = max(layerShare[k] + arms[k].a - (highest - f16(T_HEIGHT_BLEND)), f16(0.0)) * saturate(layerShare[k] * f16(8.0));
         albedoSample += albedos[k] * b;
         armSample += arms[k] * b;
         blendSum += b;
 #ifndef IS_MOBILE
-        if (b > 0.0) bump += SampleTriplanarBump(layers[k], texPos, triBlend, dx, dy) * b;
+        if (b > f16(0.0)) bump += SampleTriplanarBump(layers[k], texPos, triBlend, dx, dy) * b;
 #endif
     }
-    albedoSample /= max(blendSum, 1.0e-5);
-    armSample /= max(blendSum, 1.0e-5);
-    bump /= max(blendSum, 1.0e-5);
+    f16 invSum = f16(1.0) / max(blendSum, f16(0.0001));
+    albedoSample *= invSum;
+    armSample *= invSum;
+    bump *= invSum;
 
-    float3 shadingN = normalize(N + bump * TERRAIN_NORMAL_STRENGTH);
-    float3 baseColor = float3(SRGBToLinear(f16_3(albedoSample.rgb))) * max(armSample.r, 0.08);
+    // 32 bit: derivatives (specular anti aliasing), the shadow and the sky lookup take it
+    float3 shadingN = normalize(N + float3(bump) * TERRAIN_NORMAL_STRENGTH);
+    f16_3 baseColor = SRGBToLinear(albedoSample.rgb) * max(armSample.r, f16(0.08));
     // broad patches of lighter and darker, warmer and cooler ground: a wide field of one layer is not one repeated
     // picture. flat ground only, from above the noise would streak down the cliffs
     float patches = Noise(i.worldPos.xz * 0.045) * 0.65 + Noise(i.worldPos.xz * 0.17 + 19.0) * 0.35;
-    float3 cast = lerp(float3(1.09, 1.0, 0.86), float3(0.90, 1.02, 1.08), Noise(i.worldPos.xz * 0.021 + 71.0));
-    baseColor *= lerp(float3(1.0, 1.0, 1.0), cast * lerp(0.76, 1.2, patches), saturate(N.y));
+    f16_3 cast = lerp(f16_3(1.09, 1.0, 0.86), f16_3(0.90, 1.02, 1.08), f16(Noise(i.worldPos.xz * 0.021 + 71.0)));
+    baseColor *= lerp(f16_3(1.0, 1.0, 1.0), cast * lerp(f16(0.76), f16(1.2), f16(patches)), f16(saturate(N.y)));
 
     if (uBrushPosRadius.w > 0.0)
     {
         float brushDist = distance(i.worldPos, uBrushPosRadius.xyz);
         float glow = 1.0 - smoothstep(uBrushPosRadius.w * 0.7, uBrushPosRadius.w, brushDist);
-        baseColor = lerp(baseColor, float3(1.0, 0.85, 0.45), glow * 0.55);
+        baseColor = lerp(baseColor, f16_3(1.0, 0.85, 0.45), f16(glow * 0.55));
     }
 
     float3 viewDir = uCameraPositionPS.xyz - i.worldPos;
     // the side of the mesh faces the camera, not the bumped normal: bumps may tilt away at grazing angles
     float facing = dot(N, viewDir) < 0.0 ? -1.0 : 1.0;
     shadingN *= facing;
-    float metallic = saturate(armSample.b);
-    float roughness = SpecularAntiAliasing(saturate(armSample.g), ddx(shadingN), ddy(shadingN));
+    f16 metallic = saturate(armSample.b);
+    f16 roughness = f16(SpecularAntiAliasing(float(saturate(armSample.g)), ddx(shadingN), ddy(shadingN)));
     ApplyWetness(i.worldPos, N * facing, metallic, baseColor, roughness);
 
     float shadow = SampleCascadedShadow(ShadowMap, ShadowSampler, DistantShadowMap,
@@ -390,25 +396,26 @@ float4 frag(VSOutput i) : SV_Target0
     float ao = AmbientOcclusion.SampleLevel(Sampler, uv, 0.0);
     shadow *= ContactShadow.SampleLevel(Sampler, uv, 0.0);
     
-    float3 color = ApplyPBR(baseColor, shadingN, viewDir, metallic, roughness,
-                            shadow, ao, uSunDirection.xyz, uSunColor);
+    f16_3 normal16 = f16_3(shadingN);
+    float3 color = ApplyPBR(baseColor, normal16, viewDir, metallic, roughness,
+                            shadow, uSunDirection.xyz, uSunColor);
     // terrain has no screen space reflection, the sky environment is its whole specular ambient
     float3 diffuseLight = uAmbientFill.rgb;
     float3 specularLight = float3(0.0f, 0.0f, 0.0f);
 #if SKY_IBL
     if (uAmbientFill.w > 0.5f)
     {
-        SkyLookup sky = MakeSkyLookup(shadingN, normalize(viewDir), roughness);
+        SkyLookup sky = MakeSkyLookup(shadingN, normalize(viewDir), float(roughness));
         diffuseLight += SampleSkyIrradiance(SkyIrradiance, SkyEnvSampler, sky.normalUV) * uSkyLight.x;
         float grazing = saturate(dot(shadingN, normalize(viewDir)));
         specularLight = SampleSkySpecular(SkyEnvironment, SkyEnvSampler, sky) * uSkyLight.y
                       * lerp(TERRAIN_GRAZING_SPECULAR, 1.0f, grazing);
     }
 #endif
-    color += ApplyAmbientLighting(baseColor, shadingN, viewDir, metallic, roughness, ao,
-                                  diffuseLight, specularLight, float4(0.0f, 0.0f, 0.0f, 0.0f));
+    color += ApplyAmbientLighting(baseColor, normal16, viewDir, metallic, roughness, f16(ao),
+                                  f16_3(diffuseLight), f16_3(specularLight), f16_4(0.0, 0.0, 0.0, 0.0));
     if (uSkyLight.z < 0.5f) // a probe capture has no light clusters of its own
-        color += AccumulateClusterLights(baseColor, shadingN, viewDir, metallic, roughness,
+        color += AccumulateClusterLights(baseColor, normal16, viewDir, metallic, roughness,
                                          i.worldPos, ao, uv, i.viewDepth);
     return float4(color, 1.0);
 }

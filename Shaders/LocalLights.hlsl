@@ -135,8 +135,9 @@ float LocalLights_SampleSpotShadow(LightGPU light, float3 worldPos, float3 norma
 
 // discard-free local light: returns 0 contribution when the surface is outside the
 // light's radius so it is safe to call in a loop.
-float3 ApplyLocalLightForward(float3 albedo, float3 normal, float3 viewDir, float metallic,
-                              float perceptualRoughness, LightGPU light, float3 worldPos, float ao)
+// viewDir: surface to camera, unit length
+float3 ApplyLocalLightForward(f16_3 albedo, f16_3 normal, f16_3 viewDir, f16 metallic,
+                              f16 perceptualRoughness, LightGPU light, float3 worldPos, float ao)
 {
     float3 lightVector = light.positionRadius.xyz - worldPos;
     float distanceSq = dot(lightVector, lightVector);
@@ -160,11 +161,11 @@ float3 ApplyLocalLightForward(float3 albedo, float3 normal, float3 viewDir, floa
 
     float shadow = 1.0f;
     if (lightType == LIGHT_TYPE_POINT)
-        shadow = LocalLights_SamplePointShadow(light, worldPos, normal, lightDir);
+        shadow = LocalLights_SamplePointShadow(light, worldPos, float3(normal), lightDir);
     else if (lightType == LIGHT_TYPE_SPOT)
-        shadow = LocalLights_SampleSpotShadow(light, worldPos, normal, lightDir);
+        shadow = LocalLights_SampleSpotShadow(light, worldPos, float3(normal), lightDir);
     float3 radiance = LightGPU_Color(light) * LightGPU_Intensity(light) * attenuation * shadow;
-    return ApplyPBRLight(albedo, normal, viewDir, metallic, perceptualRoughness, radiance, lightDir) * saturate(ao);
+    return ApplyPBRLight(albedo, normal, viewDir, metallic, perceptualRoughness, radiance, f16_3(lightDir)) * saturate(ao);
 }
 
 // cluster of BuildLightGridCompute that holds a screen uv at a view depth (along the camera forward)
@@ -179,17 +180,19 @@ uint LightClusterIndex(float2 uv, float viewDepth)
 
 #ifndef LOCAL_LIGHTS_NO_TILE_GRID // shaders without sLightGrid / sLightIndex
 // Accumulate every light binned into this pixel's cluster.
-float3 AccumulateClusterLights(float3 albedo, float3 normal, float3 viewDir, float metallic,
-                               float perceptualRoughness, float3 worldPos, float ao,
+float3 AccumulateClusterLights(f16_3 albedo, f16_3 normal, float3 viewDir, f16 metallic,
+                               f16 perceptualRoughness, float3 worldPos, float ao,
                                float2 uv, float viewDepth)
 {
     uint2 cell = sLightGrid[LightClusterIndex(uv, viewDepth)]; // x = offset into sLightIndex, y = light count
     float3 sum = float3(0.0f, 0.0f, 0.0f);
+    f16_3 N = normalize(normal);
+    f16_3 V = f16_3(normalize(viewDir));
     for (uint i = 0u; i < cell.y; i++)
     {
         uint lightIndex = sLightIndex[cell.x + i];
         LightGPU light = sLights[lightIndex];
-        sum += ApplyLocalLightForward(albedo, normal, viewDir, metallic, perceptualRoughness, light, worldPos, ao);
+        sum += ApplyLocalLightForward(albedo, N, V, metallic, perceptualRoughness, light, worldPos, ao);
     }
     return sum;
 }
