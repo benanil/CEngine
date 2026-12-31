@@ -216,7 +216,7 @@ clip Source/Game/Assets/Audio/footsteps/footstep_grass_2.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_grass_3.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_grass_4.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_grass_5.ogg
-volume 1.2
+volume 0.631
 pitch 0.92 1.08
 distance 4 25
 maxInstances 6
@@ -229,7 +229,7 @@ clip Source/Game/Assets/Audio/footsteps/footstep_concrete_2.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_concrete_3.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_concrete_4.ogg
 clip Source/Game/Assets/Audio/footsteps/footstep_concrete_5.ogg
-volume 1.2
+volume 0.684
 pitch 0.92 1.08
 distance 4 25
 maxInstances 6
@@ -241,7 +241,7 @@ event campfire
 bus ambient
 clip Source/Game/Assets/Audio/fire/campfire_1.ogg
 loop 1
-volume 0.8
+volume 0.432
 distance 1 35
 priority 150
 maxInstances 16
@@ -327,7 +327,7 @@ bus music
 clip Assets/Audio/Music/DarkForestTheme.mp3
 loop 1
 spatial 0
-volume 0.5
+volume 0.177
 priority 255
 maxInstances 1
 fadeIn 2
@@ -641,7 +641,7 @@ clip Source/Game/Assets/Audio/pickups/pickup_plant_3.ogg
 
 event footstep_dirt
 bus sfx
-volume 1.2
+volume 0.638
 pitch 0.92 1.08
 distance 4 20
 priority 100
@@ -655,7 +655,7 @@ clip Source/Game/Assets/Audio/footsteps/footstep_dirt_5.ogg
 
 event footstep_sand
 bus sfx
-volume 1.2
+volume 0.759
 pitch 0.92 1.08
 distance 4 20
 priority 100
@@ -669,7 +669,7 @@ clip Source/Game/Assets/Audio/footsteps/footstep_sand_5.ogg
 
 event footstep_wood
 bus sfx
-volume 1.2
+volume 0.75
 pitch 0.92 1.08
 distance 4 20
 priority 100
@@ -683,7 +683,7 @@ clip Source/Game/Assets/Audio/footsteps/footstep_wood_5.ogg
 
 event amb_night
 bus outdoor
-volume 0.3
+volume 0.17
 distance 1 60
 loop 1
 spatial 0
@@ -1304,7 +1304,7 @@ clip Source/Game/Assets/Audio/footsteps/land_hard_3.ogg
 
 event swim
 bus ambient
-volume 0.6
+volume 0.525
 distance 1 60
 loop 1
 spatial 0
@@ -1332,7 +1332,7 @@ clip Source/Game/Assets/Audio/fire/campfire_extinguish_1.ogg
 
 event rain_light
 bus outdoor
-volume 0.6
+volume 0.412
 distance 1 60
 loop 1
 spatial 0
@@ -1343,7 +1343,7 @@ clip Source/Game/Assets/Audio/ambience/rain_light_1.ogg
 
 event rain_heavy
 bus outdoor
-volume 0.6
+volume 0.38
 distance 1 60
 loop 1
 spatial 0
@@ -1368,7 +1368,7 @@ clip Source/Game/Assets/Audio/ambience/wind_gust_3.ogg
 
 event amb_beach
 bus outdoor
-volume 0.55
+volume 0.158
 distance 1 60
 loop 1
 spatial 0
@@ -1379,7 +1379,7 @@ clip Source/Game/Assets/Audio/ambience/amb_beach_1.ogg
 
 event amb_cave
 bus ambient
-volume 0.6
+volume 0.26
 distance 1 60
 loop 1
 spatial 0
@@ -1561,7 +1561,7 @@ clip Source/Game/Assets/Audio/ui/menu_delete_1.ogg
 
 event menu_music
 bus music
-volume 0.5
+volume 0.177
 spatial 0
 loop 1
 priority 255
@@ -1571,7 +1571,7 @@ clip Source/Game/Assets/Audio/music/menu_music_1.ogg
 
 event music_day
 bus music
-volume 0.5
+volume 0.177
 spatial 0
 loop 1
 priority 255
@@ -1581,7 +1581,7 @@ clip Source/Game/Assets/Audio/music/music_day_1.ogg
 
 event music_night
 bus music
-volume 0.5
+volume 0.177
 spatial 0
 loop 1
 priority 255
@@ -1591,7 +1591,7 @@ clip Source/Game/Assets/Audio/music/music_night_1.ogg
 
 event music_night_tense
 bus music
-volume 0.5
+volume 0.251
 spatial 0
 loop 1
 priority 255
@@ -1603,7 +1603,7 @@ clip Source/Game/Assets/Audio/music/music_night_tense_1.ogg
 
 event music_piano
 bus music
-volume 0.55
+volume 0.195
 spatial 0
 loop 0
 priority 255
@@ -1617,7 +1617,7 @@ clip Source/Game/Assets/Audio/music/music_piano_9.ogg
 
 event music_title
 bus music
-volume 0.6
+volume 0.213
 spatial 0
 loop 0
 priority 255
@@ -1627,7 +1627,7 @@ clip Source/Game/Assets/Audio/music/music_title_4.ogg
 
 event amb_wind
 bus outdoor
-volume 0.55
+volume 0.285
 distance 1 60
 loop 1
 spatial 0
@@ -1638,7 +1638,7 @@ clip Source/Game/Assets/Audio/ambience/amb_wind_1.ogg
 
 event amb_meadow
 bus outdoor
-volume 0.6
+volume 0.136
 distance 1 60
 loop 1
 spatial 0
@@ -1649,7 +1649,7 @@ clip Source/Game/Assets/Audio/ambience/amb_meadow_1.ogg
 
 event amb_desert
 bus outdoor
-volume 0.55
+volume 0.331
 distance 1 60
 loop 1
 spatial 0
@@ -1660,7 +1660,7 @@ clip Source/Game/Assets/Audio/ambience/amb_desert_1.ogg
 
 event bird_song
 bus outdoor
-volume 0.6
+volume 0.233
 pitch 0.94 1.06
 distance 14 110
 priority 70
@@ -1676,7 +1676,7 @@ clip Source/Game/Assets/Audio/nature/bird_song_6.ogg
 
 event bird_chirp
 bus outdoor
-volume 0.5
+volume 0.357
 pitch 0.94 1.06
 distance 10 90
 priority 70
@@ -1701,7 +1701,7 @@ clip Source/Game/Assets/Audio/nature/bird_cuckoo_1.ogg
 
 event bird_woodpecker
 bus outdoor
-volume 0.5
+volume 0.437
 pitch 0.94 1.06
 distance 18 120
 priority 70
@@ -1714,7 +1714,7 @@ clip Source/Game/Assets/Audio/nature/bird_woodpecker_3.ogg
 
 event insect_bee
 bus outdoor
-volume 0.45
+volume 0.327
 pitch 0.94 1.06
 distance 3 25
 priority 70
@@ -1740,7 +1740,7 @@ clip Source/Game/Assets/Audio/nature/insect_grasshopper_3.ogg
 
 event bird_hawk
 bus outdoor
-volume 0.5
+volume 0.266
 pitch 0.94 1.06
 distance 25 150
 priority 70
@@ -1753,7 +1753,7 @@ clip Source/Game/Assets/Audio/nature/bird_hawk_3.ogg
 
 event bird_raven
 bus outdoor
-volume 0.5
+volume 0.305
 pitch 0.94 1.06
 distance 20 130
 priority 70
@@ -1766,7 +1766,7 @@ clip Source/Game/Assets/Audio/nature/bird_raven_3.ogg
 
 event bird_gull
 bus outdoor
-volume 0.5
+volume 0.22
 pitch 0.94 1.06
 distance 20 130
 priority 70
@@ -1780,7 +1780,7 @@ clip Source/Game/Assets/Audio/nature/bird_gull_4.ogg
 
 event bird_owl
 bus outdoor
-volume 0.5
+volume 0.367
 pitch 0.94 1.06
 distance 25 140
 priority 70
@@ -1793,7 +1793,7 @@ clip Source/Game/Assets/Audio/nature/bird_owl_3.ogg
 
 event sand_blow
 bus outdoor
-volume 0.5
+volume 0.372
 pitch 0.94 1.06
 distance 8 60
 priority 70
@@ -2080,7 +2080,7 @@ clip Source/Game/Assets/Audio/armor/armor_step_bronze_3.ogg
 
 event armor_step_iron
 bus sfx
-volume 0.35
+volume 0.226
 pitch 0.92 1.08
 distance 4 30
 maxInstances 4
