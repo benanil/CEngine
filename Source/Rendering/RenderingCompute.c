@@ -28,7 +28,8 @@ typedef struct CullDrawParams_
     f32 lodDistanceModifier;
     u32 instanceMultiplier;
     u32 _pad1;
-    u32 padding[2];
+    u32 padding[4];
+    f32 sunDirection[4]; // only for shadow cull passes, toward the sun
 } CullDrawParams;
 
 #define CULL_MODE_RESET 0u
@@ -42,7 +43,12 @@ static void FillCullDrawParams(CullDrawParams* params, RenderSet* renderSet, Fru
     u8 isShadow = (flags & CullDrawFlag_Shadow) != 0;
     MemsetZero(params, sizeof(*params));
     MemCopy(&params->planes, frustumPlanes.planes, sizeof(FrustumPlanes));
-    if (isShadow) MemCopy(&params->cameraPlanes, g_Camera.frustumPlanes.planes, sizeof(FrustumPlanes));
+    if (isShadow)
+    {
+        MemCopy(&params->cameraPlanes, g_Camera.frustumPlanes.planes, sizeof(FrustumPlanes));
+        float3 sun = GetRenderSunDirection();
+        MemCopy(params->sunDirection, &sun, sizeof(float3));
+    }
     params->numPrimitiveGroups = renderSet->numGroups;
     params->numEntities    = renderSet->numEntities;
     params->modeAndFlags   = CULL_MODE_RESET | (flags << 8);

@@ -74,6 +74,7 @@ cbuffer params : register(b0, space2)
     float  lodDistanceModifier;
     uint   instanceMultiplier; // 8bit
     uint2 padding;
+    float4 sunDirection; // only for shadow cull passes, toward the sun
 };
 
 uint WangHash(uint x) {
@@ -161,13 +162,14 @@ bool AABBVisible(float3 center, float3 extent, uint flags, in float4 planes[6])
     return true;
 }
 
-// negative means out of frustum
-float FrustumClosestPlaneDistance(float3 p, float4 planes[6])
+// negative means out of frustum. p and p + sweep are the caster and the far end of its shadow,
+// a plane only rejects when both are behind it
+float SweptClosestPlaneDistance(float3 p, float3 sweep, float4 planes[6])
 {
     float dst = 9999.0f;
     [unroll]
     for (uint i = 0; i < 6; i++)
-        dst = min(dst, dot(planes[i].xyz, p) + planes[i].w);
+        dst = min(dst, dot(planes[i].xyz, p) + planes[i].w + max(dot(planes[i].xyz, sweep), 0.0f));
     return dst;
 }
 
@@ -195,12 +197,12 @@ bool AABBVisibleFrustum(float3 center, float3 extent, uint flags)
     return true;
 }
 
-float CameraClosestPlaneDistance(float3 p)
+float CameraSweptPlaneDistance(float3 p, float3 sweep)
 {
     float dst = 9999.0f;
     [unroll]
     for (uint i = 0; i < 6; i++)
-        dst = min(dst, dot(cameraPlanes[i].xyz, p) + cameraPlanes[i].w);
+        dst = min(dst, dot(cameraPlanes[i].xyz, p) + cameraPlanes[i].w + max(dot(cameraPlanes[i].xyz, sweep), 0.0f));
     return dst;
 }
 #endif
@@ -410,10 +412,14 @@ void CullEntity(uint dense, uint flags, bool late)
     const uint isShadow = (flags & CULL_DRAW_FLAG_SHADOW) != 0;
     if (isShadow && frustumVisible)
     {
+        // the shadow reaches away from the sun, its length grows as the sun sinks. without this a caster
+        // behind the camera loses the long shadow it throws into view at sunset
+        float shadowLength = 2.0f * worldExtent.y / max(sunDirection.y, 0.1f);
+        float3 sweep = -sunDirection.xyz * shadowLength;
 #ifdef IS_WEB
-        float playerVisibleDist = CameraClosestPlaneDistance(worldCenter);
+        float playerVisibleDist = CameraSweptPlaneDistance(worldCenter, sweep);
 #else
-        float playerVisibleDist = FrustumClosestPlaneDistance(worldCenter, cameraPlanes);
+        float playerVisibleDist = SweptClosestPlaneDistance(worldCenter, sweep, cameraPlanes);
 #endif
         float shadowDistance = max(15.0f, length(worldExtent) * 4.0f);
         // we are expanding player frustum and testing
