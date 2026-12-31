@@ -1106,7 +1106,7 @@ static TextureRef CropImage(SceneBundle* bundle, CropTexture kind)
             if (kind == CropTexture_Leaf) // u across with the midrib in the middle, v from the stem to the tip
             {
                 f32 across = Absf32(u - 0.5f) * 2.0f;
-                f32 light = 0.78f + mottle * 0.3f - across * across * 0.14f;
+                f32 light = 0.86f + mottle * 0.3f - across * across * 0.14f;
                 f32 side = (v - across * 0.22f) * 6.0f;
                 side -= (f32)(s32)(side + 4.0f) - 4.0f;
                 if (side < 0.1f && across < 0.85f) light += 0.17f * (1.0f - across);
@@ -1148,10 +1148,11 @@ static SceneBundle* GenerateCropPlant(u32 prop, const char* name)
     u32 numParts = parts[2].numIndices ? CROP_PARTS : CROP_PARTS - 1u;
     SceneBundle* bundle = BuildBundle(parts, numParts, name, NULL);
     const u32 colors[4][CROP_PARTS] = {
-        { PackColorToUint( 92, 164,  52, 255), PackColorToUint(255, 118,  10, 255), PackColorToUint(255, 255, 255, 255) },
-        { PackColorToUint( 58, 112,  46, 255), PackColorToUint(206, 166, 102, 255), PackColorToUint(248, 246, 236, 255) },
-        { PackColorToUint( 66, 118,  52, 255), PackColorToUint(132,  14,  58, 255), PackColorToUint(196,  32,  74, 255) },
-        { PackColorToUint( 74, 130,  48, 255), PackColorToUint(244, 122,  12, 255), PackColorToUint(108, 116,  52, 255) }
+        // earthy rather than pure hues, they stand next to the grass and the soil
+        { PackColorToUint(118, 158,  66, 255), PackColorToUint(226, 112,  38, 255), PackColorToUint(255, 255, 255, 255) },
+        { PackColorToUint( 94, 134,  62, 255), PackColorToUint(190, 156, 108, 255), PackColorToUint(240, 238, 228, 255) },
+        { PackColorToUint( 98, 136,  64, 255), PackColorToUint(122,  34,  62, 255), PackColorToUint(166,  48,  76, 255) },
+        { PackColorToUint(112, 144,  62, 255), PackColorToUint(214, 116,  34, 255), PackColorToUint(134, 126,  76, 255) }
     };
     // leaves, then what gives the plant away, then the detail
     const CropTexture textures[4][CROP_PARTS] = {
