@@ -157,21 +157,32 @@ static SDL_Time FileTime(const char* path)
     return SDL_GetPathInfo(path, &info) ? info.modify_time : 0;
 }
 
+// newest .c or .h under a folder. Assets and dot folders (.git) are not entered: thousands of files that never
+// compile, listing them stalled the frame for tens of ms at every poll
+static SDL_EnumerationResult SDLCALL NewestSourceEntry(void* userData, const char* dirName, const char* name)
+{
+    SDL_Time* newest = (SDL_Time*)userData;
+    if (name[0] == '.' || SDL_strcmp(name, "Assets") == 0) return SDL_ENUM_CONTINUE;
+
+    char path[1024];
+    SDL_snprintf(path, sizeof(path), "%s%s", dirName, name);
+    const char* ext = SDL_strrchr(name, '.');
+    bool source = ext && (SDL_strcmp(ext, ".c") == 0 || SDL_strcmp(ext, ".h") == 0);
+    if (ext && !source) return SDL_ENUM_CONTINUE; // a file, not worth a stat
+
+    SDL_PathInfo info;
+    if (!SDL_GetPathInfo(path, &info)) return SDL_ENUM_CONTINUE;
+    if (info.type == SDL_PATHTYPE_DIRECTORY)
+        SDL_EnumerateDirectory(path, NewestSourceEntry, userData);
+    else if (source && info.modify_time > *newest)
+        *newest = info.modify_time;
+    return SDL_ENUM_CONTINUE;
+}
+
 static SDL_Time NewestSource(void)
 {
     SDL_Time newest = 0;
-    int count = 0;
-    char** files = SDL_GlobDirectory(SCRIPT_SOURCE_DIR, NULL, 0, &count);
-    for (int i = 0; files && i < count; i++)
-    {
-        const char* ext = SDL_strrchr(files[i], '.');
-        if (!ext || (SDL_strcmp(ext, ".c") != 0 && SDL_strcmp(ext, ".h") != 0)) continue;
-        char path[1024];
-        SDL_snprintf(path, sizeof(path), SCRIPT_SOURCE_DIR "/%s", files[i]);
-        SDL_Time time = FileTime(path);
-        if (time > newest) newest = time;
-    }
-    SDL_free(files);
+    SDL_EnumerateDirectory(SCRIPT_SOURCE_DIR, NewestSourceEntry, &newest);
     return newest;
 }
 
