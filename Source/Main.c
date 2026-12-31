@@ -54,6 +54,8 @@ static s32 done = 0;
 static bool g_MainLoopTicking;
 static bool   s_Bench;
 static f32    s_BenchView[4] = { -6.0f, 0.0f, 0.0f, -5.0f }; // x, z, yaw, pitch
+static f32    s_BenchDistance; // --distance: terrain view distance in meters, 0 keeps the settings
+static f32    s_BenchScale;    // --scale: render scale, 0 keeps the settings
 
 Camera       g_Camera;
 
@@ -73,16 +75,25 @@ static void MainSyncWindowSize(void)
 
 // --bench [x z yaw pitch]: fixed view, sun and weather at render scale 1, for repeatable gpu captures
 // --dof: depth of field on (off by default), to capture its passes
+// --distance m: terrain view distance, over whatever the saved settings say
+// --scale s: render scale over --bench's 1, a gpu bound frame for shader timings
+// --profile-after frames: when the capture starts, a long view distance streams for longer than the default
 static void BenchInit(int argc, char* argv[])
 {
+    u32 captureAfter = 0u;
+    for (int i = 1; i + 1 < argc; i++)
+        if (SDL_strcmp(argv[i], "--profile-after") == 0) captureAfter = (u32)SDL_atoi(argv[i + 1]);
+
     for (int i = 1; i < argc; i++)
     {
         if (SDL_strcmp(argv[i], "--dof") == 0) g_RenderSettings.enableDOF = true;
+        if (SDL_strcmp(argv[i], "--distance") == 0 && i + 1 < argc) s_BenchDistance = (f32)SDL_atof(argv[i + 1]);
+        if (SDL_strcmp(argv[i], "--scale") == 0 && i + 1 < argc) s_BenchScale = (f32)SDL_atof(argv[i + 1]);
         if (SDL_strcmp(argv[i], "--ca") == 0) g_RenderSettings.enableChromaticAberration = true;
-        if (SDL_strcmp(argv[i], "--profile-gpu") == 0) ProfilerRequestGpuCapture(900u); // after streaming settles
+        if (SDL_strcmp(argv[i], "--profile-gpu") == 0) ProfilerRequestGpuCapture(captureAfter ? captureAfter : 900u); // after streaming settles
         if (SDL_strcmp(argv[i], "--profile-cpu") == 0)
         {
-            ProfilerRequestCpuCapture(3000u); // without vsync the frames pass faster than the streaming
+            ProfilerRequestCpuCapture(captureAfter ? captureAfter : 3000u); // without vsync the frames pass faster than the streaming
             g_RenderSettings.vsyncMode = VSync_Off;
         }
         if (SDL_strcmp(argv[i], "--bench") != 0) continue;
@@ -269,6 +280,8 @@ static void MainLoopTick(void)
     Gameplay_UseBones(); // moves the camera to the head of this frame's pose
 
     CameraUpdate(&g_Camera, PlatformCtx.DeltaTime);
+    if (s_BenchDistance > 0.0f) g_RenderSettings.terrainDrawDistance = s_BenchDistance; // before tUpdate reads it
+    if (s_BenchScale > 0.0f) g_RenderSettings.renderScale = s_BenchScale;
     if (s_Bench) BenchApplyView();
     tUpdate(); // after the camera, it frustum culls the chunks and grass that Render draws
     if (ProfilerRequestedCaptureDone()) DestroyMain();
