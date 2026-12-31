@@ -873,11 +873,12 @@ SceneBundle* GenerateDesertPlant(u32 kind)
 // three parts each: the leaves, what gives the plant away (root, gourd, tubers) and a detail (stalk, flowers)
 
 #define CROP_PARTS      3u
-#define LEAF_SEGMENTS   6u
+#define LEAF_SEGMENTS   12u
 
 // a flat leaf seen from both sides: from base along out, rising by rise and bending down by droop toward the tip,
-// widest a third of the way. lift raises the two edges, a shallow fold along the midrib
-static void AddLeaf(PropPart* part, float3 base, float3 out, f32 length, f32 rise, f32 droop, f32 width, f32 lift)
+// widest a third of the way. lift raises the two edges, a shallow fold along the midrib. lobes waves the outline
+// (0: a smooth leaf, up to 0.3: deeply toothed)
+static void AddLeaf(PropPart* part, float3 base, float3 out, f32 length, f32 rise, f32 droop, f32 width, f32 lift, f32 lobes)
 {
     float3 side = F3NormSafe(F3Cross((float3){ 0.0f, 1.0f, 0.0f }, out));
     float3 spine[LEAF_SEGMENTS + 1u];
@@ -887,7 +888,7 @@ static void AddLeaf(PropPart* part, float3 base, float3 out, f32 length, f32 ris
         f32 t = (f32)i / (f32)LEAF_SEGMENTS;
         spine[i] = F3Add(base, F3MulF(out, length * t));
         spine[i].y += rise * t - droop * t * t;
-        wide[i] = width * 0.5f * Sin(MATH_PI * (0.08f + 0.92f * t)) * (1.15f - 0.3f * t);
+        wide[i] = width * 0.5f * Sin(MATH_PI * (0.08f + 0.92f * t)) * (1.15f - 0.3f * t) * (1.0f + lobes * Sin(MATH_PI * 6.0f * t));
     }
     wide[LEAF_SEGMENTS] = 0.0f;
     for (u32 face = 0; face < 2u; face++)
@@ -958,7 +959,9 @@ static void AddBody(PropPart* part, float3 center, f32 radius, f32 half, u32 rib
             f32 rib = ribs ? 1.0f - groove + groove * Absf32(Sin(angle * (f32)ribs * 0.5f)) : 1.0f;
             float3 p = { Cos(angle) * ring * radius * rib, y * half * (ribs ? 0.85f + 0.15f * rib : 1.0f), Sin(angle) * ring * radius * rib };
             float3 n = F3NormSafe((float3){ p.x / (radius * radius), p.y / (half * half), p.z / (radius * radius) });
-            AddVertex(part, F3Add(center, p), n, (float2){ (f32)s / (f32)sides * 3.0f, (f32)r / (f32)rings * 2.0f });
+            // a ribbed body has the texture once per rib, its grooves lie on the groove of the mesh
+            f32 around = ribs ? (f32)ribs * 0.5f : 3.0f;
+            AddVertex(part, F3Add(center, p), n, (float2){ (f32)s / (f32)sides * around, (f32)r / (f32)rings * (ribs ? 1.0f : 2.0f) });
         }
     }
     for (u32 r = 0; r < rings; r++)
@@ -991,10 +994,10 @@ static void BuildCarrotPlant(PropPart* parts, u32* rng)
             for (u32 s = 0; s < 2u; s++)
             {
                 float3 dir = F3NormSafe(F3Add(F3MulF(across, s ? 1.0f : -1.0f), F3MulF(out, 0.55f)));
-                AddLeaf(&parts[0], at, dir, 0.27f * (1.15f - t * 0.7f), 0.08f, 0.03f, 0.055f, 0.2f);
+                AddLeaf(&parts[0], at, dir, 0.27f * (1.15f - t * 0.7f), 0.08f, 0.05f, 0.075f, 0.2f, 0.28f);
             }
         }
-        AddLeaf(&parts[0], tip, out, 0.14f, 0.06f, 0.02f, 0.05f, 0.2f);
+        AddLeaf(&parts[0], tip, out, 0.14f, 0.06f, 0.02f, 0.065f, 0.2f, 0.28f);
     }
 }
 
@@ -1011,13 +1014,14 @@ static void BuildPotatoPlant(PropPart* parts, u32* rng)
         {
             float3 dir = F3NormSafe(F3Add(out, F3MulF((float3){ -out.z, 0.0f, out.x }, (f32)l - 1.0f)));
             float3 at = F3MulF(tip, l == 1u ? 1.0f : 0.7f);
-            AddLeaf(&parts[0], at, dir, PropRand(rng, 0.24f, 0.32f), 0.04f, 0.12f, 0.19f, 0.18f);
+            AddLeaf(&parts[0], at, dir, PropRand(rng, 0.24f, 0.32f), 0.04f, 0.12f, 0.19f, 0.18f, 0.08f);
+            AddLeaf(&parts[0], F3MulF(tip, 0.4f), F3NormSafe(F3Add(out, F3MulF((float3){ -out.z, 0.0f, out.x }, (f32)l - 1.0f))), 0.17f, 0.04f, 0.08f, 0.12f, 0.18f, 0.08f);
         }
         if (s & 1u) continue;
         float3 head = { tip.x * 0.95f, tip.y + 0.14f, tip.z * 0.95f };
         AddStalk(&parts[0], tip, head, 0.01f, 0.008f);
         for (u32 p = 0; p < 5u; p++)
-            AddLeaf(&parts[2], head, Around(2.0f * MATH_PI * (f32)p / 5.0f), 0.11f, 0.03f, 0.01f, 0.085f, 0.1f);
+            AddLeaf(&parts[2], head, Around(2.0f * MATH_PI * (f32)p / 5.0f), 0.11f, 0.03f, 0.01f, 0.085f, 0.1f, 0.0f);
         AddBody(&parts[1], (float3){ head.x, head.y + 0.015f, head.z }, 0.028f, 0.022f, 0u, 0.0f, 0.0f);
     }
     for (u32 i = 0; i < 4u; i++)
@@ -1040,8 +1044,8 @@ static void BuildBeetPlant(PropPart* parts, u32* rng)
         float3 tip = F3Add(base, (float3){ out.x * reach, height, out.z * reach });
         AddStalk(&parts[2], base, tip, 0.028f, 0.018f);
         float3 midrib = { tip.x, tip.y + 0.006f, tip.z };
-        AddLeaf(&parts[0], tip, out, 0.46f, 0.14f, 0.2f, 0.28f, 0.22f);
-        AddLeaf(&parts[2], midrib, out, 0.36f, 0.109f, 0.125f, 0.03f, 0.0f);
+        AddLeaf(&parts[0], tip, out, 0.46f, 0.14f, 0.2f, 0.28f, 0.22f, 0.07f);
+        AddLeaf(&parts[2], midrib, out, 0.36f, 0.109f, 0.125f, 0.03f, 0.0f, 0.0f);
     }
 }
 
@@ -1053,13 +1057,82 @@ static void BuildPumpkinPlant(PropPart* parts, u32* rng)
     AddStalk(&parts[2], (float3){ 0.05f, 0.66f, 0.0f }, (float3){ 0.09f, 0.83f, 0.01f }, 0.075f, 0.05f);
     AddStalk(&parts[2], (float3){ 0.09f, 0.83f, 0.01f }, (float3){ 0.2f, 0.9f, 0.03f }, 0.05f, 0.035f);
     AddStalk(&parts[2], (float3){ -0.52f, 0.27f, 0.34f }, (float3){ -0.5f, 0.36f, 0.35f }, 0.035f, 0.025f);
-    for (u32 f = 0; f < 7u; f++)
+    // a low carpet of big toothed leaves in two rings, the outer ones lie almost on the ground
+    for (u32 f = 0; f < 13u; f++)
     {
-        float3 out = Around(2.0f * MATH_PI * (f32)f / 7.0f + 0.5f + PropRand(rng, -0.2f, 0.2f));
-        float3 at = { out.x * PropRand(rng, 0.6f, 0.75f), PropRand(rng, 0.14f, 0.3f), out.z * PropRand(rng, 0.6f, 0.75f) };
-        AddStalk(&parts[0], (float3){ 0.0f, 0.02f, 0.0f }, at, 0.03f, 0.022f);
-        AddLeaf(&parts[0], at, out, 0.5f, 0.1f, 0.14f, 0.5f, 0.28f);
+        bool inner = f >= 7u;
+        float3 out = Around(2.0f * MATH_PI * (f32)f / (inner ? 6.0f : 7.0f) + (inner ? 0.05f : 0.5f) + PropRand(rng, -0.25f, 0.25f));
+        f32 from = inner ? PropRand(rng, 0.42f, 0.55f) : PropRand(rng, 0.7f, 0.95f);
+        float3 at = { out.x * from, inner ? PropRand(rng, 0.2f, 0.34f) : PropRand(rng, 0.07f, 0.16f), out.z * from };
+        float3 elbow = { at.x * 0.6f, at.y + 0.05f, at.z * 0.6f };
+        AddStalk(&parts[0], (float3){ 0.0f, 0.02f, 0.0f }, elbow, 0.03f, 0.022f);
+        AddStalk(&parts[0], elbow, at, 0.022f, 0.012f);
+        f32 size = PropRand(rng, 0.4f, 0.54f);
+        AddLeaf(&parts[0], at, out, size, 0.12f, 0.16f, size * 1.1f, 0.3f, 0.2f);
     }
+}
+
+//------------------------------------------------------------------------
+// the textures of the crops, made here: brightness that the color of the material is multiplied with
+
+#define CROP_TEXTURE 128u
+typedef enum CropTexture_ { CropTexture_Leaf, CropTexture_Rib, CropTexture_Root, CropTexture_Count } CropTexture;
+
+static f32 CropHash(u32 x, u32 y, u32 seed) { return (f32)(WangHash(x + y * 131u + seed * 7919u) & 0xFFFFu) * (1.0f / 65535.0f); }
+
+// smooth noise that repeats across the texture, cells a side
+static f32 CropNoise(f32 u, f32 v, u32 cells, u32 seed)
+{
+    f32 x = u * (f32)cells, y = v * (f32)cells;
+    u32 x0 = (u32)x, y0 = (u32)y;
+    f32 fx = x - (f32)x0, fy = y - (f32)y0;
+    fx = fx * fx * (3.0f - 2.0f * fx);
+    fy = fy * fy * (3.0f - 2.0f * fy);
+    u32 xa = x0 % cells, xb = (x0 + 1u) % cells, ya = y0 % cells, yb = (y0 + 1u) % cells;
+    f32 top = CropHash(xa, ya, seed) + (CropHash(xb, ya, seed) - CropHash(xa, ya, seed)) * fx;
+    f32 bottom = CropHash(xa, yb, seed) + (CropHash(xb, yb, seed) - CropHash(xa, yb, seed)) * fx;
+    return top + (bottom - top) * fy;
+}
+
+static TextureRef CropImage(SceneBundle* bundle, CropTexture kind)
+{
+    static u32 pixels[CROP_TEXTURE * CROP_TEXTURE];
+    for (u32 y = 0; y < CROP_TEXTURE; y++)
+        for (u32 x = 0; x < CROP_TEXTURE; x++)
+        {
+            f32 u = (f32)x / (f32)CROP_TEXTURE, v = (f32)y / (f32)CROP_TEXTURE;
+            f32 mottle = CropNoise(u, v, 8u, 1u) * 0.6f + CropNoise(u, v, 32u, 2u) * 0.4f - 0.5f;
+            f32 r, g, b;
+            if (kind == CropTexture_Leaf) // u across with the midrib in the middle, v from the stem to the tip
+            {
+                f32 across = Absf32(u - 0.5f) * 2.0f;
+                f32 light = 0.78f + mottle * 0.3f - across * across * 0.14f;
+                f32 side = (v - across * 0.22f) * 6.0f;
+                side -= (f32)(s32)(side + 4.0f) - 4.0f;
+                if (side < 0.1f && across < 0.85f) light += 0.17f * (1.0f - across);
+                if (across < 0.05f) light = 1.0f - v * 0.12f;
+                f32 dry = Saturatef32((across - 0.75f) * 4.0f) * Saturatef32(CropNoise(u, v, 6u, 3u) * 3.0f - 1.6f);
+                r = light + dry * 0.35f; g = light + dry * 0.08f; b = light * (1.0f - dry * 0.4f);
+            }
+            else if (kind == CropTexture_Rib) // one rib: dark in the grooves at both sides, streaks along it
+            {
+                f32 ridge = Sqrtf(Maxf32(Sin(MATH_PI * u), 0.0f));
+                f32 streak = CropNoise(u, v * 0.125f, 24u, 4u) - 0.5f;
+                f32 light = 0.6f + 0.36f * ridge + streak * 0.2f + mottle * 0.16f;
+                f32 pale = Saturatef32(CropNoise(u, v, 40u, 5u) * 4.0f - 3.0f);
+                r = light + pale * 0.1f; g = light + pale * 0.22f; b = light;
+            }
+            else // a root or a tuber: faint rings, dirt and pits
+            {
+                f32 ring = CropNoise(u * 0.25f, v, 24u, 6u) - 0.5f;
+                f32 pit = Saturatef32(CropNoise(u, v, 40u, 7u) * 5.0f - 3.8f);
+                f32 light = 0.9f + ring * 0.24f + mottle * 0.28f - pit * 0.35f;
+                r = light; g = light * 0.99f; b = light * 0.97f;
+            }
+            pixels[y * CROP_TEXTURE + x] = PackColorToUint((u32)(Saturatef32(r) * 255.0f), (u32)(Saturatef32(g) * 255.0f),
+                                                           (u32)(Saturatef32(b) * 255.0f), 255u);
+        }
+    return SceneBundle_AddImageMemory(bundle, pixels, CROP_TEXTURE, CROP_TEXTURE);
 }
 
 static SceneBundle* GenerateCropPlant(u32 prop, const char* name)
@@ -1080,8 +1153,24 @@ static SceneBundle* GenerateCropPlant(u32 prop, const char* name)
         { PackColorToUint( 66, 118,  52, 255), PackColorToUint(132,  14,  58, 255), PackColorToUint(196,  32,  74, 255) },
         { PackColorToUint( 74, 130,  48, 255), PackColorToUint(244, 122,  12, 255), PackColorToUint(108, 116,  52, 255) }
     };
+    // leaves, then what gives the plant away, then the detail
+    const CropTexture textures[4][CROP_PARTS] = {
+        { CropTexture_Leaf, CropTexture_Root, CropTexture_Root }, { CropTexture_Leaf, CropTexture_Root, CropTexture_Leaf },
+        { CropTexture_Leaf, CropTexture_Root, CropTexture_Leaf }, { CropTexture_Leaf, CropTexture_Rib, CropTexture_Root }
+    };
+    TextureRef images[CropTexture_Count] = { TEXTURE_REF_NONE, TEXTURE_REF_NONE, TEXTURE_REF_NONE };
     for (u32 i = 0; i < numParts; i++)
-        SceneBundle_SetPrimitiveMaterial(bundle, 0u, i, AddMaterial(bundle, NULL, NULL, NULL, colors[kind][i]));
+    {
+        CropTexture t = textures[kind][i];
+        if (images[t] == TEXTURE_REF_NONE) images[t] = CropImage(bundle, t);
+        MaterialDesc material = MaterialDesc_Default();
+        material.baseColorTexture = images[t];
+        material.baseColor   = colors[kind][i];
+        material.metallic    = 0.0f;
+        material.roughness   = t == CropTexture_Rib ? 0.6f : 0.95f;
+        material.doubleSided = true;
+        SceneBundle_SetPrimitiveMaterial(bundle, 0u, i, SceneBundle_AddMaterial(bundle, &material));
+    }
     for (u32 i = 0; i < CROP_PARTS; i++) PartFree(&parts[i]);
     return bundle;
 }
