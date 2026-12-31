@@ -729,6 +729,8 @@ static bool ScheduleChunkBuild(u32 chunkIndex, tChunk* chunk)
     }
 
     if (!job) {
+        // nothing more goes out this frame either: the rest of the walk asks no slot for tens of thousands of chunks
+        gMarchingTerrain.builtThisFrame = T_MAX_BUILDS_PER_FRAME;
         if (chunk->buildState == CHUNK_UNBUILT || chunk->buildState == CHUNK_FAILED)
             tSetChunkState(chunk, CHUNK_QUEUED);
         return false;
@@ -1299,7 +1301,9 @@ static u32 GetOrCreateChunk(int3 min)
     tChunk* chunk;
     if (index != UINT32_MAX)
     {
-        if (gMarchingTerrain.chunksHot[index].dirty && !ChunkBuildInFlight(index))
+        // past the cap this only marks the chunk queued, no need to search the jobs for it: tens of thousands are dirty while streaming
+        if (gMarchingTerrain.chunksHot[index].dirty &&
+            (gMarchingTerrain.builtThisFrame >= T_MAX_BUILDS_PER_FRAME || !ChunkBuildInFlight(index)))
         {
             chunk = &gMarchingTerrain.chunks[index];
             if (chunk->pendingState == PENDING_NONE) ScheduleChunkBuild(index, chunk);

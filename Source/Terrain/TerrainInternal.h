@@ -75,11 +75,18 @@
 #if defined(IS_MOBILE) || defined(IS_WEB)
 #define T_MAX_BUILDS_PER_FRAME        32u
 #else
-#define T_MAX_BUILDS_PER_FRAME        64u // a chunk takes well under a ms, the long view distances stream by this cap
+// a chunk takes well under a ms and the long view distances stream by this cap: 64 kept about 5 of 8 cores busy, 128
+// fills them and 192 loads no faster
+#define T_MAX_BUILDS_PER_FRAME        128u
 #endif
 // bump buffer for buildVertices + buildIndices + mesher edgeCache; scales ~cubically
 // with T_CHUNK_CELLS. undersizing spills to the slow TLSF fallback (AX_WARN "arena spilled")
+// one per build job: a build takes under 1.5 MB, 2 keeps the desktop's 128 jobs at 256 MB
+#if defined(IS_MOBILE) || defined(IS_WEB)
 #define T_BUILD_SCRATCH_SIZE         (4ull * 1024ull * 1024ull)
+#else
+#define T_BUILD_SCRATCH_SIZE         (2ull * 1024ull * 1024ull)
+#endif
 #define T_MAX_PHYSICS_SYNCS_PER_FRAME 2u
 // max concurrent chunk builds (job system thread pool auto-sizes to core count, but only
 // this many can be in-flight); too small causes bursty main-thread integration -> stutter
