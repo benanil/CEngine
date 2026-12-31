@@ -9,7 +9,7 @@ Assets/Scenes/Terrain.scene
 Assets/Scenes/Terrain.terrain
 Assets/Scenes/Terrain.foliage
 Assets/Scenes/Terrain.chunks
-Assets/Meshes/Biker
+Source/Game/Assets/Meshes/Zombie
 Assets/Meshes/Axe
 Assets/Meshes/Pickaxe
 Assets/Meshes/Shovel

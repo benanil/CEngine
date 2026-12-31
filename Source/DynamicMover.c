@@ -49,13 +49,13 @@ DynamicMoverDef DefaultDynamicMoverDef( void )
 	def.capsule = ( b3Capsule ){ { 0.0f, -0.5f, 0.0f }, { 0.0f, 0.5f, 0.0f }, 0.3f };
 	def.density = 100.0f;
 	def.filter = b3DefaultFilter();
-	def.jumpSpeed = 10.0f;
+	def.jumpSpeed = 8.0f;
 	def.maxSpeed = 4.0f;
 	def.minSpeed = 0.1f;
 	def.stopSpeed = 3.0f;
 	def.accelerate = 20.0f;
 	def.airSteer = 0.2f;
-	def.jumpSpeedKeep = 0.6f;
+	def.jumpSpeedKeep = 0.4f;
 	def.friction = 20.0f;
 	def.gravityScale = 1.0f;
 	def.maxGroundForce = 43000.0f;
