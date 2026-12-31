@@ -120,7 +120,7 @@ void Scene_Init(Scene* scene)
     TextureSystem_Init(&scene->textureSystem);
     AnimationSystem_Init(&scene->animSystem);
     Scene_InitPhysics(scene);
-    scene->ambientBoost   = 4.0f;
+    scene->ambientBoost   = 2.0f;
     scene->numProbes      = 0u;
     scene->lights         = (LightGPU*)AllocZeroTLSF(MAX_SCENE_LIGHTS, sizeof(LightGPU));
     scene->materialSlots  = (u64*)AllocZeroTLSF((MAX_GPU_MATERIALS + 63u) >> 6, sizeof(u64));

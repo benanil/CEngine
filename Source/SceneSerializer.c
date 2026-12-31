@@ -65,7 +65,7 @@ void SceneSettings_Reset(Scene* scene)
 {
     RenderSettings defaults = RenderSettingsDefaults();
     if (!sSceneSettingsFrozen) SceneSettings_Copy(&g_RenderSettings, &defaults);
-    scene->ambientBoost = 4.0f;
+    scene->ambientBoost = 2.0f;
 }
 
 static void WriteSceneSettings(CTexWriter* w, const Scene* scene)
@@ -498,7 +498,7 @@ static s32 ParseSceneFile(const char* path, SceneFileData* data)
     s32 baseLen = StringLength(baseDir);
 
     data->settings = RenderSettingsDefaults();
-    data->ambientBoost = 4.0f;
+    data->ambientBoost = 2.0f;
     if (CTexReadLine(&r, "sun"))
     {
         data->settings.sunYaw   = CTexReadF32(&r);

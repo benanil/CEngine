@@ -821,7 +821,7 @@ void Foliage_Init()
     gFoliage.scene.isFoliageScene = true;
     gFoliage.scene.leafShading = true;
     // foliage objects needs more light for faking outdoor GI
-    gFoliage.scene.ambientBoost = 4.0f;
+    gFoliage.scene.ambientBoost = 2.0f;
     gFoliage.scene.surfaceSet.lodDistanceScale = 0.75f;
     #if defined(IS_WEB) || defined(IS_MOBILE)
     gFoliage.scene.surfaceSet.lodDistanceScale = 1.0f; // dense, it switches to the cheaper lods sooner

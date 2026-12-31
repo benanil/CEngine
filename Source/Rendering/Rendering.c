@@ -131,7 +131,7 @@ RenderSettings RenderSettingsDefaults()
         .enableTerrainProbes         = !IsMobilePlatform(),
         .enableSkyLighting           = !IsMobilePlatform(),
         .enableNightAmbient          = true,
-        .nightAmbientIntensity       = 0.15f,
+        .nightAmbientIntensity       = 0.1f,
         .terrainProbeSpacing         = 24.0f,
         .enableDistantShadows        = !IsMobilePlatform(),
         .distantShadowDistance       = 600.0f,

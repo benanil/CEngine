@@ -566,6 +566,9 @@
 					<File>
 						<Path>Math/NoiseShared.h</Path>
 					</File>
+					<File>
+						<Path>Math/Noise8.h</Path>
+					</File>
 				</Children>
 			</Folder>
 			<Folder>
@@ -1396,6 +1399,48 @@
 							</File>
 							<File>
 								<Path>Source/Game/PhotoCapture.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/ItemInfo.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/ItemInfo.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/NextStep.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/NextStep.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Raid.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Raid.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/DamageNumbers.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/DamageNumbers.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Deposits.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/Deposits.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/ProgressionTest.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/ProgressionTest.h</Path>
+							</File>
+							<File>
+								<Path>Source/Game/KeyPrompt.c</Path>
+							</File>
+							<File>
+								<Path>Source/Game/KeyPrompt.h</Path>
 							</File>
 						</Children>
 					</Folder>
