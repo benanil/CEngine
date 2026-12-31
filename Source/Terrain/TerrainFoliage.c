@@ -1429,6 +1429,51 @@ static void PlaceMineRocks(tFoliageJob* job)
     }
 }
 
+// a new player has nothing: what a stone axe and a pickaxe take always lies around the origin, where a world starts
+#define T_START_NEAR 3.0f // meters from the origin, the items lie between these
+#define T_START_FAR  9.0f
+
+static void PlaceStartItems(tFoliageJob* job)
+{
+    static const struct { u32 pickup, count; } kit[] = {
+        { FoliagePickup_Stone, 7u }, { FoliagePickup_Stick, 5u }, { FoliagePickup_Plant, 3u }
+    };
+    f32 minX = (f32)job->chunkMin.x, minZ = (f32)job->chunkMin.z;
+    if (minX > T_START_FAR || minZ > T_START_FAR || minX + T_CHUNK_CELLS < -T_START_FAR || minZ + T_CHUNK_CELLS < -T_START_FAR) return;
+
+    u32 total = 0u;
+    for (u32 k = 0; k < ARRAY_SIZE(kit); k++) total += kit[k].count;
+    u32 index = 0u;
+    for (u32 k = 0; k < ARRAY_SIZE(kit); k++)
+    {
+        u32 typeIndex = 0u;
+        while (typeIndex < gFoliage.numTypes && (gFoliage.types[typeIndex].pickup != kit[k].pickup ||
+                                                 gFoliage.types[typeIndex].renderIdx == INVALID_BUNDLE)) typeIndex++;
+        for (u32 i = 0; i < kit[k].count; i++, index++)
+        {
+            if (typeIndex == gFoliage.numTypes || job->count >= T_FOLIAGE_MAX_PER_CHUNK) continue;
+            const FoliageType* type = &gFoliage.types[typeIndex];
+            if (!job->placeAllEnabled && !BitsetGet(&job->changedGroups, (u32)type->params.groupIndex)) continue;
+
+            // the kinds take turns around the circle, so each has some on every side
+            u32 key = WangHash(WangHash(gFoliage.seed ^ 0x57A27u) ^ (index * 83492791u + 1u));
+            f32 angle = 2.0f * MATH_PI * ((f32)((index * 4u) % total) + NextFloat01(WangHash(key ^ 1u))) / (f32)total;
+            f32 reach = T_START_NEAR + (T_START_FAR - T_START_NEAR) * NextFloat01(WangHash(key ^ 2u));
+            f32 localX = Cos(angle) * reach - minX, localZ = Sin(angle) * reach - minZ;
+            if (localX < 0.0f || localX >= T_CHUNK_CELLS || localZ < 0.0f || localZ >= T_CHUNK_CELLS) continue;
+            f32 localY; float3 normal;
+            if (!tFoliageFindSurfaceY(job->density, localX, localZ, &localY, &normal)) continue;
+            float3 localPos = F3Sub((float3){ localX, localY, localZ }, F3MulF(normal, T_FOLIAGE_GROUND_SNAP_OFFSET));
+            tFoliagePlacement* placement = &job->placements[job->count++];
+            placement->localPos  = Pack16x4Fixed(Vec3Load(&localPos.x), (f32)T_CHUNK_CELLS);
+            placement->rotation  = PackQuaternionS16NormRet(CreateFoliageRotation(normal, NextFloat01(WangHash(key ^ 3u)) * 2.0f * MATH_PI, type->normalAlign));
+            placement->scale     = 1.0f;
+            placement->typeIndex = typeIndex;
+            placement->key       = key ? key : 1u;
+        }
+    }
+}
+
 // RockOre_Count: not a rock of a deposit
 static u32 MineRockOre(u32 key, f32 x, f32 z)
 {
@@ -1551,6 +1596,7 @@ static void RunFoliageJob(void* userData)
         }
     }
     PlaceMineRocks(job);
+    PlaceStartItems(job);
 }
 
 // Safe because group entries remain contiguous and never reorder.
