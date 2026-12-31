@@ -7,6 +7,7 @@
 #include "Include/Terrain.h"
 #include "Include/Random.h"
 #include "Math/Noise.h"
+#include "Math/Noise8.h"
 
 // TERRAIN_BEDROCK_Y is deliberately NOT a multiple of the lod chunk sizes (16/32/64/128):
 // if the floor landed on a chunk boundary the surface would fall on the seam with the
@@ -77,27 +78,33 @@ static v128f NoiseDensity01V(v128f x, v128f z, v128f frequency)
     const v128u s4 = HashKey(VeciAdd(base, VeciSetR(12, 34, 56, 78)));
     const v128u s5 = HashKey(s4);
 
+    // calls on the same points go in pairs, one 8 lane pass each
+    v128f a, b;
     Vec2W qc = Vec2WMulf(pos, 0.01f);
+    Perlin2Pair(qc, VeciSplatY(s4), qc, VeciSplatX(s4), &a, &b);
     Vec2W pc = (Vec2W) {
-        VecFmadd(Perlin2(qc, VeciSplatY(s4)), VecSet1(14.0f), pos.x),
-        VecFmadd(Perlin2(qc, VeciSplatX(s4)), VecSet1(14.0f), pos.y)
+        VecFmadd(a, VecSet1(14.0f), pos.x),
+        VecFmadd(b, VecSet1(14.0f), pos.y)
     };
 
-    v128f inland = SmoothstepV(Perlin2(Vec2WMulf(pc, 0.016f), VeciSplatX(s5)), -0.3f, 0.4f);
-    v128f ridgeLine = Vec1Minus(VecFabs(Perlin2(Vec2WMulf(pc, 0.011f), VeciSplatY(s5))));
+    Perlin2Pair(Vec2WMulf(pc, 0.016f), VeciSplatX(s5), Vec2WMulf(pc, 0.011f), VeciSplatY(s5), &a, &b);
+    v128f inland = SmoothstepV(a, -0.3f, 0.4f);
+    v128f ridgeLine = Vec1Minus(VecFabs(b));
     v128f chain = VecMul(SmoothstepV(ridgeLine, 0.72f, 0.94f), inland);
 
     Vec2W q = Vec2WMulf(pos, 0.025f);
-    pos.x = VecFmadd(Perlin2(q, VeciSplatX(s4)), VecSet1(3.5f), pos.x);
-    pos.y = VecFmadd(Perlin2(q, VeciSplatY(s4)), VecSet1(3.5f), pos.y);
+    Perlin2Pair(q, VeciSplatX(s4), q, VeciSplatY(s4), &a, &b);
+    pos.x = VecFmadd(a, VecSet1(3.5f), pos.x);
+    pos.y = VecFmadd(b, VecSet1(3.5f), pos.y);
 
     v128f r    = Perlin2(Vec2WMulf(pos, 0.035f), VeciSplatZ(s4));
     v128f t    = VecMul(SmoothstepV(r, -0.4f, 0.0f), inland);
     v128f mask = VecMul(SmoothstepV(r, -0.4f, 0.3f), chain);
 
-    v128f fine  = VecFmadd(Perlin2(Vec2WMulf(pos, 0.25f), VeciSplatX(s4)), VecSet1(0.4f), VecSet1(0.6f));
-    v128f plain = VecFmadd(Perlin2(Vec2WMulf(pos, 0.07f), VeciSplatY(s4)), VecSet1(0.275f), VecSet1(0.275f));
-    v128f peaks = Ridge(Perlin2FBM(Vec2WMulf(pos, 0.08f), 2, 0.5f, 2.0f, VeciGetZ(s5)));
+    Perlin2Pair(Vec2WMulf(pos, 0.25f), VeciSplatX(s4), Vec2WMulf(pos, 0.07f), VeciSplatY(s4), &a, &b);
+    v128f fine  = VecFmadd(a, VecSet1(0.4f), VecSet1(0.6f));
+    v128f plain = VecFmadd(b, VecSet1(0.275f), VecSet1(0.275f));
+    v128f peaks = Ridge(Perlin2FBM2(Vec2WMulf(pos, 0.08f), 0.5f, VeciGetZ(s5)));
 
     v128f land = VecLerpV(plain, fine, t);
     v128f low  = VecMulf(land, 0.5f);
@@ -127,8 +134,10 @@ static s32 BiomeCellsV(v128f x, v128f z, BiomeCell cells[TD_CELLS])
 {
     const u32 seed = td_Params.seed ^ 0xB103E5u;
     Vec2W wp = (Vec2W){ VecMulf(x, 1.0f / 90.0f), VecMulf(z, 1.0f / 90.0f) };
-    v128f gx = VecFmadd(Perlin2(wp, VeciSet1(seed)), VecSet1(T_BIOME_WARP), x);
-    v128f gz = VecFmadd(Perlin2(wp, VeciSet1(seed + 1u)), VecSet1(T_BIOME_WARP), z);
+    v128f warpX, warpZ;
+    Perlin2Pair(wp, VeciSet1(seed), wp, VeciSet1(seed + 1u), &warpX, &warpZ);
+    v128f gx = VecFmadd(warpX, VecSet1(T_BIOME_WARP), x);
+    v128f gz = VecFmadd(warpZ, VecSet1(T_BIOME_WARP), z);
     gx = VecMulf(gx, 1.0f / T_BIOME_CELL);
     gz = VecMulf(gz, 1.0f / T_BIOME_CELL);
     Vec2W base = Floor2W((Vec2W){ VecAddf(gx, 0.5f), VecAddf(gz, 0.5f) });
@@ -198,8 +207,10 @@ v128f TD_AshV(v128f x, v128f z)
 {
     const u32 seed = td_Params.seed ^ 0x6A0E5u;
     Vec2W wp = (Vec2W){ VecMulf(x, 1.0f / 40.0f), VecMulf(z, 1.0f / 40.0f) };
-    v128f gx = VecFmadd(Perlin2(wp, VeciSet1(seed)), VecSet1(T_GROVE_WARP), x);
-    v128f gz = VecFmadd(Perlin2(wp, VeciSet1(seed + 1u)), VecSet1(T_GROVE_WARP), z);
+    v128f warpX, warpZ;
+    Perlin2Pair(wp, VeciSet1(seed), wp, VeciSet1(seed + 1u), &warpX, &warpZ);
+    v128f gx = VecFmadd(warpX, VecSet1(T_GROVE_WARP), x);
+    v128f gz = VecFmadd(warpZ, VecSet1(T_GROVE_WARP), z);
     gx = VecMulf(gx, 1.0f / T_GROVE_CELL);
     gz = VecMulf(gz, 1.0f / T_GROVE_CELL);
     Vec2W base = Floor2W((Vec2W){ VecAddf(gx, 0.5f), VecAddf(gz, 0.5f) });
@@ -240,10 +251,11 @@ static v128f DesertElevationV(v128f x, v128f z, v128f frequency, v128f height)
     const u32 seed = td_Params.seed ^ 0x5A4Du;
 
     // broad plateaus with a soft edge
-    v128f layer1 = VecFmadd(Value2(Vec2WMulf(p, 0.2f), VeciSet1(seed)), VecSet1(2.0f), VecSet1(-0.5f));
+    v128f plateau, n;
+    Value2Pair(Vec2WMulf(p, 0.2f), VeciSet1(seed), Vec2WMulf(p, 0.275f), VeciSet1(seed + 1u), &plateau, &n);
+    v128f layer1 = VecFmadd(plateau, VecSet1(2.0f), VecSet1(-0.5f));
     layer1 = SmoothstepV(layer1, 0.0f, 1.05f);
     // triangle wave of the noise gives the sharp dune ridges
-    v128f n = Value2(Vec2WMulf(p, 0.275f), VeciSet1(seed + 1u));
     v128f ridge = Vec1Minus(VecMulf(VecFabs(VecSubf(n, 0.5f)), 2.0f));
     v128f layer2 = SmoothstepV(VecMul(ridge, ridge), 0.2f, 1.0f);
     v128f layer3 = Value2(Vec2WMulf(p, 1.5f), VeciSet1(seed + 2u));
@@ -275,7 +287,7 @@ static v128f MountainElevationV(v128f x, v128f z, v128f frequency, v128f height)
         VecMul(VecMulf(VecAddf(z, td_Params.offsetZ), f), frequency)
     };
 
-    v128f hills = PerlinDistinct2FBM(pos, 4.0f, 0.0f, seed); //Perlin2FBM(pos, 4, 0.45f, 2.0f, seed);
+    v128f hills = PerlinDistinct2FBM8(pos, 4.0f, 0.0f, seed);
     // the noise is 0..1, the smoothstep rounds the floor and the summits
     v128f shape = SmoothstepV(hills, 0.0f, 1.0f);
     return VecFmadd(shape, VecMulf(height, TD_MOUNTAIN_RISE), VecSet1(TD_MOUNTAIN_MIN));
@@ -337,8 +349,9 @@ v128f TD_HeightV(v128f x, v128f z)
 // RockLineOffset in TerrainChunk.hlsl is the same function
 v128f TD_RockLineV(v128f x, v128f z)
 {
-    v128f broad = Value2((Vec2W){ VecMulf(x, 1.0f / 55.0f), VecMulf(z, 1.0f / 55.0f) }, VeciSet1(0x52C4u));
-    v128f fine  = Value2((Vec2W){ VecMulf(x, 1.0f / 13.0f), VecMulf(z, 1.0f / 13.0f) }, VeciSet1(0x52C5u));
+    v128f broad, fine;
+    Value2Pair((Vec2W){ VecMulf(x, 1.0f / 55.0f), VecMulf(z, 1.0f / 55.0f) }, VeciSet1(0x52C4u),
+               (Vec2W){ VecMulf(x, 1.0f / 13.0f), VecMulf(z, 1.0f / 13.0f) }, VeciSet1(0x52C5u), &broad, &fine);
     return VecFmadd(VecSubf(broad, 0.5f), VecSet1(16.0f), VecMulf(VecSubf(fine, 0.5f), 5.0f));
 }
 
@@ -368,10 +381,9 @@ typedef struct TDRock_
 } TDRock;
 
 // 1 on the winding lines where the noise crosses zero, narrow, 0 away from them
-static v128f GullyV(v128f x, v128f z, f32 spacing, u32 seed)
+static v128f GullyV(v128f noise)
 {
-    Vec2W p = (Vec2W){ VecMulf(x, 1.0f / spacing), VecMulf(z, 1.0f / spacing) };
-    v128f ridge = Vec1Minus(VecMin(VecMulf(VecFabs(Perlin2(p, VeciSet1(seed))), 2.0f), VecOne()));
+    v128f ridge = Vec1Minus(VecMin(VecMulf(VecFabs(noise), 2.0f), VecOne()));
     v128f sq = VecMul(ridge, ridge);
     return VecMul(sq, sq);
 }
@@ -385,8 +397,12 @@ static TDRock RockColumnV(v128f x, v128f z, v128f height, v128f dx, v128f dz, co
     if (!VecMovemask(VecCmpGt(rock.amount, VecZero()))) return rock;
 
     const u32 seed = td_Params.seed ^ 0x60C4u;
-    v128f wide = GullyV(x, z, TD_ROCK_GULLY, seed);
-    v128f thin = GullyV(x, z, TD_ROCK_GULLY * 0.41f, seed + 1u);
+    const f32 wideScale = 1.0f / TD_ROCK_GULLY, thinScale = 1.0f / (TD_ROCK_GULLY * 0.41f);
+    v128f wide, thin;
+    Perlin2Pair((Vec2W){ VecMulf(x, wideScale), VecMulf(z, wideScale) }, VeciSet1(seed),
+                (Vec2W){ VecMulf(x, thinScale), VecMulf(z, thinScale) }, VeciSet1(seed + 1u), &wide, &thin);
+    wide = GullyV(wide);
+    thin = GullyV(thin);
     v128f cut = VecFmadd(thin, VecSet1(0.4f), wide);
     rock.gully = VecMul(VecSubf(cut, 0.3f), rock.amount); // 0.3: about the mean, the rock keeps its size
     return rock;
@@ -415,7 +431,7 @@ static v128f CarveV(v128f x, v128f y, v128f z)
     v128f nx = VecAdd(VecMulf(x, freq), VecMulf(y, freq * 0.37f));
     v128f ny = VecAdd(VecMulf(y, freq), VecMulf(y, freq * 0.37f));
     v128f nz = VecSub(VecMulf(z, freq), VecMulf(y, freq * 0.19f));
-    return Perlin3FBM(Vec3WFromV(nx, ny, nz), 2, td_Params.carveAmplitude, 2.0f, td_Params.seed * 4u);
+    return Perlin3FBM2(Vec3WFromV(nx, ny, nz), td_Params.carveAmplitude, td_Params.seed * 4u);
 }
 
 // caves: tunnels along the lines where two 3D fbm fields are both near zero. they are joined to the air of the ground
@@ -456,9 +472,10 @@ static TDCave CaveColumnV(v128f x, v128f z)
     cave.cover = VecMulf(Vec1Minus(SmoothstepV(mouth, -0.2f, 0.0f)), TD_CAVE_COVER);
 
     // both are per column, so the samples under it pay nothing for them
-    v128f wide = Value2((Vec2W){ VecMulf(x, 1.0f / 38.0f), VecMulf(z, 1.0f / 38.0f) }, VeciSet1(seed + 2u));
+    v128f wide, stone;
+    Value2Pair((Vec2W){ VecMulf(x, 1.0f / 38.0f), VecMulf(z, 1.0f / 38.0f) }, VeciSet1(seed + 2u),
+               (Vec2W){ VecMulf(x, 1.0f / 5.0f), VecMulf(z, 1.0f / 5.0f) }, VeciSet1(seed + 3u), &wide, &stone);
     cave.room = VecMulf(SmoothstepV(wide, 0.55f, 0.85f), TD_CAVE_CHAMBER);
-    v128f stone = Value2((Vec2W){ VecMulf(x, 1.0f / 5.0f), VecMulf(z, 1.0f / 5.0f) }, VeciSet1(seed + 3u));
     cave.pillar = VecMulf(SmoothstepV(stone, 0.72f, 0.92f), TD_CAVE_PILLAR);
     return cave;
 }
@@ -479,9 +496,9 @@ static v128f CaveV(v128f x, v128f y, v128f z, v128f height, const TDCave* cave)
 
     const u32 seed = td_Params.seed ^ 0x7C4Eu;
     Vec3W p = Vec3WFromV(VecMulf(x, TD_CAVE_FREQ), VecMulf(y, TD_CAVE_FREQ * TD_CAVE_FLAT), VecMulf(z, TD_CAVE_FREQ));
-    v128f a = VecMulf(Perlin3FBM(p, 2, 0.35f, 2.0f, seed), TD_CAVE_METERS);
+    v128f a = VecMulf(Perlin3FBM2(p, 0.35f, seed), TD_CAVE_METERS);
     if (!VecMovemask(VecCmpGt(VecSub(radius, VecFabs(a)), none))) return none; // the second noise only takes away
-    v128f b = VecMulf(Perlin3FBM(p, 2, 0.35f, 2.0f, seed + 1u), TD_CAVE_METERS);
+    v128f b = VecMulf(Perlin3FBM2(p, 0.35f, seed + 1u), TD_CAVE_METERS);
     v128f wall = VecSub(radius, VecSqrt(VecFmadd(a, a, VecMul(b, b))));
     // the beds of the bare rock show on the walls and make ledges of them
     // only where the wall counts, so a lane gives the same alone as next to others

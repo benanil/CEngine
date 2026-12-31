@@ -1025,6 +1025,16 @@ typedef __m256i v256u;
 
 #define VecSetBytes256(x)    _mm256_set1_epi8(x)
 
+#define VecSet1_256f(x)       _mm256_set1_ps(x)
+#define VecAdd256(a, b)       _mm256_add_ps(a, b)
+#define VecSub256(a, b)       _mm256_sub_ps(a, b)
+#define VecMul256(a, b)       _mm256_mul_ps(a, b)
+#define VecFmadd256(a, b, c)  _mm256_fmadd_ps(a, b, c) /* a * b + c */
+#define VecFloor256(a)        _mm256_floor_ps(a)
+#define VecF32ToI32_256(a)    _mm256_cvtps_epi32(a)    /* round to nearest, as VecF32ToI32 */
+#define VecXorBits256(v, b)   _mm256_xor_ps(v, _mm256_castsi256_ps(b))
+#define VecAndBits256(v, b)   _mm256_and_ps(v, _mm256_castsi256_ps(b))
+
 #else
 typedef struct Vec8x32f_ { v128f lo, hi; } v256f;
 typedef struct Vec8x32i_ { v128i lo, hi; } v256i;
