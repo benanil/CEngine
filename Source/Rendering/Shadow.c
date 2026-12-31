@@ -134,7 +134,7 @@ bool GraphicsApplyShadowMapSize(void)
 }
 
 #define DISTANT_SHADOW_MOVE_FRACTION 0.125f  // camera travel, as a fraction of the range, that recenters the distant map
-#define DISTANT_SHADOW_SUN_COS       0.99998f // ~0.35 degrees of sun movement redraws it
+#define SHADOW_SUN_STEP_COS          0.99999048f // cos(0.25 degrees)
 
 // what the distant shadow map was last drawn with
 static struct
@@ -145,10 +145,20 @@ static struct
     f32    range;
 } gDistantShadow;
 
+// the sun direction every sun shadow map is drawn with. it moves in steps: a light that turns a bit
+// every frame turns the texel grid with it, so snapping does not hold and the edges flicker
+static float3 GetShadowSunDirection(void)
+{
+    static float3 held; // zero until the first call, which always takes the sun
+    float3 sun = GetRenderSunDirection();
+    if (F3Dot(sun, held) < SHADOW_SUN_STEP_COS) held = sun;
+    return held;
+}
+
 // one ortho sun view centered on the camera, sized by distantShadowDistance and snapped to its texel grid
 static mat4x4 DistantShadowMatrix(float3 center, f32 range)
 {
-    float3 sun = GetRenderSunDirection();
+    float3 sun = GetShadowSunDirection();
     v128f lightViewDir = VecMul(Vec3Load(&sun.x), VecSet1(-1.0f));
     v128f upVec = Absf32(sun.y) > 0.999f ? VecSetR(0.0f, 0.0f, 1.0f, 0.0f) : VecSetR(0.0f, 1.0f, 0.0f, 0.0f);
     mat4x4 view = M44LookAtRHVec(VecZero(), lightViewDir, upVec);
@@ -177,11 +187,11 @@ static bool UpdateDistantShadow(mat4x4* matrix, bool cacheValid)
         return false;
     }
     f32 range = Clampf32(g_RenderSettings.distantShadowDistance, 50.0f, 5000.0f);
-    float3 sun = GetRenderSunDirection();
+    float3 sun = GetShadowSunDirection();
     float3 moved = F3Sub(g_Camera.position, gDistantShadow.center);
     bool redraw = !gDistantShadow.valid || !cacheValid || range != gDistantShadow.range ||
                   F3Dot(moved, moved) > Sqrf(range * DISTANT_SHADOW_MOVE_FRACTION) ||
-                  F3Dot(sun, gDistantShadow.sunDirection) < DISTANT_SHADOW_SUN_COS;
+                  SDL_memcmp(&sun, &gDistantShadow.sunDirection, sizeof(sun)) != 0;
     if (redraw)
     {
         gDistantShadow.valid        = true;
@@ -565,7 +575,7 @@ ShadowCascadeData GetShadowCascades(void)
     float aspect     = (float)Maxs32(g_Camera.viewportSize.x, 1) / (float)Maxs32(g_Camera.viewportSize.y, 1);
     float tanHalfFov = Tan(g_Camera.verticalFOV * MATH_DegToRad * 0.5f);
 
-    float3 sunLightDir   = GetRenderSunDirection();
+    float3 sunLightDir   = GetShadowSunDirection();
     v128f lightDir       = Vec3Load(&sunLightDir.x);
     v128f lightViewDir   = VecMul(lightDir, VecSet1(-1.0f));
     v128f cameraPosition = Vec3Load(&g_Camera.position.x);
