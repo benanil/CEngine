@@ -510,6 +510,8 @@ void TerrainEdit_MaterialWeights(float3 pos, u8 outIndex[2], u8 outWeight[2]);
 // caller can remesh intersecting chunks. strength in sdf meters per apply
 void TerrainEdit_Flatten(float3 center, f32 radius, f32 height, f32 strength, f32 softness,
                          float3* outMin, float3* outMax);
+void TerrainEdit_Smooth(float3 center, f32 radius, f32 strength, float3* outMin, float3* outMax);
+void TerrainEdit_Unpaint(float3 center, f32 radius, u32 paintA, u32 paintB, float3* outMin, float3* outMax);
 void TerrainEdit_SculptSphere(float3 center, f32 radius, f32 strength, f32 softness,
                               float3* outMin, float3* outMax);
 // strength is blend weight units (0..255) pushed into the voxels per apply

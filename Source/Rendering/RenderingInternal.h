@@ -36,8 +36,8 @@ typedef enum DepthPassFlags_
 
 typedef struct DepthPassContext_
 {
-    SDL_GPUColorTargetInfo* colorTarget;
-    SDL_GPUDepthStencilTargetInfo* depthTarget;
+    const SDL_GPUColorTargetInfo* colorTarget;
+    const SDL_GPUDepthStencilTargetInfo* depthTarget;
     const SDL_GPUViewport* viewport;
     const SDL_Rect* scissor;
     SDL_GPUGraphicsPipeline* skinnedPipeline;
@@ -269,12 +269,13 @@ void Particles_Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
 void Particles_RenderCover(SDL_GPUCommandBuffer* cmd, u32 width, u32 height);
 SDL_GPUTexture* Particles_CoverTexture(void);
 
+f32 GetSkyOpenness(void); // 1 in the open, lower with the camera under the ground (WeatherManager.c)
 void RenderDepth(SDL_GPUCommandBuffer* cmd, const DepthPassContext* ctx);
 
 void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext* ctx, u32 width, u32 height, u32 tilesX, u32 tileSize);
 void RenderShadows(SDL_GPUCommandBuffer* cmd);
 void RenderLines(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, SDL_GPUDepthStencilTargetInfo* depthTarget, mat4x4 viewProj);
-void RenderOutline(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, SDL_GPUDepthStencilTargetInfo* depthTarget, mat4x4 viewProj);
+void RenderOutline(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, const SDL_GPUDepthStencilTargetInfo* depthTarget, mat4x4 viewProj);
 void RenderGizmo(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, mat4x4 viewProj);
 void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 viewProj,
                    u32 width, u32 height, u32 tilesX, u32 tileSize);

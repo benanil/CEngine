@@ -1044,7 +1044,7 @@ float2 SlugCalcTextSize(SlugFont* font, const char* text, f32 size)
     return SlugCalcTextSizeN(font, text, (u32)StringLength(text), size);
 }
 
-void SlugRender(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, SDL_GPUDepthStencilTargetInfo* depthTarget, SlugFont* font, mat4x4 viewProj)
+void SlugRender(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, const SDL_GPUDepthStencilTargetInfo* depthTarget, SlugFont* font, mat4x4 viewProj)
 {
     SDL_GPUGraphicsPipeline* pipeline = depthTarget ? g_RenderState.slugDepthPipeline : g_RenderState.slugPipeline;
     if (!font->vertexBuffer || !font->curveBuffer || !font->bandBuffer || !pipeline)
@@ -1230,7 +1230,7 @@ void SlugDestroyDemo(void)
     SlugDestroyFont(&g_SlugDemo3DFont);
 }
 
-void RenderSlugDemo(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, SDL_GPUDepthStencilTargetInfo* depthTarget, mat4x4 viewProj)
+void RenderSlugDemo(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, const SDL_GPUDepthStencilTargetInfo* depthTarget, mat4x4 viewProj)
 {
     Quaternion rot = QFromAxisAngle(F3Up(), -MATH_PI * 0.5);
     // SlugAppendText3D(&g_SlugDemo3DFont, "Anılcan Gülkaya", (float3){ 0.0f, 16.0f, 0.0f }, rot, 0.35f, 0xFFFFFFFFu);

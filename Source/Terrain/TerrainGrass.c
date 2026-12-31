@@ -150,6 +150,21 @@ void Terrain_ClearGrassPatch(float3 center, f32 radius, f32 soft)
     tInvalidateGrass(mn, mx);
 }
 
+// the bare discs whose middle is within radius grow again
+void Terrain_RemoveGrassPatches(float3 center, f32 radius)
+{
+    SDL_LockSpinlock(&tgClearLock);
+    for (u32 i = 0; i < GRASS_CLEAR_PATCHES; i++)
+    {
+        GrassClear* area = &tgClearPatches[i];
+        f32 dx = area->center.x - center.x, dz = area->center.y - center.z;
+        if (area->shape && dx * dx + dz * dz < radius * radius) area->shape = 0u;
+    }
+    SDL_UnlockSpinlock(&tgClearLock);
+    float3 reach = { radius * 2.0f, radius * 2.0f, radius * 2.0f };
+    tInvalidateGrass(F3Sub(center, reach), F3Add(center, reach));
+}
+
 u32 Terrain_GetGrassPatches(TerrainGrassPatch* out, u32 capacity)
 {
     u32 count = 0u;

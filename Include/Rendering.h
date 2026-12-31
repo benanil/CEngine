@@ -197,6 +197,8 @@ void Render();
 void InitBuffers();
 
 void RendererInit();
+// a whole frame with a title and a bar, between the blocking steps of the startup. after InitBuffers
+void Renderer_LoadingScreen(const char* status, f32 progress);
 
 void RendererSetLights(const LightGPU* lights, u32 count);
 // authored reflection probes of the active scene, every frame. a probe whose data changed recaptures, one cube face a frame

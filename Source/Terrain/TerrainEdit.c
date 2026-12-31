@@ -407,6 +407,102 @@ void TerrainEdit_Flatten(float3 center, f32 radius, f32 height, f32 strength, f3
     outMax->x = (f32)mx[0]; outMax->y = (f32)mx[1]; outMax->z = (f32)mx[2];
 }
 
+#define SMOOTH_SIZE   24 // voxels a side, a radius up to 10 m
+#define SMOOTH_PASSES 2
+
+static TerrainEditChunk* TerrainEditAt(s32 wx, s32 wy, s32 wz, u32* idx)
+{
+    *idx = (u32)(((wz & TERRAIN_EDIT_MASK) * TERRAIN_EDIT_CELLS + (wy & TERRAIN_EDIT_MASK)) * TERRAIN_EDIT_CELLS + (wx & TERRAIN_EDIT_MASK));
+    return TerrainEditGetOrCreate(wx >> TERRAIN_EDIT_SHIFT, wy >> TERRAIN_EDIT_SHIFT, wz >> TERRAIN_EDIT_SHIFT);
+}
+
+// every voxel in the sphere moves toward the average of its six neighbors: creases and stairs of a dig round off,
+// flat ground and even slopes stay as they are. strength 0..1 in the core, fading to the rim
+void TerrainEdit_Smooth(float3 center, f32 radius, f32 strength, float3* outMin, float3* outMax)
+{
+    TerrainEdit_Init();
+    static f32 field[2][SMOOTH_SIZE * SMOOTH_SIZE * SMOOTH_SIZE], base[SMOOTH_SIZE * SMOOTH_SIZE * SMOOTH_SIZE];
+    radius = Minf32(radius, (f32)(SMOOTH_SIZE / 2 - 2));
+    // one voxel around the sphere is read and not written
+    int3 mn = { (s32)Floorf32(center.x - radius) - 1, (s32)Floorf32(center.y - radius) - 1, (s32)Floorf32(center.z - radius) - 1 };
+    int3 mx = { (s32)Ceilf(center.x + radius) + 1, (s32)Ceilf(center.y + radius) + 1, (s32)Ceilf(center.z + radius) + 1 };
+    s32 sx = Mins32(mx.x - mn.x + 1, SMOOTH_SIZE), sy = Mins32(mx.y - mn.y + 1, SMOOTH_SIZE), sz = Mins32(mx.z - mn.z + 1, SMOOTH_SIZE);
+    const s32 step[3] = { 1, SMOOTH_SIZE, SMOOTH_SIZE * SMOOTH_SIZE };
+
+    SDL_LockMutex(g_TerrainEdit.lock); // recursive, TD_At reads the edits under it
+    for (s32 z = 0; z < sz; z++)
+    for (s32 y = 0; y < sy; y++)
+    for (s32 x = 0; x < sx; x++)
+    {
+        s32 i = x + y * step[1] + z * step[2], wx = mn.x + x, wy = mn.y + y, wz = mn.z + z;
+        u32 idx;
+        TerrainEditChunk* chunk = TerrainEditAt(wx, wy, wz, &idx);
+        f32 delta = chunk ? (f32)chunk->delta[idx] * T_SDF_DECODE : 0.0f;
+        base[i] = Clampf32(TD_At((f32)wx, (f32)wy, (f32)wz) - delta, -TERRAIN_SDF_CLAMP, TERRAIN_SDF_CLAMP);
+        field[0][i] = field[1][i] = Clampf32(base[i] + delta, -TERRAIN_SDF_CLAMP, TERRAIN_SDF_CLAMP);
+    }
+    for (u32 pass = 0u; pass < SMOOTH_PASSES; pass++)
+    {
+        const f32* from = field[pass & 1u];
+        f32* to = field[(pass + 1u) & 1u];
+        for (s32 z = 1; z < sz - 1; z++)
+        for (s32 y = 1; y < sy - 1; y++)
+        for (s32 x = 1; x < sx - 1; x++)
+        {
+            f32 dx = (f32)(mn.x + x) - center.x, dy = (f32)(mn.y + y) - center.y, dz = (f32)(mn.z + z) - center.z;
+            f32 t = Sqrtf(dx * dx + dy * dy + dz * dz) / radius;
+            s32 i = x + y * step[1] + z * step[2];
+            if (t >= 1.0f || mn.y + y <= (s32)Floorf32(TERRAIN_BEDROCK_Y) + 1) { to[i] = from[i]; continue; }
+            f32 average = 0.0f;
+            for (u32 axis = 0u; axis < 3u; axis++) average += from[i - step[axis]] + from[i + step[axis]];
+            to[i] = Lerpf32(from[i], average * (1.0f / 6.0f), strength * (1.0f - t * t * (3.0f - 2.0f * t)));
+        }
+    }
+    const f32* result = field[SMOOTH_PASSES & 1u];
+    for (s32 z = 1; z < sz - 1; z++)
+    for (s32 y = 1; y < sy - 1; y++)
+    for (s32 x = 1; x < sx - 1; x++)
+    {
+        s32 i = x + y * step[1] + z * step[2];
+        u32 idx;
+        TerrainEditChunk* chunk = TerrainEditAt(mn.x + x, mn.y + y, mn.z + z, &idx);
+        if (!chunk) continue;
+        f32 current = Clampf32(base[i] + (f32)chunk->delta[idx] * T_SDF_DECODE, -TERRAIN_SDF_CLAMP, TERRAIN_SDF_CLAMP);
+        if (Absf32(result[i] - current) < T_SDF_DECODE) continue; // under one step, an untouched voxel keeps a zero delta
+        f32 d = (result[i] - base[i]) * T_SDF_ENCODE;
+        chunk->delta[idx] = (s16)Clamps32((s32)(d >= 0.0f ? d + 0.5f : d - 0.5f), -32767, 32767);
+    }
+    TerrainEditGrowBounds(mn, mx);
+    SDL_UnlockMutex(g_TerrainEdit.lock);
+
+    outMin->x = (f32)mn.x; outMin->y = (f32)mn.y; outMin->z = (f32)mn.z;
+    outMax->x = (f32)mx.x; outMax->y = (f32)mx.y; outMax->z = (f32)mx.z;
+}
+
+// voxels painted with either of the two go back to the untouched ground
+void TerrainEdit_Unpaint(float3 center, f32 radius, u32 paintA, u32 paintB, float3* outMin, float3* outMax)
+{
+    TerrainEdit_Init();
+    int3 mn = { (s32)Floorf32(center.x - radius), (s32)Floorf32(center.y - radius), (s32)Floorf32(center.z - radius) };
+    int3 mx = { (s32)Ceilf(center.x + radius), (s32)Ceilf(center.y + radius), (s32)Ceilf(center.z + radius) };
+    SDL_LockMutex(g_TerrainEdit.lock);
+    for (s32 wz = mn.z; wz <= mx.z; wz++)
+    for (s32 wy = mn.y; wy <= mx.y; wy++)
+    for (s32 wx = mn.x; wx <= mx.x; wx++)
+    {
+        f32 dx = (f32)wx - center.x, dy = (f32)wy - center.y, dz = (f32)wz - center.z;
+        if (dx * dx + dy * dy + dz * dz > radius * radius) continue;
+        TerrainEditChunk* chunk = TerrainEditFind(wx >> TERRAIN_EDIT_SHIFT, wy >> TERRAIN_EDIT_SHIFT, wz >> TERRAIN_EDIT_SHIFT);
+        if (!chunk) continue;
+        u32 idx = (u32)(((wz & TERRAIN_EDIT_MASK) * TERRAIN_EDIT_CELLS + (wy & TERRAIN_EDIT_MASK)) * TERRAIN_EDIT_CELLS + (wx & TERRAIN_EDIT_MASK));
+        u32 a = chunk->material[idx] & 15u, b = (chunk->material[idx] >> 4) & 15u;
+        if (a == paintA || a == paintB || b == paintA || b == paintB) chunk->material[idx] = 0u;
+    }
+    SDL_UnlockMutex(g_TerrainEdit.lock);
+    outMin->x = (f32)mn.x; outMin->y = (f32)mn.y; outMin->z = (f32)mn.z;
+    outMax->x = (f32)mx.x; outMax->y = (f32)mx.y; outMax->z = (f32)mx.z;
+}
+
 void TerrainEdit_PaintSphere(float3 center, f32 radius, u8 material, f32 strength, f32 softness,
                              float3* outMin, float3* outMax)
 {

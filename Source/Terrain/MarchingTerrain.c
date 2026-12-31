@@ -1384,9 +1384,9 @@ static bool tEmitDraw(s32 chunkX, s32 chunkZ, const tDrawMesh* mesh)
     draw.baseVertex = (s32)mesh->baseVertex;
     draw.chunkXY    = (u32)(u16)(s16)chunkX | ((u32)(u16)mesh->y << 16);
     draw.chunkZ     = (u32)(u16)(s16)chunkZ;
-    // shadows always take the coarse set, a cascade does not need the camera's detail
-    draw.shadowFirstIndex = mesh->lodIndexCount ? mesh->lodFirstIndex : mesh->firstIndex;
-    draw.shadowIndexCount = mesh->lodIndexCount ? mesh->lodIndexCount : mesh->indexCount;
+    // shadows take the set the camera draws: a coarse caster under a full detail surface shadows itself in patches
+    draw.shadowFirstIndex = draw.firstIndex;
+    draw.shadowIndexCount = draw.indexCount;
     gMarchingTerrain.chunkDraws[gMarchingTerrain.numChunkDraws++] = draw;
     return true;
 }
@@ -1404,6 +1404,21 @@ static bool tChunkPresentable(const tChunk* chunk)
     if (!chunk) return false;
     if (chunk->mesh.vertices.heapPtr) return true;
     return chunk->buildState == CHUNK_READY && chunk->pendingState == PENDING_NONE;
+}
+
+f32 tLoadProgress(f32 radius)
+{
+    if (!tGetEnabled()) return 1.0f;
+    if (!gMarchingTerrain.initialized) return 0.0f;
+    u32 total = 0u, ready = 0u;
+    IterateSetBits(gMarchingTerrain.occupiedChunksBitset, T_MAX_CHUNKS,
+    {
+        const tChunk* chunk = &gMarchingTerrain.chunks[bitId];
+        if (!tChunkWithinRadius(chunk, radius)) continue;
+        total++;
+        ready += tChunkPresentable(chunk) && !tChunkIsDirty(chunk);
+    });
+    return total ? (f32)ready / (f32)total : 0.0f;
 }
 
 // vertical band of chunks that can hold surface geometry for the engine density field

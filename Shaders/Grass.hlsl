@@ -245,7 +245,8 @@ VSOutput vert(VSInput input)
     // mostly the light of the ground below, so grass and terrain match. the blade's facing only varies it
     float NdotL   = clamp(uSunDirection.y, 0.2, 1.0) * lerp(0.8, 1.2, abs(dot(blade.normal, sunDir)));
     // ambient dims a little too, otherwise shadowed grass glows next to the shadowed terrain
-    float3 ambient = VertexAmbientLight(float3(0.0, 1.0, 0.0)) * lerp(0.6, 1.0, shadow); // blades face every way, the sky above dominates
+    float3 ambient = VertexAmbientLight(float3(0.0, 1.0, 0.0)) * lerp(0.6, 1.0, shadow) // blades face every way, the sky above dominates
+                   * FoliageAmbient(sunDir.y);
     float3 diffuse = float3(1.0, 0.98, 0.90) * NdotL * uSunColor.rgb * shadow;
     // the glow grows toward the tip
     float glow = SubsurfaceScatter(uCameraTime.xyz - lightSample, sunDir, float3(0.0, 0.0, 0.0));

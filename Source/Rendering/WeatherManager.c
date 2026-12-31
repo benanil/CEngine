@@ -221,6 +221,15 @@ static void UpdateDesert(f32 deltaTime)
     gUnder += (SmoothStep(1.5f, 6.0f, depth) - gUnder) * Saturatef32(deltaTime * 2.0f);
 }
 
+#define UNDERGROUND_AMBIENT_CUT 0.7f // of the sky and fill ambient, all the way down
+
+// share of the sky's ambient that reaches the camera's surroundings. nothing occludes the sky light under the
+// ground, so a cave would be as bright as a clearing
+f32 GetSkyOpenness(void)
+{
+    return g_MapCapture || g_ReflectionProbeCapture ? 1.0f : 1.0f - UNDERGROUND_AMBIENT_CUT * gUnder;
+}
+
 static void UpdateWeatherCycle(f32 deltaTime)
 {
     RenderSettings* settings = &g_RenderSettings;

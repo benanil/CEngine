@@ -219,14 +219,17 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     WebSetLoading(true);
     emscripten_sleep(0); // let the page paint the status before the first long load
 #endif
+    Renderer_LoadingScreen("Loading sounds", 0.15f);
     AudioInit(); // game keeps running silent when no audio device exists
     Gameplay_InitEvents();
     // if (DemoScene_Create()) if (!Scene_MakeActive(DemoScene_Get())) return SDL_APP_FAILURE;
     // editor scene loaded or empty scene created
+    Renderer_LoadingScreen("Loading scene", 0.35f);
     bool lastSceneLoaded = EditorInit();
     if (!lastSceneLoaded && !Scene_NewActive()) return SDL_APP_FAILURE;
 
     CameraInit(&g_Camera, width, height);
+    Renderer_LoadingScreen("Building the island", 0.6f); // held until the first frame of the loop is drawn
 
     BenchInit(argc, argv);
 #ifdef __ANDROID__

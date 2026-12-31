@@ -92,6 +92,8 @@ struct VSInput
     uint materials   : TEXCOORD0;
 };
 
+#define UNDERGROUND_SKY_OPEN 0.55 // of the ambient on dug and cave ground, on top of the camera's (GetSkyOpenness)
+
 struct VSOutput
 {
     float4 position : SV_Position;
@@ -105,6 +107,7 @@ struct VSOutput
     float4 distantShadowPos : TEXCOORD7;
     float  viewDepth : TEXCOORD5;
     nointerpolation float3 cascadeSplits : TEXCOORD6;
+    float  skyOpen : TEXCOORD9; // less than 1 on dug and cave ground
 };
 
 cbuffer vs_params : register(b0, space1)
@@ -160,6 +163,7 @@ VSOutput vert(VSInput i, uint instanceID : SV_InstanceID)
     o.materials = i.materials;
     o.biome.xyz = float3((i.materials >> 24) & 0xFu, i.materials >> 28, (i.materials >> 12) & 0xFu) * (1.0 / 15.0);
     o.biome.w = (i.materials & 0xFu) == T_TILLED_LAYER ? float((i.materials >> 16) & 0xFFu) * (1.0 / 255.0) : 0.0;
+    o.skyOpen = (i.materials & 0x80u) ? UNDERGROUND_SKY_OPEN : 1.0; // T_UNDERGROUND_BIT
     ShadowCascadeBuffer cascades = sShadowCascades[0];
     o.shadowPos0 = MulShadowCascade(cascades, 0u, float4(worldPos, 1.0));
     o.shadowPos1 = MulShadowCascade(cascades, 1u, float4(worldPos, 1.0));
@@ -411,6 +415,8 @@ float4 frag(VSOutput i) : SV_Target0
                       * lerp(TERRAIN_GRAZING_SPECULAR, 1.0f, grazing);
     }
 #endif
+    diffuseLight  *= i.skyOpen;
+    specularLight *= i.skyOpen;
     color += ApplyAmbientLighting(baseColor, normal16, viewDir, metallic, roughness, f16(ao),
                                   f16_3(diffuseLight), f16_3(specularLight), f16_4(0.0, 0.0, 0.0, 0.0));
     if (uSkyLight.z < 0.5f) // a probe capture has no light clusters of its own

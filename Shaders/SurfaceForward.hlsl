@@ -298,6 +298,13 @@ float4 frag(VSOutput input) : SV_Target0
         specularLight = environment * uSkyLight.y;
     }
 #endif
+#ifdef FOLIAGE_SHADING
+    if (leaf)
+    {
+        diffuseLight  *= FoliageAmbient(L.y);
+        specularLight *= FoliageAmbient(L.y);
+    }
+#endif
     color += ApplyAmbientLighting(baseColor, normal16, viewDir, metallic, roughness, f16(ao),
                                   f16_3(diffuseLight), f16_3(specularLight), f16_4(reflection));
     #if LOD_VISUALIZE == 1

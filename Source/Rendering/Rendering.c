@@ -1185,6 +1185,48 @@ static SDL_GPUTexture* RenderOverlays(SDL_GPUCommandBuffer* cmd, bool scene, mat
     return finalTexture;
 }
 
+// one frame of nothing but a title and a progress bar, for the steps of the startup that block the main loop
+void Renderer_LoadingScreen(const char* status, f32 progress)
+{
+    SDL_PumpEvents(); // the window is not reported as hung and gets painted
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_GPUDevice);
+    if (!cmd) { AX_WARN("loading screen: %s", SDL_GetError()); return; }
+    SDL_GPUTexture* target = NULL;
+    Uint32 width = 0u, height = 0u;
+#ifdef IS_WEB
+    target = WebBackbuffer(&width, &height);
+#else
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, g_SDLWindow, &target, &width, &height)) target = NULL;
+#endif
+    if (!target || !width || !height) { SDL_CancelGPUCommandBuffer(cmd); return; }
+
+    UIBeginFrame();
+    f32 scale = Clampf32(Minf32((f32)width / 1280.0f, (f32)height / 720.0f), 0.6f, 1.75f);
+    CLAY(CLAY_ID("StartupLoading"), {
+        .layout = { .sizing = { CLAY_SIZING_FIXED((f32)width), CLAY_SIZING_FIXED((f32)height) }, .childGap = (u16)(14.0f * scale),
+                    .childAlignment = { CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER }, .layoutDirection = CLAY_TOP_TO_BOTTOM },
+        .floating = { .attachTo = CLAY_ATTACH_TO_ROOT }
+    }) {
+        CLAY_TEXT(UIStr(status), CLAY_TEXT_CONFIG({ .fontSize = (u16)(22.0f * scale), .textColor = { 232, 224, 210, 255 } }));
+        CLAY_AUTO_ID({ .layout = { .sizing = { CLAY_SIZING_FIXED(360.0f * scale), CLAY_SIZING_FIXED(8.0f * scale) } },
+                       .backgroundColor = { 56, 50, 44, 255 } }) {
+            CLAY_AUTO_ID({ .layout = { .sizing = { CLAY_SIZING_FIXED(360.0f * scale * Saturatef32(progress)), CLAY_SIZING_GROW(0) } },
+                           .backgroundColor = { 214, 180, 122, 255 } }) {}
+        }
+    }
+    SDL_GPUColorTargetInfo info = { .texture = target, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE,
+                                    .clear_color = { 0.07f, 0.06f, 0.05f, 1.0f } };
+    SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &info, 1, NULL));
+    info.load_op = SDL_GPU_LOADOP_LOAD;
+    GPUBeginUploads();
+    UIEndFrame(cmd, &info);
+    GPUEndUploads(); // before cmd, which reads them
+#ifdef IS_WEB
+    WebAcquireAndPresent(cmd, target, width, height);
+#endif
+    SDL_SubmitGPUCommandBuffer(cmd);
+}
+
 void Render(void)
 {
     g_RenderFrameIndex++;

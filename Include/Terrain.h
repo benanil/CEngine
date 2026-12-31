@@ -230,6 +230,11 @@ void Terrain_SetBrushCursor(float3 position, f32 radius, bool active);
 void Terrain_SculptSphere(float3 center, f32 radius, f32 strength, f32 softness);
 // a sculpt downwards by depth meters that sinks over a fraction of a second (the first part applies at once).
 // foliage and grass follow the ground
+// rounds off creases and stairs in the sphere, strength 0..1. Terrain_Dig does it on its own
+void Terrain_Smooth(float3 center, f32 radius, f32 strength);
+// takes Terrain_MarkSoil, Terrain_MarkTilled and Terrain_ClearGrassPatch back: grass grows there again
+void Terrain_RestoreGround(float3 center, f32 radius);
+void Terrain_RemoveGrassPatches(float3 center, f32 radius);
 void Terrain_Dig(float3 center, f32 radius, f32 depth, f32 softness);
 void Terrain_UpdateDigs(void); // tUpdate calls it
 // opens the ground in a ball at once, however deep it is. the bedrock stays
@@ -393,6 +398,8 @@ s32 tRaycastField(float3 origin, float3 dir, f32 maxDist, SceneHit* hit);
 // resident chunk in the searched range holds a surface there (not streamed in, or open sea)
 bool tColumnHeight(f32 x, f32 z, f32 startY, f32* outY);
 TerrainStats tGetStats(void);
+// 0..1: the chunks within radius of the camera that are built and show their last edit, for a loading screen
+f32 tLoadProgress(f32 radius);
 
 // grass multidraw for the port terrain path, called inside the forward pass right
 // after the port terrain surface; no-op until the grass system is initialized

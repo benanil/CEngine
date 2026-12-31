@@ -452,4 +452,11 @@ float3 LinearToSRGBFastF32(float3 linearRGB)
     return 0.662002687 * S1 + 0.684122060 * S2 - 0.323583601 * S3 - 0.0225411470 * linearRGB;
 }
 
+// share of the ambient leaves and grass keep. a canopy shades itself, the sky light does not know that, and it shows
+// most with a low sun. sunY: the height of the direction to the sun
+float FoliageAmbient(float sunY)
+{
+    return lerp(0.45f, 0.75f, saturate(sunY * 1.6f));
+}
+
 #endif // HLSL_COMMON_HN_HON_H

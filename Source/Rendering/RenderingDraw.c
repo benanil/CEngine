@@ -35,6 +35,7 @@ void GetAmbientFill(f32 out[4], const f32 flatColor[3], f32 boost)
     out[0] = flatColor[0] * flat + NIGHT_AMBIENT_COLOR_R * night;
     out[1] = flatColor[1] * flat + NIGHT_AMBIENT_COLOR_G * night;
     out[2] = flatColor[2] * flat + NIGHT_AMBIENT_COLOR_B * night;
+    for (u32 i = 0; i < 3u; i++) out[i] *= GetSkyOpenness();
     out[3] = sky ? 1.0f : 0.0f;
 }
 
@@ -53,7 +54,7 @@ void GetVertexLighting(VertexLighting* out)
     out->sunDirection[2] = sun.z;
     GetRenderSunLight(out->sunColor);
     // grass and particles stand on the terrain, they share its sky light scale
-    out->skyLight[0] = g_RenderSettings.skyDiffuseIntensity * TERRAIN_SKY_DIFFUSE_BOOST;
+    out->skyLight[0] = g_RenderSettings.skyDiffuseIntensity * TERRAIN_SKY_DIFFUSE_BOOST * GetSkyOpenness();
     GetAmbientFill(out->ambientFill, kVertexFlatAmbient, 1.0f);
     if (!g_RenderSettings.enableLocalLights || g_MapCapture) return;
 
@@ -313,8 +314,8 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     GetRenderSunLight(fragmentParams.sunColor);
     const f32 ambient = fragmentParams.sunColor[3];
     fragmentParams.sunColor[3] = ambient * scene->ambientBoost;
-    fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * scene->ambientBoost;
-    fragmentParams.skyLight[1] = g_RenderSettings.skySpecularIntensity;
+    fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * scene->ambientBoost * GetSkyOpenness();
+    fragmentParams.skyLight[1] = g_RenderSettings.skySpecularIntensity * GetSkyOpenness();
     fragmentParams.skyLight[2] = g_ReflectionProbeCapture ? 1.0f : 0.0f;
     GetAmbientFill(fragmentParams.ambientFill, kMeshFlatAmbient, scene->ambientBoost);
     GetReflectionProbeUniform(&gForwardProbes);
@@ -419,7 +420,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
         extraFragmentBuffers[0] = extra->textureSystem.materialBuffer;
         extraFragmentBuffers[1] = extra->textureSystem.descriptorBuffer;
         fragmentParams.sunColor[3] = ambient * extra->ambientBoost;
-        fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * extra->ambientBoost;
+        fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * extra->ambientBoost * GetSkyOpenness();
         GetAmbientFill(fragmentParams.ambientFill, kMeshFlatAmbient, extra->ambientBoost);
 
         SDL_GPUGraphicsPipeline* forwardPipeline = g_RenderState.surface.forwardPipeline;
@@ -456,7 +457,7 @@ void RenderSceneForward(SDL_GPUCommandBuffer** cmdInOut, const ScenePassContext*
     SplitForwardPass(&cmd, &pass, &color, &depth, GpuZone_Foliage);
 
     fragmentParams.sunColor[3] = ambient * scene->ambientBoost;
-    fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * scene->ambientBoost;
+    fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * scene->ambientBoost * GetSkyOpenness();
     GetAmbientFill(fragmentParams.ambientFill, kMeshFlatAmbient, scene->ambientBoost);
     SDL_PushGPUDebugGroup(cmd, "transparent");
     DrawRenderBufferForward(cmd, pass, false, scene, &scene->surfaceSet, &scene->surfaceBuffers, &scene->transparentDrawBuffers,
@@ -593,8 +594,8 @@ void RenderTerrain(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, mat4x4 vi
     fragmentParams.parallax[0] = g_RenderSettings.terrainParallaxDepth;
 #endif
     GetRenderSunLight(fragmentParams.sunColor);
-    fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * TERRAIN_SKY_DIFFUSE_BOOST;
-    fragmentParams.skyLight[1] = g_RenderSettings.skySpecularIntensity;
+    fragmentParams.skyLight[0] = g_RenderSettings.skyDiffuseIntensity * TERRAIN_SKY_DIFFUSE_BOOST * GetSkyOpenness();
+    fragmentParams.skyLight[1] = g_RenderSettings.skySpecularIntensity * GetSkyOpenness();
     fragmentParams.skyLight[2] = g_ReflectionProbeCapture ? 1.0f : 0.0f;
     GetAmbientFill(fragmentParams.ambientFill, kTerrainFlatAmbient, 1.0f);
     fragmentParams.brushPosRadius[0] = g_TerrainBrushPosRadius[0];
@@ -627,7 +628,7 @@ void RenderTerrainTrianglesDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* p
 }
 
 // re-draws every selected primitive as a grown inverted hull on top of the lit scene
-void RenderOutline(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, SDL_GPUDepthStencilTargetInfo* depthTarget, mat4x4 viewProj)
+void RenderOutline(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, const SDL_GPUDepthStencilTargetInfo* depthTarget, mat4x4 viewProj)
 {
     if (g_NumOutlineTargets == 0 || !g_Pipelines[Pipeline_Outline]) return;
     Scene* scene = GetActiveScene();

@@ -375,10 +375,25 @@ bool Terrain_FindCave(float3 from, f32 distance, float3* outFloor)
     return false;
 }
 
+void Terrain_Smooth(float3 center, f32 radius, f32 strength)
+{
+    if (!tGetEnabled()) return;
+    float3 mn, mx;
+    Foliage_SnapBegin(center, radius);
+    TerrainEdit_Smooth(center, radius, strength, &mn, &mx);
+    Foliage_SnapEnd();
+    tInvalidateRegion(mn, mx);
+}
+
+#define DIG_SMOOTH_RADIUS   0.75f // of the dig's, the sphere's rim barely moved
+#define DIG_SMOOTH_STRENGTH 0.8f
+
 static void ApplyDigStep(PendingDig* dig)
 {
     dig->left--;
     Terrain_SculptSphere(dig->center, dig->radius, -dig->step, dig->softness);
+    // once, when the hole is at its depth: what neighboring digs left between them is rounded off
+    if (!dig->left) Terrain_Smooth(dig->center, dig->radius * DIG_SMOOTH_RADIUS, DIG_SMOOTH_STRENGTH);
 }
 
 // everything that is still sinking, for a save
@@ -446,6 +461,15 @@ void Terrain_MarkTilled(float3 center, f32 radius)
     if (!tGetEnabled()) return;
     float3 mn, mx;
     TerrainEdit_PaintSphere(center, radius, (u8)T_TILLED_PAINT, 255.0f, 0.0f, &mn, &mx);
+    tInvalidateRegion(mn, mx);
+}
+
+void Terrain_RestoreGround(float3 center, f32 radius)
+{
+    if (!tGetEnabled()) return;
+    float3 mn, mx;
+    TerrainEdit_Unpaint(center, radius, SOIL_MATERIAL, T_TILLED_PAINT, &mn, &mx);
+    Terrain_RemoveGrassPatches(center, radius);
     tInvalidateRegion(mn, mx);
 }
 
