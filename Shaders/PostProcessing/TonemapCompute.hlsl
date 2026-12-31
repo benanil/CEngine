@@ -53,25 +53,22 @@ float3 MulMat3(float3 row0, float3 row1, float3 row2, float3 v)
 }
 
 #if TONEMAP_USE_ACES
-float3 TonemapACES(float3 color)
+// 16 bit: the curve is white long before the clamped input, and its squares stay far inside the range
+f16_3 TonemapACES(f16_3 color)
 {
-    float3 v = MulMat3(
-        float3(0.59719f, 0.35458f, 0.04823f),
-        float3(0.07600f, 0.90834f, 0.01566f),
-        float3(0.02840f, 0.13383f, 0.83777f),
-        color);
+    f16_3 v = f16_3(
+        dot(f16_3(0.59719, 0.35458, 0.04823), color),
+        dot(f16_3(0.07600, 0.90834, 0.01566), color),
+        dot(f16_3(0.02840, 0.13383, 0.83777), color));
 
-    float3 a = v * (v + 0.0245786f) - 0.000090537f;
-    float3 b = v * (0.983729f * v + 0.4329510f) + 0.238081f;
+    f16_3 a = v * (v + f16(0.0245786)) - f16(0.000090537);
+    f16_3 b = v * (f16(0.983729) * v + f16(0.4329510)) + f16(0.238081);
     v = a / b;
 
-    v = MulMat3(
-        float3(1.60475f, -0.53108f, -0.07367f),
-        float3(-0.10208f, 1.10813f, -0.00605f),
-        float3(-0.00327f, -0.07276f, 1.07602f),
-        v);
-
-    return saturate(v);
+    return saturate(f16_3(
+        dot(f16_3( 1.60475, -0.53108, -0.07367), v),
+        dot(f16_3(-0.10208,  1.10813, -0.00605), v),
+        dot(f16_3(-0.00327, -0.07276,  1.07602), v)));
 }
 
 #else
@@ -116,13 +113,24 @@ float3 TonemapAgX(float3 color)
 
 #endif
 
-float3 Tonemap(float3 color)
+#define TONEMAP_MAX_INPUT 100.0f // exposed radiance past this is white either way
+
+f16_3 Tonemap(float3 color)
 {
 #if TONEMAP_USE_ACES
-    return TonemapACES(color);
+    return TonemapACES(f16_3(min(color, TONEMAP_MAX_INPUT)));
 #else
-    return TonemapAgX(color);
+    return f16_3(TonemapAgX(color));
 #endif
+}
+
+// LinearToSRGBFastF32 in 16 bit, within half an 8 bit step of it
+f16_3 LinearToSRGBFast(f16_3 linearRGB)
+{
+    f16_3 S1 = sqrt(linearRGB);
+    f16_3 S2 = sqrt(S1);
+    f16_3 S3 = sqrt(S2);
+    return f16(0.662002687) * S1 + f16(0.684122060) * S2 - f16(0.323583601) * S3 - f16(0.0225411470) * linearRGB;
 }
 
 float3 ReconstructWorldPosition(float2 uv, float depth)
@@ -298,10 +306,12 @@ void main(uint3 tid : SV_DispatchThreadID)
     float finalExposure = exposure;
     if ((enableFlags & TONEMAP_FLAG_AUTO_EXPOSURE) != 0u)
         finalExposure *= sAutoExposure[0]; // manual exposure acts as compensation
-    color = Tonemap(color * finalExposure);
-    color = LinearToSRGBFastF32(color); 
-    color *= max(Vignette(uv), 0.05);
-    color = ApplyTileHeatDebug(color, tid.xy);
-    color += DitherTriangular(float2(tid.xy)); // breaks up 8-bit banding in smooth gradients
-    OutputTexture[tid.xy] = float4(color, 1.0f);
+    // display range from here, 16 bit
+    f16_3 display = LinearToSRGBFast(Tonemap(color * finalExposure));
+    display *= max(f16(Vignette(uv)), f16(0.05));
+#if TILE_HEAT_DEBUG
+    display = f16_3(ApplyTileHeatDebug(float3(display), tid.xy));
+#endif
+    display += f16_3(DitherTriangular(float2(tid.xy))); // breaks up 8-bit banding in smooth gradients. 32 bit: pixel + time
+    OutputTexture[tid.xy] = float4(display, 1.0f);
 }
