@@ -191,7 +191,7 @@ void RenderDepth(SDL_GPUCommandBuffer* cmd, const DepthPassContext* ctx)
         // this cascade's culled list, see RendererCullTerrainShadowDraws
         u32 offset = ctx->cascadeIndex * g_NumTerrainShadowDraws * sizeof(SDL_GPUIndexedIndirectDrawCommand);
         RenderTerrainTrianglesDepth(cmd, pass, g_Pipelines[Pipeline_TerrainTriangleShadow], ctx->viewProj,
-                                    g_RenderState.terrainShadowArgsBuffer, offset, g_NumTerrainShadowDraws);
+                                    g_RenderState.terrainShadowArgsBuffer, offset, g_NumTerrainCascadeDraws[ctx->cascadeIndex]);
     }
     else if ((ctx->flags & DepthPassFlag_AnyShadow) == 0)
     {

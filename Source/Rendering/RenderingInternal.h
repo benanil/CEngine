@@ -229,6 +229,7 @@ void TerrainMap_Render(void);
 void TerrainMap_RenderGrass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass); // inside its forward pass
 extern TerrainChunkDraw g_TerrainChunkDraws[];
 extern u32              g_NumTerrainChunkDraws;
+extern u32              g_NumTerrainCascadeDraws[SHADOW_MATRIX_COUNT];
 // renders one cube face of the next out of date probe, after the shadow maps and the sky environment
 // and before the main camera's cull (it reuses the draw buffers)
 void RenderReflectionProbeCaptures(SDL_GPUCommandBuffer** cmdInOut, ShadowCascadeData shadowCascades);

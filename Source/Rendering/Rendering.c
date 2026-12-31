@@ -407,6 +407,7 @@ void RendererSetGizmoLines(const LineVertex* vertices, u32 count)
 TerrainChunkDraw g_TerrainChunkDraws[MAX_TERRAIN_CHUNK_DRAWS];
 u32              g_NumTerrainChunkDraws;
 u32              g_NumTerrainShadowDraws;
+u32              g_NumTerrainCascadeDraws[SHADOW_MATRIX_COUNT]; // commands of each culled list
 static bool      gTerrainDrawsDirty;
 f32              g_TerrainBrushPosRadius[4]; // xyz brush position, w radius (<= 0 inactive)
 
@@ -447,9 +448,9 @@ void UploadTerrainChunkDraws(void)
         UpdateGPUBufferCycle(g_RenderState.terrainChunkLocationBuffer, chunkLocations, count * sizeof(u32) * 2u, 0, true);
 }
 
-// writes one draw list per cascade, chunks outside of it get zero instances. the draw index
-// stays the same as in the full list, so every list shares the chunk location buffer.
-// the lists are packed back to back, g_NumTerrainShadowDraws commands each
+// writes one draw list per cascade with the chunks inside of it, a long view distance has tens of thousands that are
+// not. the draw index stays that of the full list, so every list shares the chunk location buffer.
+// the lists start g_NumTerrainShadowDraws commands apart, g_NumTerrainCascadeDraws[cascade] are used
 void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_MATRIX_COUNT], const bool updateCascades[SHADOW_MATRIX_COUNT])
 {
     u32 count = g_NumTerrainShadowDraws;
@@ -463,6 +464,7 @@ void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_MATRIX_C
 
         FrustumPlanes frustum = CreateFrustumPlanes(cascadeViewProj[cascade]);
         SDL_GPUIndexedIndirectDrawCommand* list = commands + cascade * count;
+        u32 numVisible = 0;
         for (u32 i = 0; i < count; i++)
         {
             const TerrainChunkDraw* draw = &g_TerrainChunkDraws[i];
@@ -470,9 +472,10 @@ void RendererCullTerrainShadowDraws(const mat4x4 cascadeViewProj[SHADOW_MATRIX_C
                                      (f32)(s16)(draw->chunkXY >> 16)     * (f32)T_CHUNK_CELLS,
                                      (f32)(s16)(draw->chunkZ & 0xFFFFu)  * (f32)T_CHUNK_CELLS, 0.0f);
             v128f chunkMax = VecAdd(chunkMin, VecSet1((f32)T_CHUNK_CELLS));
-            u32 visible = CheckAABBCulled(chunkMin, chunkMax, frustum.planes) ? 1u : 0u;
-            list[i] = (SDL_GPUIndexedIndirectDrawCommand){ draw->shadowIndexCount, visible, draw->shadowFirstIndex, draw->baseVertex, TERRAIN_FIRST_INSTANCE(i) };
+            if (!CheckAABBCulled(chunkMin, chunkMax, frustum.planes)) continue;
+            list[numVisible++] = (SDL_GPUIndexedIndirectDrawCommand){ draw->shadowIndexCount, 1u, draw->shadowFirstIndex, draw->baseVertex, TERRAIN_FIRST_INSTANCE(i) };
         }
+        g_NumTerrainCascadeDraws[cascade] = numVisible;
     }
     UpdateGPUBufferCycle(g_RenderState.terrainShadowArgsBuffer, commands,
                          count * SHADOW_MATRIX_COUNT * sizeof(SDL_GPUIndexedIndirectDrawCommand), 0, true);
