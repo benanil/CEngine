@@ -134,9 +134,9 @@ int DecodeS16(uint v) {
     return int(v << 16) >> 16;
 }
 
-float3 DecodeTerrainPosition(uint packedPosition, uint drawID)
+float3 DecodeTerrainPosition(uint packedPosition, uint chunkIndex)
 {
-    uint2 chunkLocation = ChunkLocations[drawID];
+    uint2 chunkLocation = ChunkLocations[chunkIndex];
     int3 chunkCoord = int3(DecodeS16(chunkLocation.x), int(chunkLocation.x) >> 16, DecodeS16(chunkLocation.y));
     // 32 bit and the last code is exactly the chunk size: half floats put it 8 mm past the neighbor's first vertex,
     // which opened cracks between the chunks
@@ -146,14 +146,13 @@ float3 DecodeTerrainPosition(uint packedPosition, uint drawID)
     return float3(chunkCoord * (int)T_CHUNK_CELLS) + local;
 }
 
-#include "DrawInstance.hlsl"
-
-// each terrain chunk draw is 1 instance with firstInstance = its draw index (TERRAIN_FIRST_INSTANCE), so web (no
-// DrawIndex) reads the chunk from SV_InstanceID, desktop from DrawIndex
-VSOutput vert(VSInput i, uint instanceID : SV_InstanceID DRAW_INDEX_PARAM)
+// each terrain chunk draw is 1 instance with firstInstance = its chunk's index in ChunkLocations
+// (TERRAIN_FIRST_INSTANCE), read from SV_InstanceID. not from DrawIndex: the shadow cascades submit only the chunks
+// inside them, a command's place in such a list is not its chunk's index
+VSOutput vert(VSInput i, uint instanceID : SV_InstanceID)
 {
     VSOutput o;
-    float3 worldPos = DecodeTerrainPosition(i.position, DRAW_ID(instanceID));
+    float3 worldPos = DecodeTerrainPosition(i.position, instanceID);
     o.position = mul(uViewProj, float4(worldPos, 1.0));
     o.worldPos = worldPos;
     f16_3 normal = UnpackNormal(i.normal);
