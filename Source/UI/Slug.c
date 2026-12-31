@@ -1214,6 +1214,8 @@ SlugFont* SlugGetDemoFont(void)
     return &g_SlugDemoFont;
 }
 
+SlugFont* SlugGetWorldFont(void) { return &g_SlugDemo3DFont; }
+
 void SlugInitDemo(void)
 {
     // if (!SlugLoadFont(&g_SlugDemoFont, "Assets/Fonts/Quivira.otf")) AX_WARN("Slug demo font load failed");
@@ -1231,7 +1233,7 @@ void SlugDestroyDemo(void)
 void RenderSlugDemo(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, SDL_GPUDepthStencilTargetInfo* depthTarget, mat4x4 viewProj)
 {
     Quaternion rot = QFromAxisAngle(F3Up(), -MATH_PI * 0.5);
-    SlugAppendText3D(&g_SlugDemo3DFont, "Anılcan Gülkaya", (float3){ 0.0f, 16.0f, 0.0f }, rot, 0.35f, 0xFFFFFFFFu);
-    SlugAppendText3D(&g_SlugDemo3DFont, "Sane GPU Driven Game Engine", (float3){ 0.0f, 16.55f, 0.0f }, QIdentity(), 0.22f, 0xFFFFC060u);
+    // SlugAppendText3D(&g_SlugDemo3DFont, "Anılcan Gülkaya", (float3){ 0.0f, 16.0f, 0.0f }, rot, 0.35f, 0xFFFFFFFFu);
+    // SlugAppendText3D(&g_SlugDemo3DFont, "Sane GPU Driven Game Engine", (float3){ 0.0f, 16.55f, 0.0f }, QIdentity(), 0.22f, 0xFFFFC060u);
     SlugRender(cmd, colorTarget, depthTarget, &g_SlugDemo3DFont, viewProj);
 }

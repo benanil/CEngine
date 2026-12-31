@@ -111,6 +111,8 @@ f32 SlugGetFontDescent(SlugFont* font);
 void SlugRender(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, SDL_GPUDepthStencilTargetInfo* depthTarget, SlugFont* font, mat4x4 viewProj);
 void SlugRender2D(SDL_GPUCommandBuffer* cmd, SDL_GPUColorTargetInfo* colorTarget, SlugFont* font);
 SlugFont* SlugGetDemoFont(void);
+// text placed in the world: append with SlugAppendText3D before the frame is rendered, it is drawn once and cleared
+SlugFont* SlugGetWorldFont(void);
 
 void SlugInitDemo(void);
 void SlugDestroyDemo(void);
