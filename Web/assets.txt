@@ -22,6 +22,14 @@ Assets/Textures/Terrain/TerrainARMH13.m.basis
 Assets/Fonts/maple-mono-latin-400-normal.ttf
 Assets/Fonts/JetBrainsMono-Regular.ttf
 Assets/Fonts/NotoEmoji-Regular.ttf
+# UI font, then the fallbacks of the Chinese, Japanese, Arabic and Korean translations
+Assets/Fonts/Inter_28pt-Regular.ttf
+Assets/Fonts/NotoSansArabic-Regular.ttf
+Assets/Fonts/NanumGothic-Regular.ttf
+Assets/Fonts/NanumGothic-OFL.txt
+Assets/Fonts/NotoSansSC-Regular.otf
+Assets/Fonts/NotoSansJP-Regular.otf
+Assets/Fonts/NotoSansCJK-OFL.txt
 Assets/Audio
 # translations, one file per language (Languages/README.md)
 Languages

@@ -26,6 +26,15 @@ text "Inventory full" "Inventar voll"
 
 The folder is part of a published game (`Web/assets.txt`, `Build/Publish.py`).
 
+## Fonts
+
+A language needs a font that has its letters: add it to `g_SlugFallbackFontPaths` (`Source/UI/Slug.c`) and, to ship it, to
+`Web/assets.txt`. There are `SLUG_MAX_FALLBACK_FONTS` slots. Hindi and Bengali have no font yet.
+
+- Arabic letters are joined and put right to left when drawn (`SlugVisualText`). Write the file in normal typing order.
+  The menus themselves are not mirrored.
+- Chinese and Japanese use Noto Sans SC and JP. A character both have takes the Chinese shape.
+
 ## New text in the code
 
 Write it in English. Text drawn by the game's `Text`, `Button`, `KeyPrompt_Text`, `Message_Push` and `Fmt` is looked up

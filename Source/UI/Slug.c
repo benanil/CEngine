@@ -350,9 +350,11 @@ static const u32 g_SlugUnicodeCodepoints[] = {
 };
 
 static const char* g_SlugFallbackFontPaths[] = {
-    "Assets/Fonts/simsun.ttc",
-    "Assets/Fonts/YuGothR.ttc",
+    // Chinese first: a character both have takes the Chinese shape, also in Japanese text
+    "Assets/Fonts/NotoSansSC-Regular.otf",
+    "Assets/Fonts/NotoSansJP-Regular.otf",
     "Assets/Fonts/NotoSansArabic-Regular.ttf",
+    "Assets/Fonts/NanumGothic-Regular.ttf", // Korean
     // monochrome outline emoji (NOT "Noto Color Emoji" - that is a CBDT/COLR color font
     // stb_truetype can't read). renders emoji as single-color shapes. missing file is skipped.
     "Assets/Fonts/NotoEmoji-Regular.ttf",
@@ -539,7 +541,7 @@ bool SlugLoadFont(SlugFont* font, const char* path)
     stbtt_GetFontVMetrics(&info, &ascent, &descent, &lineGap);
     font->ascent = (f32)ascent * emScale;
     font->descent = (f32)descent * emScale;
-    SlugLoadFallbackFonts(font); // pull glyphs the primary font lacks (CJK from simsun/YuGothic, Arabic, etc.)
+    SlugLoadFallbackFonts(font); // pull glyphs the primary font lacks (CJK, Arabic, Korean from Noto and Nanum)
 
     for (u32 codePoint = 0; codePoint < SLUG_MAX_GLYPHS; codePoint++)
     {
@@ -722,6 +724,170 @@ static void SlugEndBatch(SlugFont* font, u32 batchIndex)
     if (batch->vertexCount == 0u && batchIndex + 1u == font->numBatches) font->numBatches--;
 }
 
+// Arabic for the text drawn one glyph per codepoint (UIText shapes with kb_text_shape, this path does not):
+// the letters take their joined presentation forms, then the line is put in right to left order.
+// the logical string stays in the game, so Tr, printf arguments and word wrapping work as with any language
+#define SLUG_RTL_MAX 1024u
+
+// U+0621..U+064A: isolated form in the presentation forms block and how many forms follow it
+// (1 isolated, 2 also final, 4 also initial and medial)
+static const u16 g_ArabicBase[42] = {
+    0xFE80, 0xFE81, 0xFE83, 0xFE85, 0xFE87, 0xFE89, 0xFE8D, 0xFE8F, 0xFE93, 0xFE95, 0xFE99, 0xFE9D, 0xFEA1, 0xFEA5,
+    0xFEA9, 0xFEAB, 0xFEAD, 0xFEAF, 0xFEB1, 0xFEB5, 0xFEB9, 0xFEBD, 0xFEC1, 0xFEC5, 0xFEC9, 0xFECD, 0, 0, 0, 0, 0,
+    0x0640, 0xFED1, 0xFED5, 0xFED9, 0xFEDD, 0xFEE1, 0xFEE5, 0xFEE9, 0xFEED, 0xFEEF, 0xFEF1
+};
+static const u8 g_ArabicForms[42] = {
+    1, 2, 2, 2, 2, 4, 2, 4, 2, 4, 4, 4, 4, 4, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 0,
+    4, 4, 4, 4, 4, 4, 4, 4, 2, 2, 4
+};
+
+static u32 SlugArabicForms(u32 c)  { return c >= 0x0621u && c <= 0x064Au ? g_ArabicForms[c - 0x0621u] : 0u; }
+static bool SlugIsHaraka(u32 c)    { return c >= 0x064Bu && c <= 0x065Fu; }
+static bool SlugIsRtl(u32 c)       { return (c >= 0x0600u && c <= 0x06FFu && !(c >= 0x0660u && c <= 0x066Cu)) || (c >= 0xFE70u && c <= 0xFEFFu); }
+
+// letters and digits that keep their left to right order inside an Arabic line
+static bool SlugIsLtr(u32 c)
+{
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+           (c >= 0x00C0u && c < 0x0590u) || (c >= 0x0660u && c <= 0x066Cu) || (c >= 0x2E80u && c < 0xFB00u);
+}
+
+static u32 SlugMirror(u32 c)
+{
+    static const char from[] = "()[]{}<>", to[] = ")(][}{><";
+    for (u32 i = 0u; i < sizeof(from) - 1u; i++)
+        if (c == (u32)from[i]) return (u32)to[i];
+    return c;
+}
+
+// joins the letters in place, returns the new count (lam and alef become one glyph)
+static u32 SlugShapeArabic(u32* text, u32 count)
+{
+    u32 out = 0u;
+    bool joinsNext = false; // the letter before reaches forward
+    for (u32 i = 0u; i < count; i++)
+    {
+        u32 c = text[i], forms = SlugArabicForms(c);
+        if (SlugIsHaraka(c)) { text[out++] = c; continue; }
+        if (!forms) { text[out++] = c; joinsNext = false; continue; }
+
+        bool joinPrev = joinsNext && forms >= 2u;
+        if (c == 0x0644u && i + 1u < count) // lam
+        {
+            static const u16 alef[4] = { 0x0622, 0x0623, 0x0625, 0x0627 };
+            static const u16 ligature[4] = { 0xFEF5, 0xFEF7, 0xFEF9, 0xFEFB };
+            u32 a = 0u;
+            while (a < 4u && text[i + 1u] != alef[a]) a++;
+            if (a < 4u)
+            {
+                text[out++] = ligature[a] + (joinPrev ? 1u : 0u);
+                joinsNext = false;
+                i++;
+                continue;
+            }
+        }
+        u32 next = i + 1u;
+        while (next < count && SlugIsHaraka(text[next])) next++;
+        bool joinNext = forms == 4u && next < count && SlugArabicForms(text[next]) >= 2u;
+        joinsNext = joinNext;
+        u32 form = (joinPrev ? 1u : 0u) + (joinNext ? 2u : 0u);
+        if (forms == 1u) form = 0u;
+        text[out++] = c == 0x0640u ? c : (u32)g_ArabicBase[c - 0x0621u] + form;
+    }
+    return out;
+}
+
+static void SlugReverse(u32* text, u32 first, u32 last) // [first, last)
+{
+    while (first + 1u < last)
+    {
+        u32 t = text[first];
+        text[first++] = text[--last];
+        text[last] = t;
+    }
+}
+
+// one line: everything right to left, runs of Latin text and numbers left to right again
+static void SlugReorderLine(u32* text, u32 count)
+{
+    u8 ltr[SLUG_RTL_MAX];
+    for (u32 i = 0u; i < count; i++) ltr[i] = SlugIsLtr(text[i]);
+    for (u32 i = 0u; i < count; i++) // signs and percent stay with their number
+    {
+        if ((text[i] == '+' || text[i] == '-') && i + 1u < count && text[i + 1u] >= '0' && text[i + 1u] <= '9') ltr[i] = 1u;
+        if (text[i] == '%' && i > 0u && text[i - 1u] >= '0' && text[i - 1u] <= '9') ltr[i] = 1u;
+    }
+    for (u32 i = 0u; i < count; i++) // brackets around left to right text only, "[E]", belong to it
+    {
+        if (text[i] != '(' && text[i] != '[') continue;
+        u32 close = text[i] == '(' ? ')' : ']';
+        u32 end = i + 1u;
+        bool latin = false;
+        for (; end < count && text[end] != close && !SlugIsRtl(text[end]); end++) latin = latin || ltr[end];
+        if (latin && end < count && text[end] == close) ltr[i] = ltr[end] = 1u;
+    }
+    for (u32 i = 0u; i < count;) // spaces and punctuation between two left to right pieces join them
+    {
+        if (ltr[i] || SlugIsRtl(text[i])) { i++; continue; }
+        u32 end = i;
+        bool space = false;
+        for (; end < count && !ltr[end] && !SlugIsRtl(text[end]); end++) space = space || text[end] == ' ';
+        // "2/5" and "12:30" stay together, a number a space away from something else does not pull it along
+        bool words = i > 0u && end < count && !(text[i - 1u] >= '0' && text[i - 1u] <= '9') && !(text[end] >= '0' && text[end] <= '9');
+        if (i > 0u && end < count && ltr[i - 1u] && ltr[end] && (words || !space))
+            for (u32 k = i; k < end; k++) ltr[k] = 1u;
+        i = end;
+    }
+    for (u32 i = 0u; i < count; i++)
+        if (!ltr[i]) text[i] = SlugMirror(text[i]);
+    SlugReverse(text, 0u, count);
+    for (u32 i = 0u; i < count;)
+    {
+        if (!ltr[count - 1u - i]) { i++; continue; }
+        u32 end = i;
+        while (end < count && ltr[count - 1u - end]) end++;
+        SlugReverse(text, i, end);
+        i = end;
+    }
+}
+
+// returns text itself when it has nothing right to left, else out with the order to draw it in
+static const char* SlugVisualText(const char* text, u32* bytes, char* out, u32 capacity)
+{
+    bool arabic = false;
+    for (u32 i = 0u; i < *bytes && text[i] && !arabic; i++)
+        arabic = (u8)text[i] >= 0xD8u && (u8)text[i] <= 0xDBu; // lead bytes of U+0600..U+06FF
+    if (!arabic) return text;
+
+    u32 points[SLUG_RTL_MAX];
+    u32 count = 0u;
+    const char* at = text;
+    const char* end = text + *bytes;
+    while (at < end && *at)
+    {
+        if (count == SLUG_RTL_MAX) { AX_WARN("Arabic text too long to reorder: %u bytes", *bytes); return text; }
+        int step = CodepointFromUtf8(&points[count++], at, end);
+        at += step > 0 ? step : 1;
+    }
+    count = SlugShapeArabic(points, count);
+
+    u32 size = 0u;
+    for (u32 first = 0u; first < count;)
+    {
+        u32 last = first;
+        while (last < count && points[last] != '\n') last++;
+        SlugReorderLine(points + first, last - first);
+        if (last < count) last++; // the line break stays at the end
+        for (; first < last; first++)
+        {
+            if (size + 4u > capacity) { AX_WARN("Arabic text too long to reorder: %u bytes", *bytes); return text; }
+            size += CodepointToUtf8(out + size, points[first]);
+        }
+    }
+    *bytes = size;
+    return out;
+}
+
 // if no textedit is needed use this, otherwise UItext functions
 bool SlugAppendText2DN(SlugFont* font, const char* text, u32 textBytes, float2 pos, f32 size, u32 color)
 {
@@ -733,6 +899,8 @@ bool SlugAppendText2DN(SlugFont* font, const char* text, u32 textBytes, float2 p
     }
 
     if (textBytes == 0u) return true;
+    char visual[SLUG_RTL_MAX * 3u];
+    text = SlugVisualText(text, &textBytes, visual, sizeof(visual));
     u32 textLen = StringCodepointCount(text, textBytes);
     if (font->numVertices + textLen * SLUG_VERTS_PER_GLYPH > font->maxVertices)
     {
@@ -829,6 +997,8 @@ bool SlugAppendText3D(SlugFont* font, const char* text, float3 pos, Quaternion r
         AX_WARN("Slug text too long: %u", textBytes);
         return false;
     }
+    char visual[SLUG_RTL_MAX * 3u];
+    text = SlugVisualText(text, &textBytes, visual, sizeof(visual));
     if (font->numVertices + textLen * SLUG_VERTS_PER_GLYPH > font->maxVertices)
     {
         AX_WARN("Slug vertex batch full: vertices=%u needed=%u capacity=%u", font->numVertices, textLen * SLUG_VERTS_PER_GLYPH, font->maxVertices);
@@ -1016,6 +1186,8 @@ float2 SlugCalcTextSizeN(SlugFont* font, const char* text, u32 bytes, f32 size)
     f32 lineHeight = Maxf32((font->ascent - font->descent) * size, size);
     result.y = lineHeight;
 
+    char visual[SLUG_RTL_MAX * 3u];
+    text = SlugVisualText(text, &bytes, visual, sizeof(visual));
     const char* at = text;
     const char* end = text + bytes;
     while (at < end)
