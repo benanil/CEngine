@@ -229,7 +229,7 @@ static SDL_AppResult SDLCALL MainAppInit(void** appstate, int argc, char* argv[]
     if (!lastSceneLoaded && !Scene_NewActive()) return SDL_APP_FAILURE;
 
     CameraInit(&g_Camera, width, height);
-    Renderer_LoadingScreen("Building the island", 0.6f); // held until the first frame of the loop is drawn
+    Renderer_LoadingScreen("Building the world", 0.6f); // held until the first frame of the loop is drawn
 
     BenchInit(argc, argv);
 #ifdef __ANDROID__

@@ -55,6 +55,12 @@ float4 ApplyEffect(uint effect, float4 fill, float4 bottom, float2 local, float2
     float fromTop = local.y + halfSize.y;
     float fromBottom = halfSize.y - local.y;
     if (effect & 1u) fill = lerp(fill, bottom, saturate(fromTop / max(halfSize.y * 2.0f, 1.0f)));
+    if (effect & 128u) // fade to the right, most of it gone early. the noise hides the steps of 8 bit alpha
+    {
+        float t = saturate((local.x + halfSize.x) / max(halfSize.x * 2.0f, 1.0f));
+        fill = lerp(fill, bottom, t * (2.0f - t));
+        fill.a = saturate(fill.a + (Hash21(local * 7.0f) - 0.5f) * (1.5f / 255.0f));
+    }
     if (effect & 4u) // wood grain
     {
         float warp = ValueNoise(local * float2(0.012f, 0.06f));

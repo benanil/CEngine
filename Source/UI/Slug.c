@@ -1219,7 +1219,7 @@ SlugFont* SlugGetWorldFont(void) { return &g_SlugDemo3DFont; }
 void SlugInitDemo(void)
 {
     // if (!SlugLoadFont(&g_SlugDemoFont, "Assets/Fonts/Quivira.otf")) AX_WARN("Slug demo font load failed");
-    if (!SlugLoadFont(&g_SlugDemoFont, "Assets/Fonts/maple-mono-latin-400-normal.ttf")) AX_WARN("Slug demo font load failed");
+    if (!SlugLoadFont(&g_SlugDemoFont, "Assets/Fonts/Inter_28pt-Regular.ttf")) AX_WARN("UI font load failed");
     // if (!SlugLoadFont(&g_SlugDemoFont, "Assets/Fonts/JetBrainsMono-Regular.ttf")) AX_WARN("Slug demo font load failed");
     if (!SlugCloneFont(&g_SlugDemo3DFont, &g_SlugDemoFont, "Slug3DDemoFont")) AX_WARN("Slug 3D demo font clone failed");
 }

@@ -4,15 +4,27 @@
 #include "Math/Noise.h"
 
 #define T_ROCK_LAYER  2u
+#define T_MEADOW_SLOT 3u // of the weights, its layer is T_MEADOW_LAYER
 #define T_SAND_LAYER  3u
 #define T_SAND_TOP    2.0f
 #define T_SAND_FADE   2.0f
 #define T_GRASS_START 3.0f
 #define T_GRASS_FADE  8.0f
+#define T_MUD_SHARE   0.6f  // of the grass ground in the middle of a patch of mud and leaves
+#define T_ROCKY_SHARE 0.85f // the same for the green rocky patches, they win over the mud
 // where TerrainChunk.hlsl draws rock, the middle of each of its blends
 #define T_HIGH_ROCK_Y       37.0f // temperate, T_HIGH_ROCK_START .. END
 #define T_DESERT_ROCK_SLOPE 0.75f // normal y below this
 #define T_MOUNT_ROCK_SLOPE  0.77f
+
+// two sizes of value noise, 0 outside the patches and 1 inside them
+static v128f PatchV(Vec3W worldPos, f32 wide, f32 fine, u32 seed)
+{
+    v128f a = Value2((Vec2W){ VecMulf(worldPos.x, 1.0f / wide), VecMulf(worldPos.z, 1.0f / wide) }, VeciSet1(seed));
+    v128f b = Value2((Vec2W){ VecMulf(worldPos.x, 1.0f / fine), VecMulf(worldPos.z, 1.0f / fine) }, VeciSet1(seed + 1u));
+    v128f patch = VecFmadd(a, VecSet1(0.6f), VecMulf(b, 0.4f));
+    return VecClamp01(VecMulf(VecSubf(patch, 0.45f), 5.0f));
+}
 
 // under: how far the ground is under the ground line, 0..1. there it is dirt and underRock of rock, no grass
 static void CalculateProceduralMaterial(Vec3W worldPos, Vec3W normal, v128f weights[4], v128f seaLevel, v128f under, v128f underRock)
@@ -24,12 +36,20 @@ static void CalculateProceduralMaterial(Vec3W worldPos, Vec3W normal, v128f weig
     v128f grassHeight = VecClamp01(VecMulf(VecSubf(VecSub(worldPos.y, seaLevel), T_GRASS_START), 1.0f / T_GRASS_FADE));
     rockBlend = VecLerpV(rockBlend, underRock, under);
     v128f grassAmount = VecMul(VecMul(Vec1Minus(rockBlend), grassHeight), Vec1Minus(under));
-    
+
+    // patches through the grass ground, so a meadow is not one texture: green rocky ones, and mud and leaves
+    v128f rocky = VecMulf(PatchV(worldPos, 34.0f, 11.0f, 0x51Au), T_ROCKY_SHARE);
+    v128f mud = VecMulf(PatchV(worldPos, 27.0f, 8.0f, 0x3D7u), T_MUD_SHARE);
+    v128f meadow = VecMul(grassAmount, rocky);
+    v128f muddy = VecMul(VecSub(grassAmount, meadow), mud);
+    v128f grass = VecSub(VecSub(grassAmount, meadow), muddy);
+    v128f open = Vec1Minus(rockBlend);
+
     M44TransposeV(
-        VecMul(grassAmount, Vec1Minus(rockBlend)),
-        VecMul(Vec1Minus(grassAmount), Vec1Minus(rockBlend)),
+        VecMul(grass, open),
+        VecMul(VecAdd(Vec1Minus(grassAmount), muddy), open),
         rockBlend,
-        VecZero(),
+        VecMul(meadow, open),
         weights
     );
 }
@@ -42,7 +62,7 @@ static MaterialBlendW SelectDominantLayers(const v128f weights[4])
         u32 primary = T_GRASS_LAYER;
         u32 secondary = T_DIRT_LAYER;
         const f32* w = (const f32*)&weights[i];
-        for (u32 layer = T_DIRT_LAYER; layer <= T_ROCK_LAYER; layer++)
+        for (u32 layer = T_DIRT_LAYER; layer <= T_MEADOW_SLOT; layer++)
         {
             if (w[layer] > w[primary])
             {
@@ -56,8 +76,8 @@ static MaterialBlendW SelectDominantLayers(const v128f weights[4])
         }
         f32 total = w[primary] + w[secondary];
         u32 primaryWeight = (u32)Clampf32(w[primary] / Maxf32(total, 1.0e-4f) * 255.0f + 0.5f, 0.0f, 255.0f);
-        VeciSetN(&o.primary, i, primary);
-        VeciSetN(&o.secondary, i, secondary);
+        VeciSetN(&o.primary, i, primary == T_MEADOW_SLOT ? T_MEADOW_LAYER : primary);
+        VeciSetN(&o.secondary, i, secondary == T_MEADOW_SLOT ? T_MEADOW_LAYER : secondary);
         VeciSetN(&o.primaryWeight, i, primaryWeight);
     }
     return o; 
@@ -139,8 +159,9 @@ v128u VCALL tTerrainMaterial(Vec3W worldPos, Vec3W normal, v128f seaLevelNoise)
     v128u level = VecF32ToU32(VecFmadd(amount, VecSet1(15.0f), VecSet1(0.5f)));
     materials = VeciOr(materials, VeciOr(VeciSll32(ores, 4), VeciSll32(level, 12)));
 
-    // what the four surface layers are under the ground: sandy soil, and the stone of the mountain tops
-    static const u8 buriedLayer[4] = { T_SAND_LAYER, T_SAND_LAYER, T_MOUNTAIN_ROCK_LAYER, T_SAND_LAYER };
+    // what the surface layers are under the ground: sandy soil, and the stone of the mountain tops
+    static const u8 buriedLayer[T_LAYER_COUNT] = { [T_GRASS_LAYER] = T_SAND_LAYER, [T_DIRT_LAYER] = T_SAND_LAYER,
+        [T_ROCK_LAYER] = T_MOUNTAIN_ROCK_LAYER, [T_SAND_LAYER] = T_SAND_LAYER, [T_MEADOW_LAYER] = T_SAND_LAYER };
     ALIGNSIMD f32 desert[4], mountain[4], buried[4];
     VecStore(desert, VecMul(biome.desert, Vec1Minus(under)));
     VecStore(mountain, VecMul(biome.mountain, Vec1Minus(under)));

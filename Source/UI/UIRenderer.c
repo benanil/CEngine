@@ -253,6 +253,9 @@ static void UIRenderLayoutText(const Clay_RenderCommand* command)
     if (style && (style->shadowColor >> 24))
         SlugAppendText2DN(NULL, text.chars, length, (float2){ pos.x, pos.y + style->shadowOffset }, size, UIFadeColor(style->shadowColor));
     SlugAppendText2DN(NULL, text.chars, length, pos, size, UIFadeColor(UIPackClayColor(data->textColor)));
+    if (style && (style->effect & UIEffect_Bold)) // a second copy a little to the right thickens the strokes
+        SlugAppendText2DN(NULL, text.chars, length, (float2){ pos.x + Maxf32(size * 0.045f, 0.6f), pos.y }, size,
+                          UIFadeColor(UIPackClayColor(data->textColor)));
     UIRecordTextBatches(firstBatch, font->numBatches - firstBatch);
 }
 
