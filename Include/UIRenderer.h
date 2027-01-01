@@ -93,7 +93,9 @@ typedef enum UIEffectBits_
     UIEffect_Wood     = 1u << 2, // procedural grain
     UIEffect_Paper    = 1u << 3, // procedural mottling
     UIEffect_Inset    = 1u << 4, // sunken: shadow inside the top and the edges
-    UIEffect_Gloss    = 1u << 5  // bright upper half
+    UIEffect_Gloss    = 1u << 5, // bright upper half
+    UIEffect_Bold     = 1u << 6, // text: thicker strokes
+    UIEffect_FadeX    = 1u << 7  // background color at the left, color2 at the right, eased and dithered
 } UIEffectBits;
 
 // optional look of a clay element, passed as its .userData (text: in the text config). NULL: flat.
