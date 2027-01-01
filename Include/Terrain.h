@@ -15,7 +15,7 @@ extern "C" {
 #define TERRAIN_FIXED_WORLD_DEFAULT_SIZE 128u
 #define TERRAIN_FIXED_WORLD_MAX_SIZE     512u
 
-#define TERRAIN_MAX_LAYERS 13u
+#define TERRAIN_MAX_LAYERS 14u
 
 // streamed voxel terrain meshed with the Transvoxel algorithm (https://transvoxel.org/).
 // chunks generate on worker threads from a procedural density field and render through

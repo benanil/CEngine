@@ -12,14 +12,14 @@
 
 #define T_ALBEDO_SIZE  2048
 #define T_DETAIL_SIZE  1024
-#define T_ALBEDO_BASIS "Assets/Textures/Terrain/TerrainAlbedo13.basis"
-#define T_NORMAL_BASIS "Assets/Textures/Terrain/TerrainNormal13.basis"
-#define T_ARM_BASIS    "Assets/Textures/Terrain/TerrainARMH13.basis"
+#define T_ALBEDO_BASIS "Assets/Textures/Terrain/TerrainAlbedo14.basis"
+#define T_NORMAL_BASIS "Assets/Textures/Terrain/TerrainNormal14.basis"
+#define T_ARM_BASIS    "Assets/Textures/Terrain/TerrainARMH14.basis"
 // android and web: XUASTC 8x8 files, the albedo layers at 512 instead of 2048. the desktop engine bakes them next to the desktop files
 #define T_ALBEDO_SIZE_MOBILE  512
-#define T_ALBEDO_BASIS_MOBILE "Assets/Textures/Terrain/TerrainAlbedo13.m.basis"
-#define T_NORMAL_BASIS_MOBILE "Assets/Textures/Terrain/TerrainNormal13.m.basis"
-#define T_ARM_BASIS_MOBILE    "Assets/Textures/Terrain/TerrainARMH13.m.basis"
+#define T_ALBEDO_BASIS_MOBILE "Assets/Textures/Terrain/TerrainAlbedo14.m.basis"
+#define T_NORMAL_BASIS_MOBILE "Assets/Textures/Terrain/TerrainNormal14.m.basis"
+#define T_ARM_BASIS_MOBILE    "Assets/Textures/Terrain/TerrainARMH14.m.basis"
 
 typedef struct TerrainState_
 {
@@ -35,7 +35,7 @@ typedef struct TerrainState_
 static TerrainState tp;
 
 const char* const tAlbedoPaths[T_LAYER_COUNT] = {
-    "Assets/Textures/Terrain/rocky_terrain_02_diff_2k.png",
+    "Assets/Textures/Terrain/forrest_ground_01_diff_2k.png",
     "Assets/Textures/Terrain/brown_mud_leaves_01_diff_2k.png",
     "Assets/Textures/Terrain/rocky_terrain_diff_2k.png",
     "Assets/Textures/Terrain/sandydrysoil-albedo2b.png",
@@ -47,11 +47,12 @@ const char* const tAlbedoPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/ore_copper_diff_1k.png",
     "Assets/Textures/Terrain/ore_tin_diff_1k.png",
     "Assets/Textures/Terrain/ore_iron_diff_1k.png",
-    "Assets/Textures/Terrain/tilled_soil_diff_1k.png"
+    "Assets/Textures/Terrain/tilled_soil_diff_1k.png",
+    "Assets/Textures/Terrain/rocky_terrain_02_diff_2k.png"
 };
 
 const char* const tNormalPaths[T_LAYER_COUNT] = {
-    "Assets/Textures/Terrain/rocky_terrain_02_nor_dx_1k.png",
+    "Assets/Textures/Terrain/forrest_ground_01_nor_dx_1k.png",
     "Assets/Textures/Terrain/brown_mud_leaves_01_nor_dx_1k.png",
     "Assets/Textures/Terrain/rocky_terrain_nor_dx_1k.png",
     "Assets/Textures/Terrain/sandydrysoil-normal.png",
@@ -63,11 +64,12 @@ const char* const tNormalPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/ore_copper_nor_dx_1k.png",
     "Assets/Textures/Terrain/ore_tin_nor_dx_1k.png",
     "Assets/Textures/Terrain/ore_iron_nor_dx_1k.png",
-    "Assets/Textures/Terrain/tilled_soil_nor_dx_1k.png"
+    "Assets/Textures/Terrain/tilled_soil_nor_dx_1k.png",
+    "Assets/Textures/Terrain/rocky_terrain_02_nor_dx_1k.png"
 };
 
 const char* const tMetallicRoughnessPaths[T_LAYER_COUNT] = {
-    "Assets/Textures/Terrain/rocky_terrain_02_arm_1k.png",
+    "Assets/Textures/Terrain/forrest_ground_01_arm_1k.png",
     "Assets/Textures/Terrain/brown_mud_leaves_01_arm_2k.png",
     "Assets/Textures/Terrain/rocky_terrain_arm_1k.png",
     "Assets/Textures/Terrain/brown_mud_leaves_01_arm_2k.png",
@@ -79,11 +81,12 @@ const char* const tMetallicRoughnessPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/ore_copper_arm_1k.png",
     "Assets/Textures/Terrain/ore_tin_arm_1k.png",
     "Assets/Textures/Terrain/ore_iron_arm_1k.png",
-    "Assets/Textures/Terrain/tilled_soil_arm_1k.png"
+    "Assets/Textures/Terrain/tilled_soil_arm_1k.png",
+    "Assets/Textures/Terrain/rocky_terrain_02_arm_1k.png"
 };
 
 const char* const tHeightPaths[T_LAYER_COUNT] = {
-    "Assets/Textures/Terrain/rocky_terrain_02_disp_1k.png",
+    "Assets/Textures/Terrain/forrest_ground_01_disp_1k.png",
     "Assets/Textures/Terrain/brown_mud_leaves_01_disp_1k.png",
     "Assets/Textures/Terrain/rocky_terrain_disp_1k.png",
     "Assets/Textures/Terrain/sandydrysoil-height.png",
@@ -95,7 +98,8 @@ const char* const tHeightPaths[T_LAYER_COUNT] = {
     "Assets/Textures/Terrain/ore_copper_disp_1k.png",
     "Assets/Textures/Terrain/ore_tin_disp_1k.png",
     "Assets/Textures/Terrain/ore_iron_disp_1k.png",
-    "Assets/Textures/Terrain/tilled_soil_disp_1k.png"
+    "Assets/Textures/Terrain/tilled_soil_disp_1k.png",
+    "Assets/Textures/Terrain/rocky_terrain_02_disp_1k.png"
 };
 
 // the images of the layers and the baked files made from them: the shipped ones for the default set,

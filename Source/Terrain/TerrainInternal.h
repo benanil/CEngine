@@ -106,7 +106,7 @@
 // array stores them unchanged (1 byte/sample) and decodes to meters on read
 #define T_DENSITY_DECODE_SCALE (-(TERRAIN_SDF_CLAMP) / 127.0f)
 
-#define T_LAYER_COUNT 13u
+#define T_LAYER_COUNT 14u
 #define T_GRASS_LAYER 0u
 #define T_DIRT_LAYER  1u      // brown mud and leaves, grows dry blades
 #define T_DESERT_SAND_LAYER 4u
@@ -116,6 +116,7 @@
 #define T_ORE_LAYER   8u      // coal, copper, tin, iron, in RockOre order (Scripts/GenerateOreTextures.py)
 #define T_TILLED_LAYER 12u    // hoed earth (Scripts/GenerateSoilTexture.py), painted by Terrain_MarkTilled
 #define T_TILLED_PAINT (T_TILLED_LAYER + 1u) // paint 0 is the untouched ground
+#define T_MEADOW_LAYER 13u    // rocky ground with green growth, patches of the grass ground
 // a vertex's materials: layer a 4 bits, ore 3, underground 1, layer b 4, ore amount 4, weight of a 8, desert 4, mountain 4
 #define T_LAYER_MASK  0x0Fu
 #define T_UNDERGROUND_BIT 0x80u // dug or cave ground: no high rock over it

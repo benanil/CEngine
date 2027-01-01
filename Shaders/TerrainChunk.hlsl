@@ -24,7 +24,7 @@
 #define T_HIGH_ROCK_END   41.0
 #define T_ORE_LAYER 8u              /* equal to T_ORE_LAYER */
 #define T_TILLED_LAYER 12u         /* equal to T_TILLED_LAYER */
-#define T_NUM_LAYERS 13u           /* equal to T_LAYER_COUNT */
+#define T_NUM_LAYERS 14u           /* equal to T_LAYER_COUNT */
 #define T_TRI_CUTOFF 0.02          /* triplanar planes weighing less are not sampled */
 #define T_HEIGHT_BLEND 0.25        /* softness of the height map transition between layers */
 #define T_PARALLAX_DISTANCE 35.0   /* meters, parallax fades out up to here */
@@ -271,7 +271,7 @@ float4 frag(VSOutput i) : SV_Target0
     if (i.materials & 0x80u) highRock = 0.0; // T_UNDERGROUND_BIT, the mesher already picked its soil and stone
 
     // how much of every layer this pixel has, biomes pick theirs by slope
-    float layerWeights[T_NUM_LAYERS] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+    float layerWeights[T_NUM_LAYERS] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
     layerWeights[layerA] += wA * (1.0 - highRock) * temperate;
     layerWeights[layerB] += (1.0 - wA) * (1.0 - highRock) * temperate;
     layerWeights[T_DESERT_SAND_LAYER] += (1.0 - desertRock) * desert;

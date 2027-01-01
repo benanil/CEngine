@@ -305,7 +305,7 @@ static void TerrainGrassFlushBatch(GrassBatch* batch, GrassOutput* out)
     {
         u32 primaryLayer = VeciGetN(materials, i) & T_LAYER_MASK;
         bool alpine = mountain[i] >= 0.5f;
-        bool grassy = alpine ? batch->ny[i] >= T_MOUNTAIN_FLAT : primaryLayer == T_GRASS_LAYER || primaryLayer == T_DIRT_LAYER;
+        bool grassy = alpine ? batch->ny[i] >= T_MOUNTAIN_FLAT : primaryLayer == T_GRASS_LAYER || primaryLayer == T_DIRT_LAYER || primaryLayer == T_MEADOW_LAYER;
         if (!grassy || island[i] > GRASS_ISLAND_MAX) continue;
 
         float3 root = { batch->x[i], batch->y[i], batch->z[i] };
