@@ -177,7 +177,7 @@ void RendererSetFoliagePusher(v128f positionRadius)
 static void UpdateTimeOfDay(f32 deltaTime)
 {
     RenderSettings* settings = &g_RenderSettings;
-    if (!settings->enableTimeOfDay || settings->dayLengthSeconds <= 0.0f || g_TimePaused) return;
+    if (!settings->enableTimeOfDay || settings->dayLengthSeconds <= 0.0f || settings->stopClock || g_TimePaused) return;
     f32 hours = settings->timeOfDay + Clampf32(deltaTime, 0.0f, 0.1f) * (24.0f / settings->dayLengthSeconds);
     settings->timeOfDay = hours - 24.0f * (f32)((s32)(hours / 24.0f)); // wrap without a stdlib fmod
 }

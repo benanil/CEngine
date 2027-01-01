@@ -105,6 +105,7 @@ typedef struct RenderSettings_
     bool enableTimeOfDay;   // sun follows timeOfDay instead of the fixed pitch. pitch becomes the noon elevation
     f32 timeOfDay;          // hours 0..24, 6 = sunrise, 12 = noon, 18 = sunset
     f32 dayLengthSeconds;   // real seconds per 24h, 0 freezes the clock
+    bool stopClock;         // developer panel: the hour stays, whatever the day length says
     f32 sunYaw;
     f32 sunPitch;
     bool enableWeather;     // cloudCoverage and fogginess follow the weather cycle
