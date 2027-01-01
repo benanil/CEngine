@@ -20,6 +20,9 @@
 
 #define HIZ_RECT_PADDING_PIXELS     1.0f
 
+#define SHADOW_SWEEP_MIN_HALF_HEIGHT 1.5f  // meters, lower casters keep the short margin only
+#define SHADOW_SWEEP_MAX_LENGTH      60.0f // meters of shadow followed toward the view
+
 #define CULL_DRAW_FLAG_ENABLE_HIZ          (1u << 0u)
 #define CULL_DRAW_FLAG_VISIBILITY_OUTPUT   (1u << 1u)
 #define CULL_DRAW_FLAG_RESET_VISIBILITY    (1u << 2u)
@@ -414,7 +417,9 @@ void CullEntity(uint dense, uint flags, bool late)
     {
         // the shadow reaches away from the sun, its length grows as the sun sinks. without this a caster
         // behind the camera loses the long shadow it throws into view at sunset
-        float shadowLength = 2.0f * worldExtent.y / max(sunDirection.y, 0.1f);
+        // bounded, and only for tall casters: every extra caster is drawn into the shadow maps again
+        float shadowLength = worldExtent.y > SHADOW_SWEEP_MIN_HALF_HEIGHT
+                           ? min(2.0f * worldExtent.y / max(sunDirection.y, 0.1f), SHADOW_SWEEP_MAX_LENGTH) : 0.0f;
         float3 sweep = -sunDirection.xyz * shadowLength;
 #ifdef IS_WEB
         float playerVisibleDist = CameraSweptPlaneDistance(worldCenter, sweep);
