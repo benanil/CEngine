@@ -237,6 +237,7 @@ target_sources(${EXECUTABLE_NAME} PRIVATE
     Source/Main.c
     Source/Profiler.c
     Source/StatsOverlay.c
+    Source/Language.c
     Source/ProfilerBench.c
     Source/RenderDoc.c
     Source/DataStructures/Array.c

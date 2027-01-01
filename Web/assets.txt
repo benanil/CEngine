@@ -23,6 +23,8 @@ Assets/Fonts/maple-mono-latin-400-normal.ttf
 Assets/Fonts/JetBrainsMono-Regular.ttf
 Assets/Fonts/NotoEmoji-Regular.ttf
 Assets/Audio
+# translations, one file per language (Languages/README.md)
+Languages
 Assets/Icons/CLogo.png
 # building textures of the private gameplay repository (Source/Game): web CI without that clone needs --allow-missing
 Source/Game/Assets/Textures/Building

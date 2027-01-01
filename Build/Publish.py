@@ -48,7 +48,7 @@ SETTING_RULES = {
     "version": (r"\d{1,3}\.\d{1,2}\.\d{1,2}", "three numbers like 1.0.0"),
     "package": (r"[A-Za-z]\w*(?:\.[A-Za-z]\w*)+", "a reverse domain like com.studio.game"),
 }
-ENGINE_FOLDERS = ("Assets", "Include", "Math", "Docs", "Source/Gameplay")
+ENGINE_FOLDERS = ("Assets", "Languages", "Include", "Math", "Docs", "Source/Gameplay")
 
 
 def Fail(message: str) -> None:
