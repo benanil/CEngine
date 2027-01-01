@@ -108,10 +108,12 @@ typedef struct RenderSettings_
     f32 sunYaw;
     f32 sunPitch;
     bool enableWeather;     // cloudCoverage and fogginess follow the weather cycle
+    u32  weatherLock;       // 0: the cycle runs, else the state it is held at + 1 (WeatherManager.c)
     f32 weatherSeconds;     // real seconds per weather state
     f32 cloudCoverage;      // 0 clear sky, 1 overcast
     f32 fogginess;          // 0 height fog only, 1 thick distance fog
     f32 shadowMaxDistance;
+    bool enableLongShadows; // casters behind the view keep the long shadows of a low sun, costs FPS
     bool enableDistantShadows; // one low resolution sun shadow map past the cascades, redrawn when the camera or sun moved far
     f32 distantShadowDistance; // meters around the camera it covers
     f32 shadowCameraDistance;

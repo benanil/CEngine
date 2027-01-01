@@ -53,6 +53,7 @@ typedef struct CaptureJob_
     u32 superSample;              // per side
     u32 dilate;                   // pixels the colors spread into the transparent surroundings
     bool lit;                     // icons: the built in key and fill light. false: albedo
+    bool portrait;                // lit with a side key and little fill, the form of a figure shows
     f32  exposure;                // of lit color on textured draws (their albedo is dark), flat colors are not scaled
     // either textures to write into (usage must include color target), at targetX, targetY
     SDL_GPUTexture* target;

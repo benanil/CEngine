@@ -27,6 +27,8 @@ f32 g_Wind[8] = { 0.958f, 0.287f, 0.0f, 0.0f };
 static WetUniform gWet;
 static u32 gCoverCursor;
 
+#define CAVE_HAZE 0.012f // extinction per meter all the way down, what the sun through an opening shows up in
+
 static f32 gRain; // of the weather cycle, 0 .. 1
 static f32 gDry;  // how much desert the camera is over
 static f32 gUnder; // how far the camera is down in a cave or a pit, 0 .. 1
@@ -163,7 +165,7 @@ void GetFogParams(f32 colorDensity[4], f32 params[4], f32 weather[4])
     weather[0] = coverage;
     weather[1] = fogginess;
     weather[2] = rain;
-    weather[3] = 0.0f;
+    weather[3] = g_MapCapture ? 0.0f : CAVE_HAZE * gUnder; // dust that hangs under the ground, froxel fog only
 }
 
 void RendererSetFoliagePusher(v128f positionRadius)
@@ -211,6 +213,7 @@ static f32 gWeatherClock; // in states
 void Renderer_SetWeather(u32 state)
 {
     gWeatherClock = (f32)(state % (u32)SDL_arraysize(kWeatherStates));
+    if (g_RenderSettings.weatherLock) g_RenderSettings.weatherLock = (state % (u32)SDL_arraysize(kWeatherStates)) + 1u;
 }
 
 static void UpdateDesert(f32 deltaTime)
@@ -236,7 +239,8 @@ static void UpdateWeatherCycle(f32 deltaTime)
     if (!settings->enableWeather || settings->weatherSeconds <= 0.0f || g_TimePaused) return;
 
     const u32 count = (u32)SDL_arraysize(kWeatherStates);
-    gWeatherClock += Clampf32(deltaTime, 0.0f, 0.1f) / settings->weatherSeconds;
+    if (settings->weatherLock) gWeatherClock = (f32)((settings->weatherLock - 1u) % count); // held, no blend
+    else gWeatherClock += Clampf32(deltaTime, 0.0f, 0.1f) / settings->weatherSeconds;
     if (gWeatherClock >= (f32)count) gWeatherClock -= (f32)count;
     u32 index = (u32)gWeatherClock % count;
     u32 next = (index + 1u) % count;

@@ -109,6 +109,17 @@ static void CreateDistantShadowTextures(u32 size)
                                                        TEX_SMP_CNT1, 1u, "Distant Shadow Depth");
 }
 
+// the maps of the point and spot lights, the shaders read the size from the textures
+static void CreateLocalShadowTextures(u32 size)
+{
+    WindowState* winstate = &g_WindowState;
+    u32 width = size * POINT_SHADOW_FACE_COUNT; // the six faces side by side
+    winstate->tex_point_shadow_depth = CreateTexture2D(width, size, g_ShadowDepthFormat, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, 1, "Point Shadow Depth Texture");
+    winstate->tex_spot_shadow_depth  = CreateTexture2D(size, size, g_ShadowDepthFormat, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, 1, "Spot Shadow Depth Texture");
+    winstate->tex_point_shadow_color = CreateTexture2DArray(width, size, POINT_SHADOW_MAX_LIGHTS, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, "Point Shadow Color Texture");
+    winstate->tex_spot_shadow_color  = CreateTexture2DArray(size, size, SPOT_SHADOW_MAX_LIGHTS, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, "Spot Shadow Color Texture");
+}
+
 bool GraphicsApplyShadowMapSize(void)
 {
     u32 size = RequestedShadowMapSize();
@@ -124,10 +135,15 @@ bool GraphicsApplyShadowMapSize(void)
         if (g_RenderState.distantShadowColor) SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.distantShadowColor);
         if (g_RenderState.distantShadowDepth) SDL_ReleaseGPUTexture(g_GPUDevice, g_RenderState.distantShadowDepth);
         g_RenderState.distantShadowColor = g_RenderState.distantShadowDepth = NULL;
+        SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_point_shadow_depth);
+        SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_point_shadow_color);
+        SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_spot_shadow_depth);
+        SDL_ReleaseGPUTexture(g_GPUDevice, winstate->tex_spot_shadow_color);
     }
     winstate->tex_shadow_depth = CreateTexture2D(size, size, g_ShadowDepthFormat, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, SHADOW_CASCADE_COUNT, "Shadow Depth Texture");
     winstate->tex_shadow_color = CreateTexture2D(size, size, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, TEX_SMP_CNT1, SHADOW_CASCADE_COUNT, "Shadow Color Texture");
     if (recreate) CreateDistantShadowTextures(size);
+    CreateLocalShadowTextures(size >= SHADOW_MAP_SIZE_ULTRA && SHADOW_MAP_SIZE_ULTRA > SHADOW_MAP_SIZE ? LOCAL_SHADOW_SIZE_ULTRA : POINT_SHADOW_SIZE);
     gShadowMapSize     = size;
     gShadowCacheValid  = false;
     return true;

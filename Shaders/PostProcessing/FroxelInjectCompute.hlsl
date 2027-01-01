@@ -18,7 +18,7 @@ cbuffer FroxelInjectParams : register(b0, space2)
     float4 sunDirection;        // sky sun direction, only for the FogSunTint of the ambient term
     float4 fogColorDensity;     // rgb = fog color, w = overall density scale
     float4 fogParams;           // x = base height, y = height falloff, z = sun scatter amt, w = enable (0/1)
-    float4 weather;             // x = cloud coverage, y = fogginess
+    float4 weather;             // x = cloud coverage, y = fogginess, w = cave dust per meter
     float4 noiseParams;         // xyz = drift offset in noise cells, w = 1 / noise cell size (meters)
     float4 noiseAmount;         // x = 0 uniform fog, 1 fully broken up
     uint   numLights;
@@ -53,6 +53,8 @@ SamplerState DistantSampler     : register(s5, space0);
 #include "FroxelCommon.hlsl"
 
 #define FROXEL_HISTORY_WEIGHT 0.9f
+#define FROXEL_CAVE_AMBIENT   0.1f  // of the sky's fog color, its light does not reach in: lit dust only where the sun does
+#define FROXEL_CAVE_SHAFT     2.5f  // the sun in cave dust is this much brighter, the shafts have to read
 #define FROXEL_SUN_RADIANCE   float3(12.0f, 11.6f, 10.8f) // float3(3.0, 2.9, 2.7) * 4, same sun as ApplyPBR
 
 
@@ -91,7 +93,7 @@ float FogDensityNoise(float3 worldPos)
 float FroxelExtinction(float3 worldPos)
 {
     float heightExp = min(-max(fogParams.y, 1e-4f) * (worldPos.y - fogParams.x), 30.0f);
-    return (fogColorDensity.w * 0.01f * exp(heightExp) + weather.y * 0.004f) * FogDensityNoise(worldPos);
+    return (fogColorDensity.w * 0.01f * exp(heightExp) + weather.y * 0.004f + weather.w) * FogDensityNoise(worldPos);
 }
 
 float3 FroxelLocalLight(LightGPU light, float3 worldPos, float3 rayDir, float g)
@@ -142,10 +144,12 @@ void main(uint3 tid : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint grou
     float3 worldPos = FroxelWorldPosition(rayDir, jitteredDepth);
 
     float extinction = FroxelExtinction(worldPos);
-    float g = lightDirection.w;
+    // how much of the dust here is the cave's. spread wide there: a shaft is also seen from its side
+    float cave = weather.w > 0.0f ? saturate(weather.w / max(extinction, 1e-5f)) : 0.0f;
+    float g = lerp(lightDirection.w, 0.25f, cave);
 
     // ambient: the old fog color, so an unlit volume converges to the analytic fog
-    float3 inscatter = FogSunTint(fogColorDensity.rgb, rayDir);
+    float3 inscatter = FogSunTint(fogColorDensity.rgb, rayDir) * lerp(1.0f, FROXEL_CAVE_AMBIENT, cave);
 
     if (any(sunColor.rgb > 0.0f))
     {
@@ -153,7 +157,7 @@ void main(uint3 tid : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint grou
         float shadow = SampleCascadedShadowWorld(ShadowMap, ShadowSampler, DistantShadowMap, sShadowCascades, worldPos, jitteredDepth,
                                                  lightDirection.xyz, lightDirection.xyz, pixel, true);
         float phase = FroxelPhaseHG(dot(lightDirection.xyz, rayDir), g);
-        inscatter += FROXEL_SUN_RADIANCE * sunColor.rgb * saturate(shadow) * phase;
+        inscatter += FROXEL_SUN_RADIANCE * sunColor.rgb * saturate(shadow) * phase * lerp(1.0f, FROXEL_CAVE_SHAFT, cave);
     }
 
     float3 local = float3(0.0f, 0.0f, 0.0f);

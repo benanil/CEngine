@@ -182,6 +182,7 @@ RenderSettings RenderSettingsDefaults()
         .cloudCoverage               = 0.4f,
         .fogginess                   = 0.5f,
         .shadowMaxDistance           = SHADOW_MAX_DISTANCE,
+        .enableLongShadows           = true,
         .shadowCameraDistance        = SHADOW_CAMERA_DISTANCE,
         .shadowCasterDepthMargin     = SHADOW_CASTER_DEPTH_MARGIN,
         .shadowCascadeOverlap        = 0.0f,
@@ -241,6 +242,7 @@ void ApplyQualityPreset(u32 quality)
             settings->hbaoDirections        = 4.0f;
             settings->gtaoQuality           = GTAOQuality_Medium;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE * 0.35f;
+            settings->enableLongShadows     = false;
             settings->grassDensity          = 0.35f;
             settings->grassDistance         = 60.0f;
             settings->maxVisiblePointShadows = 0.0f;
@@ -263,6 +265,7 @@ void ApplyQualityPreset(u32 quality)
             settings->hbaoDirections        = 4.0f;
             settings->gtaoQuality           = GTAOQuality_Medium;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE * 0.6f;
+            settings->enableLongShadows     = false;
             settings->grassDensity          = 0.65f;
             settings->grassDistance         = 100.0f;
             settings->maxVisiblePointShadows = 4.0f;
@@ -285,6 +288,7 @@ void ApplyQualityPreset(u32 quality)
             settings->hbaoDirections        = 8.0f;
             settings->gtaoQuality           = GTAOQuality_High;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE;
+            settings->enableLongShadows     = true;
             settings->grassDensity          = 1.0f;
             settings->grassDistance         = TERRAIN_GRASS_MAX_DISTANCE;
             settings->maxVisiblePointShadows = 8.0f;
@@ -307,6 +311,7 @@ void ApplyQualityPreset(u32 quality)
             settings->hbaoDirections        = 12.0f;
             settings->gtaoQuality           = GTAOQuality_Ultra;
             settings->shadowMaxDistance     = SHADOW_MAX_DISTANCE;
+            settings->enableLongShadows     = true;
             settings->grassDensity          = 1.0f;
             settings->grassDistance         = TERRAIN_GRASS_MAX_DISTANCE;
             settings->maxVisiblePointShadows = (f32)POINT_SHADOW_MAX_LIGHTS;

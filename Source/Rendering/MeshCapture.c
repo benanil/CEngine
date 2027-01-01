@@ -204,7 +204,8 @@ static void DrawPasses(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const
         for (u32 d = 0; d < job->passes[p].numDraws; d++)
         {
             const CaptureDraw* draw = &job->passes[p].draws[d];
-            // key light from the upper left, a weak fill from the right, view space
+            // key light from the upper left, a weak fill from the right, view space. a portrait turns the key further
+            // to the side and takes ambient away: lit from the front the figure reads flat
             CaptureDrawParams params = {
                 .tint          = { (f32)(draw->tint & 255u) / 255.0f, (f32)((draw->tint >> 8) & 255u) / 255.0f,
                                    (f32)((draw->tint >> 16) & 255u) / 255.0f, 1.0f },
@@ -213,6 +214,12 @@ static void DrawPasses(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const
                 .mode          = { job->lit ? 1.0f : 0.0f, draw->alphaCut, draw->normal ? 1.0f : 0.0f, draw->albedo ? job->exposure : 1.0f },
                 .ambient       = { 0.40f }
             };
+            if (job->portrait)
+            {
+                SDL_memcpy(params.keyDirection,  (f32[4]){ -0.74f, 0.46f, 0.49f, 0.92f }, sizeof(params.keyDirection));
+                SDL_memcpy(params.fillDirection, (f32[4]){ 0.88f, 0.05f, 0.47f, 0.22f }, sizeof(params.fillDirection));
+                params.ambient[0] = 0.20f;
+            }
             SDL_GPUTextureSamplerBinding maps[2] = {
                 { .texture = draw->albedo ? draw->albedo : gCapture.white, .sampler = gCapture.material },
                 { .texture = draw->normal ? draw->normal : gCapture.flat, .sampler = gCapture.material }

@@ -32,6 +32,7 @@ typedef struct CullDrawParams_
     f32 sunDirection[4]; // only for shadow cull passes, toward the sun
 } CullDrawParams;
 
+#define SHADOW_SWEEP_MAX_LENGTH 60.0f // meters of shadow followed toward the view
 #define CULL_MODE_RESET 0u
 #define CULL_MODE_CULL  1u
 #define CULL_MODE_LATE  2u
@@ -48,6 +49,7 @@ static void FillCullDrawParams(CullDrawParams* params, RenderSet* renderSet, Fru
         MemCopy(&params->cameraPlanes, g_Camera.frustumPlanes.planes, sizeof(FrustumPlanes));
         float3 sun = GetRenderSunDirection();
         MemCopy(params->sunDirection, &sun, sizeof(float3));
+        params->sunDirection[3] = g_RenderSettings.enableLongShadows ? SHADOW_SWEEP_MAX_LENGTH : 0.0f;
     }
     params->numPrimitiveGroups = renderSet->numGroups;
     params->numEntities    = renderSet->numEntities;

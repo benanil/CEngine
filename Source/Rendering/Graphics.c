@@ -424,10 +424,6 @@ void GraphicsInit(bool msaa, SDL_Window* window, s32 width, s32 height)
     CreateWindowBuffers();
     WindowState* winstate = &g_WindowState;
     GraphicsApplyShadowMapSize();
-    winstate->tex_point_shadow_depth = CreateTexture2D(POINT_SHADOW_ATLAS_WIDTH, POINT_SHADOW_SIZE, g_ShadowDepthFormat, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, 1, "Point Shadow Depth Texture");
-    winstate->tex_spot_shadow_depth  = CreateTexture2D(SPOT_SHADOW_SIZE , SPOT_SHADOW_SIZE , g_ShadowDepthFormat, TEX_DEPTH_STENCIL, TEX_SMP_CNT1, 1, "Spot Shadow Depth Texture");
-    winstate->tex_point_shadow_color = CreateTexture2DArray(POINT_SHADOW_ATLAS_WIDTH, POINT_SHADOW_SIZE, POINT_SHADOW_MAX_LIGHTS, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, "Point Shadow Depth Texture");
-    winstate->tex_spot_shadow_color  = CreateTexture2DArray(SPOT_SHADOW_SIZE , SPOT_SHADOW_SIZE , POINT_SHADOW_LAYER_COUNT, TEX_FMT_R32_FLT, TEX_COLOR_TARGET | TEX_SAMPLER, "Spot Shadow Depth Texture");
     winstate->window = window;
     wGetWindowSize((s32*)&winstate->prev_width, (s32*)&winstate->prev_height);
     GraphicsApplyVSync();

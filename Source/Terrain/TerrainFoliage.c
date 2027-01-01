@@ -21,6 +21,7 @@
 #include "Include/Profiler.h"
 
 #include "Math/Noise.h"
+#include "Math/Noise8.h"
 #include "Math/Color.h"
 #include "Math/Quaternion.h"
 #include "Math/Bitpack.h"
@@ -80,6 +81,7 @@ typedef struct tFoliageType_
     u32   berry;         // FoliageBerry
     u32   ore;           // RockOre
     u8    biome;         // FoliageBiome bits, 0 = green
+    f32   keep;          // share of its places that get it, 0: all
     bool  placableOnRock; // may stand on rock ground, everything else stays off it
     // ground this type keeps free of grass, local units before the instance scale
     f32   clearHalfX, clearHalfZ, clearCenterX, clearCenterZ;
@@ -674,14 +676,15 @@ static void PrepareItems(void)
 
     // the wild carrots and potatoes only grow in the green land, each in a group of its own. an old world gets them as
     // its chunks load: the placement of every group is a function of the seed and the group alone, nothing else moves
-    static const struct { const char* name; u32 prop, pickup; f32 density, rarity; u8 biome; } loose[] = {
-        { "LooseStone",  ItemProp_Stone,  FoliagePickup_Stone,  7.0f, 0.86f, FoliageBiome_Any },
-        { "LooseStick",  ItemProp_Stick,  FoliagePickup_Stick,  7.0f, 0.84f, FoliageBiome_Any },
-        { "LooseBranch", ItemProp_Branch, FoliagePickup_Branch, 8.0f, 0.84f, FoliageBiome_Any },
-        { "WildCarrot",  ItemProp_CarrotPlant, FoliagePickup_Carrot, 6.0f, 0.90f, FoliageBiome_Green },
-        { "WildPotato",  ItemProp_PotatoPlant, FoliagePickup_Potato, 6.0f, 0.91f, FoliageBiome_Green },
-        { "WildBeet",    ItemProp_BeetPlant,   FoliagePickup_Beet,   5.0f, 0.92f, FoliageBiome_Green },
-        { "WildPumpkin", ItemProp_PumpkinPlant, FoliagePickup_Pumpkin, 4.0f, 0.93f, FoliageBiome_Green }
+    // keep: share of the found places that get the thing, crops are a find and not a carpet
+    static const struct { const char* name; u32 prop, pickup; f32 density, rarity; u8 biome; f32 keep; } loose[] = {
+        { "LooseStone",  ItemProp_Stone,  FoliagePickup_Stone,  7.0f, 0.86f, FoliageBiome_Any,   1.0f },
+        { "LooseStick",  ItemProp_Stick,  FoliagePickup_Stick,  7.0f, 0.84f, FoliageBiome_Any,   1.0f },
+        { "LooseBranch", ItemProp_Branch, FoliagePickup_Branch, 8.0f, 0.84f, FoliageBiome_Any,   1.0f },
+        { "WildCarrot",  ItemProp_CarrotPlant, FoliagePickup_Carrot, 6.0f, 0.93f, FoliageBiome_Green },
+        { "WildPotato",  ItemProp_PotatoPlant, FoliagePickup_Potato, 6.0f, 0.94f, FoliageBiome_Green },
+        { "WildBeet",    ItemProp_BeetPlant,   FoliagePickup_Beet,   5.0f, 0.95f, FoliageBiome_Green },
+        { "WildPumpkin", ItemProp_PumpkinPlant, FoliagePickup_Pumpkin, 4.0f, 0.96f, FoliageBiome_Green }
     };
     for (u32 i = 0; i < ARRAY_SIZE(loose); i++)
     {
@@ -702,6 +705,7 @@ static void PrepareItems(void)
         type->pickup        = loose[i].pickup;
         type->debrisSet     = DEBRIS_INVALID_SET;
         type->biome         = loose[i].biome;
+        type->keep          = loose[i].keep;
         type->params = (FoliageParams){
             .density        = loose[i].density,
             .rarity         = loose[i].rarity,
@@ -1188,7 +1192,7 @@ void Foliage_GetExistance(s32 chunkX, s32 chunkZ, s32 axis, f32 frequency, u32 s
         {
             v128f worldZ = VecAdd(VecSet1(chunkZ + z + offsetZ), Vec0123());
             Vec2W worldXZ = (Vec2W){ worldX, worldZ };
-            v128f p = PerlinDistinct2FBM(worldXZ, frequency, 0.0f, seed ^ 0xFDA548Eu);
+            v128f p = PerlinDistinct2FBM8(worldXZ, frequency, 0.0f, seed ^ 0xFDA548Eu); // bit identical, AVX2 pairs the octaves
             VecStore(cx + x * axis + z, p);
         }
     }
@@ -1309,6 +1313,8 @@ static bool GridCell(const FoliageGrid* grid, u32 noiseIdx, f32 x, f32 z, Foliag
     // per cell, not a running stream: a dig that rejects one candidate must not move the others
     out->rnd = grid->rnd + noiseIdx * 6u;
     out->typeIndex = grid->types[(u32)Clampf32((out->rnd[0] + 1.0f) * grid->numTypes * 0.5f, 0.0f, grid->numTypes - 1.0f)];
+    const f32 keep = gFoliage.types[out->typeIndex].keep;
+    if (keep > 0.0f && (out->rnd[5] + 1.0f) * 0.5f >= keep) return false; // 0: a type without the share keeps all
     out->x = Clampf32(out->rnd[1] * grid->density * 0.2f + x, 0.0f, T_CHUNK_CELLS);
     out->z = Clampf32(out->rnd[2] * grid->density * 0.2f + z, 0.0f, T_CHUNK_CELLS);
     return true;

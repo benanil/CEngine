@@ -66,6 +66,7 @@
 #define POINT_SHADOW_NEAR_PLANE    0.05f
 
 #define SPOT_SHADOW_SIZE           256u
+#define LOCAL_SHADOW_SIZE_ULTRA    512u /* point and spot shadow maps under the Ultra preset */
 #define SPOT_SHADOW_MAX_LIGHTS     16u
 #define SPOT_SHADOW_NEAR_PLANE     0.05f
 

@@ -17,8 +17,8 @@
 #define GRASS_HEIGHT_SPACING  4      // meters between height samples, the depth test is coarse
 #define GRASS_HEIGHT_ROWS     5      // covers 0..16
 #define GRASS_HEIGHT_STRIDE   8      // samples per row, a SIMD multiple
-#define GRASS_NOISE_FREQUENCY 0.06f
-#define GRASS_RARITY          0.38f  // higher leaves more bare ground
+#define GRASS_NOISE_FREQUENCY 0.085f // patches about 12 m
+#define GRASS_RARITY          0.44f  // higher leaves more bare ground
 #define GRASS_PATCH_SOFTNESS  0.1f   // half width of the thinning band at patch edges
 #define GRASS_NOISE_SEED      0x6A55u
 #define GRASS_BLADE_EXTENT    2.4f   // root spread, lean, wind and push around a tuft
