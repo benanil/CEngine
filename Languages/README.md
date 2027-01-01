@@ -5,7 +5,8 @@ One file per language. The game lists every `*.txt` in this folder, pick one in 
 ## Add a language
 
 1. Copy `English.txt`, name the copy after the language (`German.txt`).
-2. Set `name` to what the language calls itself, it is what the menu shows.
+2. Set `name` to what the language calls itself, it is what the menu shows. Set `code` to its language code (`de`,
+   `pt-BR`): a first start picks the file that matches the language of the system.
 3. Change the second string of each `text` line. The first one is the key, leave it as it is.
 
 ```

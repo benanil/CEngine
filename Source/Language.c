@@ -1,35 +1,31 @@
 // translations, see Include/Language.h
 #include "Include/Language.h"
 #include "Include/CTex.h"
+#include "Include/DataStructures/HashMap.h"
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_locale.h>
 #include <SDL3/SDL_stdinc.h>
 
 #define LANGUAGE_FOLDER    "Languages"
 #define LANGUAGE_VERSION   1u
 #define MAX_TEXTS          4096u
-#define TABLE_SIZE         8192u   // power of two, twice the texts
 #define POOL_SIZE          (384u * 1024u)
 #define MAX_TEXT_LENGTH    1024
 
-typedef struct LanguageText_
-{
-    u32 hash;
-    u32 key, value; // offsets in the pool, value 0: free slot
-} LanguageText;
-
 typedef struct LanguageTable_
 {
-    LanguageText texts[TABLE_SIZE];
+    HashMap map; // hash of the English string -> u32 offset of "english\0translation\0" in the pool
     char pool[POOL_SIZE];
-    u32  used, count;
+    u32  used;
 } LanguageTable;
 
 typedef struct LanguageInfo_
 {
     char file[LANGUAGE_NAME_SIZE];
     char name[LANGUAGE_NAME_SIZE];
+    char code[16]; // "tr" or "pt-BR", matched with the language of the system
 } LanguageInfo;
 
 // two tables: strings handed out this frame stay readable while the next language is read
@@ -66,11 +62,13 @@ static void AddLanguage(const char* file)
     LanguageInfo* info = &gLanguages[gNumLanguages];
     SDL_strlcpy(info->file, file, sizeof(info->file));
     SDL_strlcpy(info->name, file, sizeof(info->name));
+    info->code[0] = '\0';
     // the name is in the head of the file, before the first text
     while (CTexNextLine(&reader) && !CTexKeyIs(&reader, "text"))
     {
-        char name[LANGUAGE_NAME_SIZE];
-        if (CTexKeyIs(&reader, "name") && CTexReadStr(&reader, name, sizeof(name)) > 0) SDL_strlcpy(info->name, name, sizeof(info->name));
+        char value[LANGUAGE_NAME_SIZE];
+        if (CTexKeyIs(&reader, "name") && CTexReadStr(&reader, value, sizeof(value)) > 0) SDL_strlcpy(info->name, value, sizeof(info->name));
+        else if (CTexKeyIs(&reader, "code") && CTexReadStr(&reader, value, sizeof(value)) > 0) SDL_strlcpy(info->code, value, sizeof(info->code));
         reader.failed = false;
     }
     SDL_free(data);
@@ -91,6 +89,7 @@ static void ListLanguages(void)
     {
         SDL_strlcpy(gLanguages[0].file, "English", LANGUAGE_NAME_SIZE);
         SDL_strlcpy(gLanguages[0].name, "English", LANGUAGE_NAME_SIZE);
+        SDL_strlcpy(gLanguages[0].code, "en", sizeof(gLanguages[0].code));
         gNumLanguages = 1u;
     }
     int count = 0;
@@ -133,33 +132,32 @@ static bool SameConversions(const char* a, const char* b)
     return SDL_strcmp(first, second) == 0;
 }
 
+// 64 bit FNV-1a, the key of the map
+static u64 HashText(const char* text)
+{
+    u64 hash = 14695981039346656037ull;
+    for (; *text; text++) hash = (hash ^ (u8)*text) * 1099511628211ull;
+    return hash;
+}
+
 static void Insert(LanguageTable* table, const char* key, const char* value)
 {
     u32 keySize = (u32)SDL_strlen(key) + 1u, valueSize = (u32)SDL_strlen(value) + 1u;
-    if (table->count >= MAX_TEXTS || table->used + keySize + valueSize > POOL_SIZE) { AX_WARN("language file is too big"); return; }
-    u32 hash = CTexHashKey(key);
-    u32 slot = hash & (TABLE_SIZE - 1u);
-    while (table->texts[slot].value)
-    {
-        if (table->texts[slot].hash == hash && SDL_strcmp(table->pool + table->texts[slot].key, key) == 0) return; // the first one counts
-        slot = (slot + 1u) & (TABLE_SIZE - 1u);
-    }
-    LanguageText* text = &table->texts[slot];
-    text->hash = hash;
-    text->key = table->used;
-    SDL_memcpy(table->pool + table->used, key, keySize);
-    table->used += keySize;
-    text->value = table->used;
-    SDL_memcpy(table->pool + table->used, value, valueSize);
-    table->used += valueSize;
-    table->count++;
+    if (HMSize(&table->map) >= MAX_TEXTS || table->used + keySize + valueSize > POOL_SIZE) { AX_WARN("language file is too big"); return; }
+    u64 hash = HashText(key);
+    if (HMContains(&table->map, hash)) return; // the first one counts
+    u32 offset = table->used;
+    SDL_memcpy(table->pool + offset, key, keySize);
+    SDL_memcpy(table->pool + offset + keySize, value, valueSize);
+    table->used += keySize + valueSize;
+    HMInsert(&table->map, hash, &offset);
 }
 
 static void ReadTexts(LanguageTable* table, const char* file)
 {
-    SDL_memset(table->texts, 0, sizeof(table->texts));
-    table->used = 1u; // offset 0 marks a free slot
-    table->count = 0u;
+    if (!table->map.capacity) table->map = HMCreate(MAX_TEXTS, sizeof(u32)); // never grows, Insert caps the count
+    HMClear(&table->map);
+    table->used = 0u;
 
     CTexReader reader;
     char* data = OpenLanguage(file, &reader);
@@ -181,12 +179,11 @@ static void ReadTexts(LanguageTable* table, const char* file)
 const char* Tr(const char* english)
 {
     const LanguageTable* table = &gTables[gTable];
-    if (!english || !table->count) return english;
-    u32 hash = CTexHashKey(english);
-    for (u32 slot = hash & (TABLE_SIZE - 1u); table->texts[slot].value; slot = (slot + 1u) & (TABLE_SIZE - 1u))
-        if (table->texts[slot].hash == hash && SDL_strcmp(table->pool + table->texts[slot].key, english) == 0)
-            return table->pool + table->texts[slot].value;
-    return english;
+    if (!english || !HMSize(&table->map)) return english;
+    const u32* offset = (const u32*)HMFind(&table->map, HashText(english));
+    if (!offset) return english;
+    const char* key = table->pool + *offset;
+    return SDL_strcmp(key, english) == 0 ? key + SDL_strlen(key) + 1u : english;
 }
 
 u32 Language_Count(void) { ListLanguages(); return gNumLanguages; }
@@ -200,6 +197,34 @@ u32 Language_Find(const char* file)
     for (u32 i = 0; i < gNumLanguages; i++)
         if (SDL_strcasecmp(gLanguages[i].file, file) == 0) return i;
     return 0u;
+}
+
+// the code matches the whole locale ("pt-BR") or only its language ("pt")
+static bool CodeIs(const char* code, const char* language, const char* country)
+{
+    u32 length = (u32)SDL_strlen(language);
+    if (SDL_strncasecmp(code, language, length) != 0) return false;
+    if (!country) return code[length] == '\0';
+    return (code[length] == '-' || code[length] == '_') && SDL_strcasecmp(code + length + 1u, country) == 0;
+}
+
+u32 Language_FindSystem(void)
+{
+    ListLanguages();
+    int count = 0;
+    SDL_Locale** locales = SDL_GetPreferredLocales(&count); // the languages of the user, the favourite first
+    if (!locales) { AX_WARN("system language unknown: %s", SDL_GetError()); return 0u; }
+    u32 found = LANGUAGE_MAX;
+    for (int l = 0; l < count && found == LANGUAGE_MAX; l++)
+    {
+        const SDL_Locale* locale = locales[l];
+        for (u32 i = 0; i < gNumLanguages && found == LANGUAGE_MAX; i++)
+            if (locale->country && CodeIs(gLanguages[i].code, locale->language, locale->country)) found = i;
+        for (u32 i = 0; i < gNumLanguages && found == LANGUAGE_MAX; i++)
+            if (CodeIs(gLanguages[i].code, locale->language, NULL)) found = i;
+    }
+    SDL_free(locales);
+    return found == LANGUAGE_MAX ? 0u : found;
 }
 
 void Language_Set(u32 index)

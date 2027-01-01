@@ -15,6 +15,8 @@ const char* Language_Name(u32 index);  // what the language calls itself, "Türk
 const char* Language_File(u32 index);  // file name without .txt, "Turkish": what a setting should store
 u32 Language_Find(const char* file);   // 0 (English) when there is no such file
 u32 Language_Current(void);
+// the file whose code is the language of the system, 0 (English) when there is none. for a first start
+u32 Language_FindSystem(void);
 // reads the file again, so selecting the current language reloads it
 void Language_Set(u32 index);
 

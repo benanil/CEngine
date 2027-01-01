@@ -1,6 +1,7 @@
 // draws the on screen touch controls of Include/TouchControls.h, Platform.c owns the input side
 
 #include "Include/TouchControls.h"
+#include "Include/Language.h"
 #include "Include/Platform.h"
 #include "Include/Graphics.h"
 #include "Include/UIRenderer.h"
@@ -61,10 +62,11 @@ void TouchControlsDraw(void)
         else UIPushCircle(center, r, color);
         UIPushBorder(2.0f, TOUCH_COLOR_BORDER);
 
-        u32 len = (u32)StringLength(b->label);
+        const char* label = Tr(b->label);
+        u32 len = (u32)StringLength(label);
         f32 textSize = Minf32(r * 0.62f, 26.0f);
-        float2 size = SlugCalcTextSizeN(NULL, b->label, len, textSize);
-        SlugAppendText2DN(NULL, b->label, len, (float2){ center.x - size.x * 0.5f, center.y + size.y * 0.35f }, textSize, TOUCH_COLOR_TEXT);
+        float2 size = SlugCalcTextSizeN(NULL, label, len, textSize);
+        SlugAppendText2DN(NULL, label, len, (float2){ center.x - size.x * 0.5f, center.y + size.y * 0.35f }, textSize, TOUCH_COLOR_TEXT);
     }
 
     UIEndBatch();
