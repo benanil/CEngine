@@ -29,10 +29,11 @@ The folder is part of a published game (`Web/assets.txt`, `Build/Publish.py`).
 ## Fonts
 
 A language needs a font that has its letters: add it to `g_SlugFallbackFontPaths` (`Source/UI/Slug.c`) and, to ship it, to
-`Web/assets.txt`. There are `SLUG_MAX_FALLBACK_FONTS` slots. Hindi and Bengali have no font yet.
+`Web/assets.txt`. There are `SLUG_MAX_FALLBACK_FONTS` slots. Bengali has no font yet.
 
 - Arabic letters are joined and put right to left when drawn (`SlugVisualText`). Write the file in normal typing order.
   The menus themselves are not mirrored.
+- Hindi is shaped when drawn (`SlugShapeLine`).
 - Chinese and Japanese use Noto Sans SC and JP. A character both have takes the Chinese shape.
 
 ## New text in the code

@@ -12,6 +12,7 @@
 #include "Include/FileSystem.h"
 #include "Include/String.h"
 #include "Include/Platform.h"
+#include "Extern/kb/kb_text_shape.h"
 
 // e.g. #define your own STBTT_ifloor/STBTT_iceil() to avoid math.h
 #define STBTT_ifloor(x)    (FloortoS32((x)))
@@ -355,6 +356,7 @@ static const char* g_SlugFallbackFontPaths[] = {
     "Assets/Fonts/NotoSansJP-Regular.otf",
     "Assets/Fonts/NotoSansArabic-Regular.ttf",
     "Assets/Fonts/NanumGothic-Regular.ttf", // Korean
+    "Assets/Fonts/NotoSansDevanagari-Regular.ttf", // Hindi, shaped by SlugShapeLine
     // monochrome outline emoji (NOT "Noto Color Emoji" - that is a CBDT/COLR color font
     // stb_truetype can't read). renders emoji as single-color shapes. missing file is skipped.
     "Assets/Fonts/NotoEmoji-Regular.ttf",
@@ -888,6 +890,95 @@ static const char* SlugVisualText(const char* text, u32* bytes, char* out, u32 c
     return out;
 }
 
+// Hindi letters reorder and combine, one glyph per codepoint cannot draw them: lines with Devanagari are shaped
+// with kb_text_shape and drawn by glyph index. the context holds the Devanagari face and the primary font
+#define SLUG_SHAPED_MAX 512u
+
+bool SlugAppendGlyph2D(SlugFont* font, u32 faceIndex, u32 glyphIndex, float2 pos, f32 size, u32 color);
+
+typedef struct SlugShaped_
+{
+    u32 face, glyph;
+    f32 x, y; // em, from the start of the baseline, y up
+} SlugShaped;
+
+static kbts_shape_context* g_SlugShape;
+static kbts_font* g_SlugShapeFonts[2]; // Devanagari, primary
+static u32 g_SlugShapeFaces[2];
+
+static bool SlugHasDevanagari(const char* text, u32 bytes)
+{
+    for (u32 i = 0u; i + 1u < bytes && text[i]; i++) // U+0900..U+097F is E0 A4 xx or E0 A5 xx
+        if ((u8)text[i] == 0xE0u && ((u8)text[i + 1u] == 0xA4u || (u8)text[i + 1u] == 0xA5u)) return true;
+    return false;
+}
+
+static bool SlugInitShape(SlugFont* font)
+{
+    if (g_SlugShape) return true;
+    u32 face = 0u;
+    for (u32 i = 1u; i <= font->numFallbackFonts && !face; i++)
+    {
+        stbtt_fontinfo info;
+        f32 emScale;
+        if (SlugInitFontInfoForFace(font, i, &info, &emScale) && stbtt_FindGlyphIndex(&info, 0x0915) != 0) face = i;
+    }
+    if (!face) { AX_WARN("no Devanagari font, Hindi is drawn unshaped"); return false; }
+
+    g_SlugShape = kbts_CreateShapeContext(NULL, NULL);
+    if (!g_SlugShape) { AX_WARN("Slug shaping context creation failed"); return false; }
+    g_SlugShapeFaces[0] = face;
+    g_SlugShapeFaces[1] = 0u;
+    for (u32 i = 0u; i < 2u; i++) // the one pushed last is tried first
+    {
+        u32 size = 0u;
+        void* data = SlugGetFontFaceData(font, g_SlugShapeFaces[i], &size);
+        g_SlugShapeFonts[i] = kbts_ShapePushFontFromMemory(g_SlugShape, data, (int)size, SlugGetFontFaceCollectionIndex(font, g_SlugShapeFaces[i]));
+    }
+    return true;
+}
+
+// one line, returns its width in em. out may be NULL to only measure
+static f32 SlugShapeLine(SlugFont* font, const char* text, u32 bytes, SlugShaped* out, u32* count)
+{
+    kbts_ShapeBegin(g_SlugShape, KBTS_DIRECTION_LTR, KBTS_LANGUAGE_DONT_KNOW);
+    kbts_ShapeUtf8(g_SlugShape, text, (int)bytes, KBTS_USER_ID_GENERATION_MODE_CODEPOINT_INDEX);
+    kbts_ShapeEnd(g_SlugShape);
+
+    f32 pen = 0.0f;
+    kbts_run run;
+    while (kbts_ShapeRun(g_SlugShape, &run))
+    {
+        u32 face = g_SlugShapeFaces[run.Font == g_SlugShapeFonts[0] ? 0u : 1u];
+        f32 emScale = SlugGetFontFaceEmScale(font, face);
+        s32 x = 0, y = 0;
+        kbts_glyph* glyph;
+        while (kbts_GlyphIteratorNext(&run.Glyphs, &glyph))
+        {
+            if (out && *count < SLUG_SHAPED_MAX)
+                out[(*count)++] = (SlugShaped){ face, glyph->Id, pen + (f32)(x + glyph->OffsetX) * emScale, (f32)(y + glyph->OffsetY) * emScale };
+            x += glyph->AdvanceX;
+            y += glyph->AdvanceY;
+        }
+        pen += (f32)x * emScale;
+    }
+    return pen;
+}
+
+static bool SlugAppendShaped2D(SlugFont* font, const char* text, u32 bytes, float2 pos, f32 size, u32 color)
+{
+    SlugShaped glyphs[SLUG_SHAPED_MAX];
+    u32 count = 0u;
+    SlugShapeLine(font, text, bytes, glyphs, &count);
+    f32 baselineY = pos.y + font->ascent * size;
+    for (u32 i = 0u; i < count; i++)
+    {
+        float2 at = { pos.x + glyphs[i].x * size, baselineY - glyphs[i].y * size };
+        if (!SlugAppendGlyph2D(font, glyphs[i].face, glyphs[i].glyph, at, size, color)) return false;
+    }
+    return true;
+}
+
 // if no textedit is needed use this, otherwise UItext functions
 bool SlugAppendText2DN(SlugFont* font, const char* text, u32 textBytes, float2 pos, f32 size, u32 color)
 {
@@ -899,6 +990,7 @@ bool SlugAppendText2DN(SlugFont* font, const char* text, u32 textBytes, float2 p
     }
 
     if (textBytes == 0u) return true;
+    if (SlugHasDevanagari(text, textBytes) && SlugInitShape(font)) return SlugAppendShaped2D(font, text, textBytes, pos, size, color);
     char visual[SLUG_RTL_MAX * 3u];
     text = SlugVisualText(text, &textBytes, visual, sizeof(visual));
     u32 textLen = StringCodepointCount(text, textBytes);
@@ -1186,6 +1278,19 @@ float2 SlugCalcTextSizeN(SlugFont* font, const char* text, u32 bytes, f32 size)
     f32 lineHeight = Maxf32((font->ascent - font->descent) * size, size);
     result.y = lineHeight;
 
+    if (SlugHasDevanagari(text, bytes) && SlugInitShape(font))
+    {
+        for (u32 first = 0u; first < bytes;)
+        {
+            u32 last = first;
+            while (last < bytes && text[last] != '\n') last++;
+            result.x = Maxf32(result.x, SlugShapeLine(font, text + first, last - first, NULL, NULL) * size);
+            if (last < bytes) result.y += lineHeight;
+            first = last + 1u;
+        }
+        return result;
+    }
+
     char visual[SLUG_RTL_MAX * 3u];
     text = SlugVisualText(text, &bytes, visual, sizeof(visual));
     const char* at = text;
@@ -1398,6 +1503,8 @@ void SlugInitDemo(void)
 
 void SlugDestroyDemo(void)
 {
+    if (g_SlugShape) kbts_DestroyShapeContext(g_SlugShape);
+    g_SlugShape = NULL;
     SlugDestroyFont(&g_SlugDemoFont);
     SlugDestroyFont(&g_SlugDemo3DFont);
 }
