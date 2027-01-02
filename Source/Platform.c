@@ -656,6 +656,55 @@ f32  TimeToSeconds(s64 t)     { return (double)t / (double)PlatformCtx.CPUFreque
 s64 TimeToMilliseconds(s64 t) { return Int64MulDiv(t, 1000, PlatformCtx.CPUFrequency); }
 s64 TimeToMicroseconds(s64 t) { return Int64MulDiv(t, 1000000, PlatformCtx.CPUFrequency); }
 
+bool PlatformGetProcessMemory(u64* resident, u64* committed)
+{
+    *resident = *committed = 0u;
+    #ifdef PLATFORM_WINDOWS
+    PROCESS_MEMORY_COUNTERS_EX counters = { .cb = sizeof(counters) };
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&counters, sizeof(counters))) return false;
+    *resident  = counters.WorkingSetSize;
+    *committed = counters.PrivateUsage;
+    return true;
+    #else
+    return false;
+    #endif
+}
+
+void PlatformShowMemoryGrowth(void)
+{
+    MemoryGrowEvent events[MEMORY_MAX_GROW_EVENTS];
+    u32 count = MemoryTakeGrowEvents(events);
+    if (count == 0u) return;
+
+    MemoryStats stats = MemoryGetStats();
+    u64 resident, committed;
+    PlatformGetProcessMemory(&resident, &committed);
+    for (u32 i = 0; i < count; i++)
+    {
+        const MemoryGrowEvent* event = &events[i];
+        char stack[3072] = "";
+        #ifdef PLATFORM_WINDOWS
+        PlatformDescribeFrames(event->frames, event->numFrames, stack, sizeof(stack));
+        #endif
+        char message[4096];
+        SDL_snprintf(message, sizeof(message),
+                     "%s ran out of memory and grew.\n\n"
+                     "Grew from %.2f GB to %.2f GB (+%.0f MB)\n"
+                     "Allocation that did not fit: %.2f MB\n\n"
+                     "Heap in use: %.2f GB of %.2f GB, peak %.2f GB\n"
+                     "Process: %.2f GB in ram, %.2f GB committed\n"
+                     "Grown %u times since the start, +%.2f GB\n\n"
+                     "Where:\n%s",
+                     event->name, BytesToGB(event->oldSize), BytesToGB(event->newSize),
+                     (f64)(event->newSize - event->oldSize) / (1024.0 * 1024.0), (f64)event->requested / (1024.0 * 1024.0),
+                     BytesToGB(stats.heapUsed), BytesToGB(stats.heapSize), BytesToGB(stats.heapPeak),
+                     BytesToGB(resident), BytesToGB(committed), stats.numGrows, BytesToGB(stats.grownBytes), stack);
+        AX_WARN("%s", message);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Memory budget exceeded", message, g_SDLWindow);
+    }
+    PlatformCtx.LastTime = TimeNow(); // the time the box was open is not a frame
+}
+
 void PlatformInit()
 {
     #ifdef PLATFORM_WINDOWS

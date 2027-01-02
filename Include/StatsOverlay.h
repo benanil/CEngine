@@ -3,7 +3,7 @@
 
 #include "Include/Common.h"
 
-// fps, frame time and scene counters in the top right corner (at the left edge while the game runs), F7 shows and hides it.
+// fps, frame time, scene counters, memory use and the chunk of the camera in the top right corner (at the left edge while the game runs), F7 shows and hides it.
 // in the editor and in the shipped game, both call it once a frame while the ui is built
 
 // top: ui units left free above it

@@ -16,9 +16,8 @@
 
 #if !USE_TLSF_ALLOCATOR
     #include <SDL3/SDL_stdinc.h>
-#else
-    #include <SDL3/SDL_atomic.h>
 #endif
+#include <SDL3/SDL_atomic.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -67,8 +66,10 @@ typedef struct AlignedAllocHeader
     size_t rawSize;
 } AlignedAllocHeader;
 
+#ifndef PLATFORM_WINDOWS
 static AX_ALIGN(64) char g_ArenaStorage[ARENA_MEMORY_SIZE];
-Arena  GlobalArena = { 0, 0, 0 };
+#endif
+Arena  GlobalArena = { 0 };
 tlsf_t GlobalTLSF = NULL;
 
 // When set, ArenaPushGlobal/ArenaPopGlobal target this thread's scratch arena instead of the shared
@@ -95,6 +96,14 @@ void*  TLSFMemory = NULL;
 size_t TLSFMemorySize = 0;
 
 static bool g_MemoryInitialized = false;
+
+static size_t g_TLSFUsed, g_TLSFPeak; // behind g_TLSFLock
+static u32    g_TLSFGrows;
+
+static SDL_SpinLock    g_GrowLock;
+static MemoryGrowEvent g_GrowEvents[MEMORY_MAX_GROW_EVENTS];
+static u32             g_NumGrowEvents, g_NumGrows;
+static size_t          g_GrownBytes;
 
 static size_t AlignUpSize(size_t value, size_t align)
 {
@@ -172,7 +181,123 @@ int OSFree(void* ptr, size_t size)
     #endif
 }
 
+// call it without holding a lock, logging can allocate
+static void RecordGrowth(const char* name, size_t requested, size_t oldSize, size_t newSize)
+{
+    MemoryGrowEvent event = { name, requested, oldSize, newSize, 0u, { NULL } };
+    #ifdef PLATFORM_WINDOWS
+    event.numFrames = CaptureStackBackTrace(1, MEMORY_GROW_FRAMES, event.frames, NULL);
+    #endif
+
+    SDL_LockSpinlock(&g_GrowLock);
+    g_NumGrows++;
+    g_GrownBytes += newSize - oldSize;
+    if (g_NumGrowEvents < MEMORY_MAX_GROW_EVENTS) g_GrowEvents[g_NumGrowEvents++] = event;
+    SDL_UnlockSpinlock(&g_GrowLock);
+
+    AX_WARN("%s ran out of memory and grew: request=%llu bytes, %llu mb to %llu mb", name, (u64)requested,
+            (u64)oldSize >> 20, (u64)newSize >> 20);
+}
+
+u32 MemoryTakeGrowEvents(MemoryGrowEvent* events)
+{
+    SDL_LockSpinlock(&g_GrowLock);
+    u32 count = g_NumGrowEvents;
+    for (u32 i = 0; i < count; i++) events[i] = g_GrowEvents[i];
+    g_NumGrowEvents = 0u;
+    SDL_UnlockSpinlock(&g_GrowLock);
+    return count;
+}
+
+MemoryStats MemoryGetStats(void)
+{
+    MemoryStats stats = { 0 };
+    TLSF_LOCK();
+    stats.heapUsed = g_TLSFUsed;
+    stats.heapPeak = g_TLSFPeak;
+    stats.heapSize = TLSFMemorySize;
+    TLSF_UNLOCK();
+    stats.arenaUsed = GlobalArena.currOffset;
+    stats.arenaPeak = GlobalArena.peak;
+    stats.arenaSize = GlobalArena.buffLen;
+    SDL_LockSpinlock(&g_GrowLock);
+    stats.grownBytes = g_GrownBytes;
+    stats.numGrows   = g_NumGrows;
+    SDL_UnlockSpinlock(&g_GrowLock);
+    return stats;
+}
+
 #if USE_TLSF_ALLOCATOR
+// adds a pool the allocation fits in, g_TLSFLock is held. returns false when it can't
+static bool TLSFGrow(size_t size, size_t align)
+{
+    // the free list search rounds the size up by at most 1/32, memalign needs room to slide to the alignment
+    size_t needed = 0;
+    if (g_TLSFGrows >= TLSF_MAX_GROWS || size >= tlsf_block_size_max() ||
+        AddSizeOverflow(size + size / 16u + KiB(64), align, &needed)) return false;
+    needed = OSRoundToPage(needed);
+    if (needed >= tlsf_block_size_max()) return false;
+
+    size_t poolSize = (size_t)Maxu64(needed, TLSF_GROW_SIZE);
+    void*  memory   = OSAlloc(poolSize);
+    if (!memory && poolSize > needed)
+    {
+        poolSize = needed;
+        memory = OSAlloc(poolSize);
+    }
+    if (!memory) return false;
+    if (!tlsf_add_pool(GlobalTLSF, memory, poolSize))
+    {
+        OSFree(memory, poolSize);
+        return false;
+    }
+    TLSFMemorySize += poolSize;
+    g_TLSFGrows++;
+    return true;
+}
+
+static void TLSFTrackUsed(void* ptr)
+{
+    if (ptr) g_TLSFUsed += tlsf_block_size(ptr);
+    g_TLSFPeak = (size_t)Maxu64(g_TLSFPeak, g_TLSFUsed);
+}
+
+static void* TLSFAlloc(size_t size, size_t align)
+{
+    TLSF_LOCK();
+    size_t oldSize = TLSFMemorySize;
+    void* ptr = tlsf_memalign(GlobalTLSF, align, size);
+    if (!ptr && TLSFGrow(size, align)) ptr = tlsf_memalign(GlobalTLSF, align, size);
+    TLSFTrackUsed(ptr);
+    size_t newSize = TLSFMemorySize;
+    TLSF_UNLOCK();
+    if (newSize != oldSize) RecordGrowth("TLSF heap (TLSF_MEMORY_SIZE)", size, oldSize, newSize);
+    return ptr;
+}
+
+static void* TLSFRealloc(void* old, size_t size)
+{
+    TLSF_LOCK();
+    size_t oldSize = TLSFMemorySize;
+    size_t oldBlock = tlsf_block_size(old);
+    void* ptr = tlsf_realloc(GlobalTLSF, old, size); // a failed one leaves the old block alone
+    if (!ptr && TLSFGrow(size, DEFAULT_ALIGN)) ptr = tlsf_realloc(GlobalTLSF, old, size);
+    if (ptr) g_TLSFUsed -= oldBlock;
+    TLSFTrackUsed(ptr);
+    size_t newSize = TLSFMemorySize;
+    TLSF_UNLOCK();
+    if (newSize != oldSize) RecordGrowth("TLSF heap (TLSF_MEMORY_SIZE)", size, oldSize, newSize);
+    return ptr;
+}
+
+static void TLSFFree(void* ptr)
+{
+    TLSF_LOCK();
+    g_TLSFUsed -= tlsf_block_size(ptr);
+    tlsf_free(GlobalTLSF, ptr);
+    TLSF_UNLOCK();
+}
+
 static bool InitTLSF(size_t requestedSize)
 {
     /* Original TLSF has a maximum representable block size. Also avoid exactly
@@ -262,10 +387,19 @@ static bool InitTLSF(size_t requestedSize)
 }
 #endif // USE_TLSF_ALLOCATOR
 
+static void CheckArenaSize(void)
+{
+    if (GlobalArena.buf) return;
+    #ifdef PLATFORM_WINDOWS
+    ArenaInit(&GlobalArena, ARENA_MEMORY_SIZE);
+    #else
+    GlobalArena = (Arena){ .buf = g_ArenaStorage, .buffLen = ARENA_MEMORY_SIZE };
+    #endif
+}
+
 void InitGlobalArena(void)
 {
-    GlobalArena.buf        = g_ArenaStorage;
-    GlobalArena.buffLen    = ARENA_MEMORY_SIZE;
+    CheckArenaSize();
     GlobalArena.currOffset = 0;
 
     GlobalTLSF = NULL;
@@ -370,9 +504,7 @@ void* AllocAligned(uint64_t bytes, uint64_t align)
     #if USE_TLSF_ALLOCATOR
     if (align < tlsf_align_size())
         align = tlsf_align_size();
-    TLSF_LOCK();
-    void* ptr = tlsf_memalign(GlobalTLSF, (size_t)align, (size_t)bytes);
-    TLSF_UNLOCK();
+    void* ptr = TLSFAlloc((size_t)bytes, (size_t)align);
     #else
     ASSERT(align <= 16u); // SDL_malloc natural alignment
     void* ptr = SDL_malloc((size_t)bytes);
@@ -388,9 +520,7 @@ void FreeAligned(void* pMem)
     if (!pMem) return;
     CheckMemorySystem("FreeAligned");
     #if USE_TLSF_ALLOCATOR
-    TLSF_LOCK();
-    tlsf_free(GlobalTLSF, pMem);
-    TLSF_UNLOCK();
+    TLSFFree(pMem);
     #else
     SDL_free(pMem);
     #endif
@@ -416,25 +546,16 @@ void* AllocZeroTLSF(size_t count, size_t size)
     return ptr;
 }
 
-static void TLSFUsageWalker(void* ptr, size_t size, int used, void* user)
-{
-    (void)ptr;
-    u64* totals = (u64*)user;
-    totals[used ? 0 : 1] += size;
-}
-
 void MemoryLogUsage(const char* when)
 {
-    u64 totals[2] = { 0, 0 }; // used, free
-    TLSF_LOCK();
-    tlsf_walk_pool(tlsf_get_pool(GlobalTLSF), TLSFUsageWalker, totals);
-    TLSF_UNLOCK();
+    MemoryStats stats = MemoryGetStats();
+    u64 used = (u64)stats.heapUsed >> 20, unused = (u64)(stats.heapSize - stats.heapUsed) >> 20;
 #ifdef __EMSCRIPTEN__
     struct mallinfo info = mallinfo();
     AX_LOG("memory %s: tlsf used %llu MB free %llu MB, malloc in use %llu MB", when,
-           totals[0] >> 20, totals[1] >> 20, (u64)info.uordblks >> 20);
+           used, unused, (u64)info.uordblks >> 20);
 #else
-    AX_LOG("memory %s: tlsf used %llu MB free %llu MB", when, totals[0] >> 20, totals[1] >> 20);
+    AX_LOG("memory %s: tlsf used %llu MB free %llu MB", when, used, unused);
 #endif
 }
 
@@ -443,9 +564,7 @@ void* AllocTLSF(size_t size)
     if (size == 0) return NULL;
     CheckMemorySystem("malloc");
     #if USE_TLSF_ALLOCATOR
-    TLSF_LOCK();
-    void* ptr = tlsf_malloc(GlobalTLSF, size);
-    TLSF_UNLOCK();
+    void* ptr = TLSFAlloc(size, DEFAULT_ALIGN); // what tlsf_malloc aligns to
     #else
     void* ptr = SDL_malloc(size);
     #endif
@@ -481,9 +600,7 @@ void* ReAllocTLSF(void* ptr, size_t size)
         return NULL;
 
     #if USE_TLSF_ALLOCATOR
-    TLSF_LOCK();
-    void* res = tlsf_realloc(GlobalTLSF, ptr, size);
-    TLSF_UNLOCK();
+    void* res = TLSFRealloc(ptr, size);
     #else
     void* res = SDL_realloc(ptr, size);
     #endif
@@ -497,9 +614,7 @@ void DeAllocTLSF(void* buff)
     if (!buff) return;
     CheckMemorySystem("free");
     #if USE_TLSF_ALLOCATOR
-    TLSF_LOCK();
-    tlsf_free(GlobalTLSF, buff);
-    TLSF_UNLOCK();
+    TLSFFree(buff);
     #else
     SDL_free(buff);
     #endif
@@ -589,14 +704,22 @@ void RangeAlloc_Free(RangeAllocator* alloc, uint32_t offset, uint32_t count)
 /*                                  Arena                                   */
 /*//////////////////////////////////////////////////////////////////////////*/
 
-static inline void CheckArenaSize(void)
+// makes the arena at least needed bytes long without moving it
+static bool ArenaGrow(Arena* a, size_t requested, size_t needed)
 {
-    if (GlobalArena.buf == NULL)
-    {
-        GlobalArena.buf        = g_ArenaStorage;
-        GlobalArena.buffLen    = ARENA_MEMORY_SIZE;
-        GlobalArena.currOffset = 0;
-    }
+    #ifdef PLATFORM_WINDOWS
+    if (needed > a->reserved) return false;
+    size_t oldSize = a->buffLen;
+    size_t newSize = (size_t)Minu64(AlignUpSize(needed, ARENA_GROW_SIZE), a->reserved);
+    if (!VirtualAlloc(a->buf + oldSize, newSize - oldSize, MEM_COMMIT, PAGE_READWRITE)) return false;
+    a->buffLen = newSize;
+    RecordGrowth(a == &GlobalArena ? "Global arena (ARENA_MEMORY_SIZE)" : "Arena (size given to ArenaInit)",
+                 requested, oldSize, newSize);
+    return true;
+    #else
+    (void)a; (void)requested; (void)needed;
+    return false;
+    #endif
 }
 
 bool ArenaScratchCreate(ArenaScratch* scratch, size_t size, const char* name)
@@ -664,9 +787,20 @@ void ArenaEndScratch(ArenaScratch* scratch)
 void ArenaInit(Arena* a, size_t backing_buffer_length)
 {
     size_t aligned_size = OSRoundToPage(backing_buffer_length);
-    a->buf        = (char*)OSAlloc(aligned_size);
-    a->buffLen    = aligned_size;
-    a->currOffset = 0;
+    *a = (Arena){ 0 };
+    #ifdef PLATFORM_WINDOWS
+    size_t reserved = (size_t)Maxu64(aligned_size, ARENA_RESERVE_SIZE);
+    a->buf = (char*)VirtualAlloc(NULL, reserved, MEM_RESERVE, PAGE_READWRITE);
+    if (a->buf && !VirtualAlloc(a->buf, aligned_size, MEM_COMMIT, PAGE_READWRITE))
+    {
+        OSFree(a->buf, reserved);
+        a->buf = NULL;
+    }
+    if (a->buf) a->reserved = reserved;
+    #else
+    a->buf = (char*)OSAlloc(aligned_size);
+    #endif
+    a->buffLen = a->buf ? aligned_size : 0;
 
     if (!a->buf)
     {
@@ -680,9 +814,7 @@ void ArenaFree(Arena* a)
     if (a->buf)
     {
         OSFree(a->buf, a->buffLen);
-        a->buf        = NULL;
-        a->buffLen    = 0;
-        a->currOffset = 0;
+        *a = (Arena){ 0 };
     }
 }
 
@@ -700,7 +832,8 @@ void* ArenaAllocAlign(Arena* a, size_t size, size_t align)
     size_t offset   = AlignAddress(curr_ptr, align);
     offset         -= (size_t)a->buf;
 
-    if (offset > a->buffLen || size > a->buffLen - offset)
+    size_t end = 0;
+    if (AddSizeOverflow(offset, size, &end) || (end > a->buffLen && !ArenaGrow(a, size, end)))
     {
         AX_ERROR("ArenaAllocAlign failed size=%llu align=%llu curr=%llu offset=%llu capacity=%llu",
                  (u64)size,
@@ -713,7 +846,8 @@ void* ArenaAllocAlign(Arena* a, size_t size, size_t align)
     }
 
     void* ptr     = &a->buf[offset];
-    a->currOffset = offset + size;
+    a->currOffset = end;
+    a->peak       = (size_t)Maxu64(a->peak, end);
     return ptr;
 }
 
@@ -838,8 +972,9 @@ void* ArenaPushGlobal(uint64_t size)
     }
 
     CheckArenaSize();
-    if (GlobalArena.currOffset > GlobalArena.buffLen ||
-        size > GlobalArena.buffLen - GlobalArena.currOffset)
+    size_t end = 0;
+    if (AddSizeOverflow(GlobalArena.currOffset, (size_t)size, &end) ||
+        (end > GlobalArena.buffLen && !ArenaGrow(&GlobalArena, (size_t)size, end)))
     {
         AX_ERROR("Arena push failed: requested=%llu curr=%llu capacity=%llu",
                  (u64)size, (u64)GlobalArena.currOffset, (u64)GlobalArena.buffLen);
@@ -847,7 +982,8 @@ void* ArenaPushGlobal(uint64_t size)
     }
 
     void* result = GlobalArena.buf + GlobalArena.currOffset;
-    GlobalArena.currOffset += size;
+    GlobalArena.currOffset = end;
+    GlobalArena.peak       = (size_t)Maxu64(GlobalArena.peak, end);
     return result;
 }
 
