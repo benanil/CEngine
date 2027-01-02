@@ -911,3 +911,10 @@ text "Models by others were changed: fewer triangles, new rigs, clips and colors
 # Co-op chat
 text "Say something..." "कुछ लिखें..."
 text "Chat" "चैट"
+
+# Left hand torch and map marks
+text "Torch in left hand" "बाएँ हाथ में मशाल"
+text "Mark on map" "नक्शे पर चिह्न लगाएँ"
+text "You need a torch" "आपको एक मशाल चाहिए"
+text "Marked on the map" "नक्शे पर चिह्न लगा"
+text "Mark removed" "चिह्न हटाया गया"

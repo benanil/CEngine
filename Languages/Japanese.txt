@@ -911,3 +911,10 @@ text "Models by others were changed: fewer triangles, new rigs, clips and colors
 # Co-op chat
 text "Say something..." "メッセージを入力..."
 text "Chat" "チャット"
+
+# Left hand torch and map marks
+text "Torch in left hand" "左手にたいまつ"
+text "Mark on map" "地図に印を付ける"
+text "You need a torch" "たいまつが必要です"
+text "Marked on the map" "地図に印を付けました"
+text "Mark removed" "印を消しました"

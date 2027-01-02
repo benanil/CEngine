@@ -911,3 +911,10 @@ text "Models by others were changed: fewer triangles, new rigs, clips and colors
 # Co-op chat
 text "Say something..." "Bir şeyler yaz..."
 text "Chat" "Sohbet"
+
+# Left hand torch and map marks
+text "Torch in left hand" "Sol elde meşale"
+text "Mark on map" "Haritada işaretle"
+text "You need a torch" "Bir meşaleye ihtiyacın var"
+text "Marked on the map" "Haritada işaretlendi"
+text "Mark removed" "İşaret kaldırıldı"

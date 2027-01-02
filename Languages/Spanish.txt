@@ -911,3 +911,10 @@ text "Models by others were changed: fewer triangles, new rigs, clips and colors
 # Co-op chat
 text "Say something..." "Di algo..."
 text "Chat" "Chat"
+
+# Left hand torch and map marks
+text "Torch in left hand" "Antorcha en la mano izquierda"
+text "Mark on map" "Marcar en el mapa"
+text "You need a torch" "Necesitas una antorcha"
+text "Marked on the map" "Marcado en el mapa"
+text "Mark removed" "Marca quitada"

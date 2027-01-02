@@ -1205,10 +1205,15 @@ void Renderer_LoadingScreen(const char* status, f32 progress)
 #endif
     if (!target || !width || !height) { SDL_CancelGPUCommandBuffer(cmd); return; }
 
+    // the ui lays out in units of the swapchain size divided by the display scale. laid out in pixels, on a scaled
+    // display the screen was drawn larger than the window and jumped once the frames started
+    g_WindowState.prev_width = width;
+    g_WindowState.prev_height = height;
     UIBeginFrame();
-    f32 scale = Clampf32(Minf32((f32)width / 1280.0f, (f32)height / 720.0f), 0.6f, 1.75f);
+    f32 uiWidth = UIScreenW(), uiHeight = UIScreenH();
+    f32 scale = Clampf32(Minf32(uiWidth / 1280.0f, uiHeight / 720.0f), 0.6f, 1.75f);
     CLAY(CLAY_ID("StartupLoading"), {
-        .layout = { .sizing = { CLAY_SIZING_FIXED((f32)width), CLAY_SIZING_FIXED((f32)height) }, .childGap = (u16)(14.0f * scale),
+        .layout = { .sizing = { CLAY_SIZING_FIXED(uiWidth), CLAY_SIZING_FIXED(uiHeight) }, .childGap = (u16)(14.0f * scale),
                     .childAlignment = { CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER }, .layoutDirection = CLAY_TOP_TO_BOTTOM },
         .floating = { .attachTo = CLAY_ATTACH_TO_ROOT }
     }) {

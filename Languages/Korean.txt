@@ -911,3 +911,10 @@ text "Models by others were changed: fewer triangles, new rigs, clips and colors
 # Co-op chat
 text "Say something..." "메시지 입력..."
 text "Chat" "채팅"
+
+# Left hand torch and map marks
+text "Torch in left hand" "왼손에 횃불"
+text "Mark on map" "지도에 표시"
+text "You need a torch" "횃불이 필요합니다"
+text "Marked on the map" "지도에 표시했습니다"
+text "Mark removed" "표시를 지웠습니다"
