@@ -907,3 +907,7 @@ text "MIT or public domain" "MIT ou domínio público"
 text "MIT-0 or public domain" "MIT-0 ou domínio público"
 text "Public domain" "Domínio público"
 text "Models by others were changed: fewer triangles, new rigs, clips and colors." "Modelos de outros autores foram alterados: menos triângulos, novos esqueletos, animações e cores."
+
+# Co-op chat
+text "Say something..." "Diga algo..."
+text "Chat" "Chat"

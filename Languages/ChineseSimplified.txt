@@ -907,3 +907,7 @@ text "MIT or public domain" "MIT 或公有领域"
 text "MIT-0 or public domain" "MIT-0 或公有领域"
 text "Public domain" "公有领域"
 text "Models by others were changed: fewer triangles, new rigs, clips and colors." "他人的模型经过修改：减少三角面，新的骨骼、动画与颜色。"
+
+# Co-op chat
+text "Say something..." "说点什么..."
+text "Chat" "聊天"

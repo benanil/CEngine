@@ -907,3 +907,7 @@ text "MIT or public domain" "MIT или общественное достоян�
 text "MIT-0 or public domain" "MIT-0 или общественное достояние"
 text "Public domain" "Общественное достояние"
 text "Models by others were changed: fewer triangles, new rigs, clips and colors." "Чужие модели изменены: меньше треугольников, новые скелеты, анимации и цвета."
+
+# Co-op chat
+text "Say something..." "Напишите что-нибудь..."
+text "Chat" "Чат"

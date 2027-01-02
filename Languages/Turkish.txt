@@ -907,3 +907,7 @@ text "MIT or public domain" "MIT ya da kamu malı"
 text "MIT-0 or public domain" "MIT-0 ya da kamu malı"
 text "Public domain" "Kamu malı"
 text "Models by others were changed: fewer triangles, new rigs, clips and colors." "Başkalarının modelleri değiştirildi: daha az üçgen, yeni iskelet, animasyon ve renkler."
+
+# Co-op chat
+text "Say something..." "Bir şeyler yaz..."
+text "Chat" "Sohbet"

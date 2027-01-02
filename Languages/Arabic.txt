@@ -907,3 +907,7 @@ text "MIT or public domain" "MIT أو ملكية عامة"
 text "MIT-0 or public domain" "MIT-0 أو ملكية عامة"
 text "Public domain" "ملكية عامة"
 text "Models by others were changed: fewer triangles, new rigs, clips and colors." "عُدّلت نماذج الآخرين: مثلثات أقل وهياكل وحركات وألوان جديدة."
+
+# Co-op chat
+text "Say something..." "اكتب شيئًا..."
+text "Chat" "دردشة"

@@ -907,3 +907,7 @@ text "MIT or public domain" "MIT またはパブリックドメイン"
 text "MIT-0 or public domain" "MIT-0 またはパブリックドメイン"
 text "Public domain" "パブリックドメイン"
 text "Models by others were changed: fewer triangles, new rigs, clips and colors." "他者のモデルは変更しています：ポリゴン削減、新しいリグ、モーション、色。"
+
+# Co-op chat
+text "Say something..." "メッセージを入力..."
+text "Chat" "チャット"

@@ -907,3 +907,7 @@ text "MIT or public domain" "MIT या सार्वजनिक डोमे
 text "MIT-0 or public domain" "MIT-0 या सार्वजनिक डोमेन"
 text "Public domain" "सार्वजनिक डोमेन"
 text "Models by others were changed: fewer triangles, new rigs, clips and colors." "दूसरों के मॉडल बदले गए हैं: कम त्रिभुज, नए रिग, एनिमेशन और रंग।"
+
+# Co-op chat
+text "Say something..." "कुछ लिखें..."
+text "Chat" "चैट"
