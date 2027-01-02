@@ -349,5 +349,9 @@ s32 main(s32 argc, char* argv[])
     BasisuSetup();
     SceneManager_Init();
     if (!Gameplay_Init()) return 1;
-    return SDL_EnterAppMainCallbacks(argc, argv, MainAppInit, MainAppIterate, MainAppEvent, MainAppQuit);
+    s32 result = SDL_EnterAppMainCallbacks(argc, argv, MainAppInit, MainAppIterate, MainAppEvent, MainAppQuit);
+#if !defined(__ANDROID__) && !defined(IS_WEB) // these return to their host, and never bake textures
+    PlatformExit(result);
+#endif
+    return result;
 }
