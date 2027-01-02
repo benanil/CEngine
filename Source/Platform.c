@@ -16,6 +16,7 @@
 #include <SDL3/SDL_video.h>
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_gamepad.h>
+#include <stdlib.h> // _Exit
 
 #define STB_SPRINTF_IMPLEMENTATION
 #include "Extern/stb/stb_sprintf.h"
@@ -687,6 +688,15 @@ void PlatformUpdate()
 f32 TimeSinceStartup()
 {
     return (double)(TimeNow() - PlatformCtx.StartupTime) / (double)PlatformCtx.CPUFrequency;
+}
+
+void PlatformExit(s32 code)
+{
+#if defined(__ANDROID__) || defined(IS_WEB)
+    exit(code);
+#else
+    _Exit(code); // the os stops the worker threads, a bake cut off here leaves at most a .tmp file
+#endif
 }
 
 #endif // PLATFORM_C

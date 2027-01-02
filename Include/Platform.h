@@ -176,6 +176,9 @@ s64  TimeToMicroseconds(s64 time);
 
 void PlatformInit();
 void PlatformUpdate();
+// ends the process after the engine cleanup. on desktop without the static destructors of the C runtime: a background
+// texture bake can still be inside the basis encoder for seconds, and they free the tables it reads
+void PlatformExit(s32 code);
 
 extern PlatformContext PlatformCtx;
 AX_ENGINE_DATA SDL_Window* g_SDLWindow;

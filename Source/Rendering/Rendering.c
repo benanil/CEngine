@@ -1545,5 +1545,5 @@ void Quit(s32 rc)
     tDestroy();
     DestroyPipeline();
     GraphicsDestroy();
-    exit(rc);
+    PlatformExit(rc);
 }
