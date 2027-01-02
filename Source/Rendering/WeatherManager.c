@@ -27,7 +27,7 @@ f32 g_Wind[8] = { 0.958f, 0.287f, 0.0f, 0.0f };
 static WetUniform gWet;
 static u32 gCoverCursor;
 
-#define CAVE_HAZE 0.012f // extinction per meter all the way down, what the sun through an opening shows up in
+#define CAVE_HAZE 0.004f // extinction per meter all the way down, what the sun through an opening shows up in
 
 static f32 gRain; // of the weather cycle, 0 .. 1
 static f32 gDry;  // how much desert the camera is over

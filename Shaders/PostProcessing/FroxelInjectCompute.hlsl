@@ -53,8 +53,8 @@ SamplerState DistantSampler     : register(s5, space0);
 #include "FroxelCommon.hlsl"
 
 #define FROXEL_HISTORY_WEIGHT 0.9f
-#define FROXEL_CAVE_AMBIENT   0.1f  // of the sky's fog color, its light does not reach in: lit dust only where the sun does
-#define FROXEL_CAVE_SHAFT     2.5f  // the sun in cave dust is this much brighter, the shafts have to read
+#define FROXEL_CAVE_AMBIENT   0.04f // of the sky's fog color, its light does not reach in: lit dust only where the sun does
+#define FROXEL_CAVE_SHAFT     0.35f // of the sun in cave dust: in the dark the eye adapts, a little already reads
 #define FROXEL_SUN_RADIANCE   float3(12.0f, 11.6f, 10.8f) // float3(3.0, 2.9, 2.7) * 4, same sun as ApplyPBR
 
 
