@@ -100,6 +100,15 @@ typedef enum wCursor_
     wCursor_Count
 } wCursor;
 
+// memory of the whole process. resident: in ram, committed: what windows promised it (unused budgets too).
+// returns false where it is not known (only windows has it)
+bool PlatformGetProcessMemory(u64* resident, u64* committed);
+// shows a message box for every allocator that ran out of its budget and grew since the last call, in every build.
+// main thread, once a frame
+void PlatformShowMemoryGrowth(void);
+
+static inline f64 BytesToGB(u64 bytes) { return (f64)bytes / (1024.0 * 1024.0 * 1024.0); }
+
 // free global arena with 4096
 const char* ConcatWithTempPath(const char* added, size_t addedLen);
 // Mouse

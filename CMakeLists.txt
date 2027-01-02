@@ -101,6 +101,29 @@ if(CENGINE_TESTS)
         target_link_libraries(RenderSetBench PRIVATE Dbghelp dwmapi)
     endif()
 
+    # a small heap budget, so that it runs out. any argument shows the message box
+    add_executable(MemoryTests
+        Tests/MemoryTests.c
+        Source/Memory.c
+        Source/Algorithm.c
+        Source/Platform.c
+        Source/DataStructures/Array.c
+        Source/FileSystem.c
+        Source/CTex.c
+        Extern/tlsf.c
+    )
+    target_include_directories(MemoryTests PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/Source)
+    target_compile_definitions(MemoryTests PRIVATE TLSF_MEMORY_SIZE=16777216ull)
+    if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+        target_compile_options(MemoryTests PRIVATE -mavx2 -mf16c -mfma -g)
+    elseif(MSVC)
+        target_compile_options(MemoryTests PRIVATE /arch:AVX2)
+    endif()
+    target_link_libraries(MemoryTests PRIVATE SDL3::SDL3 box3d::box3d)
+    if(WIN32)
+        target_link_libraries(MemoryTests PRIVATE Dbghelp dwmapi)
+    endif()
+
     add_executable(NetTests Tests/NetTests.c Source/Network/Net.c Source/Network/NetSocket.c Source/Network/Sha256Dispatch.c)
     cengine_add_sha256(NetTests)
     target_include_directories(NetTests PRIVATE ${CMAKE_SOURCE_DIR})
@@ -120,6 +143,7 @@ if(CENGINE_TESTS)
 
     enable_testing()
     add_test(NAME RenderSet COMMAND RenderSetTests)
+    add_test(NAME Memory COMMAND MemoryTests)
     add_test(NAME Net COMMAND NetTests)
     add_test(NAME JobSystem COMMAND JobSystemTests)
     return()

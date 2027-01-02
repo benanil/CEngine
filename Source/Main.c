@@ -250,6 +250,7 @@ static void MainLoopTick(void)
     if (g_MainLoopTicking) return;
 
     g_MainLoopTicking = true;
+    PlatformShowMemoryGrowth();
     MainSyncWindowSize();
     Script_Poll();
 

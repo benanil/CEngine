@@ -1,4 +1,5 @@
 #include <DbgHelp.h>
+#include <Psapi.h>
 #include <dwmapi.h>
 
 #pragma comment(lib, "dwmapi.lib")
@@ -64,6 +65,43 @@ static void PlatformSetHighPriority(void)
 {
     if (!SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS))
         AX_WARN("SetPriorityClass(HIGH_PRIORITY_CLASS) failed: %lu", GetLastError());
+}
+
+// function, file and line with the pdb next to the exe. a shipped build has none: module and offset, to look up later
+static s32 PlatformDescribeFrames(void* const* frames, u32 count, char* out, s32 capacity)
+{
+    HANDLE process = GetCurrentProcess();
+    SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME | SYMOPT_LOAD_LINES);
+    bool symbols = SymInitialize(process, NULL, TRUE);
+    s32 length = 0;
+    out[0] = '\0';
+    for (u32 i = 0; i < count && length < capacity - 1; i++)
+    {
+        DWORD64 address = (DWORD64)(uintptr_t)frames[i] - 1u; // a return address, the call is before it
+        char symbolBuffer[sizeof(SYMBOL_INFO) + 256];
+        SYMBOL_INFO* symbol = (SYMBOL_INFO*)symbolBuffer;
+        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+        symbol->MaxNameLen = 255;
+        IMAGEHLP_LINE64 line = { .SizeOfStruct = sizeof(line) };
+        DWORD64 displacement = 0;
+        DWORD lineDisplacement = 0;
+        if (symbols && SymFromAddr(process, address, &displacement, symbol) &&
+            SymGetLineFromAddr64(process, address, &lineDisplacement, &line))
+        {
+            length += SDL_snprintf(out + length, (size_t)(capacity - length), "  %s  (%s:%lu)\n",
+                                   symbol->Name, GetFileName(line.FileName), line.LineNumber);
+            continue;
+        }
+        HMODULE module = NULL;
+        char moduleName[MAX_PATH] = "?";
+        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)frames[i], &module);
+        if (module) GetModuleFileNameA(module, moduleName, sizeof(moduleName));
+        length += SDL_snprintf(out + length, (size_t)(capacity - length), "  %s+0x%llx\n", GetFileName(moduleName),
+                               (unsigned long long)((uintptr_t)frames[i] - (uintptr_t)module));
+    }
+    if (symbols) SymCleanup(process); // CrashHandler initializes it again
+    return Mins32(length, capacity - 1);
 }
 
 static void PrintCrashFrame(u32 idx, void* addr)

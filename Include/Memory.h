@@ -23,6 +23,21 @@
     #define ARENA_MEMORY_SIZE (32 * 1024 * 1024) /* 32 mb */
 #endif
 
+// the sizes above are budgets, not limits: what does not fit grows, is logged and shown in a message box
+// (PlatformShowMemoryGrowth, release builds too) so the budget can be raised. tlsf gets another pool of this size
+// (or bigger for a big request). arenas are bump pointers that must stay in one piece: on windows they reserve
+// ARENA_RESERVE_SIZE of address space and commit more of it, elsewhere they can't grow
+#ifndef TLSF_GROW_SIZE
+    #if defined(__ANDROID__) || defined(IS_WEB)
+        #define TLSF_GROW_SIZE (64ull * 1024ull * 1024ull)
+    #else
+        #define TLSF_GROW_SIZE (256ull * 1024ull * 1024ull)
+    #endif
+#endif
+#define TLSF_MAX_GROWS     32u // a leak fails at some point instead of eating the whole machine
+#define ARENA_GROW_SIZE    (32ull * 1024ull * 1024ull)
+#define ARENA_RESERVE_SIZE (1024ull * 1024ull * 1024ull)
+
 #ifndef DEFAULT_ALIGN
     #define DEFAULT_ALIGN (2 * sizeof(void*))
 #endif
@@ -37,6 +52,8 @@ typedef struct Arena_ {
     char*  buf;
     size_t buffLen;
     size_t currOffset;
+    size_t reserved; // address space buffLen can grow into, 0: fixed size
+    size_t peak;     // highest currOffset so far
 } Arena;
 
 typedef struct ArenaMark_ {
@@ -147,6 +164,29 @@ int    OSFree(void *ptr, size_t size);
 
 // logs how much of the TLSF pool is in use (and on web how much malloc holds), to size the memory budgets
 void  MemoryLogUsage(const char* when);
+
+typedef struct MemoryStats_ {
+    size_t   heapUsed, heapPeak, heapSize; // tlsf, all pools
+    size_t   arenaUsed, arenaPeak, arenaSize; // GlobalArena
+    size_t   grownBytes; // added to the budgets since the start, every allocator
+    uint32_t numGrows;
+} MemoryStats;
+
+MemoryStats MemoryGetStats(void);
+
+#define MEMORY_GROW_FRAMES     12
+#define MEMORY_MAX_GROW_EVENTS 8
+
+typedef struct MemoryGrowEvent_ {
+    const char* name;      // allocator that ran out
+    size_t      requested; // the allocation that did not fit
+    size_t      oldSize, newSize;
+    uint32_t    numFrames;
+    void*       frames[MEMORY_GROW_FRAMES]; // return addresses, windows only
+} MemoryGrowEvent;
+
+// moves the growths since the last call to events (MEMORY_MAX_GROW_EVENTS of them), returns how many. any thread
+uint32_t MemoryTakeGrowEvents(MemoryGrowEvent* events);
 
 void* AllocTLSF(size_t size);
 void* CAllocTLSF(size_t size);
